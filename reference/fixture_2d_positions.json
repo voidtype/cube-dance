@@ -1,0 +1,4499 @@
+{
+  "metadata": {
+    "source": "Reconstructed from cube_net_map.html layout (originally from led_cube_new_version.mad)",
+    "coordinate_system": {
+      "origin": "top-left of canvas",
+      "x_direction": "rightward",
+      "y_direction": "downward",
+      "canvas_width": 1180,
+      "canvas_height": 900,
+      "face_size": 280,
+      "corner_size": 36,
+      "beam_thickness": 36,
+      "padding": 30
+    },
+    "net_layout": "Cross-shaped unfolded cube: TOP above FRONT, BOTTOM below, LEFT/RIGHT flanking",
+    "total_fixtures_with_positions": 202,
+    "fixtures_by_type": {
+      "structural_beam": 53,
+      "led_corner_panel": 100,
+      "led_edge_strip": 20,
+      "structural_corner": 28,
+      "control_channel": 1
+    }
+  },
+  "face_layout": {
+    "top": {
+      "label": "TOP FACE",
+      "grid_row": 0,
+      "grid_col": 1,
+      "origin": {
+        "x": 310,
+        "y": 30
+      },
+      "size": {
+        "w": 280,
+        "h": 280
+      },
+      "center": {
+        "x": 450.0,
+        "y": 170.0
+      },
+      "vertices": {
+        "tl": 8,
+        "tr": 6,
+        "bl": 2,
+        "br": 4
+      }
+    },
+    "left": {
+      "label": "LEFT FACE",
+      "grid_row": 1,
+      "grid_col": 0,
+      "origin": {
+        "x": 30,
+        "y": 310
+      },
+      "size": {
+        "w": 280,
+        "h": 280
+      },
+      "center": {
+        "x": 170.0,
+        "y": 450.0
+      },
+      "vertices": {
+        "tl": 8,
+        "tr": 2,
+        "bl": 7,
+        "br": 1
+      }
+    },
+    "front": {
+      "label": "FRONT FACE",
+      "grid_row": 1,
+      "grid_col": 1,
+      "origin": {
+        "x": 310,
+        "y": 310
+      },
+      "size": {
+        "w": 280,
+        "h": 280
+      },
+      "center": {
+        "x": 450.0,
+        "y": 450.0
+      },
+      "vertices": {
+        "tl": 2,
+        "tr": 4,
+        "bl": 1,
+        "br": 3
+      }
+    },
+    "right": {
+      "label": "RIGHT FACE",
+      "grid_row": 1,
+      "grid_col": 2,
+      "origin": {
+        "x": 590,
+        "y": 310
+      },
+      "size": {
+        "w": 280,
+        "h": 280
+      },
+      "center": {
+        "x": 730.0,
+        "y": 450.0
+      },
+      "vertices": {
+        "tl": 4,
+        "tr": 6,
+        "bl": 3,
+        "br": 5
+      }
+    },
+    "back": {
+      "label": "BACK FACE",
+      "grid_row": 1,
+      "grid_col": 3,
+      "origin": {
+        "x": 870,
+        "y": 310
+      },
+      "size": {
+        "w": 280,
+        "h": 280
+      },
+      "center": {
+        "x": 1010.0,
+        "y": 450.0
+      },
+      "vertices": {
+        "tl": 6,
+        "tr": 8,
+        "bl": 5,
+        "br": 7
+      }
+    },
+    "bottom": {
+      "label": "BOTTOM FACE",
+      "grid_row": 2,
+      "grid_col": 1,
+      "origin": {
+        "x": 310,
+        "y": 590
+      },
+      "size": {
+        "w": 280,
+        "h": 280
+      },
+      "center": {
+        "x": 450.0,
+        "y": 730.0
+      },
+      "vertices": {
+        "tl": 1,
+        "tr": 3,
+        "bl": 7,
+        "br": 5
+      }
+    }
+  },
+  "vertex_positions": {
+    "1": {
+      "is_top": false,
+      "primary_position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "corner_bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "left",
+          "corner": "br",
+          "x": 292.0,
+          "y": 572.0
+        },
+        {
+          "face": "front",
+          "corner": "bl",
+          "x": 328.0,
+          "y": 572.0
+        },
+        {
+          "face": "bottom",
+          "corner": "tl",
+          "x": 328.0,
+          "y": 608.0
+        }
+      ]
+    },
+    "2": {
+      "is_top": true,
+      "primary_position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "corner_bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "top",
+          "corner": "bl",
+          "x": 328.0,
+          "y": 292.0
+        },
+        {
+          "face": "left",
+          "corner": "tr",
+          "x": 292.0,
+          "y": 328.0
+        },
+        {
+          "face": "front",
+          "corner": "tl",
+          "x": 328.0,
+          "y": 328.0
+        }
+      ]
+    },
+    "3": {
+      "is_top": false,
+      "primary_position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "corner_bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "front",
+          "corner": "br",
+          "x": 572.0,
+          "y": 572.0
+        },
+        {
+          "face": "right",
+          "corner": "bl",
+          "x": 608.0,
+          "y": 572.0
+        },
+        {
+          "face": "bottom",
+          "corner": "tr",
+          "x": 572.0,
+          "y": 608.0
+        }
+      ]
+    },
+    "4": {
+      "is_top": true,
+      "primary_position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "corner_bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "top",
+          "corner": "br",
+          "x": 572.0,
+          "y": 292.0
+        },
+        {
+          "face": "front",
+          "corner": "tr",
+          "x": 572.0,
+          "y": 328.0
+        },
+        {
+          "face": "right",
+          "corner": "tl",
+          "x": 608.0,
+          "y": 328.0
+        }
+      ]
+    },
+    "5": {
+      "is_top": false,
+      "primary_position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "corner_bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "right",
+          "corner": "br",
+          "x": 852.0,
+          "y": 572.0
+        },
+        {
+          "face": "back",
+          "corner": "bl",
+          "x": 888.0,
+          "y": 572.0
+        },
+        {
+          "face": "bottom",
+          "corner": "br",
+          "x": 572.0,
+          "y": 852.0
+        }
+      ]
+    },
+    "6": {
+      "is_top": true,
+      "primary_position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "corner_bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "top",
+          "corner": "tr",
+          "x": 572.0,
+          "y": 48.0
+        },
+        {
+          "face": "right",
+          "corner": "tr",
+          "x": 852.0,
+          "y": 328.0
+        },
+        {
+          "face": "back",
+          "corner": "tl",
+          "x": 888.0,
+          "y": 328.0
+        }
+      ]
+    },
+    "7": {
+      "is_top": false,
+      "primary_position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "corner_bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "left",
+          "corner": "bl",
+          "x": 48.0,
+          "y": 572.0
+        },
+        {
+          "face": "back",
+          "corner": "br",
+          "x": 1132.0,
+          "y": 572.0
+        },
+        {
+          "face": "bottom",
+          "corner": "bl",
+          "x": 328.0,
+          "y": 852.0
+        }
+      ]
+    },
+    "8": {
+      "is_top": true,
+      "primary_position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "corner_bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "faces": [
+        {
+          "face": "top",
+          "corner": "tl",
+          "x": 328.0,
+          "y": 48.0
+        },
+        {
+          "face": "left",
+          "corner": "tl",
+          "x": 48.0,
+          "y": 328.0
+        },
+        {
+          "face": "back",
+          "corner": "tr",
+          "x": 1132.0,
+          "y": 328.0
+        }
+      ]
+    }
+  },
+  "beam_positions": {
+    "1-2": {
+      "v1": 1,
+      "v2": 2,
+      "beam_type": "vertical",
+      "associated_vertex": 1,
+      "center": {
+        "x": 292.0,
+        "y": 450.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 346,
+        "w": 36,
+        "h": 208
+      },
+      "is_horizontal": false,
+      "faces": [
+        "left",
+        "front"
+      ]
+    },
+    "1-3": {
+      "v1": 1,
+      "v2": 3,
+      "beam_type": "bottom_horiz",
+      "associated_vertex": 1,
+      "center": {
+        "x": 450.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 346,
+        "y": 554,
+        "w": 208,
+        "h": 36
+      },
+      "is_horizontal": true,
+      "faces": [
+        "front",
+        "bottom"
+      ]
+    },
+    "1-7": {
+      "v1": 1,
+      "v2": 7,
+      "beam_type": "bottom_horiz",
+      "associated_vertex": 1,
+      "center": {
+        "x": 170.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 66,
+        "y": 554,
+        "w": 208,
+        "h": 36
+      },
+      "is_horizontal": true,
+      "faces": [
+        "left",
+        "bottom"
+      ]
+    },
+    "2-4": {
+      "v1": 2,
+      "v2": 4,
+      "beam_type": "top_horiz",
+      "associated_vertex": 2,
+      "center": {
+        "x": 450.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 346,
+        "y": 274,
+        "w": 208,
+        "h": 36
+      },
+      "is_horizontal": true,
+      "faces": [
+        "top",
+        "front"
+      ]
+    },
+    "2-8": {
+      "v1": 2,
+      "v2": 8,
+      "beam_type": "top_horiz",
+      "associated_vertex": 2,
+      "center": {
+        "x": 328.0,
+        "y": 170.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 66,
+        "w": 36,
+        "h": 208
+      },
+      "is_horizontal": false,
+      "faces": [
+        "top",
+        "left"
+      ]
+    },
+    "3-4": {
+      "v1": 3,
+      "v2": 4,
+      "beam_type": "vertical",
+      "associated_vertex": 3,
+      "center": {
+        "x": 572.0,
+        "y": 450.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 346,
+        "w": 36,
+        "h": 208
+      },
+      "is_horizontal": false,
+      "faces": [
+        "front",
+        "right"
+      ]
+    },
+    "3-5": {
+      "v1": 3,
+      "v2": 5,
+      "beam_type": "bottom_horiz",
+      "associated_vertex": 3,
+      "center": {
+        "x": 730.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 626,
+        "y": 554,
+        "w": 208,
+        "h": 36
+      },
+      "is_horizontal": true,
+      "faces": [
+        "right",
+        "bottom"
+      ]
+    },
+    "4-6": {
+      "v1": 4,
+      "v2": 6,
+      "beam_type": "top_horiz",
+      "associated_vertex": 4,
+      "center": {
+        "x": 572.0,
+        "y": 170.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 66,
+        "w": 36,
+        "h": 208
+      },
+      "is_horizontal": false,
+      "faces": [
+        "top",
+        "right"
+      ]
+    },
+    "5-6": {
+      "v1": 5,
+      "v2": 6,
+      "beam_type": "vertical",
+      "associated_vertex": 5,
+      "center": {
+        "x": 852.0,
+        "y": 450.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 346,
+        "w": 36,
+        "h": 208
+      },
+      "is_horizontal": false,
+      "faces": [
+        "right",
+        "back"
+      ]
+    },
+    "5-7": {
+      "v1": 5,
+      "v2": 7,
+      "beam_type": "bottom_horiz",
+      "associated_vertex": 5,
+      "center": {
+        "x": 1010.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 906,
+        "y": 554,
+        "w": 208,
+        "h": 36
+      },
+      "is_horizontal": true,
+      "faces": [
+        "back",
+        "bottom"
+      ]
+    },
+    "6-8": {
+      "v1": 6,
+      "v2": 8,
+      "beam_type": "top_horiz",
+      "associated_vertex": 6,
+      "center": {
+        "x": 450.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 346,
+        "y": 30,
+        "w": 208,
+        "h": 36
+      },
+      "is_horizontal": true,
+      "faces": [
+        "top",
+        "back"
+      ]
+    },
+    "7-8": {
+      "v1": 7,
+      "v2": 8,
+      "beam_type": "vertical",
+      "associated_vertex": 7,
+      "center": {
+        "x": 48.0,
+        "y": 450.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 346,
+        "w": 36,
+        "h": 208
+      },
+      "is_horizontal": false,
+      "faces": [
+        "left",
+        "back"
+      ]
+    }
+  },
+  "fixtures": [
+    {
+      "name": "C-Inside-left-left-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Inside-left-left-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Inside-left-left-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Inside-left-left-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Inside-right-left-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Inside-right-left-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Inside-right-left-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Inside-right-left-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Inside-right-right-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Inside-right-right-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Inside-right-right-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Inside-right-right-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-left-left-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-left-left-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Outside-left-left-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Outside-left-left-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-left-right-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-left-right-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Outside-left-right-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Outside-left-right-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-right-left-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-right-left-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Outside-right-left-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Outside-right-left-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-right-right-1",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "C-Outside-right-right-3",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "C-Outside-right-right-5",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "C-Outside-right-right-7",
+      "type": "structural_corner",
+      "leds": 0,
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-bot-1",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-bot-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-bot-3",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CLeft-bot-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-bot-5",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CLeft-bot-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-bot-7",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-bot-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-left-1",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-diag-left-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-left-3",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CLeft-diag-left-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-left-5",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CLeft-diag-left-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-left-7",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-diag-left-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-right-1",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-diag-right-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-right-3",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CLeft-diag-right-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-right-5",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CLeft-diag-right-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-diag-right-7",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-diag-right-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-left-1",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-left-2",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-left-3",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CLeft-left-4",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-left-5",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CLeft-left-6",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-left-7",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-left-8",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-top-1",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-top-2",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-top-3",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CLeft-top-4",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-top-5",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CLeft-top-6",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CLeft-top-7",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CLeft-top-8",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CLeft",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-bot-1",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-bot-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-bot-3",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CRight-bot-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-bot-5",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CRight-bot-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-bot-7",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-bot-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-left-1",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-diag-left-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-left-3",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CRight-diag-left-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-left-5",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CRight-diag-left-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-left-7",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-diag-left-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-right-1",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-diag-right-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-right-3",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CRight-diag-right-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-right-5",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CRight-diag-right-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-diag-right-7",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-diag-right-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-left-1",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-left-2",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-left-3",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CRight-left-4",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-left-5",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CRight-left-6",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-left-7",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-left-8",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-top-1",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-top-2",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-top-3",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 3,
+      "is_top_vertex": false,
+      "face": "front"
+    },
+    {
+      "name": "CRight-top-4",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-top-5",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 852.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 834,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 5,
+      "is_top_vertex": false,
+      "face": "right"
+    },
+    {
+      "name": "CRight-top-6",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CRight-top-7",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 48.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 30,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 7,
+      "is_top_vertex": false,
+      "face": "left"
+    },
+    {
+      "name": "CRight-top-8",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CRight",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-bot-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-bot-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-bot-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-bot-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-left-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-left-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-left-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-left-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-right-2",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-right-4",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-right-6",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-diag-right-8",
+      "type": "led_corner_panel",
+      "leds": 18,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-left-2",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-left-4",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-left-6",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-left-8",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-top-2",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 2,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-top-4",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 292.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 274,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 4,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-top-6",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 572.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 554,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 6,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "CTop-top-8",
+      "type": "led_corner_panel",
+      "leds": 25,
+      "panel": "CTop",
+      "position": {
+        "x": 328.0,
+        "y": 48.0
+      },
+      "bounds": {
+        "x": 310,
+        "y": 30,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 8,
+      "is_top_vertex": true,
+      "face": "top"
+    },
+    {
+      "name": "Channel 6",
+      "type": "control_channel",
+      "leds": 1,
+      "position": {
+        "x": 292.0,
+        "y": 572.0
+      },
+      "bounds": {
+        "x": 274,
+        "y": 554,
+        "w": 36,
+        "h": 36
+      },
+      "vertex": 1,
+      "face": "left",
+      "artnet": {
+        "universe": 0,
+        "channels": "13-15"
+      }
+    },
+    {
+      "name": "Column-1",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 304.33333333333326,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 302.6666666666666,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "1-2",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "Column-3",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 584.3333333333335,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 582.6666666666669,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "3-4",
+      "beam_type": "vertical",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "Column-5",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 864.3333333333335,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 862.6666666666669,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "5-6",
+      "beam_type": "vertical",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "Column-7",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 60.33333333333334,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 58.66666666666668,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "7-8",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "HBot-Inside-outside-1",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 585.625
+      },
+      "bounds": {
+        "x": 70,
+        "y": 585.25,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "HBot-Inside-outside-3",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 585.625
+      },
+      "bounds": {
+        "x": 350,
+        "y": 585.25,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-3",
+      "beam_type": "bottom_horiz",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "HBot-Inside-outside-5",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 730.0,
+        "y": 585.625
+      },
+      "bounds": {
+        "x": 630,
+        "y": 585.25,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "3-5",
+      "beam_type": "bottom_horiz",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "HBot-Inside-outside-7",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 574.625
+      },
+      "bounds": {
+        "x": 70,
+        "y": 574.25,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "HBot-Outside-bottom-1",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 580.125
+      },
+      "bounds": {
+        "x": 70,
+        "y": 579.75,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "HBot-Outside-bottom-3",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 580.125
+      },
+      "bounds": {
+        "x": 350,
+        "y": 579.75,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-3",
+      "beam_type": "bottom_horiz",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "HBot-Outside-bottom-5",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 730.0,
+        "y": 580.125
+      },
+      "bounds": {
+        "x": 630,
+        "y": 579.75,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "3-5",
+      "beam_type": "bottom_horiz",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "HBot-Outside-bottom-7",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 569.125
+      },
+      "bounds": {
+        "x": 70,
+        "y": 568.75,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "HBot-Outside-top-1",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 582.875
+      },
+      "bounds": {
+        "x": 70,
+        "y": 582.5,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "HBot-Outside-top-3",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 582.875
+      },
+      "bounds": {
+        "x": 350,
+        "y": 582.5,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-3",
+      "beam_type": "bottom_horiz",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "HBot-Outside-top-5",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 730.0,
+        "y": 582.875
+      },
+      "bounds": {
+        "x": 630,
+        "y": 582.5,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "3-5",
+      "beam_type": "bottom_horiz",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "HBot-Outside-top-7",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 571.875
+      },
+      "bounds": {
+        "x": 70,
+        "y": 571.5,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "HTop-Bottom-inside-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 289.8125
+      },
+      "bounds": {
+        "x": 350,
+        "y": 290.125,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Bottom-inside-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 300.8125
+      },
+      "bounds": {
+        "x": 350,
+        "y": 301.125,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Bottom-inside-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 57.176470588235325
+      },
+      "bounds": {
+        "x": 350,
+        "y": 57.52941176470591,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Bottom-inside-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 45.52941176470589
+      },
+      "bounds": {
+        "x": 350,
+        "y": 45.88235294117648,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Bottom-outside-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 291.1875
+      },
+      "bounds": {
+        "x": 350,
+        "y": 291.5,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Bottom-outside-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 302.1875
+      },
+      "bounds": {
+        "x": 350,
+        "y": 302.5,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Bottom-outside-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 58.47058823529415
+      },
+      "bounds": {
+        "x": 350,
+        "y": 58.82352941176474,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Bottom-outside-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 46.82352941176472
+      },
+      "bounds": {
+        "x": 350,
+        "y": 47.176470588235304,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Inside-bot-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 288.4375
+      },
+      "bounds": {
+        "x": 350,
+        "y": 288.75,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Inside-bot-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 299.4375
+      },
+      "bounds": {
+        "x": 350,
+        "y": 299.75,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Inside-bot-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 55.8823529411765
+      },
+      "bounds": {
+        "x": 350,
+        "y": 56.235294117647086,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Inside-bot-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 44.235294117647065
+      },
+      "bounds": {
+        "x": 350,
+        "y": 44.58823529411765,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Inside-top-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 287.0625
+      },
+      "bounds": {
+        "x": 350,
+        "y": 287.375,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Inside-top-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 298.0625
+      },
+      "bounds": {
+        "x": 350,
+        "y": 298.375,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Inside-top-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 54.58823529411767
+      },
+      "bounds": {
+        "x": 350,
+        "y": 54.94117647058826,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Inside-top-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 42.94117647058824
+      },
+      "bounds": {
+        "x": 350,
+        "y": 43.294117647058826,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Outside-bot-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 292.5625
+      },
+      "bounds": {
+        "x": 350,
+        "y": 292.875,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Outside-bot-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 303.5625
+      },
+      "bounds": {
+        "x": 350,
+        "y": 303.875,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Outside-bot-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 59.76470588235298
+      },
+      "bounds": {
+        "x": 350,
+        "y": 60.117647058823565,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Outside-bot-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 48.11764705882354
+      },
+      "bounds": {
+        "x": 350,
+        "y": 48.47058823529413,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Outside-top-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 293.9375
+      },
+      "bounds": {
+        "x": 350,
+        "y": 294.25,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Outside-top-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 304.9375
+      },
+      "bounds": {
+        "x": 350,
+        "y": 305.25,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Outside-top-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 61.058823529411804
+      },
+      "bounds": {
+        "x": 350,
+        "y": 61.41176470588239,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Outside-top-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 49.41176470588237
+      },
+      "bounds": {
+        "x": 350,
+        "y": 49.764705882352956,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Top-inside-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 52.00000000000002
+      },
+      "bounds": {
+        "x": 350,
+        "y": 52.35294117647061,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HTop-Top-outside-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 295.3125
+      },
+      "bounds": {
+        "x": 350,
+        "y": 295.625,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HTop-Top-outside-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 306.3125
+      },
+      "bounds": {
+        "x": 350,
+        "y": 306.625,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HTop-Top-outside-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 62.35294117647063
+      },
+      "bounds": {
+        "x": 350,
+        "y": 62.70588235294122,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HTop-Top-outside-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 50.705882352941195
+      },
+      "bounds": {
+        "x": 350,
+        "y": 51.05882352941178,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "HorizBot-1",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 577.375
+      },
+      "bounds": {
+        "x": 70,
+        "y": 577.0,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "HorizBot-3",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 577.375
+      },
+      "bounds": {
+        "x": 350,
+        "y": 577.0,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-3",
+      "beam_type": "bottom_horiz",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "HorizBot-5",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 730.0,
+        "y": 577.375
+      },
+      "bounds": {
+        "x": 630,
+        "y": 577.0,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "3-5",
+      "beam_type": "bottom_horiz",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "HorizBot-7",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 170.0,
+        "y": 566.375
+      },
+      "bounds": {
+        "x": 70,
+        "y": 566,
+        "w": 200,
+        "h": 0.75
+      },
+      "beam": "1-7",
+      "beam_type": "bottom_horiz",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "HorizTop-2",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 285.6875
+      },
+      "bounds": {
+        "x": 350,
+        "y": 286,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 2
+    },
+    {
+      "name": "HorizTop-4",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 296.6875
+      },
+      "bounds": {
+        "x": 350,
+        "y": 297.0,
+        "w": 200,
+        "h": -0.625
+      },
+      "beam": "2-4",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 4
+    },
+    {
+      "name": "HorizTop-6",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 53.29411764705885
+      },
+      "bounds": {
+        "x": 350,
+        "y": 53.647058823529434,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 6
+    },
+    {
+      "name": "HorizTop-8",
+      "type": "structural_beam",
+      "leds": 119,
+      "position": {
+        "x": 450.0,
+        "y": 41.64705882352941
+      },
+      "bounds": {
+        "x": 350,
+        "y": 42,
+        "w": 200,
+        "h": -0.7058823529411765
+      },
+      "beam": "6-8",
+      "beam_type": "top_horiz",
+      "face": "top",
+      "vertex": 8
+    },
+    {
+      "name": "Left-1",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 277.6666666666667,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 276,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "1-2",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "Left-2",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 288.3333333333333,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 286.66666666666663,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "1-2",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 2
+    },
+    {
+      "name": "Left-3",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 557.6666666666666,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 556,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "3-4",
+      "beam_type": "vertical",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "Left-4",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 568.3333333333334,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 566.6666666666667,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "3-4",
+      "beam_type": "vertical",
+      "face": "front",
+      "vertex": 4
+    },
+    {
+      "name": "Left-5",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 837.6666666666666,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 836,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "5-6",
+      "beam_type": "vertical",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "Left-6",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 848.3333333333334,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 846.6666666666667,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "5-6",
+      "beam_type": "vertical",
+      "face": "right",
+      "vertex": 6
+    },
+    {
+      "name": "Left-7",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 33.666666666666664,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 32,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "7-8",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "Left-8",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 44.333333333333336,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 42.66666666666667,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "7-8",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 8
+    },
+    {
+      "name": "Right-1",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 283.0,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 281.3333333333333,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "1-2",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 1
+    },
+    {
+      "name": "Right-2",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 293.66666666666663,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 291.99999999999994,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "1-2",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 2
+    },
+    {
+      "name": "Right-3",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 563.0,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 561.3333333333334,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "3-4",
+      "beam_type": "vertical",
+      "face": "front",
+      "vertex": 3
+    },
+    {
+      "name": "Right-4",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 573.6666666666667,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 572.0000000000001,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "3-4",
+      "beam_type": "vertical",
+      "face": "front",
+      "vertex": 4
+    },
+    {
+      "name": "Right-5",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 843.0,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 841.3333333333334,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "5-6",
+      "beam_type": "vertical",
+      "face": "right",
+      "vertex": 5
+    },
+    {
+      "name": "Right-6",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 853.6666666666667,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 852.0000000000001,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "5-6",
+      "beam_type": "vertical",
+      "face": "right",
+      "vertex": 6
+    },
+    {
+      "name": "Right-7",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 39.0,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 37.333333333333336,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "7-8",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 7
+    },
+    {
+      "name": "Right-8",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 49.66666666666667,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 48.00000000000001,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "7-8",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 8
+    },
+    {
+      "name": "Top-2",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 298.99999999999994,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 297.33333333333326,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "1-2",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 2
+    },
+    {
+      "name": "Top-4",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 579.0000000000001,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 577.3333333333335,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "3-4",
+      "beam_type": "vertical",
+      "face": "front",
+      "vertex": 4
+    },
+    {
+      "name": "Top-6",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 859.0000000000001,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 857.3333333333335,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "5-6",
+      "beam_type": "vertical",
+      "face": "right",
+      "vertex": 6
+    },
+    {
+      "name": "Top-8",
+      "type": "led_edge_strip",
+      "leds": 18,
+      "position": {
+        "x": 55.00000000000001,
+        "y": 454.0
+      },
+      "bounds": {
+        "x": 53.33333333333334,
+        "y": 358,
+        "w": 3.3333333333333335,
+        "h": 192
+      },
+      "beam": "7-8",
+      "beam_type": "vertical",
+      "face": "left",
+      "vertex": 8
+    }
+  ]
+}

@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LED Cube Net Map - Fixture Layout</title>
+<style>
+  :root {
+    --bg: #0e0e1a;
+    --panel-bg: #141428;
+    --face-bg: rgba(20, 30, 55, 0.4);
+    --beam-bg: #1a2a50;
+    --beam-border: #2a4a80;
+    --corner-bg: #1a2044;
+    --corner-border-top: #45b87f;
+    --corner-border-bot: #4a90d9;
+    --text: #d0d8e8;
+    --text-dim: #6878a0;
+    --text-bright: #fff;
+    --accent: #e94560;
+    --pop-edge: #4a90d9;
+    --pop-corner: #45b87f;
+    --alloc: #e89b3e;
+    --border: #2a2a50;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  h1 {
+    text-align: center;
+    padding: 24px 0 4px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: var(--accent);
+  }
+  .subtitle {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 12px;
+    margin-bottom: 18px;
+  }
+  .container {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 0 24px 48px;
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 20px;
+    margin: 0 0 24px;
+    padding: 12px 20px;
+    background: var(--panel-bg);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .legend-item { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-dim); }
+  .leg-sw { width: 22px; height: 10px; border-radius: 2px; }
+  .leg-pop-edge { background: var(--pop-edge); }
+  .leg-pop-corner { background: var(--pop-corner); }
+  .leg-alloc { background: var(--alloc); opacity: 0.7; border: 1px dashed #b07020; }
+
+  /* Net layout */
+  .net-wrapper { display: flex; justify-content: center; overflow-x: auto; padding: 10px 0; }
+  #canvas { cursor: default; }
+
+  /* Tooltip */
+  .tooltip {
+    display: none;
+    position: fixed;
+    background: #0a0e1c;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text);
+    z-index: 1000;
+    max-width: 380px;
+    pointer-events: none;
+    box-shadow: 0 6px 30px rgba(0,0,0,0.7);
+  }
+  .tooltip.visible { display: block; }
+  .tooltip strong { color: var(--accent); font-size: 12px; }
+  .tt-sep { border-top: 1px solid #1e2848; margin: 5px 0; }
+  .tt-pop { color: var(--pop-edge); }
+  .tt-cpop { color: var(--pop-corner); }
+  .tt-alloc { color: var(--alloc); }
+  .tt-dim { color: var(--text-dim); font-size: 10px; }
+
+  /* Summary */
+  .summary {
+    margin-top: 32px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .summary-card {
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 22px;
+  }
+  .summary-card h3 {
+    font-size: 13px;
+    color: var(--accent);
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+    letter-spacing: 1px;
+  }
+  .sr { display: flex; justify-content: space-between; padding: 3px 0; font-size: 12px; }
+  .sr .l { color: var(--text-dim); }
+  .sr .v { font-weight: 600; }
+  .sr .v.pop { color: var(--pop-edge); }
+  .sr .v.alloc { color: var(--alloc); }
+  .sr .v.total { color: var(--accent); }
+  .sr .v.corner { color: var(--pop-corner); }
+  .sr.divider { margin-top: 6px; border-top: 1px solid #1e2848; padding-top: 6px; }
+
+  .uni-grid { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .uni-chip { padding: 2px 6px; border-radius: 3px; font-size: 9px; font-weight: 700; color: #000; }
+</style>
+</head>
+<body>
+
+<h1>LED CUBE NET MAP</h1>
+<p class="subtitle">2.60m F34 truss cube &middot; 8 vertices, 12 beams &middot; Unfolded fixture layout &middot; Hover for details</p>
+
+<div class="container">
+  <div class="legend">
+    <div class="legend-item"><div class="leg-sw leg-pop-edge"></div> Populated edge strip (18 LEDs)</div>
+    <div class="legend-item"><div class="leg-sw leg-pop-corner"></div> Populated corner panel (104 LEDs/face)</div>
+    <div class="legend-item"><div class="leg-sw leg-alloc"></div> Allocated slot (119 LEDs, structural)</div>
+  </div>
+  <div class="net-wrapper">
+    <canvas id="canvas"></canvas>
+  </div>
+  <div class="summary" id="summaryPanel"></div>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ============================================================
+// DATA
+// ============================================================
+
+const LED_FIXTURES = {
+  1: [
+    { name: 'Left-1', leds: 18, uni: 0, ch: '1-54', type: 'edge' },
+    { name: 'Right-1', leds: 18, uni: 0, ch: '367-420', type: 'edge' },
+    { name: 'CLeft-top-1', leds: 25, uni: 0, ch: '55-129', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-1', leds: 18, uni: 0, ch: '130-183', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-1', leds: 18, uni: 0, ch: '184-237', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-1', leds: 25, uni: 0, ch: '238-312', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-1', leds: 18, uni: 0, ch: '313-366', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-1', leds: 25, uni: 0, ch: '421-495', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-1', leds: 18, uni: 0, ch: '496-549', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-1', leds: 18, uni: 1, ch: '40-93', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-1', leds: 25, uni: 1, ch: '94-168', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-1', leds: 18, uni: 1, ch: '169-222', type: 'corner', panel: 'CRight' },
+  ],
+  2: [
+    { name: 'Left-2', leds: 18, uni: 9, ch: '427-480', type: 'edge' },
+    { name: 'Right-2', leds: 18, uni: 10, ch: '283-336', type: 'edge' },
+    { name: 'Top-2', leds: 18, uni: 11, ch: '139-192', type: 'edge' },
+    { name: 'CLeft-top-2', leds: 25, uni: 9, ch: '481-555', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-2', leds: 18, uni: 10, ch: '46-99', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-2', leds: 18, uni: 10, ch: '100-153', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-2', leds: 25, uni: 10, ch: '154-228', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-2', leds: 18, uni: 10, ch: '229-282', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-2', leds: 25, uni: 10, ch: '337-411', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-2', leds: 18, uni: 10, ch: '412-465', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-2', leds: 18, uni: 10, ch: '466-519', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-2', leds: 25, uni: 11, ch: '10-84', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-2', leds: 18, uni: 11, ch: '85-138', type: 'corner', panel: 'CRight' },
+    { name: 'CTop-top-2', leds: 25, uni: 11, ch: '193-267', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-left-2', leds: 18, uni: 11, ch: '268-321', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-bot-2', leds: 18, uni: 11, ch: '322-375', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-left-2', leds: 25, uni: 11, ch: '376-450', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-right-2', leds: 18, uni: 11, ch: '451-504', type: 'corner', panel: 'CTop' },
+  ],
+  3: [
+    { name: 'Left-3', leds: 18, uni: 17, ch: '301-354', type: 'edge' },
+    { name: 'Right-3', leds: 18, uni: 18, ch: '157-210', type: 'edge' },
+    { name: 'CLeft-top-3', leds: 25, uni: 17, ch: '355-429', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-3', leds: 18, uni: 17, ch: '430-483', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-3', leds: 18, uni: 17, ch: '484-537', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-3', leds: 25, uni: 18, ch: '28-102', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-3', leds: 18, uni: 18, ch: '103-156', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-3', leds: 25, uni: 18, ch: '211-285', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-3', leds: 18, uni: 18, ch: '286-339', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-3', leds: 18, uni: 18, ch: '340-393', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-3', leds: 25, uni: 18, ch: '394-468', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-3', leds: 18, uni: 18, ch: '469-522', type: 'corner', panel: 'CRight' },
+  ],
+  4: [
+    { name: 'Left-4', leds: 18, uni: 27, ch: '217-270', type: 'edge' },
+    { name: 'Right-4', leds: 18, uni: 28, ch: '73-126', type: 'edge' },
+    { name: 'Top-4', leds: 18, uni: 28, ch: '439-492', type: 'edge' },
+    { name: 'CLeft-top-4', leds: 25, uni: 27, ch: '271-345', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-4', leds: 18, uni: 27, ch: '346-399', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-4', leds: 18, uni: 27, ch: '400-453', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-4', leds: 25, uni: 27, ch: '454-528', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-4', leds: 18, uni: 28, ch: '19-72', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-4', leds: 25, uni: 28, ch: '127-201', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-4', leds: 18, uni: 28, ch: '202-255', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-4', leds: 18, uni: 28, ch: '256-309', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-4', leds: 25, uni: 28, ch: '310-384', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-4', leds: 18, uni: 28, ch: '385-438', type: 'corner', panel: 'CRight' },
+    { name: 'CTop-top-4', leds: 25, uni: 28, ch: '493-567', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-left-4', leds: 18, uni: 29, ch: '58-111', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-bot-4', leds: 18, uni: 29, ch: '112-165', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-left-4', leds: 25, uni: 29, ch: '166-240', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-right-4', leds: 18, uni: 29, ch: '241-294', type: 'corner', panel: 'CTop' },
+  ],
+  5: [
+    { name: 'Left-5', leds: 18, uni: 35, ch: '91-144', type: 'edge' },
+    { name: 'Right-5', leds: 18, uni: 35, ch: '457-510', type: 'edge' },
+    { name: 'CLeft-top-5', leds: 25, uni: 35, ch: '145-219', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-5', leds: 18, uni: 35, ch: '220-273', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-5', leds: 18, uni: 35, ch: '274-327', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-5', leds: 25, uni: 35, ch: '328-402', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-5', leds: 18, uni: 35, ch: '403-456', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-5', leds: 25, uni: 35, ch: '511-585', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-5', leds: 18, uni: 36, ch: '76-129', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-5', leds: 18, uni: 36, ch: '130-183', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-5', leds: 25, uni: 36, ch: '184-258', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-5', leds: 18, uni: 36, ch: '259-312', type: 'corner', panel: 'CRight' },
+  ],
+  6: [
+    { name: 'Left-6', leds: 18, uni: 45, ch: '7-60', type: 'edge' },
+    { name: 'Right-6', leds: 18, uni: 45, ch: '373-426', type: 'edge' },
+    { name: 'Top-6', leds: 18, uni: 46, ch: '229-282', type: 'edge' },
+    { name: 'CLeft-top-6', leds: 25, uni: 45, ch: '61-135', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-6', leds: 18, uni: 45, ch: '136-189', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-6', leds: 18, uni: 45, ch: '190-243', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-6', leds: 25, uni: 45, ch: '244-318', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-6', leds: 18, uni: 45, ch: '319-372', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-6', leds: 25, uni: 45, ch: '427-501', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-6', leds: 18, uni: 45, ch: '502-555', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-6', leds: 18, uni: 46, ch: '46-99', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-6', leds: 25, uni: 46, ch: '100-174', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-6', leds: 18, uni: 46, ch: '175-228', type: 'corner', panel: 'CRight' },
+    { name: 'CTop-top-6', leds: 25, uni: 46, ch: '283-357', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-left-6', leds: 18, uni: 46, ch: '358-411', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-bot-6', leds: 18, uni: 46, ch: '412-465', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-left-6', leds: 25, uni: 46, ch: '466-540', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-right-6', leds: 18, uni: 47, ch: '31-84', type: 'corner', panel: 'CTop' },
+  ],
+  7: [
+    { name: 'Left-7', leds: 18, uni: 52, ch: '391-444', type: 'edge' },
+    { name: 'Right-7', leds: 18, uni: 53, ch: '247-300', type: 'edge' },
+    { name: 'CLeft-top-7', leds: 25, uni: 52, ch: '445-519', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-7', leds: 18, uni: 53, ch: '10-63', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-7', leds: 18, uni: 53, ch: '64-117', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-7', leds: 25, uni: 53, ch: '118-192', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-7', leds: 18, uni: 53, ch: '193-246', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-7', leds: 25, uni: 53, ch: '301-375', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-7', leds: 18, uni: 53, ch: '376-429', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-7', leds: 18, uni: 53, ch: '430-483', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-7', leds: 25, uni: 53, ch: '484-558', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-7', leds: 18, uni: 54, ch: '49-102', type: 'corner', panel: 'CRight' },
+  ],
+  8: [
+    { name: 'Left-8', leds: 18, uni: 62, ch: '307-360', type: 'edge' },
+    { name: 'Right-8', leds: 18, uni: 63, ch: '163-216', type: 'edge' },
+    { name: 'Top-8', leds: 18, uni: 64, ch: '19-72', type: 'edge' },
+    { name: 'CLeft-top-8', leds: 25, uni: 62, ch: '361-435', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-left-8', leds: 18, uni: 62, ch: '436-489', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-bot-8', leds: 18, uni: 62, ch: '490-543', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-left-8', leds: 25, uni: 63, ch: '34-108', type: 'corner', panel: 'CLeft' },
+    { name: 'CLeft-diag-right-8', leds: 18, uni: 63, ch: '109-162', type: 'corner', panel: 'CLeft' },
+    { name: 'CRight-top-8', leds: 25, uni: 63, ch: '217-291', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-left-8', leds: 18, uni: 63, ch: '292-345', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-bot-8', leds: 18, uni: 63, ch: '346-399', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-left-8', leds: 25, uni: 63, ch: '400-474', type: 'corner', panel: 'CRight' },
+    { name: 'CRight-diag-right-8', leds: 18, uni: 63, ch: '475-528', type: 'corner', panel: 'CRight' },
+    { name: 'CTop-top-8', leds: 25, uni: 64, ch: '73-147', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-left-8', leds: 18, uni: 64, ch: '148-201', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-bot-8', leds: 18, uni: 64, ch: '202-255', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-left-8', leds: 25, uni: 64, ch: '256-330', type: 'corner', panel: 'CTop' },
+    { name: 'CTop-diag-right-8', leds: 18, uni: 64, ch: '331-384', type: 'corner', panel: 'CTop' },
+  ],
+};
+
+const STRUCTURAL_FIXTURES = {
+  1: [
+    { name: 'HorizBot-1', uni: 1, ch: 223, cat: 'beam', desc: 'Bottom horiz beam marker' },
+    { name: 'HBot-Outside-bottom-1', uni: 2, ch: 70, cat: 'beam', desc: 'Bot beam outside bottom chord' },
+    { name: 'HBot-Outside-top-1', uni: 2, ch: 427, cat: 'beam', desc: 'Bot beam outside top chord' },
+    { name: 'HBot-Inside-outside-1', uni: 3, ch: 274, cat: 'beam', desc: 'Bot beam inside outside chord' },
+    { name: 'Column-1', uni: 4, ch: 121, cat: 'beam', desc: 'Vertical column strip' },
+    { name: 'C-Inside-right-left-1', uni: 4, ch: 478, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Inside-right-right-1', uni: 5, ch: 325, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Outside-left-left-1', uni: 6, ch: 172, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-left-right-1', uni: 7, ch: 19, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-left-1', uni: 7, ch: 376, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-right-1', uni: 8, ch: 223, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Inside-left-left-1', uni: 9, ch: 70, cat: 'corner', desc: 'Corner inside strip' },
+  ],
+  2: [
+    { name: 'HorizTop-2', uni: 11, ch: 505, cat: 'beam', desc: 'Top horiz beam marker' },
+    { name: 'HTop-Inside-top-2', uni: 12, ch: 352, cat: 'beam', desc: 'Top beam inside top chord' },
+    { name: 'HTop-Inside-bot-2', uni: 13, ch: 199, cat: 'beam', desc: 'Top beam inside bottom chord' },
+    { name: 'HTop-Bottom-inside-2', uni: 14, ch: 46, cat: 'beam', desc: 'Top beam bottom inside chord' },
+    { name: 'HTop-Bottom-outside-2', uni: 14, ch: 403, cat: 'beam', desc: 'Top beam bottom outside chord' },
+    { name: 'HTop-Outside-bot-2', uni: 15, ch: 250, cat: 'beam', desc: 'Top beam outside bottom chord' },
+    { name: 'HTop-Outside-top-2', uni: 16, ch: 97, cat: 'beam', desc: 'Top beam outside top chord' },
+    { name: 'HTop-Top-outside-2', uni: 16, ch: 454, cat: 'beam', desc: 'Top beam top outside chord' },
+  ],
+  3: [
+    { name: 'HorizBot-3', uni: 19, ch: 13, cat: 'beam', desc: 'Bottom horiz beam marker' },
+    { name: 'HBot-Outside-bottom-3', uni: 19, ch: 370, cat: 'beam', desc: 'Bot beam outside bottom chord' },
+    { name: 'HBot-Outside-top-3', uni: 20, ch: 217, cat: 'beam', desc: 'Bot beam outside top chord' },
+    { name: 'HBot-Inside-outside-3', uni: 21, ch: 64, cat: 'beam', desc: 'Bot beam inside outside chord' },
+    { name: 'Column-3', uni: 21, ch: 421, cat: 'beam', desc: 'Vertical column strip' },
+    { name: 'C-Inside-right-left-3', uni: 22, ch: 268, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Inside-right-right-3', uni: 23, ch: 115, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Outside-left-left-3', uni: 23, ch: 472, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-left-right-3', uni: 24, ch: 319, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-left-3', uni: 25, ch: 166, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-right-3', uni: 26, ch: 13, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Inside-left-left-3', uni: 26, ch: 370, cat: 'corner', desc: 'Corner inside strip' },
+  ],
+  4: [
+    { name: 'HorizTop-4', uni: 29, ch: 295, cat: 'beam', desc: 'Top horiz beam marker' },
+    { name: 'HTop-Inside-top-4', uni: 30, ch: 142, cat: 'beam', desc: 'Top beam inside top chord' },
+    { name: 'HTop-Inside-bot-4', uni: 30, ch: 499, cat: 'beam', desc: 'Top beam inside bottom chord' },
+    { name: 'HTop-Bottom-inside-4', uni: 31, ch: 346, cat: 'beam', desc: 'Top beam bottom inside chord' },
+    { name: 'HTop-Bottom-outside-4', uni: 32, ch: 193, cat: 'beam', desc: 'Top beam bottom outside chord' },
+    { name: 'HTop-Outside-bot-4', uni: 33, ch: 40, cat: 'beam', desc: 'Top beam outside bottom chord' },
+    { name: 'HTop-Outside-top-4', uni: 33, ch: 397, cat: 'beam', desc: 'Top beam outside top chord' },
+    { name: 'HTop-Top-outside-4', uni: 34, ch: 244, cat: 'beam', desc: 'Top beam top outside chord' },
+  ],
+  5: [
+    { name: 'HorizBot-5', uni: 36, ch: 313, cat: 'beam', desc: 'Bottom horiz beam marker' },
+    { name: 'HBot-Outside-bottom-5', uni: 37, ch: 160, cat: 'beam', desc: 'Bot beam outside bottom chord' },
+    { name: 'HBot-Outside-top-5', uni: 38, ch: 7, cat: 'beam', desc: 'Bot beam outside top chord' },
+    { name: 'HBot-Inside-outside-5', uni: 38, ch: 364, cat: 'beam', desc: 'Bot beam inside outside chord' },
+    { name: 'Column-5', uni: 39, ch: 211, cat: 'beam', desc: 'Vertical column strip' },
+    { name: 'C-Inside-right-left-5', uni: 40, ch: 58, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Inside-right-right-5', uni: 40, ch: 415, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Outside-left-left-5', uni: 41, ch: 262, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-left-right-5', uni: 42, ch: 109, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-left-5', uni: 42, ch: 466, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-right-5', uni: 43, ch: 313, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Inside-left-left-5', uni: 44, ch: 160, cat: 'corner', desc: 'Corner inside strip' },
+  ],
+  6: [
+    { name: 'HorizTop-6', uni: 47, ch: 85, cat: 'beam', desc: 'Top horiz beam marker' },
+    { name: 'HTop-Inside-top-6', uni: 47, ch: 442, cat: 'beam', desc: 'Top beam inside top chord' },
+    { name: 'HTop-Inside-bot-6', uni: 48, ch: 289, cat: 'beam', desc: 'Top beam inside bottom chord' },
+    { name: 'HTop-Bottom-inside-6', uni: 49, ch: 136, cat: 'beam', desc: 'Top beam bottom inside chord' },
+    { name: 'HTop-Bottom-outside-6', uni: 49, ch: 493, cat: 'beam', desc: 'Top beam bottom outside chord' },
+    { name: 'HTop-Outside-bot-6', uni: 50, ch: 340, cat: 'beam', desc: 'Top beam outside bottom chord' },
+    { name: 'HTop-Outside-top-6', uni: 51, ch: 187, cat: 'beam', desc: 'Top beam outside top chord' },
+    { name: 'HTop-Top-outside-6', uni: 52, ch: 34, cat: 'beam', desc: 'Top beam top outside chord' },
+  ],
+  7: [
+    { name: 'HorizBot-7', uni: 54, ch: 103, cat: 'beam', desc: 'Bottom horiz beam marker' },
+    { name: 'HBot-Outside-bottom-7', uni: 54, ch: 460, cat: 'beam', desc: 'Bot beam outside bottom chord' },
+    { name: 'HBot-Outside-top-7', uni: 55, ch: 307, cat: 'beam', desc: 'Bot beam outside top chord' },
+    { name: 'HBot-Inside-outside-7', uni: 56, ch: 154, cat: 'beam', desc: 'Bot beam inside outside chord' },
+    { name: 'Column-7', uni: 57, ch: 1, cat: 'beam', desc: 'Vertical column strip' },
+    { name: 'C-Inside-right-left-7', uni: 57, ch: 358, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Inside-right-right-7', uni: 58, ch: 205, cat: 'corner', desc: 'Corner inside strip' },
+    { name: 'C-Outside-left-left-7', uni: 59, ch: 52, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-left-right-7', uni: 59, ch: 409, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-left-7', uni: 60, ch: 256, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Outside-right-right-7', uni: 61, ch: 103, cat: 'corner', desc: 'Corner outside strip' },
+    { name: 'C-Inside-left-left-7', uni: 61, ch: 460, cat: 'corner', desc: 'Corner inside strip' },
+  ],
+  8: [
+    { name: 'HorizTop-8', uni: 64, ch: 385, cat: 'beam', desc: 'Top horiz beam marker' },
+    { name: 'HTop-Inside-top-8', uni: 65, ch: 232, cat: 'beam', desc: 'Top beam inside top chord' },
+    { name: 'HTop-Inside-bot-8', uni: 66, ch: 79, cat: 'beam', desc: 'Top beam inside bottom chord' },
+    { name: 'HTop-Bottom-inside-8', uni: 66, ch: 436, cat: 'beam', desc: 'Top beam bottom inside chord' },
+    { name: 'HTop-Bottom-outside-8', uni: 67, ch: 283, cat: 'beam', desc: 'Top beam bottom outside chord' },
+    { name: 'HTop-Outside-bot-8', uni: 68, ch: 130, cat: 'beam', desc: 'Top beam outside bottom chord' },
+    { name: 'HTop-Outside-top-8', uni: 68, ch: 487, cat: 'beam', desc: 'Top beam outside top chord' },
+    { name: 'HTop-Top-outside-8', uni: 69, ch: 334, cat: 'beam', desc: 'Top beam top outside chord' },
+  ],
+};
+
+// Net layout: Cross/T shape
+// Faces with their corner vertices (looking from outside the cube at each face)
+//   FRONT:  TL=2  TR=4  BL=1  BR=3
+//   RIGHT:  TL=4  TR=6  BL=3  BR=5
+//   BACK:   TL=6  TR=8  BL=5  BR=7
+//   LEFT:   TL=8  TR=2  BL=7  BR=1
+//   TOP:    TL=8  TR=6  BL=2  BR=4  (looking down, front edge at bottom)
+//   BOTTOM: TL=1  TR=3  BL=7  BR=5  (looking up, front edge at top)
+
+const FACES = {
+  top:    { label: 'TOP FACE',    row: 0, col: 1, tl: 8, tr: 6, bl: 2, br: 4 },
+  left:   { label: 'LEFT FACE',   row: 1, col: 0, tl: 8, tr: 2, bl: 7, br: 1 },
+  front:  { label: 'FRONT FACE',  row: 1, col: 1, tl: 2, tr: 4, bl: 1, br: 3 },
+  right:  { label: 'RIGHT FACE',  row: 1, col: 2, tl: 4, tr: 6, bl: 3, br: 5 },
+  back:   { label: 'BACK FACE',   row: 1, col: 3, tl: 6, tr: 8, bl: 5, br: 7 },
+  bottom: { label: 'BOTTOM FACE', row: 2, col: 1, tl: 1, tr: 3, bl: 7, br: 5 },
+};
+
+// ============================================================
+// CANVAS RENDERING
+// ============================================================
+
+const S = 280;   // face size in px
+const C = 36;    // corner size in px
+const B = 36;    // beam thickness in px
+const PAD = 30;  // padding around the whole net
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+
+const netW = 4 * S + 2 * PAD;
+const netH = 3 * S + 2 * PAD;
+
+canvas.width = netW * dpr;
+canvas.height = netH * dpr;
+canvas.style.width = netW + 'px';
+canvas.style.height = netH + 'px';
+ctx.scale(dpr, dpr);
+
+// Hit regions for tooltips
+const hitRegions = []; // { x, y, w, h, type, data }
+
+function faceOrigin(face) {
+  return { x: PAD + face.col * S, y: PAD + face.row * S };
+}
+
+function classifyBeam(v1, v2) {
+  const bothOdd = (v1 % 2 === 1) && (v2 % 2 === 1);
+  const bothEven = (v1 % 2 === 0) && (v2 % 2 === 0);
+  if (bothOdd) return { type: 'bottom_horiz', assocV: Math.min(v1, v2) };
+  if (bothEven) return { type: 'top_horiz', assocV: Math.min(v1, v2) };
+  return { type: 'vertical', assocV: (v1 % 2 === 1) ? v1 : v2 };
+}
+
+function getBeamInfo(v1, v2) {
+  const cls = classifyBeam(v1, v2);
+  const av = cls.assocV;
+  const popStrips = [];
+  const allocStrips = [];
+
+  if (cls.type === 'vertical') {
+    const oddV = (v1 % 2 === 1) ? v1 : v2;
+    const evenV = (v1 % 2 === 0) ? v1 : v2;
+    const oddF = LED_FIXTURES[oddV] || [];
+    const evenF = LED_FIXTURES[evenV] || [];
+    const left = oddF.find(f => f.name.startsWith('Left-'));
+    const right = oddF.find(f => f.name.startsWith('Right-'));
+    const top = evenF.find(f => f.name.startsWith('Top-'));
+    if (left) popStrips.push(left);
+    if (right) popStrips.push(right);
+    if (top) popStrips.push(top);
+    const struct = STRUCTURAL_FIXTURES[oddV] || [];
+    const col = struct.find(f => f.name.startsWith('Column-'));
+    if (col) allocStrips.push(col);
+  } else if (cls.type === 'bottom_horiz') {
+    const struct = STRUCTURAL_FIXTURES[av] || [];
+    struct.filter(f => f.name.startsWith('HorizBot-') || f.name.startsWith('HBot-')).forEach(f => allocStrips.push(f));
+  } else {
+    const struct = STRUCTURAL_FIXTURES[av] || [];
+    struct.filter(f => f.name.startsWith('HorizTop-') || f.name.startsWith('HTop-')).forEach(f => allocStrips.push(f));
+  }
+
+  const popLeds = popStrips.reduce((s, f) => s + f.leds, 0);
+  const allocLeds = allocStrips.length * 119;
+
+  return { cls, popStrips, allocStrips, popLeds, allocLeds };
+}
+
+function getCornerInfo(vid) {
+  const fixtures = LED_FIXTURES[vid] || [];
+  const edgeF = fixtures.filter(f => f.type === 'edge');
+  const cornerF = fixtures.filter(f => f.type === 'corner');
+  const struct = STRUCTURAL_FIXTURES[vid] || [];
+  const cornerStruct = struct.filter(f => f.cat === 'corner');
+  const beamStruct = struct.filter(f => f.cat === 'beam');
+  const edgeLeds = edgeF.reduce((s, f) => s + f.leds, 0);
+  const cornerLeds = cornerF.reduce((s, f) => s + f.leds, 0);
+  const isTop = vid % 2 === 0;
+
+  // Group corner fixtures by panel
+  const panels = {};
+  cornerF.forEach(f => {
+    const p = f.panel || 'other';
+    if (!panels[p]) panels[p] = [];
+    panels[p].push(f);
+  });
+
+  return { edgeF, cornerF, edgeLeds, cornerLeds, cornerStruct, beamStruct, isTop, panels, totalPop: edgeLeds + cornerLeds };
+}
+
+const drawnBeams = new Set();
+const drawnCorners = new Set();
+
+function draw() {
+  ctx.clearRect(0, 0, netW, netH);
+
+  // Draw faces
+  for (const [key, face] of Object.entries(FACES)) {
+    const o = faceOrigin(face);
+    drawFace(o, face, key);
+  }
+}
+
+function drawFace(o, face, key) {
+  // Face background
+  ctx.fillStyle = 'rgba(18, 28, 52, 0.35)';
+  ctx.strokeStyle = '#1e2848';
+  ctx.lineWidth = 1;
+  ctx.fillRect(o.x, o.y, S, S);
+  ctx.strokeRect(o.x, o.y, S, S);
+
+  // Face label
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(face.label, o.x + S/2, o.y + S/2);
+  ctx.restore();
+
+  // Beams: top, bottom, left, right edges
+  const beamLen = S - 2 * C;
+  const edges = [
+    { pos: 'top',    v1: face.tl, v2: face.tr, x: o.x + C, y: o.y,         w: beamLen, h: B, horiz: true },
+    { pos: 'bottom', v1: face.bl, v2: face.br, x: o.x + C, y: o.y + S - B, w: beamLen, h: B, horiz: true },
+    { pos: 'left',   v1: face.tl, v2: face.bl, x: o.x,     y: o.y + C,     w: B,       h: beamLen, horiz: false },
+    { pos: 'right',  v1: face.tr, v2: face.br, x: o.x + S - B, y: o.y + C, w: B,       h: beamLen, horiz: false },
+  ];
+
+  edges.forEach(e => {
+    const bk = [Math.min(e.v1, e.v2), Math.max(e.v1, e.v2)].join('-');
+    if (!drawnBeams.has(bk)) {
+      drawBeam(e);
+      drawnBeams.add(bk);
+    }
+  });
+
+  // Corners
+  const corners = [
+    { pos: 'tl', vid: face.tl, x: o.x,         y: o.y },
+    { pos: 'tr', vid: face.tr, x: o.x + S - C, y: o.y },
+    { pos: 'bl', vid: face.bl, x: o.x,         y: o.y + S - C },
+    { pos: 'br', vid: face.br, x: o.x + S - C, y: o.y + S - C },
+  ];
+
+  corners.forEach(c => {
+    if (!drawnCorners.has(c.vid)) {
+      drawCorner(c);
+      drawnCorners.add(c.vid);
+    }
+  });
+}
+
+function drawBeam(e) {
+  const info = getBeamInfo(e.v1, e.v2);
+  const typeLabel = info.cls.type.replace(/_/g, ' ');
+
+  // Background
+  ctx.fillStyle = '#152040';
+  ctx.strokeStyle = '#2a4a80';
+  ctx.lineWidth = 1;
+  roundRect(ctx, e.x, e.y, e.w, e.h, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Draw strip indicators along the beam
+  const gap = 2;
+  const totalStrips = info.popStrips.length + info.allocStrips.length;
+  if (totalStrips > 0) {
+    if (e.horiz) {
+      // Horizontal beam: strips as thin colored bars along the length
+      const barH = Math.min(6, (e.h - 14 - gap * totalStrips) / totalStrips);
+      let sy = e.y + 12;
+      info.popStrips.forEach(s => {
+        ctx.fillStyle = 'rgba(74, 144, 217, 0.6)';
+        ctx.fillRect(e.x + 4, sy, e.w - 8, barH);
+        sy += barH + gap;
+      });
+      info.allocStrips.forEach(s => {
+        ctx.fillStyle = 'rgba(232, 155, 62, 0.35)';
+        ctx.fillRect(e.x + 4, sy, e.w - 8, barH);
+        ctx.setLineDash([3, 2]);
+        ctx.strokeStyle = 'rgba(232, 155, 62, 0.6)';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(e.x + 4, sy, e.w - 8, barH);
+        ctx.setLineDash([]);
+        sy += barH + gap;
+      });
+    } else {
+      // Vertical beam: strips as thin colored bars along the height
+      const barW = Math.min(6, (e.w - 4 - gap * totalStrips) / totalStrips);
+      let sx = e.x + 2;
+      info.popStrips.forEach(s => {
+        ctx.fillStyle = 'rgba(74, 144, 217, 0.6)';
+        ctx.fillRect(sx, e.y + 12, barW, e.h - 16);
+        sx += barW + gap;
+      });
+      info.allocStrips.forEach(s => {
+        ctx.fillStyle = 'rgba(232, 155, 62, 0.35)';
+        ctx.fillRect(sx, e.y + 12, barW, e.h - 16);
+        ctx.setLineDash([3, 2]);
+        ctx.strokeStyle = 'rgba(232, 155, 62, 0.6)';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(sx, e.y + 12, barW, e.h - 16);
+        ctx.setLineDash([]);
+        sx += barW + gap;
+      });
+    }
+  }
+
+  // Label
+  ctx.fillStyle = '#6080b0';
+  ctx.font = '8px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  if (e.horiz) {
+    ctx.fillText(`${e.v1}-${e.v2}`, e.x + e.w / 2, e.y + 2);
+  } else {
+    ctx.save();
+    ctx.translate(e.x + e.w / 2, e.y + 4);
+    ctx.fillText(`${e.v1}`, 0, 0);
+    ctx.fillText(`|`, 0, 7);
+    ctx.fillText(`${e.v2}`, 0, 14);
+    ctx.restore();
+  }
+
+  // LED count badge
+  if (info.popLeds > 0) {
+    const badge = `${info.popLeds}`;
+    ctx.font = 'bold 8px monospace';
+    if (e.horiz) {
+      ctx.fillStyle = '#4a90d9';
+      ctx.textAlign = 'left';
+      ctx.fillText(badge + 'L', e.x + 4, e.y + 2);
+    }
+  }
+
+  // Hit region
+  hitRegions.push({ x: e.x, y: e.y, w: e.w, h: e.h, type: 'beam', data: { v1: e.v1, v2: e.v2, info } });
+}
+
+function drawCorner(c) {
+  const info = getCornerInfo(c.vid);
+  const borderColor = info.isTop ? '#45b87f' : '#4a90d9';
+
+  // Background
+  ctx.fillStyle = '#18203a';
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, c.x, c.y, C, C, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Vertex ID
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 11px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`V${c.vid}`, c.x + C/2, c.y + C/2 - 5);
+
+  // LED count
+  ctx.fillStyle = info.isTop ? '#45b87f' : '#4a90d9';
+  ctx.font = '8px monospace';
+  ctx.fillText(`${info.totalPop}`, c.x + C/2, c.y + C/2 + 6);
+
+  // Corner type badge
+  ctx.fillStyle = info.isTop ? 'rgba(69,184,127,0.3)' : 'rgba(74,144,217,0.3)';
+  ctx.font = '6px monospace';
+  ctx.fillText(info.isTop ? 'TOP' : 'BOT', c.x + C/2, c.y + C/2 + 14);
+
+  // Hit region
+  hitRegions.push({ x: c.x, y: c.y, w: C, h: C, type: 'corner', data: { vid: c.vid, info } });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// ============================================================
+// TOOLTIPS
+// ============================================================
+
+const tooltip = document.getElementById('tooltip');
+
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  const hit = hitRegions.find(r => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h);
+
+  if (hit) {
+    canvas.style.cursor = 'pointer';
+    if (hit.type === 'beam') {
+      showBeamTooltip(hit.data, e);
+    } else {
+      showCornerTooltip(hit.data, e);
+    }
+  } else {
+    canvas.style.cursor = 'default';
+    tooltip.classList.remove('visible');
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  tooltip.classList.remove('visible');
+  canvas.style.cursor = 'default';
+});
+
+function showBeamTooltip(data, e) {
+  const { v1, v2, info } = data;
+  const typeLabel = info.cls.type.replace(/_/g, ' ').toUpperCase();
+
+  let html = `<strong>${typeLabel} BEAM [V${v1} -- V${v2}]</strong><br>`;
+  html += `<span class="tt-dim">Associated vertex: V${info.cls.assocV}</span>`;
+
+  if (info.popStrips.length > 0) {
+    html += `<div class="tt-sep"></div><span class="tt-pop">Populated: ${info.popLeds} LEDs (${info.popStrips.length} strips)</span>`;
+    info.popStrips.forEach(s => {
+      html += `<br><span class="tt-dim">&nbsp;&nbsp;${s.name} -- ${s.leds} LEDs, U${s.uni} ch${s.ch}</span>`;
+    });
+  }
+
+  if (info.allocStrips.length > 0) {
+    html += `<div class="tt-sep"></div><span class="tt-alloc">Allocated: ${info.allocStrips.length} x 119 = ${info.allocStrips.length * 119} LEDs</span>`;
+    info.allocStrips.forEach(s => {
+      html += `<br><span class="tt-dim">&nbsp;&nbsp;${s.name} -- U${s.uni} ch${s.ch} (${s.desc})</span>`;
+    });
+  }
+
+  tooltip.innerHTML = html;
+  tooltip.classList.add('visible');
+  positionTooltip(e);
+}
+
+function showCornerTooltip(data, e) {
+  const { vid, info } = data;
+  const typeLabel = info.isTop ? 'TOP' : 'BOTTOM';
+
+  let html = `<strong>VERTEX ${vid} (${typeLabel})</strong><br>`;
+  html += `Total populated: ${info.totalPop} LEDs`;
+
+  if (info.edgeF.length > 0) {
+    html += `<div class="tt-sep"></div><span class="tt-pop">Edge strips: ${info.edgeLeds} LEDs</span>`;
+    info.edgeF.forEach(f => {
+      html += `<br><span class="tt-dim">&nbsp;&nbsp;${f.name} -- ${f.leds}L, U${f.uni} ch${f.ch}</span>`;
+    });
+  }
+
+  if (Object.keys(info.panels).length > 0) {
+    html += `<div class="tt-sep"></div><span class="tt-cpop">Corner panels: ${info.cornerLeds} LEDs</span>`;
+    for (const [panel, fixtures] of Object.entries(info.panels)) {
+      const pLeds = fixtures.reduce((s, f) => s + f.leds, 0);
+      html += `<br><span class="tt-dim">&nbsp;&nbsp;<em>${panel}</em> (${pLeds}L): ${fixtures.map(f => {
+        const part = f.name.replace(panel + '-', '').replace(`-${vid}`, '');
+        return part;
+      }).join(', ')}</span>`;
+    }
+  }
+
+  if (info.cornerStruct.length > 0) {
+    html += `<div class="tt-sep"></div><span class="tt-alloc">Corner allocated: ${info.cornerStruct.length} x 119 = ${info.cornerStruct.length * 119} LEDs</span>`;
+    info.cornerStruct.forEach(f => {
+      html += `<br><span class="tt-dim">&nbsp;&nbsp;${f.name} -- U${f.uni}</span>`;
+    });
+  }
+
+  if (info.beamStruct.length > 0) {
+    html += `<div class="tt-sep"></div><span class="tt-alloc">Beam allocated: ${info.beamStruct.length} x 119 = ${info.beamStruct.length * 119} LEDs</span>`;
+    info.beamStruct.forEach(f => {
+      html += `<br><span class="tt-dim">&nbsp;&nbsp;${f.name} (${f.desc})</span>`;
+    });
+  }
+
+  tooltip.innerHTML = html;
+  tooltip.classList.add('visible');
+  positionTooltip(e);
+}
+
+function positionTooltip(e) {
+  const x = e.clientX + 16;
+  const y = e.clientY + 16;
+  const tw = tooltip.offsetWidth;
+  const th = tooltip.offsetHeight;
+  const maxX = window.innerWidth - tw - 10;
+  const maxY = window.innerHeight - th - 10;
+  tooltip.style.left = Math.min(x, maxX) + 'px';
+  tooltip.style.top = Math.min(y, Math.max(10, maxY)) + 'px';
+}
+
+// ============================================================
+// SUMMARY
+// ============================================================
+
+function buildSummary() {
+  const panel = document.getElementById('summaryPanel');
+
+  let totalPopLeds = 0, totalEdgeLeds = 0, totalCornerLeds = 0;
+  let totalStructSlots = 0, beamStructSlots = 0, cornerStructSlots = 0;
+  const perVertex = {};
+
+  for (let v = 1; v <= 8; v++) {
+    const info = getCornerInfo(v);
+    totalEdgeLeds += info.edgeLeds;
+    totalCornerLeds += info.cornerLeds;
+    totalPopLeds += info.totalPop;
+
+    const struct = STRUCTURAL_FIXTURES[v] || [];
+    const cs = struct.filter(f => f.cat === 'corner').length;
+    const bs = struct.filter(f => f.cat === 'beam').length;
+    cornerStructSlots += cs;
+    beamStructSlots += bs;
+    totalStructSlots += struct.length;
+
+    perVertex[v] = { ...info, structSlots: struct.length, cornerStructCount: cs, beamStructCount: bs };
+  }
+
+  totalPopLeds += 3; // Channel 6 x2 + HTop-Top-inside-8
+
+  const totalAllocLeds = totalStructSlots * 119;
+  const grandTotal = totalPopLeds + totalAllocLeds;
+
+  let html = '';
+
+  // Card 1: Totals
+  html += `<div class="summary-card">
+    <h3>LED INVENTORY</h3>
+    <div class="sr"><span class="l">Populated (wired) LEDs</span><span class="v pop">${totalPopLeds.toLocaleString()}</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Edge strips (Left / Right / Top x 18L)</span><span class="v pop">${totalEdgeLeds}</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Corner panels (CLeft / CRight / CTop)</span><span class="v corner">${totalCornerLeds}</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Special fixtures (Channel 6, HTop-inside)</span><span class="v pop">3</span></div>
+    <div class="sr divider"><span class="l">Allocated structural slots</span><span class="v alloc">${totalStructSlots} x 119 = ${totalAllocLeds.toLocaleString()}</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Beam slots (Column / HBot / HTop)</span><span class="v alloc">${beamStructSlots} x 119 = ${(beamStructSlots * 119).toLocaleString()}</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Corner slots (C-Inside / C-Outside)</span><span class="v alloc">${cornerStructSlots} x 119 = ${(cornerStructSlots * 119).toLocaleString()}</span></div>
+    <div class="sr divider"><span class="l">Grand total if fully populated</span><span class="v total">${grandTotal.toLocaleString()}</span></div>
+  </div>`;
+
+  // Card 2: Per-vertex
+  html += `<div class="summary-card">
+    <h3>PER-VERTEX BREAKDOWN</h3>
+    ${[1,2,3,4,5,6,7,8].map(v => {
+      const d = perVertex[v];
+      const vType = d.isTop ? 'top' : 'bot';
+      const color = d.isTop ? '#45b87f' : '#4a90d9';
+      const totalV = d.totalPop + d.structSlots * 119;
+      const panels = d.isTop ? 'L+R+T edges, CL+CR+CT panels' : 'L+R edges, CL+CR panels';
+      return `<div class="sr">
+        <span class="l">V${v} (${vType}) -- ${d.totalPop}L pop, ${d.structSlots} alloc slots</span>
+        <span class="v" style="color:${color}">${totalV.toLocaleString()}</span>
+      </div>`;
+    }).join('')}
+  </div>`;
+
+  // Card 3: Beam types
+  html += `<div class="summary-card">
+    <h3>BEAM TYPES</h3>
+    <div class="sr"><span class="l">4 Vertical beams (connect bot to top vertex)</span><span class="v pop">Populated</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Left-N + Right-N (18L each) on beam</span><span class="v pop">36 LEDs/beam</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Top-N (18L, even vertices only)</span><span class="v pop">+18 on top end</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;Column-N (allocated, 119L)</span><span class="v alloc">1 slot/beam</span></div>
+    <div class="sr divider"><span class="l">4 Bottom horizontal beams (on floor)</span><span class="v alloc">Allocated only</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;HorizBot + 3x HBot-* per beam</span><span class="v alloc">4 x 119 = 476L/beam</span></div>
+    <div class="sr divider"><span class="l">4 Top horizontal beams</span><span class="v alloc">Allocated only</span></div>
+    <div class="sr"><span class="l">&nbsp;&nbsp;HorizTop + 7x HTop-* per beam</span><span class="v alloc">8 x 119 = 952L/beam</span></div>
+  </div>`;
+
+  // Card 4: ArtNet
+  const usedUni = new Set();
+  for (let v = 1; v <= 8; v++) {
+    (LED_FIXTURES[v] || []).forEach(f => usedUni.add(f.uni));
+    (STRUCTURAL_FIXTURES[v] || []).forEach(f => usedUni.add(f.uni));
+  }
+  usedUni.add(0); usedUni.add(71); // specials
+  const sorted = [...usedUni].sort((a, b) => a - b);
+
+  const ledUni = new Set();
+  for (let v = 1; v <= 8; v++) {
+    (LED_FIXTURES[v] || []).forEach(f => ledUni.add(f.uni));
+  }
+  ledUni.add(0); ledUni.add(71);
+
+  html += `<div class="summary-card">
+    <h3>ARTNET UNIVERSES (${sorted.length} total)</h3>
+    <div class="sr"><span class="l">LED data universes</span><span class="v pop">${ledUni.size}</span></div>
+    <div class="sr"><span class="l">Structural marker universes</span><span class="v alloc">${sorted.length - ledUni.size}</span></div>
+    <div class="uni-grid">
+      ${sorted.map(u => {
+        const h = (u * 5) % 360;
+        const isLed = ledUni.has(u);
+        const bg = isLed ? `hsl(${h}, 60%, 50%)` : `hsl(${h}, 30%, 35%)`;
+        return `<span class="uni-chip" style="background:${bg};color:${isLed ? '#000' : '#ccc'};${isLed ? '' : 'border:1px dashed #666;'}">U${u}</span>`;
+      }).join('')}
+    </div>
+    <div style="margin-top:10px;font-size:10px;color:#6878a0">
+      Bright = LED data &nbsp;|&nbsp; Dim/dashed = structural markers only
+    </div>
+  </div>`;
+
+  panel.innerHTML = html;
+}
+
+// ============================================================
+// INIT
+// ============================================================
+
+draw();
+buildSummary();
+</script>
+</body>
+</html>
