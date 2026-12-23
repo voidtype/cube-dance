@@ -316,7 +316,7 @@ function campfire(rig, uniforms) {
   const rock=new THREE.MeshLambertMaterial({color:0x60564f,emissive:0x391708});
   for(let i=0;i<16;i++){
     const a=i*Math.PI/8, mesh=new THREE.Mesh(stone,rock);
-    mesh.position.set(.52*Math.cos(a),.045-.05*Math.sin(a),.52*Math.sin(a));
+    mesh.position.set(.52*Math.cos(a),.045,.52*Math.sin(a));
     mesh.rotation.set(0,i*1.3,i);
     fire.add(mesh);
   }

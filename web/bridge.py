@@ -40,6 +40,9 @@ from cube_dance import presets
 _WAVE_M = 96  # downsampled oscilloscope samples per channel (fed by the web glue)
 _F = 25 + 2 * _WAVE_M
 
+# Downhill beyond the audience, across the clearing from Stumpy.
+_FIRE = (-9., 19.)
+
 
 class _Ev:  # the minimal onset event the engine reads (.kind / .strength)
     __slots__ = ("kind", "strength")
@@ -97,7 +100,12 @@ class Bridge:
 
     def trees(self):
         from cube_dance.woodland import build_woodland
-        trunks, self.leaves = build_woodland(load_stage(self.model.cfg))
+        trunks, leaves = build_woodland(load_stage(self.model.cfg))
+        # Leave a small pocket around the stone ring without moving any gums.
+        quads = leaves.reshape(-1, 6, 6)
+        x, y, z = quads[:, :, :3].mean(axis=1).T
+        brush = (y < 0) & (np.hypot(x - _FIRE[0], z - _FIRE[1]) < 2.)
+        self.leaves = quads[~brush].reshape(-1, 6)
         return trunks.ravel()
 
     def wood(self):
@@ -113,8 +121,8 @@ class Bridge:
         vec = lambda a: [round(float(x), 5) for x in np.ravel(a)]
         return json.dumps({
             "subs": stage.sub_footprints,
-            "fire": [-7.4,-5.3],
-            "fireY": float(stage.hill.height(-7.4,-5.3)),
+            "fire": _FIRE,
+            "fireY": float(stage.hill.height(*_FIRE)),
             "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],
             "stump": stage.stump,
             "uvResponse": UV_RESPONSE,
