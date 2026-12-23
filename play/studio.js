@@ -109,10 +109,8 @@ export function connectStudio({snapshot,apply,warm}) {
         restorePreview=false; feedback=null; apply(s.base);
       }
     }
-    if (restorePreview && s.paired && s.revision>1 && same(current(),s.base)) {
-      restorePreview=false;
-      apply(s.base);
-    }
+    if (restorePreview && s.paired && s.revision>1 && same(current(),s.base)) apply(s.base);
+    restorePreview=false;
     persist(); display();
   }
   async function sync() {
@@ -125,6 +123,7 @@ export function connectStudio({snapshot,apply,warm}) {
         const row=await request('/write',{revision:s.revision,draft},s.owner);
         if (s!==session) return;
         Object.assign(s,{base:draft,revision:row.revision,expires:row.expires,receipt:null});
+        restorePreview=false;
         persist(); display();
       } else {
         const row=await request('/read',{since:s.revision},s.owner);

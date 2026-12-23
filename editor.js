@@ -94,7 +94,9 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     if (panel.classList.contains('show')) remember();
     el('base').textContent = '· Deck ' + (deck + 1);
     const id = seeded ? JSON.stringify(['idea',name,goal,trigger]) : draftKey || 'program:' + base;
-    const resume = initial && !seeded && !fresh && studio.resume();
+    // Reopening a blank workshop or visiting Studio returns to the active
+    // visual. Never silently replace an explicitly supplied new idea or file.
+    const resume = !fresh && ((initial && !seeded) || (guided && !goal && !trigger)) && studio.resume();
     initial = false;
     show((!fresh && drafts.find(d => d.key === (resume?.key || id))) || resume ||
       { key:id, name, goal, trigger, code:source });
