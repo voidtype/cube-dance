@@ -87,7 +87,7 @@ export function buildPanels(rig, bridge, sc, gain, width) {
   };
 }
 
-export function buildBooth(rig, bridge) {
+export function buildBooth(rig, bridge, sc, mixer) {
   const geom = geometry(array(bridge.gear()), {position:3, normal:3, color:3});
   const mat = new THREE.ShaderMaterial({
     vertexColors:true, side:THREE.DoubleSide,
@@ -102,6 +102,87 @@ export function buildBooth(rig, bridge) {
     fragmentShader: 'varying vec3 paint; void main(){gl_FragColor=vec4(paint,1.);}'
   });
   rig.add(new THREE.Mesh(geom, mat));
+  const table=sc.boxes.find(b=>b.name==='DJ table');
+  if(!table)return;
+  const desk=new THREE.Group();
+  desk.position.set(...table.center);
+  desk.position.y+=table.size[1]/2;
+  rig.add(desk);
+  // Local +x is the crowd's right, so the DJ sees deck A at +0.374.
+  const screens=mixer.decks.map((deck,i)=>{
+    const x=i?-.374:.374;
+    const canvas=document.createElement('canvas');
+    canvas.width=320;canvas.height=156;
+    const ctx=canvas.getContext('2d'), map=new THREE.CanvasTexture(canvas);
+    const screen=new THREE.Mesh(new THREE.PlaneGeometry(.224,.116),new THREE.MeshBasicMaterial({map}));
+    screen.rotation.set(-Math.PI/2-.51,0,Math.PI);
+    screen.position.set(x,.155,.151);
+    desk.add(screen);
+    const mark=new THREE.Mesh(new THREE.BoxGeometry(.006,.002,.023),new THREE.MeshBasicMaterial({color:deck.colour}));
+    desk.add(mark);
+    let last=-1, previous=null;
+    return ()=>{
+      const t=deck.position();
+      const angle=t*3.49;
+      mark.position.set(x+.061*Math.sin(angle),.122,-.066+.061*Math.cos(angle));
+      mark.rotation.y=angle;
+      const pixel=deck.ready()?Math.floor(deck.fraction()*320):0;
+      if(last===pixel && previous===deck.peaks)return;
+      last=pixel;previous=deck.peaks;
+      ctx.fillStyle='#020610';ctx.fillRect(0,0,320,156);
+      ctx.fillStyle=deck.colour;ctx.font='bold 24px system-ui';
+      ctx.fillText(deck.id+'   '+(deck.title||'Load audio'),10,32,300);
+      if(deck.peaks)deck.peaks.forEach((v,j)=>{
+        const h=v*47;
+        ctx.fillStyle=j<pixel?'#36485d':deck.colour;
+        ctx.fillRect(j,93-h,1,2*h+1);
+      });
+      ctx.fillStyle='white';ctx.fillRect(pixel,40,3,116);
+      map.needsUpdate=true;
+    };
+  });
+  const handle=new THREE.Mesh(new THREE.BoxGeometry(.017,.009,.034),new THREE.MeshBasicMaterial({color:0xe0e8ed}));
+  handle.position.set(0,.12,-.195);desk.add(handle);
+  const ray=new THREE.Raycaster(), point=new THREE.Vector3(), plane=new THREE.Plane(new THREE.Vector3(0,1,0),-.106);
+  function hit(e,camera){
+    ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera);
+    ray.ray.applyMatrix4(new THREE.Matrix4().copy(desk.matrixWorld).invert());
+    return ray.ray.intersectPlane(plane,point);
+  }
+  const pointers=new Map();
+  let next=0;
+  return {
+    update(now,active){
+      if(now<next)return;
+      next=now+(active?33:150);
+      screens.forEach(draw=>draw());
+      handle.position.x=(.5-mixer.blend)*.126;
+    },
+    press(e,camera){
+      const p=hit(e,camera);
+      if(!p)return false;
+      const dx=p.x-Math.sign(p.x)*.374, deck=mixer.decks[p.x>0?0:1];
+      if(Math.abs(p.x)<.095 && Math.abs(p.z+.195)<.036){
+        const fade=x=>mixer.fade(.5-x/.126);
+        pointers.set(e.pointerId,fade);fade(p.x);
+      } else if(Math.abs(dx-.139)<.035 && Math.abs(p.z+.125)<.026)deck.cue();
+      else if((Math.abs(dx-.139)<.035 && Math.abs(p.z+.18)<.03)||Math.hypot(dx,p.z+.066)<.11)deck.play();
+      else if(Math.abs(dx)<.15 && p.z>.075 && p.z<.37){
+        const centre=Math.sign(p.x)*.374;
+        const seek=x=>deck.seek(.5-(x-centre)/.224);
+        pointers.set(e.pointerId,seek);seek(p.x);
+      } else return false;
+      return true;
+    },
+    move(e,camera){
+      const control=pointers.get(e.pointerId);
+      if(!control)return false;
+      const p=hit(e,camera);
+      if(p)control(p.x);
+      return true;
+    },
+    release:id=>pointers.delete(id)
+  };
 }
 // Resolve assets from either root, /play/ or the local /web/ folder.
 const asset = name => new URL((/\/(play|web)\/$/.test(new URL('.', import.meta.url).pathname)

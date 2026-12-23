@@ -80,7 +80,7 @@ def build_ground(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return _colored(pos.astype(np.float32), nrm.astype(np.float32), CLAY)
 
 
-def build_dj_gear(stage) -> np.ndarray:
+def build_dj_gear(stage, *, interactive=False) -> np.ndarray:
     """Table-relative DJ kit, shared by both renderers. The DJ stands on the -z side."""
     table = next((b for b in stage.boxes if b.name == "DJ table"), None)
     if not table:
@@ -169,7 +169,8 @@ def build_dj_gear(stage) -> np.ndarray:
         for j in range(10):
             box(x + 0.021, 0.098, -0.043 + j * 0.008, 0.005, 0.003, 0.005, mint if j < 7 else amber)
     box(0, 0.097, -0.195, 0.126, 0.002, 0.005, case)
-    box(0, 0.106, -0.195, 0.013, 0.018, 0.032, trim)
+    if not interactive:  # The web mixer draws a movable handle.
+        box(0, 0.106, -0.195, 0.013, 0.018, 0.032, trim)
     data = np.vstack([np.column_stack(part) for part in parts]).astype("f4")
     data[:, :3] += origin
     return data

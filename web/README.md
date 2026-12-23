@@ -9,8 +9,17 @@ uv run python web/serve.py
 ```
 
 Open [the preview](http://localhost:8137/web/#play). Drag to orbit and scroll to zoom.
-Choose **DJ view** to stand behind the players, drag to look around and choose
-**Outside view** to return. The small displays on the model are decorative.
+Press **E** or **DJ decks** to take the booth. Press **E** again to return.
+Start either side with Play or tap its jog wheel. Click the green ring to
+toggle playback, the amber ring to cue to the start, or the waveform to seek.
+Drag the crossfader between A and B. A is selected initially. Centre blends both.
+Tempo changes pitch with speed. Low cut attenuates the bass on that player.
+The browser uses the post-fader stereo mix for both sound and lighting.
+
+Load a local audio file using either deck’s Load button or drop it onto a deck.
+Dropping audio outside the mixer replaces A and plays it. The built-in tracks
+are Anchorite and Moondance, with Smooth as a fallback when available.
+Mixing runs locally, independently of any networked player or hardware mixer.
 Use the sound button, drop an audio file or load a Python effect. The default
 preview runs silently on simulated beats until you start playback.
 

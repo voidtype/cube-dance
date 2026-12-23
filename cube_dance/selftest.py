@@ -54,9 +54,11 @@ def run_selftest(
     t0 = _time.perf_counter()
     if audio_file is not None:
         from .audio import AudioSource
+        from .audio.mix import DeckMix, MixSource
         from .visuals import VuMeter
 
-        source = AudioSource(audio_file, mute=True)  # no device in headless self-test
+        transport = MixSource if isinstance(audio_file, DeckMix) else AudioSource
+        source = transport(audio_file, mute=True)  # no device in headless self-test
         source.start()
         if visual_choice == "vu":
             visual = VuMeter(model)

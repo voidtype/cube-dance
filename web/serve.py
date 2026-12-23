@@ -87,6 +87,8 @@ class Handler(SimpleHTTPRequestHandler):
         # Serve the same URLs as the built site without copying the models.
         if path.split("?", 1)[0] in ("/assets/ground.jpg", "/assets/stumpy.glb"):
             path = "/cube_dance" + path
+        elif path.split("?", 1)[0] in ("/assets/moondance.mp3", "/assets/smooth.mp3"):
+            path = "/showcase" + path
         return super().translate_path(path)
 
     def _is_zip(self) -> bool:

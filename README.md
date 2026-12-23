@@ -13,6 +13,23 @@ This repo is built **spec-first** with [OpenSpec](https://github.com/Fission-AI/
 and developed in **phases** — see [`openspec/project.md`](openspec/project.md) for the
 full roadmap and the physical cube facts.
 
+## Two-track audio mixer
+
+Run `uv run cube-dance --mix` to start the desktop mixer with the local showcase
+tracks, or demo beats if the audio files are unavailable. For your own music run
+`uv run cube-dance --mix first.flac second.wav`. A starts playing, B is cued,
+and the crossfader starts at A. Use `--mute` to rehearse silently.
+
+Use the waveforms to seek. Each player has play/pause, cue to the beginning,
+level, low cut and ±12% tempo with pitch change. The players loop. Press **K**
+to pause or resume the mix, **J** to return both tracks to the start, and **C**
+to switch between the mixer and the F1 lighting controls. The stereo output
+drives the lighting analysis and recording. This mode uses local files and
+leaves live inputs and external DJ hardware alone.
+
+In the [browser](https://voidtype.github.io/cube-dance/play/), press **E** to
+enter or leave the booth. Load a file on either side or use the bundled tracks.
+
 ## Status: Phase 6 — live audio input
 
 Drive the whole show off **real-time sound** (the DJ's output / a line-in / a mic) instead of

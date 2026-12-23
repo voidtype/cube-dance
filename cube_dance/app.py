@@ -15,6 +15,7 @@ import time
 import moderngl_window as mglw
 
 from .audio import AudioSource
+from .audio.mix import DeckMix, MixSource
 from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
@@ -100,6 +101,8 @@ class CubeWindow(mglw.WindowConfig):
         self.midi = MidiInput(self.controls)
         self.midi.start()
 
+        self.mix_panel = None
+        self._mix_pressed = False
         self.audio: AudioSource | None = None
         choice = type(self).visual_choice
         self._last_focus = 0
@@ -111,7 +114,14 @@ class CubeWindow(mglw.WindowConfig):
         self._knob_engaged = [False] * len(self.controls.knobs)  # soft-takeover per knob
         self._knob_ref = list(self.controls.knobs)
         if type(self).audio_file is not None:
-            self.audio = AudioSource(type(self).audio_file, mute=type(self).mute, loop=type(self).loop)
+            feed = type(self).audio_file
+            if isinstance(feed, DeckMix):
+                from .render.mixer import MixPanel
+
+                self.mix_panel = MixPanel(self.ctx, feed)
+                self.audio = MixSource(feed, mute=type(self).mute)
+            else:
+                self.audio = AudioSource(feed, mute=type(self).mute, loop=type(self).loop)
             self.aparams = self.audio.processor.p
             if choice == "vu":
                 self.visual, self.visual_name = VuMeter(self.model), "vu"
@@ -203,6 +213,12 @@ class CubeWindow(mglw.WindowConfig):
         if self.show is not None:
             steer = "  (F1: you steer)" if self.show_controls else ""
             tag = f"♪ DUSTLIGHT · {self._show_act or self.show.act_at(self._show_time).name}{steer}"
+        if self.mix_panel:
+            mix = self.mix_panel.mix
+            if mix.error:
+                return f"Audio output error  {mix.error[:80]}"
+            state = "Muted" if self.audio.mute else "Stereo" if mix.active else "Opening output"
+            return f"{state} mix   K pause/resume   J restart   · {tag}"
         if getattr(self.audio, "_is_live", False):
             return f"● LIVE   {_fmt_time(self.audio.position)}   · {tag}"
         state = "PLAYING" if self.audio.playing else "PAUSED"
@@ -426,6 +442,9 @@ class CubeWindow(mglw.WindowConfig):
         if self.show_help or self.recorder.is_recording:
             self.hud.render(w, h)
 
+        if self.mix_panel and not self.show_controls:
+            self.mix_panel.render(render_time, w, h)
+
         self._title_accum += frame_time
         if self._title_accum >= 0.5:
             self._title_accum = 0.0
@@ -530,12 +549,23 @@ class CubeWindow(mglw.WindowConfig):
         self.midi.close()
 
     def on_mouse_press_event(self, x: int, y: int, button: int) -> None:
+        if (getattr(self, "mix_panel", None) and not self.show_controls and button == self._left
+                and not self.wnd.mouse_exclusivity):
+            point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+            if point is not None:
+                self.mix_panel.press(*point)
+                self._mix_pressed = True
+                return
         if self.show_controls and self.f1.contains(x, y):
             self.f1.on_press(x, y, self.controls)
             return
         self._buttons.add(button)
 
     def on_mouse_release_event(self, x: int, y: int, button: int) -> None:
+        if getattr(self, "_mix_pressed", False) and button == self._left:
+            self._mix_pressed = False
+            self.mix_panel.drag = None
+            return
         if self.show_controls:
             self.f1.on_release(self.controls)
             return
@@ -550,6 +580,11 @@ class CubeWindow(mglw.WindowConfig):
 
     def on_mouse_drag_event(self, x: int, y: int, dx: int, dy: int) -> None:
         self._mouse = (x, y)
+        if self._mix_pressed:
+            point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+            if point is not None:
+                self.mix_panel.move(point[0])
+            return
         if self.show_controls:
             self.f1.on_drag(x, y, self.controls)
             return

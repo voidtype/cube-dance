@@ -23,7 +23,7 @@ void main() {
     }
     vec3 c = paint * (.028+.047*diff);
     vec3 uv = paint * vec3(.88,.62,1.46) * (.72+.28*diff);
-    c += min(vec3(.78),uv*mask);
+    c += min(vec3(.92),uv*mask*1.22);
     c += paint * vec3(.13,.058,.023) * smoothstep(.45,1.,-n.y);
     f_color = vec4(air(c, v_pos), 1.0);
 }

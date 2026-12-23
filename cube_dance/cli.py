@@ -41,6 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--audio", type=str, default=None,
         help="Path to an audio file (WAV/FLAC/AIFF/OGG) to play as a VU meter.",
     )
+    p.add_argument("--mix", nargs="*", metavar="FILE",
+                   help="Open two DJ players. Supply two audio files or omit both for a demo.")
     p.add_argument("--demo", action="store_true", help="Use a synthetic demo beat (no file needed).")
     p.add_argument("--live", action="store_true", help="Drive the visuals from a live audio input (line/mic).")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
@@ -192,7 +194,16 @@ def main(argv: list[str] | None = None) -> int:
 
     audio_file = None
     loop = False
-    if ns.live:
+    if ns.mix is not None:
+        if len(ns.mix) not in (0, 2) or ns.live or ns.audio or ns.demo:
+            parser.error("--mix takes two files or no files and selects its own audio input")
+        from .audio.mix import DeckMix
+
+        try:
+            audio_file = DeckMix.load(ns.mix)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+    elif ns.live:
         from .audio import LiveAudioInput
 
         audio_file = LiveAudioInput(device=dev, gain=ns.input_gain)

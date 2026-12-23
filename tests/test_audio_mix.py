@@ -1,0 +1,91 @@
+import numpy as np
+import pytest
+
+from cube_dance.audio.file import AudioFile
+from cube_dance.audio.mix import DeckMix, MixSource, Player
+from cube_dance.render.mixer import MixPanel
+
+
+def make_mix():
+    left = np.tile([.5, 0], (48000, 1))
+    right = np.tile([0, .25], (44100, 1))
+    return DeckMix(Player(AudioFile(left, 48000), "A", True), Player(AudioFile(right, 44100), "B"))
+
+
+def render(mix, frames=512):
+    block = np.empty((frames, 2), "f4")
+    mix.render(block)
+    return block
+
+
+def test_devices_and_visuals_get_same_post_fader_mix():
+    mix = make_mix()
+    mix.start_record()
+    a = render(mix)
+    np.testing.assert_allclose(a[-1], [.5, 0])
+    mix.control(1, "play")
+    mix.control(0, "crossfade", .5)
+    both = render(mix)
+    np.testing.assert_allclose(both[-1], np.array([.5, .25]) / np.sqrt(2) / 1.35, rtol=1e-6)
+    mix.control(0, "crossfade", 1.)
+    mix.control(1, "level", .5)
+    b = render(mix)
+    np.testing.assert_allclose(b[-1], [0, .125])
+    frame, window = mix.latest_window(1536)
+    assert frame == 1536
+    np.testing.assert_array_equal(window, np.vstack((a, both, b)))
+    np.testing.assert_array_equal(mix.stop_record(), window)
+
+
+def test_transport_preserves_time_across_rates_loops_and_cue():
+    mix = make_mix()
+    mix.control(1, "play")
+    mix.control(1, "tempo", 1.)
+    render(mix, 4800)
+    a, b = mix.decks
+    assert a.fraction == pytest.approx(.1)
+    assert b.fraction == pytest.approx(.112)
+    mix.control(0, "play")
+    mix.control(1, "seek", .95)
+    render(mix, 4800)
+    assert a.fraction == pytest.approx(.1)
+    assert b.fraction == pytest.approx(.062)
+    mix.control(1, "cue")
+    assert b.fraction == 0 and not b.playing
+    assert not render(mix).any()
+
+
+def test_silent_transport_runs_stereo_analysis_without_a_device():
+    mix = make_mix()
+    mix.decks[0] = Player(AudioFile(np.ones(48000)*.15, 48000), "Mono", True)
+    source = MixSource(mix, mute=True)
+    source.start()
+    source.update(.1)
+    assert source.position == pytest.approx(.1)
+    features = source.features(.1)
+    np.testing.assert_allclose(features.wave, .15, atol=1e-6)
+    source.toggle()
+    source.update(.1)
+    assert mix.decks[0].fraction == pytest.approx(.1)
+    source.toggle()
+    source.restart()
+    assert mix.decks[0].fraction == 0
+    mix.control(0, "cut")
+    assert np.max(abs(render(mix, 4096)[-10:])) < 1.e-5
+    source.close()
+
+
+def test_panel_drives_players_and_fader():
+    mix = make_mix()
+    panel = MixPanel(None, mix)
+    panel.press(957, 150)
+    panel.press(634, 90)
+    panel.move(751)
+    assert mix.crossfade == pytest.approx(.5, abs=.01)
+    assert all(d.playing for d in mix.decks)
+    panel.press(1200, 85)
+    assert mix.decks[1].fraction == pytest.approx(.5)
+    assert panel.image().getbbox()
+    panel.press(1050, 150)
+    assert not mix.decks[1].playing
+    assert mix.decks[1].fraction == 0

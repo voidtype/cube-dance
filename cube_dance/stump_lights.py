@@ -56,7 +56,7 @@ def lights(stage):
         ring = _ring(UP, 10)
         for a, b in itertools.pairwise(np.linspace(-1.57, 1.57, 7)):
             n = _strip(ring * np.cos(a) + UP * np.sin(a), ring * np.cos(b) + UP * np.sin(b))
-            put(p + 0.029 * n, n, colour)
+            put(p + 0.031 * n, n, np.asarray(colour) * 1.16)
 
     # A swag under each lip of the canopy, threaded between the hanging floats.
     anchors = np.array(

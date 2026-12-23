@@ -69,19 +69,44 @@ class HudOverlay:
         draw = ImageDraw.Draw(img)
         for i, ln in enumerate(lines):
             draw.text((pad, pad + i * line_h), ln, font=self.font, fill=(230, 230, 240, 255))
+        self.set_image(img)
+
+    def set_image(self, img: Image.Image) -> None:
+        """Upload an RGBA overlay drawn in top-left image coordinates."""
+        img_w, img_h = img.size
         img = img.transpose(Image.FLIP_TOP_BOTTOM)  # GL texture origin bottom-left
 
+        if self._tex is not None and (img_w, img_h) == (self._img_w, self._img_h):
+            self._tex.write(img.tobytes())
+            return
         if self._tex is not None:
             self._tex.release()
         self._tex = self.ctx.texture((img_w, img_h), 4, img.tobytes())
         self._img_w, self._img_h = img_w, img_h
 
-    def render(self, win_w: int, win_h: int, margin: int = 12) -> None:
+    def _placement(self, win_w, win_h, margin, bottom):
+        scale = min(1, max(1, win_w - 2 * margin) / self._img_w,
+                    max(1, win_h - 2 * margin) / self._img_h) if bottom else 1
+        x0 = margin
+        y0 = win_h - margin - self._img_h * scale if bottom else margin
+        return x0, y0, scale
+
+    def image_point(self, x, y, window_size, buffer_size, *, bottom=False, margin=12):
+        """Map logical mouse coordinates through Retina and HUD scaling."""
+        if self._tex is None or min(*window_size, *buffer_size) <= 0:
+            return None
+        x0, y0, scale = self._placement(*buffer_size, margin, bottom)
+        u = (x * buffer_size[0] / window_size[0] - x0) / scale
+        v = (y * buffer_size[1] / window_size[1] - y0) / scale
+        if 0 <= u < self._img_w and 0 <= v < self._img_h:
+            return u, v
+        return None
+
+    def render(self, win_w: int, win_h: int, margin: int = 12, *, bottom: bool = False) -> None:
         if self._tex is None or win_w <= 0 or win_h <= 0:
             return
-        # Map a top-left pixel rectangle to NDC.
-        x0, y0 = margin, margin
-        x1, y1 = margin + self._img_w, margin + self._img_h
+        x0, y0, scale = self._placement(win_w, win_h, margin, bottom)
+        x1, y1 = x0 + self._img_w * scale, y0 + self._img_h * scale
 
         def ndc(px, py):
             return (2.0 * px / win_w - 1.0, 1.0 - 2.0 * py / win_h)
