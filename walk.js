@@ -103,7 +103,7 @@ export function makeWalker(rig, camera, scale, sc, heights) {
       circles.some(([cx,cz,r])=> (cx-x)**2+(cz-z)**2<r*r);
   }
   let phase=0, stride=0, airborne=false, velocity=0, impact=0;
-  const state={yaw:0,pitch:-.18,keys:new Set(),stick:new THREE.Vector2()};
+  const state={yaw:0,pitch:.02,keys:new Set(),stick:new THREE.Vector2()};
   const pos=root.position;
   pos.set(.18,0,6.4);
   const key=k=>Number(state.keys.has(k));
@@ -119,11 +119,12 @@ export function makeWalker(rig, camera, scale, sc, heights) {
     airborne=true;
     impact=0;
   };
-  state.visit=(x,z,yaw)=>{pos.set(x,0,z);state.yaw=yaw;state.pitch=-.15;};
+  state.visit=(x,z,yaw)=>{pos.set(x,0,z);state.yaw=yaw;state.pitch=0;};
+  // Mouse or finger right looks right, up looks up.
+  state.look=(right,down)=>{state.yaw-=right;state.pitch=clamp(state.pitch-down,-1.4,1.4);};
   state.update=(dt,t)=>{
     state.yaw+=(key('ArrowLeft')-key('ArrowRight'))*dt*1.9;
-    state.pitch=clamp(state.pitch+(key('ArrowUp')-key('ArrowDown'))*dt*1.35,-1.51,1.48);
-    const dx=key('KeyD')-key('KeyA')+state.stick.x, dz=key('KeyW')-key('KeyS')+state.stick.y;
+    const dx=key('KeyD')-key('KeyA')+state.stick.x, dz=key('KeyW')+key('ArrowUp')-key('KeyS')-key('ArrowDown')+state.stick.y;
     const norm=Math.max(1,Math.hypot(dx,dz)), speed=(key('Shift')?3.65:1.74)/norm;
     const s=Math.sin(state.yaw),c=Math.cos(state.yaw);
     const x=pos.x+(dx*c-dz*s)*speed*dt,z=pos.z-(dz*c+dx*s)*speed*dt;

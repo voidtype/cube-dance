@@ -70,7 +70,7 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
   dialog.innerHTML = `
     <button class="shut" aria-label="Close set times">×</button>
     <form>
-      <input aria-label="Set Times passphrase" required type="password" autocomplete="off" placeholder="Passphrase">
+      <input aria-label="Set Times passphrase" required type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Passphrase">
       <button>Unlock</button>
     </form>
     <section hidden>
