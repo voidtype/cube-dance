@@ -4,7 +4,7 @@
 
 You don’t need to know Python. You can start with “I want blue waves that move with the bass.”
 
-1. Open [Cube Dance](https://voidtype.github.io/cube-dance/play/) and choose **Make a visual**. If you’re already editing, stay there.
+1. Open [Make a visual](https://voidtype.github.io/cube-dance/workshop/) or choose it from the Cube Dance toolbar. If you’re already editing, stay there.
 2. Choose **Copy for AI**. You can leave the boxes blank. In the editor this copies your current code and any error, so you don’t need to explain what broke.
 3. Open [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai/) or your usual assistant in another tab. Click **where you normally type a message**, paste and press **Send**. Use **⌘V** on Mac, **Ctrl+V** on Windows, or press and hold on a phone and choose **Paste**.
 4. In the reply, use **Copy** on the box containing the Python code. Return to the cube, open the studio if needed and choose **Paste code**. Review the code and press **Run** if you trust it.
@@ -14,7 +14,7 @@ You don’t need to know Python. You can start with “I want blue waves that mo
 
 ```text
 I’m new to Cube Dance. Walk me through making my first visual one click at a time.
-The site is https://voidtype.github.io/cube-dance/play/
+Start at https://voidtype.github.io/cube-dance/workshop/
 The guide is https://github.com/voidtype/cube-dance/blob/main/docs/programs.md
 Ask what I see on my screen and what I want the lights to do.
 When we’re ready, give me one complete Python file in one code block.
@@ -32,7 +32,7 @@ def render(f, rgb):
     rgb[:] = (f.audio.bass, f.audio.mid, f.audio.treble)
 ```
 
-**Open studio** gives you a starter file. You can also drag in a `.py` file on desktop or use **Edit Python**. **Paste code** accepts a reply containing a single Python code block.
+**Open studio** gives you a starter file. You can also go straight to the [Python editor](https://voidtype.github.io/cube-dance/studio/). On desktop you can drag in a `.py` file. **Paste code** accepts a reply containing a single Python code block.
 
 **Restore last run** brings back the last working source for another pass. **History** keeps up to eight recent runs per draft and lets you switch between eight recent drafts. Selecting a version puts the source in the editor for review. Drafts and saved programs live in this browser.
 

@@ -39,7 +39,7 @@ function teach(studio) {
   const status=el.querySelector('[role=status]');
   el.querySelector('#idea-copy').onclick=async()=>{
     const prompt=[
-      'Help me make a visual for https://voidtype.github.io/cube-dance/play/ and iterate with me.',
+      'Help me make a visual for https://voidtype.github.io/cube-dance/workshop/ and iterate with me.',
       'Song or vibe for the organiser: '+(trigger.value.trim()||'ask me'),
       'My idea: '+(goal.value.trim()||'ask me how I want it to look'),
       'Read https://raw.githubusercontent.com/voidtype/cube-dance/main/docs/programs.md for the API.',
@@ -134,7 +134,7 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,p
     try {await model.insert(name,song);}
     finally {
       dropping=false; document.body.classList.remove('dropping');
-      model.el.showModal();
+      if(current===model)model.el.showModal();
     }
   });
   // A modal backdrop receives clicks that land on the visible 3D crank.
@@ -178,8 +178,8 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,p
     const offset=dropping?0:narrow?0:current.el.offsetWidth/2+20;
     camera.setViewOffset(innerWidth,innerHeight,offset,sheet/2,innerWidth,innerHeight);
   }
-  function restore(){
-    if(!current||dropping)return;
+  function restore(force=false){
+    if(!current||(dropping&&!force))return;
     current=null;
     camera.position.copy(saved.position);camera.quaternion.copy(saved.rotation);
     camera.fov=saved.fov;camera.clearViewOffset();
@@ -216,5 +216,11 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,p
       if(near)hint.textContent='F  ·  '+near.button.textContent;
     }
   }
-  return {visit,update,focus,get busy(){return !!current;}};
+  function dismiss(){
+    if(!current)return;
+    current.el.close();
+    document.body.classList.remove('dropping');
+    restore(true);
+  }
+  return {visit,update,focus,dismiss,get busy(){return !!current;}};
 }

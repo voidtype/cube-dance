@@ -18,6 +18,7 @@ this automatically on push to main; see .github/workflows/deploy-pages.yml).
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 from pathlib import Path
 
@@ -30,7 +31,7 @@ SHOWCASE_ASSETS = ROOT / "showcase" / "assets"
 # Files copied verbatim from web/ to the site root (and into play/).
 APP_FILES = ("index.html", "main.js", "stage.js", "players.js", "walk.js", "mixer.js", "scratch.js", "times.js", "times.css",
              "activities.js", "activities.css", "teacher.js", "raffle-model.js", "editor.js",
-             "editor.css", "ai-help.js", "bridge.py")
+             "editor.css", "ai-help.js", "routes.js", "routes.json", "routes.css", "bridge.py")
 
 # Large media are gitignored (kept out of the repo on purpose), so they may be
 # absent in a clean CI checkout. When missing we skip them; the deploy preserves
@@ -70,6 +71,18 @@ def build(out_dir: Path) -> Path:
             raise SystemExit(f"missing app file: {src}")
         shutil.copy2(src, out_dir / name)
         shutil.copy2(src, play_dir / name)
+
+    # GitHub Pages resolves /settimes/ and friends to real files on direct
+    # visits and reloads. Share the /play/ bundle rather than copying the engine.
+    page = (HERE / "index.html").read_text(encoding="utf-8")
+    for slug, title in json.loads((HERE / "routes.json").read_text()).items():
+        if slug == "play":
+            continue
+        folder = out_dir / slug
+        folder.mkdir()
+        entry = page.replace("<head>", '<head>\n<base href="../play/">', 1)
+        entry = entry.replace("<title>Cube Dance</title>", f"<title>{title} · Cube Dance</title>")
+        (folder / "index.html").write_text(entry, encoding="utf-8")
 
     # Textures and the stump load separately from the Python archive.
     for name in ("ground.jpg", "stumpy.glb", "set-times.json"):
