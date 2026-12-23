@@ -118,7 +118,7 @@ function ticket(raffle, drop) {
   return el;
 }
 
-export function installActivities({rig,sc,canvas,camera,controls,scale,walking,pause,resume,studio}) {
+export function installActivities({rig,sc,canvas,camera,controls,scale,walking,arrive,pause,resume,studio}) {
   const raffle=buildRaffle(rig,sc),teacher=buildTeacher(rig,sc);
   const hint=document.createElement('button');
   hint.id='activity-hint';hint.hidden=true;hint.setAttribute('aria-live','polite');
@@ -149,6 +149,8 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,p
   const available=()=>document.body.matches('.s-playing:not(.booth,.editing,.visiting)')&&!document.querySelector('dialog[open]');
   function visit(stand=walking() && near) {
     if(!stand || !available())return false;
+    if(stand===raffle)arrive(stand.point,stand.target.rotation.y+.35,1.05,1.72);
+    else arrive(stand.point,stand.target.rotation.y,2.16,2.75);
     current=stand;
     saved={position:camera.position.clone(),rotation:camera.quaternion.clone(),fov:camera.fov,
       auto:controls.autoRotate,enabled:controls.enabled};
