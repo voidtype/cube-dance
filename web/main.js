@@ -635,8 +635,8 @@ function installToolbar() {
   canvas.addEventListener('pointermove',e=>{
     if(inBooth && booth?.move(e,camera))return;
     if(drag?.id!==e.pointerId)return;
-    const k=2.3/innerHeight, yaw=drag.yaw+(e.clientX-drag.x)*k;
-    const pitch=THREE.MathUtils.clamp(drag.pitch+(e.clientY-drag.y)*k,-1.51,1.48);
+    const k=2.3/innerHeight, yaw=drag.yaw-(e.clientX-drag.x)*k;
+    const pitch=THREE.MathUtils.clamp(drag.pitch-(e.clientY-drag.y)*k,-1.51,1.48);
     if(walking){walker.yaw=yaw;walker.pitch=pitch;}
     else camera.rotation.set(pitch,yaw,0,'YXZ');
   });
