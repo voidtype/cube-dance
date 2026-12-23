@@ -383,6 +383,7 @@ export function buildClearing(rig, bridge, sc, scale, camera) {
           // The shared UV shader works with the original display-referred paint.
           const map = source.map || white;
           map.colorSpace = THREE.NoColorSpace;
+          if (source.map) map.anisotropy = 4;
           materials.set(key,new THREE.ShaderMaterial({
             glslVersion:THREE.GLSL3, side:THREE.DoubleSide,
             uniforms:{...uniforms,u_image:{value:map},paint:{value:source.color.clone().convertLinearToSRGB()},
