@@ -55,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--visual", choices=["auto", "spectrum", "vu"], default="auto",
         help="Visual: spectrum (preset-driven element engine), vu (Phase-1 meter), or auto.",
     )
+    p.add_argument("--program", help="Load a trusted local Python program on deck 1. Defaults to demo audio.")
     p.add_argument("--preset", default="atlas", help="Visual preset for the element engine (e.g. atlas, deep, punchy).")
     p.add_argument(
         "--set", dest="show", default=None, metavar="NAME",
@@ -218,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         from .audio import LiveAudioInput
 
         audio_file = LiveAudioInput(device=dev, gain=ns.input_gain)
-    elif ns.demo:
+    elif ns.demo or (ns.program and not ns.audio):
         from .audio.demo import make_demo
 
         audio_file = make_demo()
@@ -227,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
         from .audio import AudioFile
 
         audio_file = AudioFile.load(ns.audio)
+
+    if ns.program:
+        from pathlib import Path
+        if not Path(ns.program).is_file() or ns.visual == "vu" or ns.show:
+            parser.error("--program needs an existing file and cannot be combined with --visual vu or --set")
+        ns.preset = str(Path(ns.program).resolve())
 
     if ns.selftest:
         from .config import CubeConfig

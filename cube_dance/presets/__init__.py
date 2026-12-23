@@ -1,7 +1,4 @@
-"""Python preset modules: each exposes ``build(engine)`` to compose elements.
-
-Presets are code (full expressiveness, the requested element-subscription model).
-"""
+"""Built-in API 1 programs and legacy element presets."""
 
 from __future__ import annotations
 
@@ -37,19 +34,10 @@ BUILTINS = PRESET_ORDER
 
 
 def load(name: str, engine):
-    """Build ``engine`` from preset ``name`` and apply its performance schema.
-
-    A preset module exposes ``build(engine)`` (adds elements) and may declare
-    ``KNOBS`` (list of ``Knob``) and ``TRIGGERS`` (list of ``Trigger``) for the
-    F1 surface. Raises ValueError if unknown.
-    """
+    """Install a named program and its controls on a fresh engine."""
     try:
         mod = importlib.import_module(f"cube_dance.presets.{name}")
     except ModuleNotFoundError as exc:
         raise ValueError(f"Unknown preset {name!r} (built-ins: {', '.join(BUILTINS)})") from exc
-    if not hasattr(mod, "build"):
-        raise ValueError(f"Preset {name!r} has no build(engine)")
-    mod.build(engine)
-    if hasattr(engine, "set_schema"):
-        engine.set_schema(getattr(mod, "KNOBS", None), getattr(mod, "TRIGGERS", None))
-    return engine
+    from ..program import install
+    return install(engine, vars(mod))

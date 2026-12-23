@@ -16,10 +16,21 @@ from .engine import VisualEngine
 
 
 class DeckMixer:
-    def __init__(self, model, n_buckets: int = 8, vparams: VisualParams | None = None,
-                 deck_presets: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        model,
+        n_buckets: int = 8,
+        vparams: VisualParams | None = None,
+        deck_presets: list[str] | None = None,
+    ) -> None:
         from ... import presets
 
+        from ...control.surface import Surface
+
+        self.surface = Surface(self)
+        self.errors = [""] * 4
+        self._fallback = {}
+        self._awaiting_frame = set()
         self.model = model
         self.n_buckets = n_buckets
         self.vparams = vparams or VisualParams()
@@ -49,12 +60,48 @@ class DeckMixer:
         return eng
 
     def set_deck_preset(self, i: int, name: str) -> None:
+        self._replace(i, name, self._make_deck(name))
+
+    def _replace(self, i, name, engine):
         from ... import presets
 
-        order = list(presets.PRESET_ORDER)
-        self.decks[i] = self._make_deck(name)
+        self.surface.cancel(i)
+        self.surface.target[i] = 0
+        self._fallback.pop(i, None)
+        self._awaiting_frame.discard(i)
+        self.errors[i] = ""
+        self.decks[i] = engine
         self.preset_name[i] = name
-        self.preset_index[i] = order.index(name) if name in order else 0
+        self.preset_index[i] = presets.PRESET_ORDER.index(name) if name in presets.PRESET_ORDER else 0
+
+    def load_code(self, i, source, name):
+        """Try a trusted file away from the current deck before swapping."""
+        from ...program import program_namespace, install
+        from ..base import Features
+
+        namespace = program_namespace(source, name)
+
+        def build():
+            eng = VisualEngine(self.model, self.n_buckets, self.vparams)
+            return install(eng, namespace)
+
+        probe = build()
+        trial = np.zeros_like(self._scratch)
+        bands = np.zeros(self.n_buckets, np.float32)
+        audio = Features(buckets_l=bands, buckets_r=bands.copy(), wave=np.zeros((96, 2), np.float32))
+        for t in (0.0, 1 / 60):
+            probe.render(self.model, t, audio, trial.view())
+            if not np.isfinite(trial).all():
+                raise ValueError("Non-finite output")
+        # Several edits can arrive before the first real frame on a muted deck.
+        active = (
+            self._fallback[i] if i in self._awaiting_frame else (self.preset_name[i], self.decks[i])
+        )
+        candidate = build()
+        candidate._user_file = True
+        self._replace(i, name, candidate)
+        self._fallback[i] = active
+        self._awaiting_frame.add(i)
 
     # --- Performance surface accessors (for the F1 panel + app) --------------
     def fire(self, deck: int, label: str, strength: float = 1.0):
@@ -69,7 +116,10 @@ class DeckMixer:
     def trigger_cells(self, deck: int):
         """Up to 4 (label, (r,g,b)) for a deck's pad column (top to bottom)."""
         eng = self.decks[deck]
-        return [(lbl, eng.triggers[lbl].color) for lbl in eng.trigger_order[:4]]
+        return [
+            (lbl, eng.program.rgb(lbl) if eng.program else eng.triggers[lbl].color)
+            for lbl in eng.trigger_order[:4]
+        ]
 
     def trigger_label(self, deck: int, row: int):
         eng = self.decks[deck]
@@ -95,23 +145,52 @@ class DeckMixer:
         vp = self.vparams
         dt = 0.0 if self._last_t is None else max(0.0, min(t - self._last_t, 0.1))
         self._last_t = t
+        self.surface.tick(features, dt)
         acc = self._acc
         acc[:] = 0.0
         for i, deck in enumerate(self.decks):
             v = float(self.volumes[i]) if i < len(self.volumes) else 0.0
             if v <= 0.005:
-                continue  # muted deck: skip the composite (its state simply pauses)
-            deck.render(model, t, features, self._scratch)
+                # Don't replay a stale press when the fader comes back up.
+                deck.transients.clear()
+                if deck.program:
+                    deck.program.events.clear()
+                    for pad in deck.program.buttons.values():
+                        pad.pressed = pad.released = False
+                continue
+            try:
+                deck.render(model, t, features, self._scratch.view())
+                if i in self._fallback and not deck.program and not np.isfinite(self._scratch).all():
+                    raise ValueError("Non-finite program output")
+                self._awaiting_frame.discard(i)
+            except Exception as exc:
+                if i not in self._fallback:
+                    raise
+                name, previous = self._fallback[i]
+                previous_was_file = getattr(previous, "_user_file", False)
+                self._replace(i, name, previous)
+                self.errors[i] = f"Deck {i + 1} restored {name}: {exc}"
+                if previous_was_file:
+                    # A previous edit may fail on the same audio or event.
+                    self._fallback[i] = ("deep", self._make_deck("deep"))
+                try:
+                    previous.render(model, t, features, self._scratch.view())
+                    if not np.isfinite(self._scratch).all():
+                        raise ValueError("Non-finite output")
+                except Exception as restore_error:
+                    self.set_deck_preset(i, "deep")
+                    self.errors[i] = f"Deck {i + 1} restored deep: {exc} / {restore_error}"
+                    self._scratch.fill(0)
             acc += self._scratch * v
 
         if vp.sync_pulse:  # SYNC: pump the whole rig on detected kicks
-            for e in (getattr(features, "events", None) or []):
+            for e in getattr(features, "events", None) or []:
                 if e.kind == "kick":
                     self._pulse.trigger(e.strength)
-            acc *= (1.0 + 0.55 * self._pulse.step(dt))
+            acc *= 1.0 + 0.55 * self._pulse.step(dt)
 
-        if vp.blackout:  # CAPTURE: kill
-            acc *= 0.0
+        if vp.blackout:
+            acc.fill(0.0)
         if vp.master != 1.0:
             acc *= vp.master
         np.clip(acc, 0.0, 1.0, out=model.colors)

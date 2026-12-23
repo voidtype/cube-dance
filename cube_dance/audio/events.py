@@ -100,6 +100,13 @@ class EventDetector:
                 self.tempo = 60.0 / float(np.median(self._onset_times))
         self._last_onset = self.t
 
+    @property
+    def confidence(self):
+        if len(self._onset_times) < 3 or self.t-self._last_onset > 1.5:
+            return 0.
+        period = 60./self.tempo
+        return float(np.mean(np.abs(np.asarray(self._onset_times)-period) < .1*period))
+
     def beat_phase(self) -> float:
         if self._last_onset < 0 or self.tempo <= 0:
             return 0.0

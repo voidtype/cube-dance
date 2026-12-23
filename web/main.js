@@ -284,38 +284,154 @@ async function bootPython() {
 }
 
 // ---------------------------------------------------------------- controller UI
+const perDeck = new Map();
+let focus = 0, colourPage = false, previousErrors = '';
+const hex = rgb => '#' + rgb.map(x => x.toString(16).padStart(2,'0')).join('');
+function bindPad(el,deck,row) {
+  let owner;
+  function release() {
+    if (owner != null) BRIDGE.release(owner,row);
+    owner = null;
+  }
+  function press() {
+    if (owner != null) return;
+    owner = deck();
+    BRIDGE.press(owner,row);
+    if (colourPage) {
+      refreshSwatches(toObj(BRIDGE.schema()));
+      renderLights();
+    }
+  }
+  el.addEventListener('pointerdown',e=>{
+    if (e.button !== 0) return;
+    el.setPointerCapture(e.pointerId);
+    press();
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture','blur']) el.addEventListener(type,release);
+  el.addEventListener('keydown',e=>{
+    if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)press();}
+  });
+  el.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')release();});
+}
+function refreshSwatches(schema) {
+  const tray=$('#swatches');
+  tray.replaceChildren();
+  schema.swatches.forEach(([name,rgb],i)=>{
+    const label=document.createElement('label'), chip=document.createElement('input');
+    chip.type='color'; chip.value=hex(rgb); chip.setAttribute('aria-label',name+' colour');
+    chip.oninput=()=>{BRIDGE.assign(i,chip.value);renderLights();};
+    label.append(chip,name);
+    tray.append(label);
+  });
+}
+function changeKnob(i,v) {
+  const k=curSchema.knobs[i];
+  if(!k)return;
+  k.value=v;
+  const node=$('#knobs').children[i];
+  node.querySelector('input').value=v;
+  node.querySelector('output').textContent=(k.low+v*(k.high-k.low)).toFixed(2);
+  if(i<4)setKnob(i,v);
+  BRIDGE.set_knob(i,v);
+}
+function showLevel(value) {
+  $('#deck-volume').value=value;
+  $('#curtag').textContent='Deck '+(focus+1)+' · '+(value<=.005?'Muted · raise level':N.toLocaleString()+' px');
+}
 function buildControls(schema) {
-  $('#curname').textContent = schema.name;
-  $('#curtag').textContent = schema.ok ? `${N.toLocaleString()} px` : 'error';
   const err = $('#err');
-  if (!schema.ok) { err.style.display = 'block'; err.textContent = schema.error || 'failed'; return; }
-  err.style.display = 'none';
-  // knobs
-  const kw = $('#knobs'); kw.innerHTML = '';
-  (schema.knobs || []).forEach((k, i) => {
-    const d = document.createElement('div'); d.className = 'knob';
-    d.innerHTML = `<div class="k"><span>${k.label}</span><span data-v>${k.value.toFixed(2)}</span></div>
-      <input type="range" min="0" max="1" step="0.01" value="${k.value}">`;
-    const inp = d.querySelector('input'), vv = d.querySelector('[data-v]');
-    inp.addEventListener('input', () => { vv.textContent = (+inp.value).toFixed(2); BRIDGE.set_knob(i, +inp.value); });
-    kw.appendChild(d);
+  if (!schema.ok) { err.style.display='block'; err.textContent=schema.error; $('#preset').value=cur.name; return; }
+  err.style.display='none';
+  curSchema=schema;
+  focus=schema.deck;
+  $('#curname').textContent=schema.name;
+  const nav=$('#program-decks');
+  nav.replaceChildren();
+  schema.decks.forEach((name,i)=>{
+    const b=document.createElement('button');
+    b.textContent=(i+1)+' '+name;b.title='Select deck '+(i+1)+', '+name;
+    b.setAttribute('aria-pressed',i===focus);
+    b.onclick=()=>selectDeck(i);
+    nav.appendChild(b);
   });
-  // pads
-  const pw = $('#pads'); pw.innerHTML = '';
-  (schema.triggers || []).forEach(t => {
-    const b = document.createElement('button'); b.className = 'pad' + (t.hold ? ' hold' : '');
-    b.textContent = t.label;
-    const [r,g,bl] = t.color; b.style.background = `rgb(${r},${g},${bl})`;
-    b.addEventListener('pointerdown', () => BRIDGE.fire(t.label));
-    pw.appendChild(b);
+  showLevel(schema.volumes[focus]);
+  const kw=$('#knobs'); kw.replaceChildren();
+  schema.knobs.forEach((k,i)=>{
+    const d=document.createElement('div'); d.className='knob';
+    d.innerHTML='<div class="k"><span></span><output></output></div><input type="range" min="0" max="1" step="0.001">';
+    d.querySelector('span').textContent=k.label;
+    const inp=d.querySelector('input');
+    inp.setAttribute('aria-label',k.label);
+    inp.oninput=()=>changeKnob(i,+inp.value);
+    kw.append(d);changeKnob(i,k.value);
   });
-  curSchema = schema;
-  if (f1ui) updateF1(schema);
+  refreshSwatches(schema);
+  const pw=$('#pads');pw.replaceChildren();
+  schema.triggers.forEach((t,i)=>{
+    const b=document.createElement('button');
+    b.className='pad'+(t.hold?' hold':'');
+    b.textContent=t.label; b.title=t.label+(t.hold?' · hold':'');
+    b.style.background=hex(t.color);
+    bindPad(b,()=>schema.deck,i);
+    pw.append(b);
+  });
+  if(f1ui)updateF1(schema);
+}
+function selectDeck(i) {
+  if(i===focus)return;
+  perDeck.set(focus,cur);
+  const schema=toObj(BRIDGE.select(i));
+  cur=perDeck.get(i) || {name:schema.name,source:BRIDGE.preset_source(schema.name),isUser:false};
+  buildControls(schema);
+  $('#preset').value=cur.name;
+}
+function setPage(on) {
+  BRIDGE.page(on);
+  colourPage=on;
+  $('#pads').hidden=on;
+  f1ui.page.textContent=on?'COLOUR  /  back to play':'PLAY  /  choose colours';
+  f1ui.page.setAttribute('aria-pressed',on);
+  renderLights();
+}
+function renderLights() {
+  if(!f1ui)return;
+  const [cells,errors]=JSON.parse(BRIDGE.feedback());
+  cells.forEach(([label,rgb,selected],i)=>{
+    const el=f1ui.pads[i];
+    const colour=hex(rgb);
+    const key=label+colour+selected;
+    if(el.dataset.state!==key){
+      el.dataset.state=key;
+      el.textContent=label;
+      el.style.background=colour;
+      el.style.color=(rgb[0]*.3+rgb[1]*.6+rgb[2]*.1)>126?'#090916':'#fff';
+      el.classList.toggle('selected',selected);
+      el.setAttribute('aria-label',(colourPage?(i<4?'Target ':'Apply '):'Deck '+(i%4+1)+' ')+(label||'empty'));
+    }
+    if(!colourPage && i%4===focus && label){
+      const b=$('#pads').children[Math.floor(i/4)];
+      if(b && b.dataset.state!==key){b.dataset.state=key;b.style.background=colour;b.style.color=el.style.color;}
+    }
+  });
+  const error=errors.filter(Boolean).join(' · ');
+  if(error!==previousErrors){
+    previousErrors=error;
+    if(error){
+      errors.forEach((e,i)=>{if(e)perDeck.delete(i);});
+      const schema=toObj(BRIDGE.schema());
+      if(errors[focus]){
+        cur={name:schema.name,source:userFx[schema.name]||BRIDGE.preset_source(schema.name),isUser:schema.name in userFx};
+        $('#preset').value=cur.name;
+      }
+      buildControls(schema);
+      $('#err').style.display='block';$('#err').textContent=error;
+    }
+  }
 }
 // effect state + the saved-effects ("your effects") library
 let cur = { name: '', source: '', isUser: false };
 let BUILTIN = [];
-const userFx = {};
+const userFx = Object.create(null);
 function opt(v) { const o = document.createElement('option'); o.value = o.textContent = v; return o; }
 function uniqueName(base) {
   base = (base || 'effect').replace(/\s*\(edit\)$/, '').trim() || 'effect';
@@ -337,13 +453,13 @@ function persist() { try { localStorage.setItem('cubeUserFx', JSON.stringify(use
 function addUserFx(name, src) { userFx[name] = src; refreshList(); persist(); }
 
 function loadPreset(name) {
-  buildControls(toObj(BRIDGE.load(name)));
+  const sc=toObj(BRIDGE.load(name));buildControls(sc);if(!sc.ok)return;
   cur = { name, source: BRIDGE.preset_source(name) || '', isUser: false };
   $('#preset').value = name;
 }
 function loadUser(name) {
   const src = userFx[name]; if (src == null) return;
-  buildControls(toObj(BRIDGE.load_code(src, name)));
+  const sc=toObj(BRIDGE.load_code(src,name));buildControls(sc);if(!sc.ok)return;
   cur = { name, source: src, isUser: true };
   $('#preset').value = name;
 }
@@ -445,6 +561,10 @@ function view(mode) {
   }
 }
 function installToolbar() {
+  const lens = [v=>gain.value=v,v=>bloom.strength=v,v=>width.value=v,v=>controls.autoRotateSpeed=v];
+  document.querySelectorAll('#lens input').forEach((input,i)=>{
+    input.oninput=()=>lens[i](+input.value);
+  });
   $('#btn-orbit').onclick=()=>controls.autoRotate?spin(false):view('orbit');
   $('#btn-walk').onclick=()=>view(walking?'outside':'walk');
   $('#btn-stump').onclick=()=>view(document.body.classList.contains('at-stump')?'outside':'stump');
@@ -542,6 +662,7 @@ function installToolbar() {
     p.classList.toggle('show', show); b.classList.toggle('active', show);
   });
   $('#btn-f1').addEventListener('click', () => {
+    if(colourPage)setPage(false);
     const f = $('#f1'), b = $('#btn-f1'), show = !f.classList.contains('show');
     f.classList.toggle('show', show); b.classList.toggle('active', show);
   });
@@ -580,22 +701,18 @@ const F1L = {
   buttons: { SYNC:[14,372,98,408], QUANT:[104,372,188,408], CAPTURE:[194,372,278,408],
     SHIFT:[10,420,70,456], REVERSE:[76,420,138,456], TYPE:[144,420,206,456], SIZE:[212,420,274,456], BROWSE:[280,420,346,456] },
   display:[282,364,324,406], encX:343, encY:385, encR:14, pads:[16,474,344,812], stop:[16,822,344,858],
-  palette:[[210,40,40],[220,110,30],[220,150,30],[210,200,40],[150,200,40],[60,180,60],[40,180,110],[40,190,180],
-    [40,150,210],[50,90,210],[90,60,210],[140,50,200],[180,40,180],[210,40,140],[210,40,90],[210,60,60]],
   btnColor:{SYNC:[240,120,20],QUANT:[240,120,20],CAPTURE:[240,120,20],SHIFT:[220,220,225],REVERSE:[240,120,20],TYPE:[240,120,20],SIZE:[240,120,20],BROWSE:[40,90,230]},
 };
 let F1S = 0.55, f1ui = null, curSchema = null;
-const f1knob = [0, 0, 0, 0], f1fader = [0.46, 0.48, 0.36, 0.22];
-const FADERMAP = [ v => gain.value = Math.min(2.17 * v, .31 + 1.5 * v), v => bloom.strength = 1.58 * v,
-  v => width.value = .55 + 1.25 * v, v => controls.autoRotateSpeed = 2.6 * v ];
-const FADERLAB = ['bright', 'bloom', 'size', 'spin'];
+const f1knob = [0,0,0,0], f1fader = [1,0,0,0];
+const flags={SYNC:'sync_pulse',QUANT:'quant',CAPTURE:'blackout',SHIFT:'freeze',REVERSE:'reverse',TYPE:'mono',SIZE:'size_boost'};
 const fpx = v => v + 'px';   // natural panel coords; the whole #f1 is CSS-scaled by F1S
 
 function setKnob(i, v) { f1knob[i] = v; if (f1ui) f1ui.inds[i].style.transform = `rotate(${-135 + 270 * v}deg)`; }
 function setFader(i, v) { f1fader[i] = v; const f = f1ui.faders[i];
-  f.th.style.top = ((1 - v) * (F1L.faderBot - F1L.faderTop) - 7) + 'px'; FADERMAP[i](v); }
+  f.th.style.top = ((1 - v) * (F1L.faderBot - F1L.faderTop) - 7) + 'px'; BRIDGE.volume(i,v); if(i===focus)showLevel(v); }
 function allEffects() { return [...BUILTIN, ...Object.keys(userFx)]; }
-function cycleEffect(d) { const a = allEffects(); let i = a.indexOf(cur.name); i = (i + d + a.length) % a.length;
+function cycleEffect(d) { if(colourPage){BRIDGE.target_step(d);renderLights();return;} const a = allEffects(); let i = a.indexOf(cur.name); i = (i + d + a.length) % a.length;
   (a[i] in userFx) ? loadUser(a[i]) : loadPreset(a[i]); }
 
 function buildF1() {
@@ -603,24 +720,30 @@ function buildF1() {
   const f1 = $('#f1'); f1.style.width = F1L.W + 'px'; f1.style.height = F1L.H + 'px';
   f1.style.transform = 'scale(' + F1S + ')'; f1.style.top = ((innerHeight - F1L.H * F1S) / 2) + 'px';
   f1.innerHTML = '';
-  const node = (cls, x, y, w, h) => { const d = document.createElement('div'); d.className = cls;
+  const node = (cls, x, y, w, h) => { const d = document.createElement(['f1-btn','f1-stop','f1-pad'].includes(cls)?'button':'div'); d.className = cls;
     d.style.left = fpx(x); d.style.top = fpx(y); if (w != null) { d.style.width = fpx(w); d.style.height = fpx(h); } f1.appendChild(d); return d; };
   const lab = (text, x, y, w) => { const d = node('lab', x, y); d.style.width = fpx(w); d.textContent = text; return d; };
   f1ui = { inds: [], klab: [], faders: [], pads: [], btn: {}, btnOn: {}, trigs: [] };
 
+  f1ui.page=node('f1-btn',16,14,328,43);
+  f1ui.page.onclick=()=>setPage(!colourPage);
+  f1ui.selectors=[];
+  $('#deck-volume').oninput=e=>setFader(focus,+e.target.value);
+  addEventListener('blur',()=>BRIDGE.cancel());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)BRIDGE.cancel();});
   F1L.knobsX.forEach((cx, i) => {
     const k = node('f1-knob', cx - F1L.knobR, F1L.knobY - F1L.knobR, F1L.knobR * 2, F1L.knobR * 2);
     const ind = document.createElement('div'); ind.className = 'ind'; k.appendChild(ind); f1ui.inds.push(ind);
     f1ui.klab.push(lab('', cx - 40, F1L.knobY + F1L.knobR + 6, 80));
     k.addEventListener('pointerdown', e => { e.preventDefault(); const sy = e.clientY, s0 = f1knob[i];
-      const mv = ev => { const v = Math.max(0, Math.min(1, s0 + (sy - ev.clientY) / 150)); setKnob(i, v); BRIDGE.set_knob(i, v); };
+      const mv = ev => { const v = Math.max(0, Math.min(1, s0 + (sy - ev.clientY) / 150)); changeKnob(i,v); };
       const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
       addEventListener('pointermove', mv); addEventListener('pointerup', up); });
   });
   F1L.knobsX.forEach((cx, i) => {
     const tk = node('f1-fader', cx - F1L.faderHW, F1L.faderTop, F1L.faderHW * 2, F1L.faderBot - F1L.faderTop);
     const th = document.createElement('div'); th.className = 'f1-fthumb'; tk.appendChild(th);
-    f1ui.faders.push({ tk, th }); lab(FADERLAB[i], cx - 30, F1L.faderBot + 6, 60);
+    f1ui.faders.push({ tk, th, label:lab('',cx-40,F1L.faderBot+6,80) });
     tk.addEventListener('pointerdown', e => { e.preventDefault(); const r = tk.getBoundingClientRect();
       const set = ev => setFader(i, Math.max(0, Math.min(1, 1 - (ev.clientY - r.top) / r.height)));
       set(e); const up = () => { removeEventListener('pointermove', set); removeEventListener('pointerup', up); };
@@ -636,43 +759,44 @@ function buildF1() {
     addEventListener('pointermove', mv); addEventListener('pointerup', up); });
   for (const [name, [x0, y0, x1, y1]] of Object.entries(F1L.buttons)) {
     const b = node('f1-btn', x0, y0, x1 - x0, y1 - y0); b.textContent = name; f1ui.btn[name] = b; f1ui.btnOn[name] = false;
-    b.addEventListener('pointerdown', () => {
-      if (name === 'BROWSE') { toObj(BRIDGE.reset_knobs()).forEach((v, i) => setKnob(i, v)); return; }
+    b.addEventListener('click', () => {
+      if (name === 'BROWSE') { toObj(BRIDGE.reset_knobs()).forEach((v,i)=>changeKnob(i,v)); return; }
       const on = !f1ui.btnOn[name]; f1ui.btnOn[name] = on; const col = F1L.btnColor[name];
       b.style.background = on ? `rgb(${col[0]},${col[1]},${col[2]})` : '#23262d'; b.style.color = on ? '#05060a' : '#9aa0ac';
-      if (name === 'CAPTURE') BRIDGE.set_flag('mono', on);
-      else if (name === 'REVERSE') BRIDGE.set_flag('reverse', on);
-      else if (name === 'SIZE') BRIDGE.set_flag('size_boost', on);
-      else if (name === 'QUANT') BRIDGE.set_flag('freeze', on);
+      BRIDGE.set_flag(flags[name],on);
+      b.setAttribute('aria-pressed',on);
+      renderLights();
     });
   }
   const [px0, py0, px1, py1] = F1L.pads, g = 8, pw = ((px1 - px0) - 3 * g) / 4, ph = ((py1 - py0) - 3 * g) / 4;
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
     const el = node('f1-pad', px0 + c * (pw + g), py0 + r * (ph + g), pw, ph);
     f1ui.pads.push(el);
-    el.addEventListener('pointerdown', () => { const t = f1ui.trigs; if (t.length) BRIDGE.fire(t[c % t.length].label);
-      el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 130); });
+    bindPad(el,()=>c,r);
   }
   const [sx0, sy0, sx1, sy1] = F1L.stop, sw = ((sx1 - sx0) - 3 * g) / 4;
-  for (let c = 0; c < 4; c++) { const el = node('f1-stop', sx0 + c * (sw + g), sy0, sw, sy1 - sy0); el.addEventListener('pointerdown', () => BRIDGE.clear()); }
-  if (curSchema) updateF1(curSchema);
+  for(let c=0;c<4;c++){
+    const el=node('f1-stop',sx0+c*(sw+g),sy0,sw,sy1-sy0);
+    el.onclick=()=>selectDeck(c);
+    f1ui.selectors.push(el);
+  }
+  setPage(false);
+  if(curSchema)updateF1(curSchema);
 }
-
-function updateF1(schema) {
-  if (!f1ui || !schema || !schema.ok) return;
-  const ks = schema.knobs || [];
-  for (let i = 0; i < 4; i++) { const k = ks[i];
-    f1ui.inds[i].parentElement.style.opacity = k ? 1 : 0.3;
-    f1ui.klab[i].textContent = k ? k.label : ''; setKnob(i, k ? k.value : 0); }
-  f1ui.trigs = schema.triggers || [];
-  f1ui.pads.forEach((el, idx) => { const c = idx % 4, r = (idx / 4) | 0;
-    let col = F1L.palette[idx], txt = '';
-    if (r === 3 && c < f1ui.trigs.length) { col = f1ui.trigs[c].color; txt = f1ui.trigs[c].label; }
-    el.style.background = `rgb(${col[0]},${col[1]},${col[2]})`; el.textContent = txt; });
-  const a = allEffects(), i = Math.max(0, a.indexOf(schema.name));
-  f1ui.disp.textContent = String(i % 100).padStart(2, '0');
+function updateF1(schema){
+  schema.decks.forEach((name,i)=>{
+    const k=schema.knobs[i];
+    f1ui.inds[i].parentElement.style.opacity=k?1:.3;
+    f1ui.klab[i].textContent=k?.label||'';
+    f1ui.faders[i].label.textContent=name;
+    f1ui.selectors[i].textContent='Deck '+(i+1);
+    f1ui.selectors[i].setAttribute('aria-pressed',focus===i);
+    setKnob(i,k?.value||0);
+  });
+  f1ui.disp.textContent=String(Math.max(0,allEffects().indexOf(schema.name))%100).padStart(2,'0');
+  renderLights();
 }
-
+let lastLights=0, programTime=0, audioClock=null;
 // ---------------------------------------------------------------- frame loop
 let t0 = performance.now(), frames = 0, fps = 0, lastFps = t0;
 function frame() {
@@ -701,7 +825,14 @@ function frame() {
   if (BRIDGE) {
     const t1 = performance.now();
     const fb = featProxy.getBuffer('f32'); fb.data.set(feat); fb.release();
-    BRIDGE.step(t);                                   // run the REAL engine
+    const sampleTime = mixer.playing() && actx ? actx.currentTime : null;
+    programTime += sampleTime!=null && audioClock!=null ? Math.max(0,sampleTime-audioClock) : dt;
+    audioClock=sampleTime;
+    BRIDGE.step(programTime,sampleTime==null?1:(lastKick>0 && sampleTime-lastKick<1.5 ? .6 : 0));
+    if(now-lastLights>=50 && STATE==='playing' && !walking && !inBooth){
+      lastLights=now;
+      renderLights();
+    }
     const [left, right] = updatePanels();
     bounce.value.copy(left).lerp(right,.5);
     updateClearing(t, left, right);
@@ -712,9 +843,11 @@ function frame() {
   const renderMs = performance.now() - t2;
   frames++; if (now - lastFps > 500) { fps = Math.round(frames * 1000 / (now - lastFps)); frames = 0; lastFps = now;
     window.__perf = { fps, stepMs: +stepMs.toFixed(1), renderMs: +renderMs.toFixed(1) };
-    $('#hud').innerHTML = `<span class="fps">${fps} fps</span> · ${N.toLocaleString()} px<br><b>${$('#curname').textContent}</b>` +
+    $('#hud').innerHTML = `<span class="fps">${fps} fps</span> · ${N.toLocaleString()} px<br><b></b>` +
       `<br><span style="color:#525c73">eng ${stepMs.toFixed(0)}ms · gfx ${renderMs.toFixed(0)}ms</span>` +
-      (m.level>0?`<br>lvl ${m.level.toFixed(2)} · bass ${m.bass.toFixed(2)}`:''); }
+      (m.level>0?`<br>lvl ${m.level.toFixed(2)} · bass ${m.bass.toFixed(2)}`:'');
+    $('#hud b').textContent=$('#curname').textContent;
+  }
   requestAnimationFrame(frame);
 }
 

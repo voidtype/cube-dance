@@ -44,6 +44,8 @@ class LiveAudioInput:
         self.gain = float(gain)
         self.channels = 2  # always present stereo (mono is duplicated)
         self._req = int(request_channels)
+        self.input_channels = self._req
+        self.capture_time = 0.
         self.cap = max(1, int(self.sr * buffer_seconds))
         self._buf = np.zeros((self.cap, self.channels), dtype=np.float32)
         self._w = 0
@@ -105,6 +107,7 @@ class LiveAudioInput:
         x = np.asarray(indata, dtype=np.float32)
         if x.ndim == 1:
             x = x[:, None]
+        self.input_channels = x.shape[1]
         if x.shape[1] == 1:  # mono -> stereo
             x = np.repeat(x, 2, axis=1)
         elif x.shape[1] != self.channels:
@@ -116,6 +119,7 @@ class LiveAudioInput:
             return
         with self._lock:
             w = self._w
+            self.capture_time += n/self.sr
             end = w + n
             if end <= self.cap:
                 self._buf[w:end] = x

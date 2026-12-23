@@ -30,6 +30,10 @@ class Features:
     events: Optional[list] = None  # classified onset Events this frame (kick/hat/snare/perc)
     beat: float = 0.0  # rough beat phase 0..1
     wave: Optional[np.ndarray] = None  # short downsampled (m, 2) stereo waveform (for scopes)
+    beat_confidence: float = 0.0
+    event_kinds: tuple = ("kick","snare","hat","perc")
+    mono: bool = False
+
 
 
 @runtime_checkable

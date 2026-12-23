@@ -73,6 +73,8 @@ class AudioSource:
         if w.shape[1] == 1:
             w = np.repeat(w, 2, axis=1)
         step = max(1, w.shape[0] // 192)
+        feats.beat_confidence = self.events.confidence
+        feats.mono = getattr(self.audio, "input_channels", getattr(self.audio, "channels", 2)) == 1
         feats.wave = w[::step, :2][:192]
         return feats
 

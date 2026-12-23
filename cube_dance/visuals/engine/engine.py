@@ -43,6 +43,7 @@ class VisualEngine:
         self.model = model
         self.n_buckets = n_buckets
         self.vparams = vparams or VisualParams()
+        self.program = None
         self.elements: list = []
         self.transients: list = []
         self._last_t: float | None = None
@@ -71,6 +72,8 @@ class VisualEngine:
         tr = self.triggers.get(label)
         if tr is None:
             return None
+        if self.program:
+            return self.program.press(label, float(strength))
         el = tr.make(self.model, float(strength), tuple(c / 255.0 for c in tr.color))
         if el is not None:
             self.transients.append(el)
@@ -86,6 +89,9 @@ class VisualEngine:
     # --- Frame ---------------------------------------------------------------
     def render(self, model, t: float, features, out: np.ndarray) -> None:
         """Composite elements + transients into ``out`` (caller owns master + clip)."""
+        if self.program:
+            self.program.render(self,t,features,out)
+            return
         dt = 0.0 if self._last_t is None else max(0.0, min(t - self._last_t, 0.1))
         self._last_t = t
         self._elapsed += dt

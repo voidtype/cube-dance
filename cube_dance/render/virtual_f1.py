@@ -70,6 +70,7 @@ class VirtualF1:
         self._vbo = ctx.buffer(reserve=4 * 4 * 4)
         self.vao = ctx.vertex_array(self.prog, [(self._vbo, "2f 2f", "in_pos", "in_uv")])
         self._tex: mgl.Texture | None = None
+        self.cells = None
         self._dirty = True
         self._rect = (0.0, 0.0, 0.0, 0.0)  # screen px: x0, y0, w, h
         self._scale = 1.0
@@ -96,7 +97,7 @@ class VirtualF1:
 
     # --- Screen placement ----------------------------------------------------
     def set_screen(self, win_w: int, win_h: int) -> None:
-        w = float(min(max(win_w * 0.26, 300), 460))
+        w = float(min(max(win_w * 0.26, 300),460,(win_h-16)*PANEL_W/PANEL_H,win_w-20))
         self._scale = w / PANEL_W
         h = PANEL_H * self._scale
         margin = 16.0
@@ -115,6 +116,10 @@ class VirtualF1:
     # --- Interaction ---------------------------------------------------------
     def on_press(self, sx: float, sy: float, state: ControlState) -> bool:
         ix, iy = self._to_img(sx, sy)
+        if 202 <= ix <= 348 and 6 <= iy <= 60:
+            state.colour_page = not state.colour_page
+            self._dirty = True
+            return True
         for i, (cx, cy, r) in enumerate(self.knobs):
             if abs(ix - cx) <= r and abs(iy - cy) <= r:
                 self._drag = ("knob", i, state.knobs[i], iy)
@@ -122,7 +127,8 @@ class VirtualF1:
         for i, (cx, top, bot, hw) in enumerate(self.faders):
             if abs(ix - cx) <= hw + 10 and top - 12 <= iy <= bot + 12:
                 state.faders[i] = float(np.clip((bot - iy) / (bot - top), 0.0, 1.0))
-                state.focus_deck = i  # touching a fader focuses that deck
+                if not state.colour_page:
+                    state.focus_deck = i
                 self._drag = ("fader", i, state.faders[i], iy)
                 self._dirty = True
                 return True
@@ -162,7 +168,11 @@ class VirtualF1:
             state.faders[i] = float(np.clip((bot - iy) / (bot - top), 0.0, 1.0))
         elif kind == "encoder":  # drag up to advance the preset
             steps = int(round((start_iy - iy) / 12.0))
-            state.p = (int(start_val) + steps) % max(1, state.p_mod)
+            if state.colour_page:
+                state.step_encoder(steps)
+                self._drag = ("encoder",0,state.p,iy)
+            else:
+                state.p = (int(start_val) + steps) % max(1, state.p_mod)
         self._dirty = True
         return True
 
@@ -213,6 +223,9 @@ class VirtualF1:
                             outline=(70, 70, 78, 255), width=2)
         d.text((14, 8), "TRAKTOR  F1", font=self._font, fill=(235, 235, 240, 255))
 
+        d.rounded_rectangle((202,6,348,60),radius=7,fill=(249,185,110) if state.colour_page else (55,59,72))
+        d.text((275,33),"COLOUR" if state.colour_page else "PLAY  /  COLOUR", anchor="mm",
+               font=self._small,fill="black" if state.colour_page else "white")
         for i, (cx, cy, r) in enumerate(self.knobs):
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(48, 48, 54), outline=(90, 90, 98), width=2)
             d.ellipse((cx - r + 6, cy - r + 6, cx + r - 6, cy + r - 6), fill=(34, 34, 40))
@@ -226,8 +239,8 @@ class VirtualF1:
             ex = cx + (r - 6) * np.sin(ang)
             ey = cy - (r - 6) * np.cos(ang)
             d.line((cx, cy, ex, ey), fill=(230, 180, 60) if engaged else (120, 120, 96), width=3)
-            label = (knob_labels[i] if knob_labels and i < len(knob_labels) else KNOB_ROLES[i])
-            d.text((cx - 18, cy + r + 2), str(label)[:9], font=self._small, fill=(170, 170, 178))
+            label = (knob_labels[i] if knob_labels and i < len(knob_labels) else ("" if self.cells else KNOB_ROLES[i]))
+            d.text((cx, cy + r + 3), str(label)[:9], anchor="mt", font=self._small, fill=(170, 170, 178))
 
         for i, (cx, top, bot, hw) in enumerate(self.faders):
             focused = i == focus
@@ -239,7 +252,7 @@ class VirtualF1:
             d.rounded_rectangle((cx - hw, hy - 9, cx + hw, hy + 9), radius=4,
                                 fill=(80, 76, 60) if focused else (70, 70, 78), outline=cap, width=2 if focused else 1)
             label = (deck_labels[i] if deck_labels and i < len(deck_labels) else FADER_ROLES[i])
-            d.text((cx - 20, bot + 4), f"{i + 1} {label}"[:10], font=self._small,
+            d.text((cx, bot + 11), f"{i + 1} {label}"[:10], anchor="mt", font=self._small,
                    fill=(235, 205, 110) if focused else (120, 120, 130))
 
         for name, (x0, y0, x1, y1) in self.buttons.items():
@@ -260,7 +273,6 @@ class VirtualF1:
         ecx, ecy, er = self.encoder
         d.ellipse((ecx - er, ecy - er, ecx + er, ecy + er), fill=(50, 50, 56), outline=(95, 95, 104), width=2)
         d.line((ecx, ecy, ecx, ecy - er + 4), fill=(150, 150, 158), width=2)
-        d.text((ecx - er - 10, ecy + er + 2), "PRESET drag", font=self._small, fill=(120, 120, 130))
 
         # Pads 4x4: column = deck, row = that deck's preset trigger (its colour).
         px0, py0, px1, py1 = self.pads_rect
@@ -269,6 +281,15 @@ class VirtualF1:
             for r_ in range(4):  # row = trigger
                 idx = r_ * 4 + c_
                 x, y = px0 + c_ * cw, py0 + r_ * ch
+                if self.cells:
+                    label,col,selected = self.cells[idx]
+                    x0,y0 = x+4,y+4
+                    d.rounded_rectangle((x0,y0,x+cw-4,y+ch-4), radius=7,
+                                        fill=col, outline="white" if selected else (85,86,96),
+                                        width=4 if selected else 1)
+                    ink = "black" if sum(a*b for a,b in zip(col,(.3,.6,.1)))>125 else "white"
+                    d.text((x+cw/2,y+ch/2),label[:9],anchor="mm",font=self._small,fill=ink)
+                    continue
                 base = None
                 if pad_colors is not None and c_ < len(pad_colors) and r_ < len(pad_colors[c_]):
                     base = pad_colors[c_][r_]
@@ -289,6 +310,8 @@ class VirtualF1:
             d.rounded_rectangle((sx0 + c_ * sw + 3, sy0, sx0 + (c_ + 1) * sw - 3, sy1), radius=4,
                                 fill=(235, 150, 40) if on else (120, 64, 20),
                                 outline=(245, 220, 150) if on else (90, 50, 16), width=2 if on else 1)
+            d.text((sx0+(c_+.5)*sw,(sy0+sy1)/2),f"Deck {c_+1}",anchor="mm",
+                   font=self._small,fill="black" if on else "white")
         return img
 
     def render(self, win_w: int, win_h: int, state: ControlState,
@@ -298,9 +321,9 @@ class VirtualF1:
         if self._tex is None or self._dirty:
             img = self._image(state, deck_labels, focus, knob_labels, pad_colors,
                               knob_targets, knob_engaged).transpose(Image.FLIP_TOP_BOTTOM)
-            if self._tex is not None:
-                self._tex.release()
-            self._tex = self.ctx.texture((PANEL_W, PANEL_H), 4, img.tobytes())
+            if self._tex is None:
+                self._tex = self.ctx.texture((PANEL_W, PANEL_H), 4)
+            self._tex.write(img.tobytes())
             self._dirty = False
 
         x0, y0, w, h = self._rect

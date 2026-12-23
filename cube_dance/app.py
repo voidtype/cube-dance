@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import time
+from pathlib import Path
 
 import moderngl_window as mglw
 
@@ -106,11 +107,9 @@ class CubeWindow(mglw.WindowConfig):
         self.audio: AudioSource | None = None
         choice = type(self).visual_choice
         self._last_focus = 0
-        self._prev_browse = False
-        self._pending_fires: list = []  # quantised pad triggers awaiting the next beat
-        self._pending_age = 0.0
-        self._last_beat = 0.0
-        self._held_pads: dict = {}  # (col,row) -> sustained element for hold triggers
+        self._last_feedback = -1.
+        self._f1_snapshot = None
+        self._last_error = None
         self._knob_engaged = [False] * len(self.controls.knobs)  # soft-takeover per knob
         self._knob_ref = list(self.controls.knobs)
         if type(self).audio_file is not None:
@@ -133,6 +132,11 @@ class CubeWindow(mglw.WindowConfig):
                     self.model, n_buckets=self.audio.analyzer.n_buckets,
                     vparams=self.vparams, deck_presets=deck_presets,
                 )
+                if Path(type(self).preset).is_absolute():
+                    path = Path(type(self).preset)
+                    self.visual.load_code(0,path.read_text(),path.stem)
+                self.controls.p = self.visual.preset_index[0]
+                self.controls.p_mod = len(presets.PRESET_ORDER)
                 self.visual_name = "mixer"
             self.audio.start()
         else:
@@ -321,11 +325,11 @@ class CubeWindow(mglw.WindowConfig):
             self._reset_pickup()
 
         browse = bool(c.buttons.get("BROWSE"))  # BROWSE press -> reset deck knobs to preset defaults
-        if browse and not self._prev_browse:
+        if browse:
             mx.reset_knobs(focus)
             self._reset_pickup()
             self.f1.mark_dirty()
-        self._prev_browse = browse
+        c.buttons["BROWSE"] = False
 
         targets = mx.knob_vals(focus)
         for i in range(min(len(c.knobs), len(mx.knob_labels(focus)))):
@@ -339,43 +343,7 @@ class CubeWindow(mglw.WindowConfig):
             if self._knob_engaged[i]:
                 mx.set_knob(focus, i, cur)
 
-        # Pad triggers: fire now, or queue to the next beat when QUANT is on.
-        quant = bool(c.buttons.get("QUANT"))
-        beat = float(getattr(features, "beat", 0.0) or 0.0)
-        kicked = any(e.kind == "kick" for e in (getattr(features, "events", None) or []))
-        # A beat boundary = a detected kick or a beat-phase wrap; with a timeout
-        # fallback so a quantised hit always lands within ~0.6 s if none is found.
-        boundary = kicked or (self._last_beat > 0.6 and beat < 0.3)
-        self._last_beat = beat
-        while c.pad_queue:
-            col, row = c.pad_queue.pop(0)
-            label = mx.trigger_label(col, row)
-            if label is None:
-                continue
-            if mx.trigger_hold(col, label):  # hold trigger: spawn now, keep a handle
-                el = mx.fire(col, label, 1.0)
-                if el is not None:
-                    self._held_pads[(col, row)] = el
-            elif quant:
-                self._pending_fires.append((col, label))
-                self._pending_age = 0.0
-            else:
-                mx.fire(col, label, 1.0)
-        while c.pad_release:  # let go held triggers
-            key = c.pad_release.pop(0)
-            el = self._held_pads.pop(key, None)
-            if el is not None:
-                el.release()
-        for (col, row) in self._held_pads:  # keep held pads lit
-            i = row * 4 + col
-            if 0 <= i < 16:
-                c.pad_glow[i] = 1.0
-        if self._pending_fires:
-            self._pending_age += dt
-            if boundary or self._pending_age > 0.6:
-                for col, label in self._pending_fires:
-                    mx.fire(col, label, 1.0)
-                self._pending_fires.clear()
+        c.dispatch(mx.surface)
 
     def _bump_focus_preset(self) -> None:
         """Keyboard `N`: advance the selected deck's preset (same as the encoder)."""
@@ -384,6 +352,9 @@ class CubeWindow(mglw.WindowConfig):
             self.f1.mark_dirty()
 
     def _toggle_controls(self) -> None:
+        if self.show_controls:
+            self.f1.on_release(self.controls)
+            self.controls.colour_page = False
         self.show_controls = not self.show_controls
         if self.show_controls:
             self.f1.mark_dirty()
@@ -398,8 +369,8 @@ class CubeWindow(mglw.WindowConfig):
         if self.audio is not None:
             self.control_map.apply(self.controls, self.vparams)
             self.audio.update(frame_time)
-            t = self.audio.position
             features = self.audio.features(frame_time)
+            t = getattr(self.audio.audio, "capture_time", self.audio.position)
             self._apply_perf_controls(features, frame_time)
         else:
             if not self.paused:
@@ -418,7 +389,29 @@ class CubeWindow(mglw.WindowConfig):
                 print(f"[show] {act.clock:>7}  {act.name} — {act.note}")
                 self._refresh_hud()
         self.visual.update(self.model, t, features)
-        self._decay_pad_glow(frame_time)
+        if isinstance(self.visual, DeckMixer):
+            now = time.monotonic()
+            if now-self._last_feedback >= .05 and (self.show_controls or self.midi.active):
+                self._last_feedback = now
+                cells = self.visual.surface.cells()
+                self.midi.display(cells)
+                if self.show_controls:
+                    c = self.controls
+                    snapshot = (cells,c.focus_deck,c.p,c.colour_page,tuple(c.knobs),tuple(c.faders),
+                                tuple(c.buttons.values()),tuple(self.visual.preset_name))
+                    if snapshot != self._f1_snapshot:
+                        self._f1_snapshot = snapshot
+                        self.f1.cells = cells
+                        self.f1.mark_dirty()
+            for i, error in enumerate(self.visual.errors):
+                if error and error != self._last_error:
+                    print(error)
+                    self._last_error = error
+                    if i == self.controls.focus_deck:
+                        self.controls.p = self.visual.preset_index[i]
+                        self._reset_pickup()
+        else:
+            self._decay_pad_glow(frame_time)
         self.scene.update_colors()
 
         self.ctx.clear(0.02, 0.02, 0.03)
@@ -465,12 +458,8 @@ class CubeWindow(mglw.WindowConfig):
         mx = self.visual
         if isinstance(mx, DeckMixer):
             focus = int(self.controls.focus_deck) % mx.n_decks
-            pad_colors = []
-            for c in range(mx.n_decks):
-                cells = mx.trigger_cells(c)
-                pad_colors.append([cells[r][1] if r < len(cells) else None for r in range(4)])
             self.f1.render(w, h, self.controls, deck_labels=mx.preset_name, focus=focus,
-                           knob_labels=mx.knob_labels(focus), pad_colors=pad_colors,
+                           knob_labels=mx.knob_labels(focus),
                            knob_targets=mx.knob_vals(focus), knob_engaged=self._knob_engaged)
         else:
             self.f1.render(w, h, self.controls)

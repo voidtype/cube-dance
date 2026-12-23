@@ -13,6 +13,24 @@ This repo is built **spec-first** with [OpenSpec](https://github.com/Fission-AI/
 and developed in **phases** — see [`openspec/project.md`](openspec/project.md) for the
 full roadmap and the physical cube facts.
 
+## Make your own music visualisation
+
+Tell Claude or ChatGPT what the music should do to the cube. Give it the
+[program guide and prompt](docs/programs.md) and [Tide](examples/tide.py).
+The smallest [working file](examples/bands.py) is just a version and a draw function.
+You can paint every LED freely or use helpers for the posts, edges and corners.
+
+Drag a trusted Python file onto the [desktop browser preview](https://voidtype.github.io/cube-dance/play/)
+or run it locally with demo audio. Only run code you've reviewed. The checker also executes Python.
+
+```sh
+uv run python -m cube_dance.check_program examples/tide.py
+uv run cube-dance --program examples/tide.py
+```
+
+Open the F1 with **C** on desktop. Each column is a lighting deck. Try **Colour**,
+select a swatch in the top row and give it a new colour with the lower three rows.
+
 ## Two-track audio mixer
 
 Run `uv run cube-dance --mix` to start the desktop mixer with the local showcase
@@ -58,9 +76,9 @@ The F1 becomes the live instrument. The default visual is a **4-deck mixer**: a 
 "plays" on each channel and **the fader is that channel's volume** — blend presets live like
 a VJ mixer, then perform on top with per-channel pad triggers and per-preset knobs.
 
-- **Faders = channel volumes.** Channels 1–4 default to `deep`, `punchy`, `minimal`,
+- **Faders = channel volumes.** Desktop channels 1–4 default to `atlas`, `punchy`, `minimal`,
   `strobe` (only channel 1 up at launch). Push a fader to fade its preset in.
-- **52 presets to load on any channel.** A second batch (`docs/effect-ideas-2.md`) adds 10
+- **58 presets to load on any channel.** A second batch (`docs/effect-ideas-2.md`) adds 10
   grounded in famous visualisations — **`scope`** (oscilloscope/Lissajous, the waveform draws
   the shape), **`waterfall`** (falling spectrogram), **`feedback`** (MilkDrop spirals),
   **`radial`** (Monstercat EQ), **`magneto`** (iTunes particle bloom), **`cymatics`** (Chladni
@@ -78,11 +96,8 @@ a VJ mixer, then perform on top with per-channel pad triggers and per-preset kno
   (**`snake`** edge-walk, **`lacing`** corner triangles, **`arc`** edge-lightning,
   **`current`**, **`sun`** normal-shading), and physical (**`ripple`**, **`aurora`**,
   **`accretion`**, **`dipole`**).
-- **Distinct pad triggers per program.** Each preset defines its own four pad triggers from a
-  varied vocabulary — coloured stabs, **shockwaves**, **comets**, **lightning**, **wipes**,
-  **confetti**, risers, sparkles — so every channel's pads do something genuinely different.
-  Triggers are either **fire** (one-shot) or **hold** (sustain while the pad is held — e.g.
-  hold-to-strobe on `strobe`/`siren`, hold-to-swell on `deep`).
+- **Programmable pads.** Fire an effect, hold a wash, toggle a second snake or
+  choose a cymatics mode. Programs can show progress and timing on the pads.
 
 See [`docs/effect-ideas.md`](docs/effect-ideas.md) for the design brainstorm + self-critique
 behind those 20 effects (now all implemented in `visuals/engine/effects.py`).
@@ -90,9 +105,8 @@ behind those 20 effects (now all implemented in `visuals/engine/effects.py`).
   jumps a param. A knob re-takes control only once you turn it *through* the channel's stored
   value (the panel shows a blue pick-up dot and ghosts the needle until it engages) — so it
   behaves correctly on a real F1 whose knobs can't move.
-- **Pads = per-channel triggers, coloured by the preset.** Each **column is a channel**; its
-  4 pads are that preset's triggers (a stab, a build/riser, a strobe, a sparkle…), each a
-  bit of **arbitrary preset code** with a **colour annotation**. Hit a pad to fire it.
+- **Colour mode.** Change one named colour at a time on the selected deck.
+  Older presets expose their trigger colours for feedback.
 - **Knobs = the selected channel's preset params** (e.g. `deep`'s *bright / colour / evolve /
   width*), with the preset's labels + defaults.
 - **Channel select + preset.** Click a **bottom-row** button to select that channel, then
@@ -112,13 +126,13 @@ uv run cube-dance --audio track.wav     # C for the F1; faders mix, pads trigger
 | Control | Role |
 | --- | --- |
 | **Fader 1–4** | Channel/deck **volume** — fade each preset in/out of the blend. |
-| **Pads (4×4)** | **Column = channel**, the 4 rows are that preset's **triggers**. Each trigger is preset code that spawns a transient effect (stab / strobe / riser / sparkle / …); the pad shows the trigger's **colour**. Hit to fire (quantised when `QUANT` is on). |
+| **Pads (4×4)** | **Column = channel**, four actions per deck with live colour feedback. See the [F1 mapping](docs/programs.md#operating-the-f1). |
 | **Knob 1–4** | The **selected** channel's preset **params**: `intensity`, `hue/colour`, `evolve` (drift speed), `space`/size. Labels + defaults come from the preset. |
 | **Bottom row 1–4** | **Channel select** — pick which channel the knobs + encoder act on (lit = selected). |
 | **Browse encoder + display** | Cycle the **selected channel's preset**; the 7-seg shows its index. (`N` on the keyboard does the same.) |
 | **QUANT** | Quantise pad triggers to the detected beat (fires on the next beat, ≤0.6 s fallback). |
 | **SYNC** | Pulse the whole rig brighter on each detected kick. |
-| **TYPE** | Mono / stark — render desaturated (white). |
+| **TYPE** | Tap for mono. Hold on hardware to assign colours. |
 | **SHIFT** | Freeze the evolving palette. |
 | **REVERSE** | Reverse the colour-drift direction. |
 | **SIZE** | Fatten moving / sparkle elements. |
@@ -128,7 +142,7 @@ uv run cube-dance --audio track.wav     # C for the F1; faders mix, pads trigger
 A real F1 over MIDI feeds the same state (CC → knobs/faders, notes 0–15 → pads, others →
 buttons); exact numbers depend on your Controller-Editor mapping.
 
-**Authoring a preset's surface** — a preset module declares its knobs and pad triggers
+**Legacy preset controls** — a preset module declares its knobs and pad triggers
 (arbitrary factories that return a transient `Element`):
 
 ```python
@@ -414,7 +428,7 @@ cube_dance/
   visuals/          VU + placeholder + params; engine/ (elements, evolution, deck mixer)
   visuals/engine/effects.py  the 20 new 3-D effect elements (sims, fractals, geometric,
                     structure-aware, physical) from docs/effect-ideas.md
-  presets/          Python presets: build(engine) + KNOBS/TRIGGERS (30 total)
+  presets/          API 1 programs and legacy presets
   control/          F1 control state, control->param mapping, basic MIDI input
   render/virtual_f1.py   interactive on-screen F1 panel (knobs/faders/buttons/display/pads)
   recording.py      live-session capture -> shareable MP4 (ffmpeg)
