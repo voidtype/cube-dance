@@ -33,5 +33,11 @@ void main() {
     float emission = mask * hi * (1.62+.28*diff);
     c += uv * min(1.16,emission) + .11*paint*mask;
     c += paint * vec3(.13,.058,.023) * smoothstep(.45,1.,-n.y);
-    f_color = vec4(air(c, v_pos), 1.0);
+    // At arm's length a single brush stroke covers many bloom texels.
+    // Roll the highlights off before bloom, preserving hue and ink variation.
+    float closeUp = 1. - smoothstep(1.8, 6.5, distance(u_eye,v_pos));
+    float peak = max(.001,max(c.r,max(c.g,c.b)));
+    float shoulder = .40 + .40 * (1. - exp(-2.25 * max(peak-.40,0.)));
+    vec3 detail = c * min(1., shoulder / peak) * (.85 + .15 * hi);
+    f_color = vec4(air(mix(c, detail, closeUp), v_pos), 1.0);
 }
