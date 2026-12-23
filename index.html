@@ -186,7 +186,18 @@
 
   /* ===== mobile: touch-first — no desktop F1 hardware sim; controls = bottom sheet ===== */
   #sheet-grip,.sheet-note{display:none}                 /* desktop: hidden */
-  body.mobile #f1,body.mobile #toolbar{display:none !important}
+  #toolbar{flex-wrap:wrap;max-width:calc(100vw - 28px)}
+  #walk-hint,#stick{display:none}
+  body.mobile #hud,body.mobile #f1,body.mobile #btn-controls,body.mobile #btn-f1,body.mobile #btn-edit,
+  body:is(.walking,.booth,.at-stump) :is(#panel,#f1,#hud,#btn-controls,#btn-f1,#btn-edit),
+  body.walking #btn-stump,body.walking #btn-dj{display:none!important}
+  body.walking:not(.mobile) #walk-hint{display:block;position:fixed;top:62px;left:15px;z-index:16;
+    color:#e1e5ed;text-shadow:0 1px 4px #000;pointer-events:none}
+  body.mobile.walking #stick{display:grid;place-items:center;position:fixed;left:24px;bottom:94px;width:104px;height:104px;
+    border-radius:50%;background:#121a2855;border:1px solid #ffffff60;touch-action:none;z-index:26}
+  #stick i{background:#ffffff88;width:34px;height:34px;border-radius:50%}
+  body:is(.walking,.booth) canvas{cursor:grab;touch-action:none}
+  body:is(.walking,.booth) canvas:active{cursor:grabbing}
   body.mobile #story .line h2{font-size:clamp(27px,7.6vw,50px);letter-spacing:-.01em}
   body.mobile #story section{padding:0 8vw}
   body.mobile #intro .readytext{font-size:clamp(18px,5.4vw,26px)}
@@ -216,10 +227,16 @@
   <button id="sound">▶ sound on · Anchorite</button>
 
   <div id="toolbar">
+    <button id="btn-walk" title="Walk with WASD and drag to look around">Walk</button>
+    <button id="btn-orbit" aria-pressed="true">Pause orbit</button>
+    <button id="btn-stump">Stumpy</button>
+    <button id="btn-dj" aria-pressed="false" title="Stand at the decks and drag to look around">DJ view</button>
     <button id="btn-controls" class="active">⚙ Controls</button>
     <button id="btn-f1">🎛 F1</button>
     <button id="btn-edit">&lt;/&gt; Edit Python</button>
   </div>
+  <div id="walk-hint">WASD move · Drag to look · Shift run · Esc exit</div>
+  <div id="stick"><i></i></div>
   <div id="f1"></div>
 
   <!-- python editor overlay -->
@@ -275,6 +292,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261223a"></script>
+  <script type="module" src="./main.js?v=20261223i"></script>
 </body>
 </html>

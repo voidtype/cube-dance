@@ -26,6 +26,8 @@ if np.intp(0).itemsize < 8:  # pragma: no cover - only true under Pyodide/WASM
 
 from cube_dance.hardware.model import build_hardware_model
 from cube_dance.stage import load_stage
+from cube_dance.panel_mesh import PanelMesh
+from cube_dance.scenery import build_dj_gear, build_ground, build_tripods
 from cube_dance.truss import build_arm, build_truss
 from cube_dance.visuals.base import Features
 from cube_dance.visuals.engine import VisualEngine
@@ -53,6 +55,8 @@ class Bridge:
         # interface as the old abstract model, so the engine is untouched.
         self.model = build_hardware_model()
         self.n = int(self.model.n)
+        self.panels = PanelMesh(self.model)
+        self.panel_means = np.zeros((len(self.model.panels), 3), np.float32)
         self.eng = VisualEngine(self.model, n_buckets=8)
         self.out = np.zeros((self.n, 3), np.float32)   # JS reads this -> LED colours
         self.feat = np.zeros(_F, np.float32)            # JS writes audio features here
@@ -65,19 +69,58 @@ class Bridge:
         self.load(preset)
 
     # --- one-time geometry for the renderer -------------------------------
-    def positions(self) -> np.ndarray:
-        """Flat (N*3,) float32 of LED xyz (already centred on the origin)."""
-        return np.ascontiguousarray(self.model.positions, dtype=np.float32).ravel()
+    def shaders(self):
+        import json
+        from pathlib import Path
+        folder = Path("cube_dance/render")
+        return json.dumps({p.stem: p.read_text() for p in folder.glob("*.glsl")})
+
+    def gear(self):
+        stage = load_stage(self.model.cfg)
+        return np.vstack([build_dj_gear(stage), build_tripods(stage)]).ravel()
+
+    def heights(self):
+        grid = np.linspace(-24.,24.,193)
+        return load_stage(self.model.cfg).hill.height(*np.meshgrid(grid,grid)).astype("f4").ravel()
+
+    def lamps(self):
+        from cube_dance.stump_lights import lights
+        fixtures, self.beams = lights(load_stage(self.model.cfg))
+        return fixtures.ravel()
+
+    def stars(self):
+        from cube_dance.sky import star_field
+        return star_field(load_stage(self.model.cfg).sky).ravel()
+
+    def ground(self):
+        return np.hstack(build_ground(self.model.cfg)[:2]).ravel()
+
+    def trees(self):
+        from cube_dance.woodland import build_woodland
+        trunks, self.leaves = build_woodland(load_stage(self.model.cfg))
+        return trunks.ravel()
+
+    def wood(self):
+        from cube_dance.deadwood import deadwood
+        return deadwood(load_stage(self.model.cfg).hill).ravel()
 
     def scene_json(self) -> str:
         """Panels, stage and speakers for the renderer (metres), as JSON."""
         import json
         stage = load_stage(self.model.cfg)
+        from cube_dance.stump import UV_RESPONSE
+        tripod = stage.tripods[-1] if stage.tripods else None
         vec = lambda a: [round(float(x), 5) for x in np.ravel(a)]
         return json.dumps({
-            "ground": stage.ground_y,
-            "panels": [{**{k: vec(p[k]) for k in ("center", "u", "v", "normal")},
-                        "kind": p["kind"], "spans": p["spans"]} for p in self.model.panels],
+            "subs": stage.sub_footprints,
+            "fire": [-7.4,-5.3],
+            "fireY": float(stage.hill.height(-7.4,-5.3)),
+            "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],
+            "stump": stage.stump,
+            "uvResponse": UV_RESPONSE,
+            "stumpY": float(stage.hill.height(*stage.stump["position"])) if stage.stump else None,
+            "left": [bool(p["center"][0] < 0) for p in self.model.panels],
+            "radius": float(np.linalg.norm(self.model.positions, axis=1).max()),
             "boxes": [{"name": b.name, "kind": b.kind, "model": b.model, "center": vec(b.center),
                        "size": vec(b.size), "rot": vec(b.rot)} for b in stage.boxes],
         })
@@ -197,6 +240,7 @@ class Bridge:
             sm = self._structural
             self.out[sm] = np.maximum(self.out[sm], self._base_glow)
         np.clip(self.out, 0.0, 1.0, self.out)
+        self.panel_means[:] = self.panels.average(self.out)
 
 
 BRIDGE = Bridge("atlas")

@@ -3,6 +3,7 @@
 // from Web Audio, and previews dragged-in audio files or .py effects.
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
@@ -13,7 +14,11 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.4/full/';
 // so a fresh deploy never serves a stale mix of main.js + engine to a cached browser.
 const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
-const BRIGHT = 1.7;        // push hot LEDs past the bloom threshold
+const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
+const { makeWalker } = await import('./walk.js' + ASSET_V);
+const gain = {value:1}, width = {value:1};
+const bounce = {value:new THREE.Color()};
+let updatePanels, updateClearing, N = 0;
 
 const $ = s => document.querySelector(s);
 const prog = $('#prog');
@@ -21,18 +26,20 @@ const setProg = m => { prog.textContent = m; };
 
 // ---------------------------------------------------------------- Three.js
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+// The shared shaders already output display values. Avoid a second transfer
+// curve in the final bloom pass, which washes the night sky out to grey.
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x05060a);
+scene.background = new THREE.Color(.055,.082,.12);
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 2000);
 camera.position.set(7, 4, 16);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.enableDamping = false;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.55;
 
 // --- responsive: a phone gets a touch-first layout (no desktop F1 hardware sim) ---
@@ -49,117 +56,73 @@ let _rmax = 1;
 function frameCube() {
   const vfov = camera.fov * Math.PI / 180;
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-  const d = _rmax * 1.25 / Math.sin(Math.min(vfov, hfov) / 2);   // fit the tighter of the two axes
-  camera.position.copy(new THREE.Vector3(0.45, 0.28, 0.95).normalize().multiplyScalar(d));
+  const d = _rmax * (camera.aspect < .8 ? .93 : 1.25) / Math.sin(Math.min(vfov, hfov) / 2);   // fit the tighter of the two axes
+  camera.position.copy(new THREE.Vector3(0.27, 0.115, 0.95).normalize().multiplyScalar(d));
   controls.update();
 }
 
-const composer = new EffectComposer(renderer);
+const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+  type: THREE.HalfFloatType, samples: MOBILE ? 0 : 2
+});
+const composer = new EffectComposer(renderer, target);
+composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.95, 0.45, 0.7);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .76, .38, .72);
+// A pure blue or red emitter also blooms. Luminance alone misses both.
+// Keep both passes in the same display-referred space as the shared panel shader.
+bloom.materialHighPassFilter.fragmentShader = `
+  uniform sampler2D tDiffuse;
+  uniform float luminosityThreshold;
+  varying vec2 vUv;
+  void main(){
+    vec3 c = texture2D(tDiffuse,vUv).rgb;
+    float peak = max(c.r,max(c.g,c.b));
+    // A broad white wash has much more energy than a short coloured chase.
+    // Keep it from filling the negative space inside the corner crosses.
+    float neutral = min(c.r,min(c.g,c.b))/max(.001,peak);
+    float gain = mix(1.,.29,smoothstep(.42,.94,neutral));
+    gl_FragColor = vec4(min(c,vec3(1.9))*gain*smoothstep(luminosityThreshold,luminosityThreshold+.38,peak),1.);
+  }`;
 composer.addPass(bloom);
 
-const pointMat = new THREE.ShaderMaterial({
-  uniforms: { uSize: { value: 90.0 }, uBright: { value: BRIGHT } },
-  vertexColors: true, transparent: true, blending: THREE.AdditiveBlending,
-  depthWrite: false, toneMapped: false,
-  // NB: ShaderMaterial + vertexColors:true auto-injects `attribute vec3 color`,
-  // so we must NOT redeclare it (that's a GLSL redefinition error).
-  vertexShader: `varying vec3 vColor; uniform float uSize;
-    void main(){ vColor=color; vec4 mv=modelViewMatrix*vec4(position,1.0);
-      gl_PointSize=max(1.5, uSize/-mv.z); gl_Position=projectionMatrix*mv; }`,
-  fragmentShader: `varying vec3 vColor; uniform float uBright;
-    void main(){ vec2 uv=gl_PointCoord-0.5; float d=length(uv);
-      float a=smoothstep(0.5,0.0,d); if(a<=0.0) discard;
-      gl_FragColor=vec4(vColor*uBright, a); }`,
-});
-let points = null, colorAttr = null, N = 0;
-
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight;
+  if (inBooth) camera.fov = boothFov();
+  camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  frameCube(); applyMobile();
+  if (controls.autoRotate) frameCube();
+  applyMobile();
 });
 
 // ---------------------------------------------------------------- the rig: panels, truss, stage
-// Solid things hide the LEDs behind them. Panels are translucent fabric over the
-// strips, so each takes on the colour of its own LEDs (a cheap stand-in for spill).
 const rig = new THREE.Group(); rig.scale.setScalar(POS_SCALE); scene.add(rig);
 rig.add(new THREE.HemisphereLight(0x9fb2d8, 0x3a322c, 1.5));
 const keyLight = new THREE.DirectionalLight(0xcfdcff, 1.6); keyLight.position.set(2, 3, 4); rig.add(keyLight);
-const PANEL_BASE = [0.055, 0.058, 0.066], SPILL = 0.42, NEAR = 10;   // stays under the bloom threshold
-let panelColor = null, spillIdx = null, spillW = null;
-
-function buildPanels(panels, posFlat) {
-  const pos = [], index = [], idx = [], wt = [];
-  for (const p of panels) {
-    const nu = p.kind === 'long' ? 20 : 6, nv = p.kind === 'long' ? 4 : 6, first = pos.length / 3;
-    const leds = p.spans.flatMap(([s, n]) => Array.from({ length: n }, (_, i) => s + i));
-    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
-      const a = 2 * i / nu - 1, b = 2 * j / nv - 1;
-      // 4 mm behind the LEDs so the points always win the depth test
-      const q = [0, 1, 2].map(k => p.center[k] + a * p.u[k] + b * p.v[k] - 0.004 * p.normal[k]);
-      pos.push(...q);
-      const near = leds.map(l => [Math.hypot(posFlat[l*3]-q[0], posFlat[l*3+1]-q[1], posFlat[l*3+2]-q[2]), l])
-        .sort((x, y) => x[0] - y[0]).slice(0, NEAR);
-      for (const [d, l] of near) { idx.push(l * 3); wt.push(SPILL / NEAR * Math.exp(-d * d / 0.018)); }
-      if (i < nu && j < nv) { const o = first + i * (nv + 1) + j, r = o + nv + 1; index.push(o, r, o + 1, r, r + 1, o + 1); }
-    }
-  }
-  spillIdx = new Uint32Array(idx); spillW = new Float32Array(wt);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  panelColor = new THREE.BufferAttribute(new Float32Array(pos.length), 3); panelColor.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('color', panelColor); geo.setIndex(index);
-  rig.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-}
-function updatePanels(led) {
-  const c = panelColor.array;
-  for (let v = 0, k = 0; v < c.length; v += 3) {
-    let r = PANEL_BASE[0], g = PANEL_BASE[1], b = PANEL_BASE[2];
-    for (let i = 0; i < NEAR; i++, k++) { const w = spillW[k], l = spillIdx[k]; r += w * led[l]; g += w * led[l+1]; b += w * led[l+2]; }
-    c[v] = r; c[v+1] = g; c[v+2] = b;
-  }
-  panelColor.needsUpdate = true;
-}
 function buildRig(sc, trussFlat) {
   const inter = new THREE.InterleavedBuffer(trussFlat, 6), tg = new THREE.BufferGeometry();
   tg.setAttribute('position', new THREE.InterleavedBufferAttribute(inter, 3, 0));
   tg.setAttribute('normal', new THREE.InterleavedBufferAttribute(inter, 3, 3));
   rig.add(new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ color: 0x6d7178, side: THREE.DoubleSide })));
 
-  const lam = c => new THREE.MeshLambertMaterial({ color: c });
-  const mats = { speaker: lam(0x2c2e34), deck: lam(0x4a3d33), strap: lam(0x6d7178), grille: lam(0x43464e) };
-  const led = new THREE.MeshBasicMaterial({ color: 0x2f7dff });
+  const lam = c => new THREE.MeshLambertMaterial({ color: new THREE.Color(c).convertLinearToSRGB().multiplyScalar(.54) });
+  const mats = {
+    table: lam(0x565d68), deck: lam(0x4a3d33), strap: lam(0x6d7178),
+    speaker: cabinetMaterial(false, bounce), grille: cabinetMaterial(true, bounce)
+  };
+  const led = new THREE.MeshBasicMaterial({ color: new THREE.Color(.08,.3,.65) });
   for (const b of sc.boxes) {
     const [w, h, d] = b.size, g = new THREE.Group(), r = b.rot;
-    g.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats[b.kind]));
+    let shape;
+    if (b.kind === 'speaker' || b.kind === 'grille') shape = new RoundedBoxGeometry(w,h,d,2,.014);
+    else shape = new THREE.BoxGeometry(w,h,d);
+    g.add(new THREE.Mesh(shape, mats[b.kind]));
     if (b.kind === 'speaker') {
       const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), led); dot.position.set(0, -h * 0.45, d / 2 + 0.022); g.add(dot);
     }
     g.setRotationFromMatrix(new THREE.Matrix4().set(r[0],r[1],r[2],0, r[3],r[4],r[5],0, r[6],r[7],r[8],0, 0,0,0,1));
     g.position.set(...b.center); rig.add(g);
   }
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(7, 64), lam(0x2a211a));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = sc.ground; rig.add(ground);
-}
-
-function buildCloud(posFlat) {
-  N = posFlat.length / 3;
-  const pos = new Float32Array(N * 3);
-  let rmax = 0;
-  for (let i = 0; i < N * 3; i++) pos[i] = posFlat[i] * POS_SCALE;
-  for (let i = 0; i < N; i++) {
-    const r = Math.hypot(pos[i*3], pos[i*3+1], pos[i*3+2]); if (r > rmax) rmax = r;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  colorAttr = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
-  colorAttr.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('color', colorAttr);
-  if (points) scene.remove(points);
-  points = new THREE.Points(geo, pointMat); scene.add(points);
-  _rmax = rmax * 1.12; frameCube();   // leave room for the hung speakers
+  buildBooth(rig, BRIDGE);
 }
 
 // ---------------------------------------------------------------- Web Audio
@@ -241,7 +204,7 @@ async function playURL(url) { ensureAudio(); await unlock(); const r = await fet
 async function playFile(file) { ensureAudio(); await unlock(); playBuffer(await actx.decodeAudioData(await file.arrayBuffer())); }
 
 // ---------------------------------------------------------------- Pyodide bridge
-let pyodide, BRIDGE, outProxy, featProxy, feat = new Float32Array(25 + 2 * WAVE_M), audioPlaying = false;
+let pyodide, BRIDGE, featProxy, feat = new Float32Array(25 + 2 * WAVE_M), audioPlaying = false;
 
 // A gentle synthetic beat so the cube is ALWAYS alive — on load, and any time no
 // real audio is playing. Real audio takes over the moment a track starts.
@@ -297,15 +260,27 @@ async function bootPython() {
   pyodide.FS.writeFile('bridge.py', src);
   const mod = pyodide.pyimport('bridge');
   BRIDGE = mod.BRIDGE;
-  outProxy = BRIDGE.out;     // persistent ndarray proxies (kept for app life)
   featProxy = BRIDGE.feat;
   window.__py = pyodide; window.__bridge = BRIDGE;   // debug handles
   // geometry
-  const pp = BRIDGE.positions(); const pb = pp.getBuffer('f32');
-  const posFlat = new Float32Array(pb.data); pb.release(); pp.destroy();
-  buildCloud(posFlat);
   const sc = JSON.parse(BRIDGE.scene_json());
-  buildPanels(sc.panels, posFlat);
+  sc.shaders = JSON.parse(BRIDGE.shaders());
+  N = BRIDGE.n;
+  site=sc;
+  const hp=BRIDGE.heights(), hv=hp.getBuffer('f32');
+  walker=makeWalker(rig,camera,POS_SCALE,sc,new Float32Array(hv.data));
+  hv.release();hp.destroy();
+  if(!sc.stump) $('#btn-stump').hidden=true;
+  const deck = sc.boxes.find(b => b.kind === 'deck');
+  const table = sc.boxes.find(b => b.name === 'DJ table');
+  if (table && deck) {
+    eye.set(0, deck.center[1] + deck.size[1]/2 + 1.61, table.center[2] - table.size[2]/2 - .54);
+    eye.multiplyScalar(POS_SCALE);
+  } else $('#btn-dj').hidden = true;
+  _rmax = sc.radius * POS_SCALE * 1.12;
+  frameCube();
+  updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
+  updateClearing = buildClearing(rig, BRIDGE, sc, POS_SCALE, camera);
   const tp = BRIDGE.truss(), tb = tp.getBuffer('f32'); buildRig(sc, new Float32Array(tb.data)); tb.release(); tp.destroy();
 }
 
@@ -416,7 +391,121 @@ function openEditor() {
   $('#ed-err').classList.remove('show');
   $('#editor').classList.add('show'); $('#ed-code').focus();
 }
+let inBooth = false, walking = false, drag, walker, site, lastFrame = 0;
+const eye = new THREE.Vector3();
+function boothFov() {
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2*Math.atan(.72/camera.aspect)),84,117);
+}
+function spin(on) {
+  controls.autoRotate=on;
+  if(on) controls.target.set(0,0,0);
+  $('#btn-orbit').setAttribute('aria-pressed',String(on));
+  $('#btn-orbit').textContent=on?'Pause orbit':'Auto orbit';
+}
+controls.addEventListener('start',()=>spin(false));
+function view(mode) {
+  const fromStump=document.body.classList.contains('at-stump');
+  walking=mode==='walk'; inBooth=mode==='booth';
+  controls.enabled=!walking&&!inBooth;
+  spin(mode==='orbit');
+  walker.show(walking);
+  drag=null;
+  document.body.classList.toggle('booth',inBooth);
+  document.body.classList.toggle('walking',walking);
+  document.body.classList.toggle('at-stump',mode==='stump');
+  $('#btn-walk').textContent=walking?'Exit walk':'Walk';
+  $('#btn-dj').textContent=inBooth?'Outside view':'DJ view';
+  $('#btn-stump').textContent=mode==='stump'?'Cube':'Stumpy';
+  $('#btn-dj').setAttribute('aria-pressed',String(inBooth));
+  camera.fov=inBooth?boothFov():walking?74:58;
+  camera.updateProjectionMatrix();
+  if(inBooth) {
+    camera.position.copy(eye);
+    camera.rotation.set(-.39,Math.PI,0,'YXZ');
+  } else if(mode==='stump' || (walking && fromStump)) {
+    const [x,z]=site.stump.position, [fx,fz]=site.stump.faces;
+    const yaw=Math.atan2(fx-x,fz-z);
+    if(walking) walker.visit(x+4.2*Math.sin(yaw),z+4.2*Math.cos(yaw),yaw);
+    else {
+      controls.target.set(x,site.stumpY+1.42,z).multiplyScalar(POS_SCALE);
+      const d=POS_SCALE*Math.max(4.6,4.3/camera.aspect);
+      camera.position.copy(controls.target).add(new THREE.Vector3(d*Math.sin(yaw),.08,d*Math.cos(yaw)));
+      controls.update();
+    }
+  } else if(!walking) {
+    controls.target.set(0,0,0);
+    frameCube();
+  }
+}
 function installToolbar() {
+  $('#btn-orbit').onclick=()=>controls.autoRotate?spin(false):view('orbit');
+  $('#btn-walk').onclick=()=>view(walking?'outside':'walk');
+  $('#btn-stump').onclick=()=>view(document.body.classList.contains('at-stump')?'outside':'stump');
+  $('#btn-dj').onclick=()=>view(inBooth?'outside':'booth');
+  const moveKeys=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
+  const stick=$('#stick');
+  let steering=null;
+  function release() {
+    walker.stop();
+    drag=null;
+    steering=null;
+    stick.firstChild.style.transform='';
+  }
+  const editing=e=>e.target.isContentEditable || e.target.closest?.('input,textarea,select');
+  // macOS can suppress letter keyup while Command is held. After an interruption
+  // only a fresh press may start moving, even if the OS keeps repeating a key.
+  addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||editing(e)) return release();
+    if(STATE!=='playing'||$('#editor').classList.contains('show'))return;
+    if(e.code==='Escape' && (walking||inBooth))view('outside');
+    if(!moveKeys.includes(e.code))return;
+    e.preventDefault();
+    if(e.repeat)return;
+    if(!walking)view('walk');
+    if(e.shiftKey)walker.keys.add('Shift');
+    walker.keys.add(e.code);
+  },true);
+  addEventListener('keyup',e=>{
+    if(e.key==='Meta'||e.key==='Control'||e.key==='Alt')return release();
+    walker.keys.delete(e.code);
+  },true);
+  for(const type of ['keydown','keyup','pointerdown','pointermove']) {
+    addEventListener(type,e=>{
+      if(walking && e.shiftKey)walker.keys.add('Shift');
+      else walker.keys.delete('Shift');
+    },true);
+  }
+  for(const type of ['blur','pagehide','contextmenu','pointercancel'])addEventListener(type,release);
+  addEventListener('focusin',e=>{if(editing(e))release();});
+  document.addEventListener('visibilitychange',release);
+  const canvas=renderer.domElement;
+  canvas.addEventListener('pointerdown',e=>{
+    if(!inBooth&&!walking)return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:walking?walker.yaw:camera.rotation.y,
+          pitch:walking?walker.pitch:camera.rotation.x};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(drag?.id!==e.pointerId)return;
+    const k=2.3/innerHeight, yaw=drag.yaw+(e.clientX-drag.x)*k;
+    const pitch=THREE.MathUtils.clamp(drag.pitch+(e.clientY-drag.y)*k,-1.51,1.48);
+    if(walking){walker.yaw=yaw;walker.pitch=pitch;}
+    else camera.rotation.set(pitch,yaw,0,'YXZ');
+  });
+  canvas.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)drag=null;});
+  function steer(e) {
+    const rect=stick.getBoundingClientRect();
+    walker.stick.set((e.clientX-rect.left-52)/34,(rect.top+52-e.clientY)/34).clampLength(0,1);
+    stick.firstChild.style.transform=`translate(${walker.stick.x*34}px,${-walker.stick.y*34}px)`;
+  }
+  stick.onpointerdown=e=>{steering=e.pointerId;stick.setPointerCapture(steering);steer(e);};
+  stick.onpointermove=e=>{if(steering===e.pointerId && e.buttons)steer(e);};
+  stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{
+    if(steering!==e.pointerId)return;
+    steering=null;
+    walker.stick.set(0,0);
+    stick.firstChild.style.transform='';
+  };
   $('#btn-controls').addEventListener('click', () => {
     const p = $('#panel'), b = $('#btn-controls'), show = !p.classList.contains('show');
     p.classList.toggle('show', show); b.classList.toggle('active', show);
@@ -466,8 +555,8 @@ const F1L = {
 };
 let F1S = 0.55, f1ui = null, curSchema = null;
 const f1knob = [0, 0, 0, 0], f1fader = [0.46, 0.48, 0.36, 0.22];
-const FADERMAP = [ v => pointMat.uniforms.uBright.value = 0.6 + 2.6 * v, v => bloom.strength = 2.0 * v,
-  v => pointMat.uniforms.uSize.value = 40 + 150 * v, v => controls.autoRotateSpeed = 2.6 * v ];
+const FADERMAP = [ v => gain.value = .31 + 1.5 * v, v => bloom.strength = 1.58 * v,
+  v => width.value = .55 + 1.25 * v, v => controls.autoRotateSpeed = 2.6 * v ];
 const FADERLAB = ['bright', 'bloom', 'size', 'spin'];
 const fpx = v => v + 'px';   // natural panel coords; the whole #f1 is CSS-scaled by F1S
 
@@ -557,6 +646,10 @@ function updateF1(schema) {
 let t0 = performance.now(), frames = 0, fps = 0, lastFps = t0;
 function frame() {
   const now = performance.now(), t = (now - t0) / 1000;
+  const dt=Math.min(.06,(now-lastFrame)/1000);
+  lastFrame=now;
+  if(walking) walker.update(dt,t);
+  else if(!inBooth) controls.update(dt);
   // 1. features -> Python's feature buffer (zero-copy view). Synthetic beat keeps
   //    the cube alive until a real track is playing.
   const m = (STATE === 'intro') ? idleFeatures(t) : (audioPlaying ? analyse() : synthFeatures(t));
@@ -569,12 +662,13 @@ function frame() {
     const t1 = performance.now();
     const fb = featProxy.getBuffer('f32'); fb.data.set(feat); fb.release();
     BRIDGE.step(t);                                   // run the REAL engine
-    const ob = outProxy.getBuffer('f32'); colorAttr.array.set(ob.data); ob.release();
-    colorAttr.needsUpdate = true; updatePanels(colorAttr.array);
+    const [left, right] = updatePanels();
+    bounce.value.copy(left).lerp(right,.5);
+    updateClearing(t, left, right);
     stepMs = performance.now() - t1;
   }
   const t2 = performance.now();
-  controls.update(); composer.render();
+  composer.render();
   const renderMs = performance.now() - t2;
   frames++; if (now - lastFps > 500) { fps = Math.round(frames * 1000 / (now - lastFps)); frames = 0; lastFps = now;
     window.__perf = { fps, stepMs: +stepMs.toFixed(1), renderMs: +renderMs.toFixed(1) };
@@ -593,7 +687,7 @@ function setState(s) {
   STATE = s;
   document.body.classList.remove('s-intro', 's-listening', 's-playing');
   document.body.classList.add('s-' + s);
-  controls.enabled = (s === 'playing');             // orbit only in the tool; spin (autoRotate) always
+  controls.enabled = (s === 'playing');
   if (s === 'playing') window.scrollTo(0, 0);       // land on the cube, not mid-scroll
 }
 
