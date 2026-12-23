@@ -1,6 +1,29 @@
 # Make a Cube Dance program
 
-Describe what the music should do to the lights. A program is one Python file with two essentials.
+## Stuck? Ask your AI to walk you through it
+
+You don’t need to know Python. You can start with “I want blue waves that move with the bass.”
+
+1. Open [Cube Dance](https://voidtype.github.io/cube-dance/play/) and choose **Make a visual**. If you’re already editing, stay there.
+2. Choose **Copy for AI**. You can leave the boxes blank. In the editor this copies your current code and any error, so you don’t need to explain what broke.
+3. Open [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai/) or your usual assistant in another tab. Click **where you normally type a message**, paste and press **Send**. Use **⌘V** on Mac, **Ctrl+V** on Windows, or press and hold on a phone and choose **Paste**.
+4. In the reply, use **Copy** on the box containing the Python code. Return to the cube, open the studio if needed and choose **Paste code**. Review the code and press **Run** if you trust it.
+5. Want a change? Type something like “Make the blue waves slower” below the code. Choose **Copy for AI** again and paste into the same chat.
+
+**Can’t find the button?** Copy the message below into your AI chat. Add a screenshot if you need help finding a control.
+
+```text
+I’m new to Cube Dance. Walk me through making my first visual one click at a time.
+The site is https://voidtype.github.io/cube-dance/play/
+The guide is https://github.com/voidtype/cube-dance/blob/main/docs/programs.md
+Ask what I see on my screen and what I want the lights to do.
+When we’re ready, give me one complete Python file in one code block.
+Show me how to copy it, use Paste code and Run, then ask what I want to change.
+```
+
+## Your first Python file
+
+A program is one Python file with two essentials.
 
 ```python
 API = 1
@@ -9,9 +32,9 @@ def render(f, rgb):
     rgb[:] = (f.audio.bass, f.audio.mid, f.audio.treble)
 ```
 
-Open [Make a visual](https://voidtype.github.io/cube-dance/play/) at the stall left of the cube or from the toolbar. Pick a song or vibe, describe the effect and use **Copy AI prompt** to start a conversation. **Open studio** gives you a starter file. You can also drag in a `.py` file on desktop or use **Edit Python**. Review the code and press **Run** to preview it.
+**Open studio** gives you a starter file. You can also drag in a `.py` file on desktop or use **Edit Python**. **Paste code** accepts a reply containing a single Python code block.
 
-Keep the cube playing while you edit. Describe the next change below the code, then **Copy AI prompt** to send the current file, your idea and any Python error back to your AI. **Paste code** accepts a single fenced Python block. **Run** previews the revision. **Restore last run** brings back the last working source for another pass. **History** keeps up to eight recent runs per draft and lets you switch between eight recent drafts. Selecting a version puts the source in the editor for review. Drafts and saved programs live in this browser.
+**Restore last run** brings back the last working source for another pass. **History** keeps up to eight recent runs per draft and lets you switch between eight recent drafts. Selecting a version puts the source in the editor for review. Drafts and saved programs live in this browser.
 
 Use **Download .py** to share your final file with the organisers. The song or vibe travels with the file as a comment for the organiser. The editor does not upload your work or automatically schedule songs.
 

@@ -871,7 +871,7 @@ function frame() {
     }
     mixer.update(now);
   }
-  booth?.update(now,inBooth);
+  booth?.update(now,inBooth,camera,deskView);
   // 1. features -> Python's feature buffer (zero-copy view). Synthetic beat keeps
   //    the cube alive until a real track is playing.
   const m = (STATE === 'intro') ? idleFeatures(t) : (mixer.playing() ? analyse() : synthFeatures(t));
