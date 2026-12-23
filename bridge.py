@@ -64,11 +64,6 @@ class Bridge:
         self.out = np.zeros((self.n, 3), np.float32)   # JS reads this -> LED colours
         self.feat = np.zeros(_F, np.float32)            # JS writes audio features here
         self.preset = ""
-        # Keep the cube's structure (the synthesised beams/columns) always legible
-        # in the preview: a constant dim glow floor on those pixels, so the full
-        # frame stays visible even when an audio-reactive effect leaves them dark.
-        self._structural = getattr(self.model, "structural_mask", np.zeros(self.n, bool))
-        self._base_glow = np.array([0.10, 0.13, 0.18], np.float32)  # dim cool-white outline
         self.load(preset)
 
     # --- one-time geometry for the renderer -------------------------------
@@ -95,6 +90,16 @@ class Bridge:
         from cube_dance.sky import star_field
         return star_field(load_stage(self.model.cfg).sky).ravel()
 
+    def board_mesh(self):
+        from cube_dance.set_times import structure
+        mesh, self.notice = structure(load_stage(self.model.cfg))
+        return mesh.ravel()
+
+    def board_art(self, data=""):
+        import json
+        from cube_dance.set_times import art
+        return json.dumps(art(json.loads(data) if data else None))
+
     def ground(self):
         return np.hstack(build_ground(self.model.cfg)[:2]).ravel()
 
@@ -117,6 +122,7 @@ class Bridge:
         import json
         stage = load_stage(self.model.cfg)
         from cube_dance.stump import UV_RESPONSE
+        from cube_dance.set_times import placement
         tripod = stage.tripods[-1] if stage.tripods else None
         vec = lambda a: [round(float(x), 5) for x in np.ravel(a)]
         return json.dumps({
@@ -124,6 +130,7 @@ class Bridge:
             "fire": _FIRE,
             "fireY": float(stage.hill.height(*_FIRE)),
             "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],
+            "board": placement(stage) if stage.board else None,
             "stump": stage.stump,
             "uvResponse": UV_RESPONSE,
             "stumpY": float(stage.hill.height(*stage.stump["position"])) if stage.stump else None,
@@ -242,11 +249,6 @@ class Bridge:
         )
         self.out[:] = 0.0
         self.eng.render(self.model, float(t), feats, self.out)
-        # Floor the structural beams/columns to a dim glow so the cube outline is
-        # always visible (max, so a brighter effect still shows through).
-        if self._structural.any():
-            sm = self._structural
-            self.out[sm] = np.maximum(self.out[sm], self._base_glow)
         np.clip(self.out, 0.0, 1.0, self.out)
         self.panel_means[:] = self.panels.average(self.out)
 

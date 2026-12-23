@@ -90,8 +90,15 @@ export function makeWalker(rig, camera, scale, sc, heights) {
   if (sc.stump) circles.push([...sc.stump.position,1.52]);
   if (sc.tripod[2]) for(const side of [-1,1]) circles.push([side*sc.tripod[0],sc.tripod[1],sc.tripod[2]+.22]);
   circles.push([-3.55,-3.55,.65], [...sc.fire,1.15]);
+  function nearBoard(x,z) {
+    const b=sc.board;
+    if(!b)return false;
+    const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
+    const across=(x-b.x)*c-(z-b.z)*s, depth=(x-b.x)*s+(z-b.z)*c;
+    return Math.abs(across)<b.width/2+.36 && depth<.43 && depth>-(Math.abs(across)>1?1.02:.47);
+  }
   function blocked(x,z) {
-    return Math.hypot(x,z-5)>15 || (Math.abs(x)<1.70 && Math.abs(z)<1.70) ||
+    return nearBoard(x,z) || Math.hypot(x,z-5)>15 || (Math.abs(x)<1.70 && Math.abs(z)<1.70) ||
       (x>-.18 && x<4.81 && Math.abs(z+4.45)<.89) ||
       circles.some(([cx,cz,r])=> (cx-x)**2+(cz-z)**2<r*r);
   }
