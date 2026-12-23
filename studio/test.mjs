@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {livePrompt,isHelpMessage} from '../web/ai-help.js';
 import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -124,7 +125,16 @@ test('one-paste session, live wakeups, feedback, explicit review and revocation'
   await wait('open');
   const call=(action,data={},status)=>api('/live',{action,key,...data},'',status);
   const signal=wait('message');
-  const initial=await call('read');
+  // Exercise the exact first request copied to an assistant, including the
+  // explicit HTTP client name needed by urllib on the published endpoint.
+  const message=livePrompt(url,key,draft,'','');
+  assert.ok(isHelpMessage(message));
+  assert.ok(!message.includes(owner) && !message.includes(room));
+  assert.ok(message.includes('User-Agent: CubeDanceStudio/1.0'));
+  const lines=message.split('\n').filter(Boolean);
+  const endpoint=lines.indexOf(url+'/live');
+  assert.ok(endpoint>0);
+  const initial=await api('/live',JSON.parse(lines[endpoint+1]));
   assert.deepEqual(initial.draft,draft);
   assert.equal(initial.owner,undefined);
   assert.equal(initial.room,undefined);
