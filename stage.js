@@ -120,12 +120,21 @@ export function buildBooth(rig, bridge, sc, mixer) {
     desk.add(screen);
     const mark=new THREE.Mesh(new THREE.BoxGeometry(.006,.002,.023),new THREE.MeshBasicMaterial({color:deck.colour}));
     desk.add(mark);
+    const pads=deck.cues.map((_,j)=>{
+      const pad=new THREE.Mesh(new THREE.BoxGeometry(.026,.004,.012),
+        new THREE.MeshBasicMaterial({color:deck.colour}));
+      pad.position.set(x+(3.5-j)*.032,.104,.071);
+      desk.add(pad);
+      return pad;
+    });
     let last=-1, previous=null;
     return ()=>{
       const t=deck.position();
+      pads.forEach((pad,j)=>{pad.visible=deck.cues[j]!==null;});
       const angle=t*3.49;
-      mark.position.set(x+.061*Math.sin(angle),.122,-.066+.061*Math.cos(angle));
-      mark.rotation.y=angle;
+      mark.position.set(x-.061*Math.sin(angle),.122,-.066+.061*Math.cos(angle));
+      mark.rotation.y=-angle;
+      mark.scale.x=deck.scratching?3:1;
       const pixel=deck.ready()?Math.floor(deck.fraction()*320):0;
       if(last===pixel && previous===deck.peaks)return;
       last=pixel;previous=deck.peaks;
@@ -159,6 +168,7 @@ export function buildBooth(rig, bridge, sc, mixer) {
       handle.position.x=(.5-mixer.blend)*.126;
     },
     press(e,camera){
+      if(e.button!==0)return false;
       const p=hit(e,camera);
       if(!p)return false;
       const dx=p.x-Math.sign(p.x)*.374, deck=mixer.decks[p.x>0?0:1];
@@ -166,7 +176,36 @@ export function buildBooth(rig, bridge, sc, mixer) {
         const fade=x=>mixer.fade(.5-x/.126);
         pointers.set(e.pointerId,fade);fade(p.x);
       } else if(Math.abs(dx-.139)<.035 && Math.abs(p.z+.125)<.026)deck.cue();
-      else if((Math.abs(dx-.139)<.035 && Math.abs(p.z+.18)<.03)||Math.hypot(dx,p.z+.066)<.11)deck.play();
+      else if(Math.abs(dx-.139)<.035 && Math.abs(p.z+.18)<.03)deck.play();
+      else if(Math.hypot(dx,p.z+.066)<.11){
+        if(!deck.grab(e.pointerId,e.timeStamp))return true;
+        // A stroke through the label moves linearly. Grabbing the rim
+        // follows the vinyl at 33 1/3 rpm, unwrapping across twelve o'clock.
+        const centre=p.x-dx;
+        let x=-dx,y=p.z+.066, travel=0, radial=null;
+        const steer=(next,z,stamp)=>{
+          const u=centre-next, v=z+.066;
+          const cross=y*u-x*v, radius=Math.hypot(x,y);
+          // Straight swipes from an edge through the centre should not
+          // flip by half a revolution when they cross the spindle.
+          if(radial===null){
+            const distance=Math.hypot(u-x,v-y);
+            if(distance<.003)return;
+            radial=radius>.045 && Math.abs(cross)>.55*radius*distance;
+          }
+          const seconds=radial
+            ? Math.atan2(cross,Math.max(x*u+y*v,.0015))*1.8/(2*Math.PI)
+            : (u-x)*1.15;
+          travel+=Math.abs(seconds);
+          deck.scrub(e.pointerId,seconds,stamp);
+          x=u;y=v;
+        };
+        steer.end=type=>deck.lift(e.pointerId,type==='pointerup' && travel<.012 && performance.now()-e.timeStamp<260);
+        pointers.set(e.pointerId,steer);
+      }
+      else if(p.z>=.044 && p.z<=.088 && dx>=.032 && dx<=.128){
+        deck.hot(Math.min(2,Math.round((.112-dx)/.032)),e.shiftKey);
+      }
       else if(Math.abs(dx)<.15 && p.z>.075 && p.z<.37){
         const centre=Math.sign(p.x)*.374;
         const seek=x=>deck.seek(.5-(x-centre)/.224);
@@ -177,11 +216,17 @@ export function buildBooth(rig, bridge, sc, mixer) {
     move(e,camera){
       const control=pointers.get(e.pointerId);
       if(!control)return false;
-      const p=hit(e,camera);
-      if(p)control(p.x);
+      const samples=e.getCoalescedEvents?.();
+      for(const sample of samples?.length?samples:[e]){
+        const p=hit(sample,camera);
+        if(p)control(p.x,p.z,sample.timeStamp);
+      }
       return true;
     },
-    release:id=>pointers.delete(id)
+    release(id,type){
+      pointers.get(id)?.end?.(type);
+      pointers.delete(id);
+    }
   };
 }
 // Resolve assets from either root, /play/ or the local /web/ folder.

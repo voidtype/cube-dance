@@ -55,18 +55,21 @@ function person(root) {
   const shadow=mesh(root,new THREE.CircleGeometry(.37,24),new THREE.MeshBasicMaterial({
     color:0x000000,transparent:true,opacity:.45,depthWrite:false}),0,.012,0);
   shadow.rotation.x=-Math.PI/2;
-  return (phase, stride, dx, dz, time) => {
-    body.position.y=.912 + .025*stride*Math.cos(phase*2);
+  return (phase, stride, dx, dz, time, elevation, impact) => {
+    const tuck=clamp(elevation*2,0,1)+impact*.5;
+    shadow.position.y=.012-elevation;
+    shadow.material.opacity=.45-.24*tuck;
+    body.position.y=.912 - .06*impact + .025*stride*Math.cos(phase*2);
     chest.rotation.y=.095*Math.sin(phase)*stride;
     chest.rotation.x=-.055*stride+.008*Math.sin(time*2);
     for(const {side,thigh,shin,shoe,arm,fore} of limbs) {
       const swing=side*Math.sin(phase)*stride, bend=Math.max(0,side*Math.cos(phase))*stride;
-      thigh.rotation.x=.10 + .45*swing*dz + .32*bend;
+      thigh.rotation.x=.10 + .45*swing*dz + .32*bend + .61*tuck;
       thigh.rotation.z=.035*side + .32*swing*dx;
-      shin.rotation.x=-.19-.72*bend;
+      shin.rotation.x=-.19-.72*bend-.85*tuck;
       shoe.rotation.x=-thigh.rotation.x-shin.rotation.x-.16*bend;
-      arm.rotation.x=-.08-.38*swing;
-      arm.rotation.z=side*(.12+.05*stride);
+      arm.rotation.x=-.08-.38*swing+.49*tuck;
+      arm.rotation.z=side*(.12+.05*stride+.19*tuck);
       fore.rotation.x=.31+.16*stride;
     }
   };
@@ -92,13 +95,23 @@ export function makeWalker(rig, camera, scale, sc, heights) {
       (x>-.18 && x<4.81 && Math.abs(z+4.45)<.89) ||
       circles.some(([cx,cz,r])=> (cx-x)**2+(cz-z)**2<r*r);
   }
-  let phase=0, stride=0;
+  let phase=0, stride=0, airborne=false, velocity=0, impact=0;
   const state={yaw:0,pitch:-.18,keys:new Set(),stick:new THREE.Vector2()};
   const pos=root.position;
   pos.set(.18,0,6.4);
   const key=k=>Number(state.keys.has(k));
   state.stop=()=>{state.keys.clear(); state.stick.set(0,0);};
-  state.show=on=>{root.visible=on;state.stop();};
+  state.show=on=>{
+    root.visible=on;state.stop();
+    airborne=false;velocity=impact=0;
+  };
+  state.jump=()=>{
+    if(airborne||!root.visible)return;
+    pos.y=height(pos.x,pos.z);
+    velocity=3.25;
+    airborne=true;
+    impact=0;
+  };
   state.visit=(x,z,yaw)=>{pos.set(x,0,z);state.yaw=yaw;state.pitch=-.15;};
   state.update=(dt,t)=>{
     state.yaw+=(key('ArrowLeft')-key('ArrowRight'))*dt*1.9;
@@ -111,14 +124,24 @@ export function makeWalker(rig, camera, scale, sc, heights) {
     if(!blocked(x,pos.z))pos.x=x;
     if(!blocked(pos.x,z))pos.z=z;
     const travel=Math.hypot(ox-pos.x,oz-pos.z);
-    stride=THREE.MathUtils.damp(stride,travel>0?1:0,15,dt);
-    phase+=travel*4.4;
-    pos.y=height(pos.x,pos.z);
+    stride=THREE.MathUtils.damp(stride,!airborne && travel>0?1:0,15,dt);
+    if(!airborne)phase+=travel*4.4;
+    // Integrate in world space, landing against the terrain at the new X/Z.
+    const floor=height(pos.x,pos.z);
+    impact*=Math.exp(-dt*18);
+    if(airborne){
+      pos.y+=velocity*dt-4.905*dt*dt;
+      velocity-=9.81*dt;
+      if(velocity<=0 && pos.y<=floor){
+        airborne=false;impact=1;
+      }
+    }
+    if(!airborne)pos.y=floor;
     root.rotation.y=state.yaw;
     camera.rotation.set(state.pitch,state.yaw,0,'YXZ');
-    animate(phase,stride,dx/norm,dz/norm,t);
+    animate(phase,stride,dx/norm,dz/norm,t,pos.y-floor,impact);
     camera.position.copy(pos);
-    camera.position.y+=1.61 + .012*stride*Math.cos(phase*2);
+    camera.position.y+=1.61 - .06*impact + .012*stride*Math.cos(phase*2);
     camera.position.x-=s*.265;
     camera.position.z-=c*.265;
     camera.position.multiplyScalar(scale);
