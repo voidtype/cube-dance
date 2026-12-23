@@ -25,6 +25,8 @@ if np.intp(0).itemsize < 8:  # pragma: no cover - only true under Pyodide/WASM
     np.choose = _safe_choose
 
 from cube_dance.hardware.model import build_hardware_model
+from cube_dance.stage import load_stage
+from cube_dance.truss import build_arm, build_truss
 from cube_dance.visuals.base import Features
 from cube_dance.visuals.engine import VisualEngine
 from cube_dance import presets
@@ -47,9 +49,8 @@ class _Ev:  # the minimal onset event the engine reads (.kind / .strength)
 
 class Bridge:
     def __init__(self, preset: str = "atlas") -> None:
-        # The REAL hardware layout (2,440 addressable LEDs across the cube's
-        # corner panels + edge accents), derived from Luke's MadMapper mapping —
-        # same interface as the old abstract model, so the engine is untouched.
+        # The REAL hardware layout (cube_dance/hardware/fixture_map.toml) — same
+        # interface as the old abstract model, so the engine is untouched.
         self.model = build_hardware_model()
         self.n = int(self.model.n)
         self.eng = VisualEngine(self.model, n_buckets=8)
@@ -67,6 +68,25 @@ class Bridge:
     def positions(self) -> np.ndarray:
         """Flat (N*3,) float32 of LED xyz (already centred on the origin)."""
         return np.ascontiguousarray(self.model.positions, dtype=np.float32).ravel()
+
+    def scene_json(self) -> str:
+        """Panels, stage and speakers for the renderer (metres), as JSON."""
+        import json
+        stage = load_stage(self.model.cfg)
+        vec = lambda a: [round(float(x), 5) for x in np.ravel(a)]
+        return json.dumps({
+            "ground": stage.ground_y,
+            "panels": [{**{k: vec(p[k]) for k in ("center", "u", "v", "normal")},
+                        "kind": p["kind"], "spans": p["spans"]} for p in self.model.panels],
+            "boxes": [{"name": b.name, "kind": b.kind, "model": b.model, "center": vec(b.center),
+                       "size": vec(b.size), "rot": vec(b.rot)} for b in stage.boxes],
+        })
+
+    def truss(self) -> np.ndarray:
+        """Aluminium: flat float32 [x y z nx ny nz] per vertex, cube truss + speaker arms."""
+        parts = [build_truss(self.model.cfg)]
+        parts += [build_arm(*arm) for arm in load_stage(self.model.cfg).arms]
+        return np.concatenate([np.hstack(p) for p in parts]).astype(np.float32).ravel()
 
     def preset_list(self):
         return list(presets.PRESET_ORDER)

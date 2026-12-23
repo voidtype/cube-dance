@@ -16,6 +16,7 @@ import moderngl as mgl
 
 from ..led_mesh import build_led_strips
 from ..led_topology import CubeModel
+from ..panel_mesh import PanelMesh
 from ..scenery import build_solids, build_speaker_markers
 from ..truss import build_truss
 
@@ -44,6 +45,7 @@ LED_STRIP_FRAGMENT_SHADER = """
 uniform sampler2D u_colors;
 uniform float u_n_leds;   // total LED count (for the discrete-LED gap pattern)
 uniform float u_led_frac; // lit fraction of each LED cell (rest is a dark gap)
+uniform bool u_on_panel;  // strips lie on fabric: gaps show it instead of black
 in float v_uv;
 in vec3 v_n;
 in vec3 v_vpos;
@@ -53,6 +55,7 @@ void main() {
     // Discrete LEDs: a small dark break between each one.
     float ph = fract(v_uv * u_n_leds);
     float gap = 1.0 - smoothstep(u_led_frac * 0.5, u_led_frac * 0.5 + 0.07, abs(ph - 0.5));
+    if (u_on_panel && (gap < 0.5 || max(c.r, max(c.g, c.b)) < 0.04)) discard;
     vec3 n = normalize(v_n);
     vec3 vd = normalize(-v_vpos);
     float rim = pow(1.0 - max(dot(n, vd), 0.0), 2.0) * 0.30;  // subtle edge pop
@@ -113,6 +116,27 @@ void main() {
     float diff = max(dot(n, normalize(vec3(0.3, 0.8, 0.6))), 0.0);
     f_color = vec4(v_color * (u_ambient + (1.0 - u_ambient) * diff), 1.0);
 }
+"""
+
+# Clad panels: per-vertex colour, already including the glow from their LEDs.
+PANEL_VERTEX_SHADER = """
+#version 330
+uniform mat4 u_view;
+uniform mat4 u_proj;
+in vec3 in_pos;
+in vec3 in_color;
+out vec3 v_color;
+void main() {
+    v_color = in_color;
+    gl_Position = u_proj * u_view * vec4(in_pos, 1.0);
+}
+"""
+
+PANEL_FRAGMENT_SHADER = """
+#version 330
+in vec3 v_color;
+out vec4 f_color;
+void main() { f_color = vec4(v_color, 1.0); }
 """
 
 METAL_VERTEX_SHADER = """
@@ -189,6 +213,17 @@ class CubeScene:
         # NEAREST so each LED is its own crisp colour (discrete look).
         self._color_tex = ctx.texture((model.n, 1), 3, dtype="f4")
         self._color_tex.filter = (mgl.NEAREST, mgl.NEAREST)
+        # The real cube has clad panels; the old idealised model doesn't.
+        self.panels = PanelMesh(model) if getattr(model, "panels", None) else None
+        if self.panels is not None:
+            self.panel_prog = ctx.program(vertex_shader=PANEL_VERTEX_SHADER, fragment_shader=PANEL_FRAGMENT_SHADER)
+            self._panel_col = ctx.buffer(reserve=self.panels.positions.nbytes, dynamic=True)
+            self.panel_vao = ctx.vertex_array(
+                self.panel_prog,
+                [(ctx.buffer(self.panels.positions.tobytes()), "3f", "in_pos"), (self._panel_col, "3f", "in_color")],
+                index_buffer=ctx.buffer(self.panels.triangles.tobytes()),
+            )
+            led_radius_m, led_surface_offset_m = 0.007, 0.004  # strips lie on the panels
         self.update_colors()
 
         # Emissive LED strip geometry (one tube per run); static positions.
@@ -239,6 +274,8 @@ class CubeScene:
 
     def update_colors(self) -> None:
         self._color_tex.write(self.model.colors.astype("f4").tobytes())
+        if self.panels is not None:
+            self._panel_col.write(self.panels.colors(self.model.colors).tobytes())
 
     @staticmethod
     def proj_scale(viewport_height: int, fovy_deg: float) -> float:
@@ -261,6 +298,11 @@ class CubeScene:
             _set(self.metal_prog, "u_color", (0.40, 0.42, 0.45))
             self.truss_vao.render(mgl.TRIANGLES, vertices=self._truss_n)
 
+        if self.panels is not None:
+            self.panel_prog["u_view"].write(view_bytes)
+            self.panel_prog["u_proj"].write(proj_bytes)
+            self.panel_vao.render(mgl.TRIANGLES)
+
         # Emissive LED strips (opaque solid tubes -> view-independent brightness).
         self._color_tex.use(0)
         self.strip_prog["u_view"].write(view_bytes)
@@ -268,6 +310,7 @@ class CubeScene:
         _set(self.strip_prog, "u_colors", 0)
         _set(self.strip_prog, "u_n_leds", float(self.model.n))
         _set(self.strip_prog, "u_led_frac", 0.6)
+        _set(self.strip_prog, "u_on_panel", self.panels is not None)
         self.strip_vao.render(mgl.TRIANGLES, vertices=self._strip_n)
 
         if self.marker_vao is not None:

@@ -45,6 +45,21 @@ def cylinder(p0, p1, radius: float, sides: int = 6) -> tuple[np.ndarray, np.ndar
     return np.array(pos, np.float32), np.array(nrm, np.float32)
 
 
+def build_arm(start, length: float, width: float) -> tuple[np.ndarray, np.ndarray]:
+    """A straight box-truss arm running +z from ``start`` (its section's centre)."""
+    start, w = np.asarray(start, dtype=float), width / 2.0
+    ring = [np.array([x, y, 0.0]) for x, y in ((-w, -w), (w, -w), (w, w), (-w, w))]
+    zs = [np.array([0.0, 0.0, z]) for z in np.linspace(0.0, length, max(2, round(length / 0.33)) + 1)]
+    tubes = [cylinder(start + r, start + r + zs[-1], 0.022) for r in ring]
+    for i in range(4):
+        a, b = ring[i], ring[(i + 1) % 4]
+        tubes += [cylinder(start + a + z, start + b + z, 0.013) for z in (zs[0], zs[-1])]
+        for k in range(len(zs) - 1):
+            p, q = (a, b) if k % 2 == 0 else (b, a)
+            tubes.append(cylinder(start + p + zs[k], start + q + zs[k + 1], 0.013))
+    return np.concatenate([p for p, _ in tubes]), np.concatenate([n for _, n in tubes])
+
+
 def build_truss(
     cfg: CubeConfig,
     chord_radius: float = 0.022,

@@ -1,45 +1,215 @@
-# Fixture -> cube-geometry association  (the remappable hardware layer)
+# How the physical cube is built and wired. Pure data, loaded at runtime:
+# change this file and the model, the web preview and the DMX output all follow.
 # ============================================================================
-# This file is the seam between Luke's MadMapper file and our cube model. Edit it
-# freely -- it is pure data, loaded at runtime, so swapping mistakes, disabling
-# fixtures Luke left unused, or wiring in new components needs NO code change.
+# Check any edit with:  uv run python -m cube_dance.hardware.mapping
 #
-# Two working assumptions (see the migration plan):
-#   1. The simulated cube geometry in the repo is close to correct -- keep stable.
-#   2. The MadMapper file contains extra fixtures that aren't on the physical cube
-#      (spares Luke left in). Disable those here; re-enable if reality says so.
+#   [output]         colour order, universes, controller outputs
+#   [panels]         panel sizes and LED spacing
+#   [vertices]       cube corners, and which of their faces are clad
+#   [corner_layout]  where each strip sits on a corner face
+#   [cladding]       which faces of the long beams are clad
+#   [beams]          which way each beam runs
+#   [[long_strip]]   which beam face each long strip is on
+#   [[rule]]         per-section on/off and LED counts
+#   [[fixture]]      one-off overrides, highest priority
 #
-# The cube model (cube_dance/geometry.py) has 12 EDGES (id 0-11) and 8 CORNERS
-# (id 0-7). Every fixture is associated to one of those, or to "none".
-#
-# Resolution order, lowest to highest priority:
-#   [[rule]] by cubeSection   ->   [[fixture]] by exact name (override)
-#
-# WHAT'S ENABLED: the fixtures that carry real addressable LEDs in this MadMapper
-# extraction -- the corner X-panels (18/25 LED) + the vertical/top edge-accent
-# strips (18 LED), 2,440 LEDs -- PLUS the structural beams/columns, whose LED data
-# is SYNTHESISED (best-guess; see the "Structural runs" block below) so the whole
-# cube renders in the preview. Total ~11,008 LEDs (2,440 real + 72 structural
-# strips x119). Set enabled=false on any section to leave it dark; pure data.
+# CONFIRMED (photos, video, shop measurements, Dec 2026): 113 LEDs per long
+# strip, 2 strips per long panel; 122 per corner face (4 sides x 18 + 2 diagonals
+# x 25); panel sizes; which faces are clad.
+# NOT CONFIRMED: everything in [output], vertex numbering, strip directions, and
+# the order of strips on a corner face.
 # ============================================================================
 
 [meta]
 source = "reference/led_cube_mapping.json"
 
-# --- Vertex table -----------------------------------------------------------
-# MadMapper names end in "-N" (the cube vertex). This maps that N to a cube-model
-# corner id (0-7). ASSUMPTION: verify the exact correspondence on the real cube;
-# it is data here precisely so a wrong guess is a one-line fix, not a rebuild.
-# (Vertices 2,4,6,8 are the four TOP corners -- only they carry Top-/CTop- gear.)
+[output]
+# Channel order on the wire: "RGB", "GRB", "BGR"... or 4-channel, e.g. "GRBW".
+# Per-section or per-fixture exceptions: set color_order on a [[rule]]/[[fixture]].
+color_order = "RGB"
+# What a W channel does: "off" (always 0) or "min" (the white part of the colour).
+white = "off"
+# "file"  = each strip starts at the address in Luke's .mad. That file leaves room
+#           for 119 LEDs per long strip, so with 113 the last 6 slots go unused.
+# "chain" = ignore those addresses and pack strips back-to-back along the
+#           [[output.chain]] list below. Needed for RGBW, or if the rig is rewired.
+addressing = "file"
+# false = a pixel never spans two universes (170 RGB pixels each), as in the .mad.
+split_pixels = false
+
+# One block per controller output, used only when addressing = "chain". Globs match
+# fixture names and expand in the .mad's order. This single chain is a placeholder.
+[[output.chain]]
+name = "everything"
+universe = 0
+channel = 1
+fixtures = ["*"]
+# Example, one output per cube corner:
+#   [[output.chain]]
+#   name = "PixLite output 1"
+#   universe = 0
+#   channel = 1
+#   fixtures = ["*-1"]
+
+[panels]
+long_length_m = 1.975
+long_width_m = 0.303
+long_strip_inset_m = 0.025    # strip centre to panel edge (from photos)
+long_standoff_m = 0.03        # panel face above the truss tube centres
+corner_size_m = 0.350
+corner_strip_inset_m = 0.018  # side strips to panel edge (measured off the photo)
+leds_per_m = 60.0             # 25 LEDs on the diagonal and 18 on a side fit this
+
+# --- Corners ----------------------------------------------------------------
+# .mad names end in "-N", the cube vertex. `corner` is our corner id 0-7, ordered
+# by (x, y, z) sign: +x = right seen from the crowd, +y = up, +z = toward the crowd.
+# `clad` lists the faces with a panel. left/right are as seen looking at that
+# corner from outside the cube.
+#
+# Odd = bottom, even = top; 1-4 front, 5-8 rear. The two front top corners have no
+# front panel (the speaker arms bolt on there); only the two rear top corners have 3.
 [vertices]
-"1" = 0
-"2" = 1
-"3" = 2
-"4" = 3
-"5" = 4
-"6" = 5
-"7" = 6
-"8" = 7
+1 = { corner = 1, clad = ["left", "right"] }         # front bottom left
+2 = { corner = 3, clad = ["left", "top"] }           # front top left
+3 = { corner = 5, clad = ["left", "right"] }         # front bottom right
+4 = { corner = 7, clad = ["right", "top"] }          # front top right
+5 = { corner = 4, clad = ["left", "right"] }         # rear bottom right
+6 = { corner = 6, clad = ["left", "right", "top"] }  # rear top right
+7 = { corner = 0, clad = ["left", "right"] }         # rear bottom left
+8 = { corner = 2, clad = ["left", "right", "top"] }  # rear top left
+
+# Each face's 6 strips, in wiring order, as "from>to" between the face's corners
+# (tl/tr/br/bl seen from outside). The 25-LED strips have to be the diagonals. Which
+# 18 is which side is a guess: this is the route needing the fewest jumper wires.
+[corner_layout]
+side = "tl>tr"        # Left-N / Right-N / Top-N   (18)
+top = "tr>bl"         # C*-top-N                   (25)
+diag-left = "bl>br"   # C*-diag-left-N             (18)
+bot = "br>tr"         # C*-bot-N                   (18)
+left = "br>tl"        # C*-left-N                  (25)
+diag-right = "tl>bl"  # C*-diag-right-N            (18)
+
+# --- Long beams and columns ---------------------------------------------------
+# Faces with a panel. Bottom beams: up + out only (the ground is below and the stage
+# sits inside). "in" is toward the cube's centre, "out" away from it.
+[cladding]
+top = ["up", "down", "in", "out"]
+bottom = ["up", "out"]
+column = ["in-left", "in-right", "out-left", "out-right"]
+
+# The beam numbered N runs from vertex N to this vertex.
+[beams]
+1 = 3
+3 = 5
+5 = 7
+7 = 1
+2 = 4
+4 = 6
+6 = 8
+8 = 2
+
+# Face and line for each long strip, read off the .mad names. `line` is which of the
+# panel's two strips: in/out on up and down faces, top/bottom on in and out faces,
+# left/right (looking at the face) on columns. Add reverse = true to flip one.
+[[long_strip]]
+name = "HorizBot"
+face = "up"
+line = "in"
+
+[[long_strip]]
+name = "HBot-Outside-bottom"
+face = "out"
+line = "bottom"
+
+[[long_strip]]
+name = "HBot-Outside-top"
+face = "out"
+line = "top"
+
+[[long_strip]]
+name = "HBot-Inside-outside"
+face = "up"
+line = "out"
+
+[[long_strip]]
+name = "HorizTop"
+face = "up"
+line = "in"
+
+[[long_strip]]
+name = "HTop-Inside-top"
+face = "in"
+line = "top"
+
+[[long_strip]]
+name = "HTop-Inside-bot"
+face = "in"
+line = "bottom"
+
+[[long_strip]]
+name = "HTop-Bottom-inside"
+face = "down"
+line = "in"
+
+[[long_strip]]
+name = "HTop-Bottom-outside"
+face = "down"
+line = "out"
+
+[[long_strip]]
+name = "HTop-Outside-bot"
+face = "out"
+line = "bottom"
+
+[[long_strip]]
+name = "HTop-Outside-top"
+face = "out"
+line = "top"
+
+[[long_strip]]
+name = "HTop-Top-outside"
+face = "up"
+line = "out"
+
+[[long_strip]]
+name = "Column"
+face = "in-left"
+line = "right"
+
+[[long_strip]]
+name = "C-Inside-left-left"
+face = "in-left"
+line = "left"
+
+[[long_strip]]
+name = "C-Inside-right-left"
+face = "in-right"
+line = "left"
+
+[[long_strip]]
+name = "C-Inside-right-right"
+face = "in-right"
+line = "right"
+
+[[long_strip]]
+name = "C-Outside-left-left"
+face = "out-left"
+line = "left"
+
+[[long_strip]]
+name = "C-Outside-left-right"
+face = "out-left"
+line = "right"
+
+[[long_strip]]
+name = "C-Outside-right-left"
+face = "out-right"
+line = "left"
+
+[[long_strip]]
+name = "C-Outside-right-right"
+face = "out-right"
+line = "right"
 
 # ============================================================================
 # Section rules
@@ -48,28 +218,28 @@ source = "reference/led_cube_mapping.json"
 # panel   : free-form label for the Phase-3 geometry binder (which sub-strip)
 # enabled : include this section in the live mapping / output
 
-# --- Edge-accent strips (18 LEDs each, near each vertex) --------------------
+# --- Fourth side of each corner face (18 LEDs) --------------------------------
 [[rule]]
 section = "vertical_left"
-kind = "edge"
-panel = "accent-vert-left"
+kind = "corner"
+panel = "left-side"
 enabled = true
 
 [[rule]]
 section = "vertical_right"
-kind = "edge"
-panel = "accent-vert-right"
+kind = "corner"
+panel = "right-side"
 enabled = true
 
 [[rule]]
 section = "vertical_top"
-kind = "edge"
-panel = "accent-top"
+kind = "corner"
+panel = "top-side"
 enabled = true
 
 # --- Corner X-panels (the dense, eye-catching 18/25-LED strips) -------------
-# Each corner is an assembly of strips; `panel` names which one so the binder can
-# place it on the corner's X pattern. "diag" sections hold the two X diagonals.
+# The names mislead: "top" and "left" are the two diagonals, "diag" and "bot" are
+# sides. See [corner_layout].
 [[rule]]
 section = "corner_left_top"
 kind = "corner"
@@ -142,84 +312,56 @@ kind = "corner"
 panel = "top-diag"
 enabled = true
 
-# --- Structural runs: beams, columns, corner struts --------------------------
-# The .mad reserves these fixtures with ZERO LED data (no pixel addressing), so
-# we SYNTHESISE it: `led_count = 119` (~2 m at 60/m) pixels per strip at
-# `channel_step = 3` (RGB), anchored at the universe/start the file records.
-#
-# Strip layout is from Luke's reference PHOTOS (placement.py `_beam_face_strips`):
-# every clad face carries 2 parallel strips inset ~1 inch (2.5 cm) from its edges,
-# and the clad faces differ by beam type:
-#   * Bottom beams: 2 clad faces -- TOP (up, into cube) + OUTWARD; the ground face
-#     AND the inward face are bare        -> 4 strips/beam.
-#   * Top beams:    3 clad faces -- DOWN (into cube) + OUTWARD + INWARD; only the
-#     skyward top face is bare            -> 6 strips/beam.
-#   * Columns:      all 4 faces clad      -> 8 strips/column.
-# 4*4 + 4*6 + 4*8 = 72 physical strips. The .mad has 80 structural fixtures, so the
-# 8 that aren't clad strips are disabled: the top sky-face strips (HTop-Top-outside-*,
-# overrides below) and the top centreline bars (horizontal_bar_top). The remaining
-# 72 map 1:1 to the strips. (Bottom keeps its centreline bar as one of its 4 strips.)
-#
-# STILL SPECULATIVE: the DMX addressing and the fixture->face assignment are NOT
-# verified — Luke is re-doing the panels, so we confirm the real wiring at the
-# integration test (~Oct). Synthetic addressing may overlap channels (warnings,
-# not errors): fine for the visual preview, must be corrected before driving the
-# real rig. To record a section's structure but leave it dark, set enabled=false.
+# --- Long strips: beams and columns -------------------------------------------
+# The .mad records where these start but not how many LEDs they have.
 [[rule]]
 section = "horizontal_top"
 kind = "edge"
 panel = "beam-top"
 enabled = true
-led_count = 119
-note = "top horizontal beams -> top edges; 6 strips/beam (down+outward+inward x2); SPECULATIVE. The 4 sky-face strips are disabled per-fixture below."
+led_count = 113
+
+[[rule]]
+section = "horizontal_bar_top"
+kind = "edge"
+panel = "beam-top"
+enabled = true
+led_count = 113
 
 [[rule]]
 section = "horizontal_bottom"
 kind = "edge"
 panel = "beam-bottom"
 enabled = true
-led_count = 119
-note = "bottom horizontal beams -> bottom edges; 4 strips/beam (up+outward x2); SPECULATIVE"
-
-[[rule]]
-section = "horizontal_bar_top"
-kind = "edge"
-panel = "beam-bar-top"
-enabled = false
-led_count = 119
-note = "top beam centreline bar -- NOT a clad strip per the photos (top has 6); disabled"
+led_count = 113
 
 [[rule]]
 section = "horizontal_bar_bottom"
 kind = "edge"
-panel = "beam-bar-bottom"
+panel = "beam-bottom"
 enabled = true
-led_count = 119
-note = "bottom beam strip -- one of the 4 bottom strips (kept); SPECULATIVE"
+led_count = 113
 
 [[rule]]
 section = "column"
 kind = "edge"
 panel = "column"
 enabled = true
-led_count = 119
-note = "vertical columns -> vertical edges; 8 strips/column (4 faces x2); SPECULATIVE"
+led_count = 113
 
 [[rule]]
 section = "corner_inside"
 kind = "edge"
-panel = "corner-inside"
+panel = "column"
 enabled = true
-led_count = 119
-note = "C-Inside struts; placed as column-face strips (vertical edges); SPECULATIVE"
+led_count = 113
 
 [[rule]]
 section = "corner_outside"
 kind = "edge"
-panel = "corner-outside"
+panel = "column"
 enabled = true
-led_count = 119
-note = "C-Outside struts; placed as column-face strips (vertical edges); SPECULATIVE"
+led_count = 113
 
 # --- MadMapper control points (not physical LEDs) ---------------------------
 [[rule]]
@@ -238,32 +380,14 @@ note = "MadMapper 'Channel 6' control points (1 LED each); not physical"
 #   name = "CLeft-top-3"
 #   enabled = false        # this one strip isn't physically there
 #   element_id = 5         # force a specific edge/corner id
-#   reverse = true         # LED order runs opposite the model's direction
-#   note = "Luke confirmed this panel is a spare"
+#   reverse = true         # LEDs run the other way
+#   universe = 12          # start address, wins over the .mad and any chain
+#   start_channel = 1
+#   led_count = 112        # e.g. a strip that was cut short
+#   color_order = "GRB"
+#   note = "why"
 
 [[fixture]]
 name = "HTop-Top-inside-8"
 enabled = false
 note = "lone 1-LED stray tagged horizontal_top; not a real strip"
-
-# Top beams' skyward face is unclad (Luke) -> disable the 4 sky-face strips so
-# each top beam is 6 strips (down + outward + inward), not 8.
-[[fixture]]
-name = "HTop-Top-outside-2"
-enabled = false
-note = "top beam sky face -- unclad per Luke's photos"
-
-[[fixture]]
-name = "HTop-Top-outside-4"
-enabled = false
-note = "top beam sky face -- unclad per Luke's photos"
-
-[[fixture]]
-name = "HTop-Top-outside-6"
-enabled = false
-note = "top beam sky face -- unclad per Luke's photos"
-
-[[fixture]]
-name = "HTop-Top-outside-8"
-enabled = false
-note = "top beam sky face -- unclad per Luke's photos"

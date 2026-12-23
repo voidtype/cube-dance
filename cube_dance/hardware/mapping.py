@@ -32,6 +32,7 @@ import json
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 # --- Paths -------------------------------------------------------------------
@@ -43,6 +44,7 @@ DEFAULT_CONFIG = _PKG_DIR / "fixture_map.toml"
 # Cube model geometry (see cube_dance/geometry.py): 12 edges, 8 corners.
 N_EDGES = 12
 N_CORNERS = 8
+DMX_MAX = 512  # channels per universe
 VALID_KINDS = ("edge", "corner", "none")
 
 _VERTEX_RE = re.compile(r"-(\d+)$")
@@ -92,10 +94,10 @@ class RuleSpec:
     note: str = ""
     # Best-guess addressing for fixtures the .mad reserves with zero LED data
     # (the structural beams/columns). When >0 and the fixture has no real
-    # channel_offsets, the loader synthesises ``led_count`` pixels at ``channel_step``
-    # (3 = RGB) so they render in the preview. Speculative until verified on the rig.
+    # channel_offsets, the loader synthesises ``led_count`` pixels at the start
+    # address the file records. Speculative until verified on the rig.
     led_count: int = 0
-    channel_step: int = 3
+    color_order: str | None = None  # None -> [output] color_order
 
 
 @dataclass(frozen=True)
@@ -108,13 +110,84 @@ class OverrideSpec:
     element_id: int | None = None
     panel: str | None = None
     reverse: bool | None = None
+    universe: int | None = None       # start address, wins over the file and any chain
+    start_channel: int | None = None
+    led_count: int | None = None
+    color_order: str | None = None
     note: str = ""
+
+
+@dataclass(frozen=True)
+class ChainSpec:
+    """One controller output: a start address + the fixtures daisy-chained on it."""
+
+    name: str
+    universe: int
+    channel: int = 1
+    fixtures: tuple[str, ...] = ("*",)  # globs; each expands in the .mad's own order
+
+
+@dataclass(frozen=True)
+class OutputSpec:
+    """How pixels become DMX channels. Everything wiring-specific lives here."""
+
+    color_order: str = "RGB"    # any order of R,G,B plus optional W, e.g. "GRB", "GRBW"
+    white: str = "off"          # W channel: "off" = always 0, "min" = min(r,g,b)
+    addressing: str = "file"    # "file" = start addresses from the .mad; "chain" = [[output.chain]]
+    split_pixels: bool = False  # may one pixel's channels span two universes?
+    chains: tuple[ChainSpec, ...] = ()
+
+
+@dataclass(frozen=True)
+class LongStripSpec:
+    """Which face of a beam/column a long strip is on, and which of its two lines."""
+
+    face: str
+    line: str
+    reverse: bool = False
+
+
+def _check_order(order: str) -> str:
+    order = str(order).upper()
+    if sorted(order) not in (sorted("RGB"), sorted("RGBW")):
+        raise ValueError(f"color_order must use R, G, B (and optionally W) once each, got {order!r}")
+    return order
+
+
+def _parse_output(d: dict) -> OutputSpec:
+    out = OutputSpec(
+        color_order=_check_order(d.get("color_order", "RGB")),
+        white=d.get("white", "off"),
+        addressing=d.get("addressing", "file"),
+        split_pixels=bool(d.get("split_pixels", False)),
+        chains=tuple(
+            ChainSpec(name=str(c.get("name", i)), universe=int(c["universe"]),
+                      channel=int(c.get("channel", 1)), fixtures=tuple(c.get("fixtures", ["*"])))
+            for i, c in enumerate(d.get("chain", []))
+        ),
+    )
+    if out.white not in ("off", "min"):
+        raise ValueError(f"output.white must be 'off' or 'min', got {out.white!r}")
+    if out.addressing not in ("file", "chain"):
+        raise ValueError(f"output.addressing must be 'file' or 'chain', got {out.addressing!r}")
+    return out
+
+
+# Physical-layout tables; a custom config that omits one inherits the shipped one.
+_GEOMETRY_TABLES = ("panels", "corner_layout", "cladding", "beams", "long_strip")
 
 
 @dataclass(frozen=True)
 class FixtureMapConfig:
     """The parsed ``fixture_map.toml``: vertex table + section rules + overrides."""
 
+    output: OutputSpec = field(default_factory=OutputSpec)
+    clad: dict[int, tuple[str, ...]] = field(default_factory=dict)  # vertex -> clad corner faces
+    panels: dict = field(default_factory=dict)
+    corner_layout: dict[str, str] = field(default_factory=dict)
+    cladding: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    beams: dict[int, int] = field(default_factory=dict)  # vertex -> vertex its beam runs to
+    long_strips: dict[str, LongStripSpec] = field(default_factory=dict)
     vertices: dict[int, int] = field(default_factory=dict)
     rules: dict[str, RuleSpec] = field(default_factory=dict)
     overrides: dict[str, OverrideSpec] = field(default_factory=dict)
@@ -126,7 +199,19 @@ class FixtureMapConfig:
         p = Path(path) if path else DEFAULT_CONFIG
         with open(p, "rb") as fh:
             data = tomllib.load(fh)
-        vertices = {int(k): int(v) for k, v in data.get("vertices", {}).items()}
+        if any(t not in data for t in _GEOMETRY_TABLES):
+            with open(DEFAULT_CONFIG, "rb") as fh:
+                shipped = tomllib.load(fh)
+            data = {**{t: shipped[t] for t in _GEOMETRY_TABLES}, **data}
+        # A vertex is either a bare corner id, or {corner = id, clad = [faces]}.
+        vertices, clad = {}, {}
+        for k, v in data.get("vertices", {}).items():
+            if isinstance(v, dict):
+                vertices[int(k)] = int(v["corner"])
+                if "clad" in v:
+                    clad[int(k)] = tuple(v["clad"])
+            else:
+                vertices[int(k)] = int(v)
         rules = {}
         for r in data.get("rule", []):
             spec = RuleSpec(
@@ -136,7 +221,7 @@ class FixtureMapConfig:
                 enabled=bool(r.get("enabled", False)),
                 note=r.get("note", ""),
                 led_count=int(r.get("led_count", 0)),
-                channel_step=int(r.get("channel_step", 3)),
+                color_order=_check_order(r["color_order"]) if "color_order" in r else None,
             )
             rules[spec.section] = spec
         overrides = {}
@@ -148,11 +233,60 @@ class FixtureMapConfig:
                 element_id=o.get("element_id"),
                 panel=o.get("panel"),
                 reverse=o.get("reverse"),
+                universe=o.get("universe"),
+                start_channel=o.get("start_channel"),
+                led_count=o.get("led_count"),
+                color_order=_check_order(o["color_order"]) if "color_order" in o else None,
                 note=o.get("note", ""),
             )
             overrides[spec.name] = spec
-        return cls(vertices=vertices, rules=rules, overrides=overrides,
-                   meta=data.get("meta", {}), path=p)
+        return cls(
+            vertices=vertices, rules=rules, overrides=overrides,
+            meta=data.get("meta", {}), path=p,
+            output=_parse_output(data.get("output", {})),
+            clad=clad,
+            panels=data["panels"],
+            corner_layout=dict(data["corner_layout"]),
+            cladding={k: tuple(v) for k, v in data["cladding"].items()},
+            beams={int(k): int(v) for k, v in data["beams"].items()},
+            long_strips={
+                r["name"]: LongStripSpec(r["face"], r["line"], bool(r.get("reverse", False)))
+                for r in data["long_strip"]
+            },
+        )
+
+    def long_strip(self, raw: "RawFixture") -> LongStripSpec | None:
+        """Face + line of a beam/column fixture (its name minus the ``-N`` vertex)."""
+        return self.long_strips.get(_VERTEX_RE.sub("", raw.name)) if raw.structural else None
+
+    def is_clad(self, raw: "RawFixture") -> bool:
+        """Is this fixture on a face that physically has a panel on it?"""
+        face = corner_face(raw.section)
+        if face is not None:
+            faces = self.clad.get(raw.vertex)
+            return faces is None or face in faces
+        strip = self.long_strip(raw)
+        if strip is not None:
+            return strip.face in self.cladding.get(beam_kind(raw.section), ())
+        return True
+
+
+def corner_face(section: str) -> str | None:
+    """Corner face ("left" | "right" | "top") a section is on, else None.
+
+    ``vertical_*`` strips are the fourth side of each face, not beam accents.
+    """
+    parts = section.split("_")
+    return parts[1] if len(parts) > 1 and parts[0] in ("corner", "vertical") \
+        and parts[1] in ("left", "right", "top") else None
+
+
+def beam_kind(section: str) -> str | None:
+    if section in ("column", "corner_inside", "corner_outside"):
+        return "column"
+    if section.startswith("horizontal"):
+        return "top" if section.endswith("top") else "bottom"
+    return None
 
 
 # --- The resolved association + the fixture carrying it ----------------------
@@ -178,6 +312,7 @@ class MappedFixture:
     raw: RawFixture
     enabled: bool
     assoc: Association
+    color_order: str = "RGB"
 
     @property
     def addressable(self) -> bool:
@@ -291,28 +426,90 @@ def resolve(raw: RawFixture, config: FixtureMapConfig) -> MappedFixture:
     if ov is not None and ov.element_id is not None:
         element_id = ov.element_id
 
-    # Best-guess addressing for an enabled structural fixture the .mad left with
-    # no LED data: synthesise led_count pixels at channel_step, anchored at the
-    # universe/start the file recorded. Speculative -- confirmed at integration.
-    synthetic = False
-    if rule is not None and rule.led_count > 0 and enabled and kind != "none" and not raw.channel_offsets:
-        count, step = rule.led_count, rule.channel_step
-        offsets = tuple(1 + step * i for i in range(count))
-        start = raw.raw_start if raw.raw_start else 1
-        raw = replace(
-            raw,
-            led_count=count,
-            channel_offsets=offsets,
-            artnet=ArtnetAddress(
-                universe=raw.raw_universe if raw.raw_universe is not None else 0,
-                start_channel=start,
-                end_channel=start + step * count - 1,
-                channel_count=step * count,
-            ),
-        )
-        synthetic = True
+    if enabled and not config.is_clad(raw):
+        enabled, source = False, "unclad"
 
-    return MappedFixture(raw, enabled, Association(kind, element_id, panel, reverse, source, synthetic))
+    order = (ov and ov.color_order) or (rule and rule.color_order) or config.output.color_order
+    step = len(order)
+
+    # The .mad gives long strips a start address but no pixels, so the count comes
+    # from config. Speculative -- confirmed at integration.
+    count = raw.led_count
+    synthetic = False
+    if not raw.channel_offsets and rule is not None and rule.led_count > 0 and enabled and kind != "none":
+        count, synthetic = rule.led_count, True
+    if ov is not None and ov.led_count is not None:
+        count = ov.led_count
+    moved = ov is not None and (ov.universe is not None or ov.start_channel is not None)
+    if count and (count != raw.led_count or step != 3 or moved):
+        a = raw.artnet
+        uni = a.universe if a else (raw.raw_universe or 0)
+        start = a.start_channel if a else (raw.raw_start or 1)
+        if ov is not None:
+            uni = uni if ov.universe is None else ov.universe
+            start = start if ov.start_channel is None else ov.start_channel
+        raw = _readdress(raw, uni, start, count, step)
+
+    return MappedFixture(raw, enabled, Association(kind, element_id, panel, reverse, source, synthetic), order)
+
+
+def _readdress(raw: RawFixture, universe: int, channel: int, count: int, step: int) -> RawFixture:
+    return replace(
+        raw, led_count=count,
+        channel_offsets=tuple(1 + step * i for i in range(count)),
+        artnet=ArtnetAddress(universe, channel, channel + step * count - 1, step * count),
+    )
+
+
+def pixel_addresses(f: MappedFixture, split_pixels: bool) -> list[int]:
+    """Flat 0-based address (universe * 512 + channel) of each pixel's first channel.
+
+    Unless ``split_pixels``, a pixel that would straddle two universes moves whole
+    to the next one. That is what Luke's .mad does: 170 RGB pixels per universe,
+    last 2 channels unused (visible as 2-channel gaps between its fixtures).
+    """
+    a, step = f.raw.artnet, len(f.color_order)
+    base, skip, out = a.universe * DMX_MAX + a.start_channel - 1, 0, []
+    for off in f.raw.channel_offsets:
+        flat = base + off - 1 + skip
+        room = DMX_MAX - flat % DMX_MAX
+        if not split_pixels and room < step:
+            flat, skip = flat + room, skip + room
+        out.append(flat)
+    return out
+
+
+def _file_order(f: MappedFixture) -> tuple[int, int]:
+    return (f.raw.raw_universe or 0, f.raw.raw_start or 0)
+
+
+def _apply_chains(fixtures: tuple[MappedFixture, ...], config: FixtureMapConfig) -> tuple[MappedFixture, ...]:
+    """Readdress enabled fixtures back-to-back along the configured outputs."""
+    out = {f.raw.name: f for f in fixtures}
+    todo = sorted((f for f in fixtures if f.addressable), key=_file_order)
+    for chain in config.output.chains:
+        cursor = chain.universe * DMX_MAX + chain.channel - 1
+        for pattern in chain.fixtures:
+            for f in [f for f in todo if fnmatchcase(f.raw.name, pattern)]:
+                todo.remove(f)
+                ov = config.overrides.get(f.raw.name)
+                if ov is not None and (ov.universe is not None or ov.start_channel is not None):
+                    continue  # explicitly addressed: not part of the run
+                step = len(f.color_order)
+                room = DMX_MAX - cursor % DMX_MAX
+                if not config.output.split_pixels and room < step:
+                    cursor += room
+                uni, ch = divmod(cursor, DMX_MAX)
+                f = replace(f, raw=_readdress(f.raw, uni, ch + 1, f.raw.led_count, step))
+                out[f.raw.name] = f
+                cursor = pixel_addresses(f, config.output.split_pixels)[-1] + step
+    # Fixtures on no chain have no address: leave them dark; validate() reports them.
+    for f in todo:
+        ov = config.overrides.get(f.raw.name)
+        if ov is not None and (ov.universe is not None or ov.start_channel is not None):
+            continue
+        out[f.raw.name] = replace(f, enabled=False, assoc=replace(f.assoc, source="unchained"))
+    return tuple(out[f.raw.name] for f in fixtures)
 
 
 def build_mapping(
@@ -324,6 +521,8 @@ def build_mapping(
     raws = load_madmapper(p)
     config = FixtureMapConfig.load(config_path)
     fixtures = tuple(resolve(r, config) for r in raws)
+    if config.output.addressing == "chain":
+        fixtures = _apply_chains(fixtures, config)
     summary = json.loads(Path(p).read_text()).get("summary", {})
     return Mapping(fixtures=fixtures, config=config, json_path=Path(p), source_summary=summary)
 
@@ -371,30 +570,32 @@ def validate(mapping: Mapping) -> list[Issue]:
                 add(Issue("error", "id-range",
                           f"{r.name}: {a.kind} id {a.element_id} out of range 0..{limit - 1}"))
 
-    # DMX channel collisions within a universe (addressable fixtures only).
-    by_universe: dict[int, list[MappedFixture]] = {}
+        if a.source == "unchained":
+            add(Issue("error", "unchained",
+                      f"{r.name}: addressing = \"chain\" but no [[output.chain]] includes it"))
+        if f.enabled and r.structural and mapping.config.long_strip(r) is None:
+            add(Issue("error", "no-long-strip",
+                      f"{r.name}: no [[long_strip]] entry says which face it is on"))
+
+    # DMX channel collisions, on the flat address space (fixtures cross universes).
+    split = mapping.config.output.split_pixels
+    spans = []
     for f in mapping.addressable:
-        by_universe.setdefault(f.raw.artnet.universe, []).append(f)
-    for uni, fixtures in by_universe.items():
-        spans = sorted(fixtures, key=lambda f: f.raw.artnet.start_channel)
-        for prev, cur in zip(spans, spans[1:]):
-            if cur.raw.artnet.start_channel <= prev.raw.artnet.end_channel:
-                # Overlaps among best-guess (synthetic) addressing are expected
-                # until the real wiring is confirmed -- a warning, not an error.
-                synth = cur.assoc.synthetic or prev.assoc.synthetic
-                add(Issue("warn" if synth else "error", "channel-overlap",
-                          f"universe {uni}: {cur.raw.name} "
-                          f"(ch {cur.raw.artnet.start_channel}-{cur.raw.artnet.end_channel}) "
-                          f"overlaps {prev.raw.name} "
-                          f"(ch {prev.raw.artnet.start_channel}-{prev.raw.artnet.end_channel})"
-                          + (" [synthetic]" if synth else "")))
+        px = pixel_addresses(f, split)
+        spans.append((px[0], px[-1] + len(f.color_order) - 1, f))
+    spans.sort(key=lambda t: t[:2])
+    for (_, end, prev), (start, _, cur) in zip(spans, spans[1:]):
+        if start <= end:
+            uni, ch = divmod(start, DMX_MAX)
+            add(Issue("error", "channel-overlap",
+                      f"universe {uni} ch {ch + 1}: {cur.raw.name} overlaps the end of {prev.raw.name}"))
 
     # Reconcile the REAL addressable total against the file's own summary
     # (synthesised structural pixels don't count -- they aren't in the file).
     declared = mapping.source_summary.get("totalAddressableLEDs")
     if declared is not None:
         got = sum(f.raw.led_count for f in mapping.fixtures
-                  if f.raw.has_leds and not f.assoc.synthetic)
+                  if f.raw.has_leds and not f.raw.structural)
         if got != declared:
             add(Issue("info", "led-total",
                       f"file declares {declared} addressable LEDs; parsed {got} "
@@ -402,8 +603,8 @@ def validate(mapping: Mapping) -> list[Issue]:
     n_synth = sum(1 for f in mapping.addressable if f.assoc.synthetic)
     if n_synth:
         add(Issue("info", "synthetic-addressing",
-                  f"{n_synth} structural fixtures use best-guess addressing "
-                  f"(no LED data in the .mad) -- positions are speculative until the "
+                  f"{n_synth} structural fixtures use a configured LED count "
+                  f"(the .mad records only their start address) -- confirm at the "
                   f"integration test"))
     return issues
 

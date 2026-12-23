@@ -40,8 +40,8 @@ def test_pixel_count_and_order_match_artnet_sink():
 
 def test_geometry_is_sane():
     m = build_hardware_model()
-    h = m.cfg.half
-    # All pixels sit within the cube bounding box (with a hair of float slack).
+    h = m.cfg.edge_half + m.mapping.config.panels["corner_size_m"]
+    # Nothing sits outside the corner boxes, the widest part of the cube.
     assert np.all(m.positions >= -h - 1e-3)
     assert np.all(m.positions <= h + 1e-3)
     # Normals are unit length.
@@ -110,9 +110,9 @@ def test_a_few_geometry_presets_build_and_render():
 def test_structural_mask_marks_beams_only():
     m = build_hardware_model()
     assert m.structural_mask.shape == (m.n,)
-    # The synthesised beams/columns: 72 strips x 119 LEDs.
-    assert int(m.structural_mask.sum()) == 72 * 119
-    # Real corner panels + edge accents are not structural.
+    # Beams and columns: 40 long panels x 2 strips x 113 LEDs.
+    assert int(m.structural_mask.sum()) == 80 * 113
+    # Corner panels are not structural.
     assert not m.structural_mask.all() and m.structural_mask.any()
     # Structural pixels are all on edges (beams/columns), never corner panels.
     assert not m.corner_mask[m.structural_mask].any()

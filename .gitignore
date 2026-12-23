@@ -38,3 +38,6 @@ showcase/cube-into-2027.html
 
 # Browser preview: copied test audio (copyrighted — not committed)
 web/*.mp3
+
+# Site photos with people in them: local reference only (this repo is public)
+reference/local-photos/

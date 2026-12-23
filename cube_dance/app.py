@@ -18,6 +18,7 @@ from .audio import AudioSource
 from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
+from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
 from .render.camera import FlyCamera, OrbitCamera
@@ -81,7 +82,9 @@ class CubeWindow(mglw.WindowConfig):
         valid = {f.name for f in dataclasses.fields(CubeConfig)}
         overrides = {k: v for k, v in self.config_overrides.items() if k in valid and v is not None}
         self.cfg = CubeConfig(**overrides)
-        self.model = build_model(self.cfg)
+        # The real cube, unless a density flag asks for the old idealised one.
+        dense = {"edge_leds_per_m", "corner_leds_per_m"} & set(overrides)
+        self.model = build_model(self.cfg) if dense else build_hardware_model(cfg=self.cfg)
         self.scene = CubeScene(self.ctx, self.model)
         self.hud = HudOverlay(self.ctx)
 

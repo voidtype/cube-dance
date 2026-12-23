@@ -220,7 +220,8 @@ An explorable native 3D simulation of the cube with a dense, abstract LED repres
 - A placeholder, non-audio test pattern (edge sweep + corner pulse) animates the buffer
   so you can see the pixels light up. (Phase 1 replaces it with audio.)
 
-~9,700 LED pixels at default density; renders as a glowing truss cube on a stage.
+The viewer now shows the real cube by default (11,236 LEDs, clad panels, stage and
+speakers; see "The real cube" below). The density flags bring back this older model.
 
 ## Requirements
 
@@ -237,7 +238,7 @@ uv run cube-dance --selftest   # headless data-path check (no window)
 Options:
 
 ```bash
-uv run cube-dance --edge-density 144 --corner-density 200   # denser LEDs
+uv run cube-dance --edge-density 144 --corner-density 200   # older idealised model
 uv run cube-dance --no-floor --no-speakers --no-bushes      # hide scenery
 ```
 
@@ -273,6 +274,80 @@ pattern.
 
 moderngl-window flags pass through, e.g. `uv run cube-dance --window glfw --vsync True`.
 
+## The real cube: LEDs, wiring and stage
+
+The desktop app, showing the clad cube with its stage, hung KW153 tops and KS118 subs:
+
+| front | back |
+|---|---|
+| ![Front view of the cube in the desktop app](docs/cube-front.png) | ![Back view of the cube in the desktop app](docs/cube-back.png) |
+
+Two config files describe the physical rig. The hardware model, the DMX output and
+the web preview read them at startup, so changes need no code.
+
+| file | what it holds |
+|---|---|
+| `cube_dance/hardware/fixture_map.toml` | LED strips, clad faces, colour order, universes, controller outputs |
+| `cube_dance/stage.toml` | deck, speaker arms, KW153 tops, KS118 subs |
+
+The cube has **11,236 LEDs**: 80 long strips x 113 on the beams and columns, plus 18
+corner faces x 122 (four sides of 18 and two diagonals of 25). Check any edit with:
+
+```bash
+uv run python -m cube_dance.hardware.mapping
+```
+
+It prints LED counts per section and lists address clashes, strips on no output, and
+other mistakes. It exits non-zero on errors.
+
+### Changing the wiring
+
+All of this is in `fixture_map.toml`:
+
+| to change | edit |
+|---|---|
+| Colour order (`GRB`, `BGR`...) | `[output] color_order` |
+| RGBW strips | `color_order = "GRBW"`, `white = "min"` or `"off"`, and `addressing = "chain"` |
+| Universes, start addresses, controller outputs | `addressing = "chain"`, then one `[[output.chain]]` per output |
+| LEDs per long strip | `led_count` on the long-strip `[[rule]]`s |
+| A clad or bare face | `clad` in `[vertices]` (corners), `[cladding]` (beams and columns) |
+| Which corner is which | `corner` in `[vertices]` |
+| Strip positions on a corner face | `[corner_layout]` |
+| One odd strip | a `[[fixture]]` with any of `enabled`, `reverse`, `universe`, `start_channel`, `led_count`, `color_order` |
+
+`addressing = "file"` (the default) uses the start addresses in Luke's MadMapper file.
+That file leaves room for 119 LEDs per long strip, so 113-LED strips leave 6 slots
+unused at the end of each. `addressing = "chain"` ignores those addresses and packs
+strips back-to-back. Name patterns expand in the MadMapper file's order:
+
+```toml
+[output]
+color_order = "GRB"
+addressing = "chain"
+
+[[output.chain]]
+name = "PixLite output 1"
+universe = 0
+channel = 1
+fixtures = ["*-1"]          # everything numbered 1: corner, bottom beam, column
+
+[[output.chain]]
+name = "PixLite output 2"
+universe = 10
+fixtures = ["*-2"]
+```
+
+A pixel never spans two universes unless `split_pixels = true`. That matches
+MadMapper: 170 RGB pixels per universe, last two channels unused.
+
+**Not confirmed on the rig yet:** colour order, outputs and addresses, which vertex
+number is which corner, strip directions, and the order of strips on a corner face.
+
+### Still to model
+
+[Stumpy](docs/stump-guy-blender-checklist.md), the painted stump on the dancefloor: a
+feature checklist for modelling it in Blender.
+
 ## Develop
 
 ```bash
@@ -287,7 +362,9 @@ cube_dance/
   geometry.py       12 edges (beam chords) + 8 corner cubes, deterministic ordering
   led_topology.py   dense LED pixels, addressing, regions -> CubeModel + color buffer
   patterns.py       placeholder test pattern (no-audio fallback)
-  scenery.py        clay ground + bushes + speaker cabinets (non-LED realism props)
+  scenery.py        clay ground + bushes + the stage rig (non-LED realism props)
+  stage.toml/.py    deck, speaker arms, hung tops and sub stack
+  hardware/         the real cube: fixture_map.toml, placement, ArtNet + sACN output
   truss.py          F34 truss tubes (chords + lacing + corner frames) for the metal pass
   led_mesh.py       emissive LED-strip tubes (one per run), coloured per-pixel from a texture
   audio/            file decode + live input (ring buffer), streaming analyzer + AGC,

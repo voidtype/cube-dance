@@ -13,9 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .mapping import Mapping
-
-_DMX_MAX = 512
+from .mapping import DMX_MAX as _DMX_MAX, Mapping, pixel_addresses
 
 
 # --- Frame layout ------------------------------------------------------------
@@ -29,7 +27,7 @@ class _UniversePlan:
 
     universe: int
     rows: np.ndarray      # (k,) int: source colour-buffer row
-    comps: np.ndarray     # (k,) int: which of R/G/B (0/1/2)
+    comps: np.ndarray     # (k,) int: which of R/G/B/W (0/1/2/3)
     channels: np.ndarray  # (k,) int: 0-based DMX channel within this universe
     length: int           # DMX data length (even, covers the highest channel used)
 
@@ -62,14 +60,12 @@ class DmxLayout:
 
         buf_index = 0
         for f in fixtures:
-            a = f.raw.artnet
-            base = a.universe * _DMX_MAX + (a.start_channel - 1)  # flat 0-based of channel 1
             start = buf_index
-            for px, off in enumerate(f.raw.channel_offsets):
-                flat_r = base + (off - 1)
+            order = ["RGBW".index(c) for c in f.color_order]  # wire order -> component
+            for px, flat_px in enumerate(pixel_addresses(f, mapping.config.output.split_pixels)):
                 px_unis: set[int] = set()
-                for comp in range(3):  # R, G, B
-                    flat = flat_r + comp
+                for i, comp in enumerate(order):
+                    flat = flat_px + i
                     uni, ch = divmod(flat, _DMX_MAX)
                     rows.setdefault(uni, []).append(buf_index)
                     comps.setdefault(uni, []).append(comp)
@@ -129,6 +125,7 @@ class DmxSink:
         sock: socket.socket | None = None,
     ) -> None:
         self.layout = DmxLayout(mapping)
+        self.white = mapping.config.output.white
         self.host = host
         self.port = port or self.PORT
         self.gamma = gamma
@@ -153,11 +150,12 @@ class DmxSink:
         colors = np.asarray(colors, dtype=np.float32)
         if colors.shape != (self.layout.n_leds, 3):
             raise ValueError(f"colors must be ({self.layout.n_leds}, 3), got {tuple(colors.shape)}")
-        rgb8 = encode(colors, self.gamma, self.brightness)
+        white = colors.min(axis=1, keepdims=True) if self.white == "min" else np.zeros((len(colors), 1), np.float32)
+        rgbw8 = encode(np.concatenate([colors, white], axis=1), self.gamma, self.brightness)
         out: dict[int, bytes] = {}
         for p in self.layout.plans:
             buf = np.zeros(p.length, dtype=np.uint8)
-            buf[p.channels] = rgb8[p.rows, p.comps]
+            buf[p.channels] = rgbw8[p.rows, p.comps]
             out[p.universe] = buf.tobytes()
         return out
 

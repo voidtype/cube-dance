@@ -51,7 +51,9 @@ def build_led_strips(
     strip is coloured per pixel along its length.
     """
     n = model.n
-    floor = -model.cfg.half + 0.004  # keep LEDs from being pushed below the cube bottom
+    # Keep the old sim's LEDs from being pushed below the cube bottom; the real
+    # cube's strips are already placed exactly where they go.
+    floor = -np.inf if hasattr(model, "panels") else -model.cfg.half + 0.004
     pos_all, nrm_all, uv_all = [], [], []
     for start, length in model.run_spans:
         if length < 2:

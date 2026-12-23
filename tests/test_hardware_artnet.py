@@ -88,6 +88,11 @@ def test_layout_rolls_over_universe_boundary(tmp_path):
     inv.write_text(json.dumps(data))
     cfg = tmp_path / "map.toml"
     cfg.write_text('[[rule]]\nsection="vertical_left"\nkind="edge"\nenabled=true\n')
+    # By default a pixel that would straddle moves whole to the next universe.
+    whole = ArtnetLayout(build_mapping(inv, cfg))
+    assert whole.universes == (1,) and whole.straddling == ()
+
+    cfg.write_text(cfg.read_text() + "[output]\nsplit_pixels = true\n")
     layout = ArtnetLayout(build_mapping(inv, cfg))
     # px0 R at channel 511 -> R,G in uni0 (ch 511,512), B in uni1 (ch 1).
     assert layout.universes == (0, 1)
@@ -169,5 +174,5 @@ def test_shipped_mapping_builds_sink():
     assert all(len(p) <= 18 + 512 for p in packets.values())
     # The real file has fixtures that roll over universes; at least one pixel
     # straddles a boundary, and the layout records it rather than dropping it.
-    assert len(sink.layout.straddling) >= 1
+    assert sink.layout.straddling == ()  # the .mad never splits a pixel across universes
     sink.close()

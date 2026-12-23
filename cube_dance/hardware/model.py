@@ -28,7 +28,7 @@ from ..config import CubeConfig
 from ..geometry import build_corners, build_edges
 from ..led_topology import GROUP_CORNER, GROUP_EDGE
 from .mapping import Mapping, build_mapping
-from .placement import assign_beam_strips, place_fixture
+from .placement import place_fixture
 
 
 class HardwareCubeModel:
@@ -40,30 +40,39 @@ class HardwareCubeModel:
         corners = build_corners()
 
         fixtures = mapping.output_order()
-        # Best-guess beam/column strip assignment (structural fixtures -> cube edges).
-        beam_ctx = assign_beam_strips(fixtures, self.cfg)
+        # Physical panels (one per clad face), keyed by (kind, element id, face).
+        panels: dict[tuple, dict] = {}
         positions: list[np.ndarray] = []
         normals: list[np.ndarray] = []
         group: list[np.ndarray] = []
         element_id: list[np.ndarray] = []
         param: list[np.ndarray] = []
         spans: list[tuple[int, int]] = []
-        structural: list[np.ndarray] = []  # True for synthesised beam/column pixels
+        structural: list[np.ndarray] = []  # True for beam/column pixels
         self.fixture_slices: dict[str, tuple[int, int]] = {}
 
         total = 0
         for mf in fixtures:
-            pl = place_fixture(mf, self.cfg, corners, beam=beam_ctx.get(mf.raw.name))
+            pl = place_fixture(mf, self.cfg, mapping.config, corners)
             k = pl.positions.shape[0]
             positions.append(pl.positions)
             normals.append(pl.normals)
             group.append(np.full(k, pl.group, dtype=np.uint8))
             element_id.append(np.full(k, pl.element_id, dtype=np.int32))
             param.append(np.linspace(0.0, 1.0, k, dtype=np.float32))
-            structural.append(np.full(k, mf.assoc.synthetic, dtype=bool))
+            structural.append(np.full(k, mf.raw.structural, dtype=bool))
             spans.append((total, k))
+            panel = panels.setdefault((pl.group, pl.element_id, pl.face.name), {
+                "kind": "corner" if pl.group == GROUP_CORNER else "long",
+                "element_id": pl.element_id, "face": pl.face.name,
+                "center": pl.face.center, "u": pl.face.u, "v": pl.face.v,
+                "normal": pl.face.normal, "spans": [],
+            })
+            panel["spans"].append((total, k))
             self.fixture_slices[mf.raw.name] = (total, k)
             total += k
+
+        self.panels = list(panels.values())
 
         if positions:
             self.positions = np.concatenate(positions, axis=0).astype(np.float32)
@@ -71,8 +80,7 @@ class HardwareCubeModel:
             self.group = np.concatenate(group).astype(np.uint8)
             self.element_id = np.concatenate(element_id).astype(np.int32)
             self.param = np.concatenate(param).astype(np.float32)
-            # The beams/columns (synthesised structural strips); the real corner
-            # panels + accents are False. Used to keep the cube outline always
+            # The beams/columns; corner panels are False. Used to keep the cube outline always
             # visible (a base glow) even under a dark audio-reactive effect.
             self.structural_mask = np.concatenate(structural)
         else:  # empty mapping (no addressable fixtures)

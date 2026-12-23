@@ -1,7 +1,6 @@
 """Optional non-LED scenery to make the simulation feel real: a clay ground,
-surrounding bushes (it's a bush doof), and rough speaker cabinets (one sub
-front-centre, two mains in the same plane) with little blue marker LEDs at their
-base. Geometry only -- rough shapes, not accurate models.
+surrounding bushes (it's a bush doof), and the rig from ``stage.toml`` (deck,
+speaker arms, hung tops, sub stack). Rough shapes at real sizes.
 
 Solid scenery is returned as combined (positions, normals, colors) arrays so the
 whole lot draws in one call. Marker LEDs are returned separately as additive
@@ -15,6 +14,8 @@ import math
 import numpy as np
 
 from .config import CubeConfig
+from .stage import load_stage
+from .truss import build_arm
 
 # Unit box: 6 faces, each (normal, 4 CCW corner sign-tuples).
 _BOX_FACES = [
@@ -29,6 +30,8 @@ _BOX_FACES = [
 CLAY = (0.34, 0.23, 0.15)
 SPEAKER = (0.07, 0.07, 0.08)
 MARKER_BLUE = (0.12, 0.45, 1.0)
+ALUMINIUM = (0.42, 0.43, 0.45)
+_BOX_COLORS = {"speaker": SPEAKER, "grille": (0.13, 0.13, 0.14), "deck": (0.12, 0.10, 0.09), "strap": ALUMINIUM}
 
 
 def _box(center: np.ndarray, size: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -72,7 +75,7 @@ def _colored(pos: np.ndarray, nrm: np.ndarray, color) -> tuple[np.ndarray, np.nd
 
 
 def build_ground(cfg: CubeConfig, extent: float = 8.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    y = -cfg.half - 0.005  # just below the base LEDs to avoid z-fighting
+    y = load_stage(cfg).ground_y
     p = [
         (-extent, y, -extent), (extent, y, -extent), (extent, y, extent),
         (-extent, y, -extent), (extent, y, extent), (-extent, y, extent),
@@ -82,36 +85,24 @@ def build_ground(cfg: CubeConfig, extent: float = 8.0) -> tuple[np.ndarray, np.n
     return _colored(pos, nrm, CLAY)
 
 
-def _speaker_layout(cfg: CubeConfig):
-    """Return list of (center, size) for the sub + two mains (same z-plane)."""
-    h = cfg.half
-    floor = -h
-    front_z = h + 0.75
-    sub_size = np.array([0.62, 0.62, 0.62])
-    main_size = np.array([0.45, 1.15, 0.5])
-    return [
-        (np.array([0.0, floor + sub_size[1] / 2, front_z]), sub_size),
-        (np.array([-(h + 0.55), floor + main_size[1] / 2, front_z]), main_size),
-        (np.array([(h + 0.55), floor + main_size[1] / 2, front_z]), main_size),
-    ]
-
-
 def build_speakers(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    parts = [_box(c, s) for c, s in _speaker_layout(cfg)]
-    pos = np.concatenate([p for p, _ in parts], axis=0)
-    nrm = np.concatenate([n for _, n in parts], axis=0)
-    return _colored(pos, nrm, SPEAKER)
+    """The rig from ``stage.toml``: deck, speaker arms, hung tops, subs."""
+    stage = load_stage(cfg)
+    parts = []
+    for b in stage.boxes:
+        p, n = _box(np.zeros(3), b.size)
+        parts.append(_colored((p @ b.rot.T + b.center).astype(np.float32),
+                              (n @ b.rot.T).astype(np.float32), _BOX_COLORS[b.kind]))
+    for start, length, width in stage.arms:
+        parts.append(_colored(*build_arm(start, length, width), ALUMINIUM))
+    return tuple(np.concatenate(x, axis=0) for x in zip(*parts))
 
 
 def build_speaker_markers(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray]:
-    """Little blue LEDs ~1 inch off the ground at each speaker's front base."""
-    y = -cfg.half + 0.025
-    pos, col = [], []
-    for center, size in _speaker_layout(cfg):
-        front_z = center[2] + size[2] / 2 + 0.02
-        pos.append([center[0], y, front_z])  # one centred marker per speaker
-        col.append(MARKER_BLUE)
-    return np.array(pos, dtype=np.float32), np.array(col, dtype=np.float32)
+    """A little blue LED low on the grille of each speaker."""
+    pos = [b.center + b.rot @ np.array([0.0, -b.size[1] / 2 + 0.05, b.size[2] / 2 + 0.03])
+           for b in load_stage(cfg).boxes if b.kind == "speaker"]
+    return np.array(pos, dtype=np.float32), np.tile(np.float32(MARKER_BLUE), (len(pos), 1))
 
 
 def build_bushes(cfg: CubeConfig, count: int = 44, seed: int = 7):
