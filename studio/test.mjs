@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const url = 'http://127.0.0.1:8794';
+const url = 'http://127.0.0.1:8797';
 const admin = 'local-test-library-key-only-123';
 const draft = {name:'Dawn',trigger:'Drum and bass',goal:'Blue lights',code:'API = 1\ndef render(f, rgb): rgb[:] = (0,0,f.audio.bass)\n'};
 async function api(path, body, key='', status=200) {
@@ -71,4 +71,31 @@ test('direct submit, size and origin checks',async()=>{
   await api('/start',{...draft,code:'x'.repeat(65537)},'',400);
   const denied=await fetch(url+'/mcp',{headers:{Origin:'https://untrusted.example'}});
   assert.equal(denied.status,403);
+});
+
+import {openReview} from './review.js';
+test('queued review rejects a different repo and retries avoid duplicate PRs', async()=>{
+  const row={receipt:17,source:'# 🌅\nAPI = 1\n',title:'@someone'};
+  const info={id:1254918790,full_name:'voidtype/cube-dance',default_branch:'main'};
+  await assert.rejects(openReview(row,'test',async()=>Response.json({...info,id:999})),/destination/);
+  let created=false;
+  const writes=[];
+  const mock=async (url,{method,body})=>{
+    if (method==='GET') {
+      if (url.endsWith('/pulls?state=all&head=voidtype:studio-review-17')) return Response.json(created?[{number:31}]:[]);
+      if (url.endsWith('/git/ref/heads/studio-review-17')) return new Response(null,{status:404});
+      if (url.endsWith('/git/ref/heads/main')) return Response.json({object:{sha:'head'}});
+      return Response.json(info);
+    }
+    writes.push(JSON.parse(body));
+    if (url.endsWith('/pulls')) created=true;
+    return Response.json({number:31});
+  };
+  assert.equal(await openReview(row,'test',mock),31);
+  assert.equal(await openReview(row,'test',mock),31);
+  assert.equal(writes.length,3);
+  const published=JSON.parse(Buffer.from(writes[1].content,'base64').toString());
+  assert.deepEqual(Object.keys(published),['receipt','review']);
+  assert.ok(published.review.endsWith('/library/#17'));
+  assert.ok(!JSON.stringify(writes).includes('@someone'));
 });

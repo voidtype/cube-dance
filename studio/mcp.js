@@ -8,7 +8,7 @@ Use API = 1 and def render(f, rgb): write in place to an (f.cube.n, 3) float32 N
 Example: rgb[:] = (f.audio.bass, f.audio.mid, f.audio.treble). Use f.t in seconds and optional f.cube.xyz01.
 Guide: https://raw.githubusercontent.com/voidtype/cube-dance/main/docs/programs.md
 No files, network, device or browser access, blocking loops or rapid flashing. Keep the key private.
-Ask the artist to check the result. Submit only on their explicit request with their chosen credit.`;
+The artist’s browser previews each edit in isolation. Read the preview result and ask the artist to check it. Submit only on their explicit request with their chosen credit.`;
 
 export async function mcp(request, db) {
   const server = new McpServer({name:'cube-dance',version:'1.0.0'}, {instructions});
@@ -30,7 +30,7 @@ export async function mcp(request, db) {
     access, s=>s.read(),true);
   register('update_visual','Send a complete replacement draft to the paired tab at the revision you read. Preserve name, goal and trigger unless asked to change them. No Markdown fences. Read again for feedback.',
     access.extend(update.shape), (s,a)=>s.write(a));
-  register('submit_visual','Only when the artist asks, send this exact revision and their chosen display name or alias to the organiser. Returns a receipt. Does not schedule playback.',
+  register('submit_visual','Only when the artist asks, send this exact revision and their chosen display name or alias to the library visible to everyone with the event passphrase. Returns a receipt. Does not schedule playback.',
     access.extend(submit.shape), (s,a)=>s.submit(a));
   const transport = new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
   await server.connect(transport);

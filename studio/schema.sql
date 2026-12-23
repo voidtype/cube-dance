@@ -22,3 +22,14 @@ CREATE TABLE IF NOT EXISTS submissions (
   source TEXT NOT NULL,
   UNIQUE(session_id, revision)
 );
+
+CREATE TABLE IF NOT EXISTS review_queue (
+  receipt INTEGER PRIMARY KEY REFERENCES submissions(receipt),
+  retry_at INTEGER NOT NULL DEFAULT 0,
+  pr INTEGER
+);
+CREATE INDEX IF NOT EXISTS pending_reviews ON review_queue(retry_at) WHERE pr IS NULL;
+CREATE TRIGGER IF NOT EXISTS queue_review AFTER INSERT ON submissions
+BEGIN
+  INSERT INTO review_queue(receipt) VALUES(new.receipt);
+END;

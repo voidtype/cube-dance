@@ -69,7 +69,10 @@ async function refresh() {
     $('form').hidden=true;
     $('section').hidden=$('#lock').hidden=false;
     filter();
-    if (nav.firstChild) nav.firstChild.click();
+    const target=items.find(item=>String(item.receipt)===location.hash.slice(1));
+    if (target) await openFile(target);
+    else if (location.hash) status.textContent='Receipt not found.';
+    else if (nav.firstChild) nav.firstChild.click();
   } catch(err) {
     if (id!==generation) return;
     lock();

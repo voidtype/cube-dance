@@ -7,7 +7,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": {"enabled": false},
-  "triggers": {"crons":["17 * * * *"]},
+  "triggers": {"crons":["*/2 * * * *"]},
   "ratelimits": [
     {"name":"LIMIT","namespace_id":"2701","simple":{"limit":30,"period":60}}
   ],

@@ -32,7 +32,7 @@ export function connectStudio({snapshot,apply}) {
     if (s) {
       const time = new Date(s.expires*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
       $('pair-progress').textContent=s.paired
-        ? 'Connected until '+time+'. Review new code before pressing Run. Ask your AI to submit when ready, or use Submit visual.'
+        ? 'Connected until '+time+'. New AI revisions preview automatically in an isolated player. Ask your AI to submit when ready, or use Submit visual.'
         : 'Waiting for your AI until '+time+'.';
     }
     link.textContent=message ?? (s ? (s.draftKey!==editing ? 'Other draft paired' :
@@ -115,6 +115,7 @@ export function connectStudio({snapshot,apply}) {
   document.addEventListener('visibilitychange',()=>queue(0));
 
   for (const dialog of [pairing,sending]) dialog.querySelector('.dismiss').onclick=()=>dialog.close();
+  $('ed-library').href=endpoint+'/library/';
   $('pair-url').value=endpoint+'/mcp';
   $('pair-url').onclick=e=>e.target.select();
   $('ed-pair').onclick=()=>{
@@ -140,7 +141,7 @@ export function connectStudio({snapshot,apply}) {
     const message=[
       'Connect to my Cube Dance Studio using the remote MCP server at '+endpoint+'/mcp.',
       'Call pair_studio with code '+session.code+' once. Keep the returned key private. Use read_studio to see my draft and ask me what I want.',
-      'Use update_visual for each revision, then ask me to review and Run it. Read the preview result before fixing errors.',
+      'Use update_visual for each revision. Studio previews updates automatically in isolation. Read the preview result before fixing errors.',
       'Only call submit_visual when I explicitly ask, with my chosen name and the revision I approve.',
       'If you cannot access these tools, explain how to add the server, or guide me through Copy for AI and Paste code instead.'
     ].join('\n');
@@ -190,8 +191,9 @@ export function connectStudio({snapshot,apply}) {
     finally {button.disabled=false;}
   };
   return {
+    connected() {return !!session && active(session);},
     resume() {
-      return session && {key:session.draftKey,...session.base};
+      return session && {key:session.draftKey,isolated:true,...session.base};
     },
     rename(key) {
       if (session && active(session)) {

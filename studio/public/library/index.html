@@ -10,13 +10,13 @@
 </head>
 <body>
 <main>
-<header><b>CUBE DANCE &nbsp; / &nbsp; ORGANISER</b><button id="lock" hidden>Lock library</button></header>
+<header><b>CUBE DANCE &nbsp; / &nbsp; STUMPY NYE</b><button id="lock" hidden>Lock library</button></header>
 <h1>Submission library</h1>
 <form>
-  <label>Organiser key<input type="password" id="key" autocomplete="off" required></label>
+  <label>Event passphrase<input type="password" id="key" autocomplete="off" required></label>
   <button class="primary">Unlock</button>
 </form>
-<p role="status">Use your private organiser key. Pairing codes and the event passphrase won’t work here.</p>
+<p role="status">Use the same passphrase as Set Times.</p>
 <section hidden>
   <div class="row">
     <input type="search" id="search" placeholder="Find a visual, artist, song or receipt" aria-label="Search submissions">
@@ -27,7 +27,7 @@
     <article hidden>
       <div class="row"><h2></h2><button id="download" class="primary">Download .py</button></div>
       <p id="details"></p>
-      <p>Review before running. Submitted Python can execute arbitrary code.</p>
+      <p>Source only. The library never executes submissions.</p>
       <pre tabindex="0" aria-label="Python source"></pre>
     </article>
   </div>

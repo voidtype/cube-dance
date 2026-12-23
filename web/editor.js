@@ -18,7 +18,7 @@ function pythonOnly(text) {
   return blocks.length === 1 ? blocks[0][1] : text;
 }
 
-export function createEditor({ run, download, layout }) {
+export function createEditor({ run, download, layout, preview:playIsolated, stopPreview }) {
   const panel = document.getElementById('editor');
   const el = id => document.getElementById('ed-' + id);
   const code = el('code'), status = el('status'), error = el('err');
@@ -29,18 +29,19 @@ export function createEditor({ run, download, layout }) {
     code.scrollTop = code.scrollLeft = 0;
     previous = null;
     error.textContent = '';
-    status.textContent = 'New AI revision. Review the code and press Run if you trust it.';
+    isolated = true;
     changed();
     remember();
+    isolate();
   }});
-  let initial = true, lastPreview, drafts = [], key, runs = [], previous, storageOK = true;
+  let isolated = false, initial = true, lastPreview, drafts = [], key, runs = [], previous, storageOK = true;
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) || '[]');
     if (Array.isArray(saved)) drafts = saved.filter(d => d && typeof d.code === 'string');
   } catch { /* Private browsing may allow in-memory drafts only. */ }
 
   function remember() {
-    const draft = { ...snapshot(), runs, key, error: error.textContent };
+    const draft = { ...snapshot(), isolated, runs, key, error: error.textContent };
     const switched = drafts[0]?.key !== key;
     drafts = [draft, ...drafts.filter(d => d.key !== key)].slice(0, 8);
     if (switched) historyMenu();
@@ -75,6 +76,8 @@ export function createEditor({ run, download, layout }) {
     code.scrollTop = code.scrollLeft = 0;
   }
   function show(draft) {
+    stopPreview();
+    isolated = !!draft.isolated;
     key = draft.key;
     runs = draft.runs || [];
     previous = null;
@@ -105,6 +108,7 @@ export function createEditor({ run, download, layout }) {
     else el('close').focus({preventScroll:true});
   }
   function close() {
+    stopPreview();
     studio.close();
     remember();
     panel.classList.remove('show');
@@ -120,7 +124,36 @@ export function createEditor({ run, download, layout }) {
     changed();
     remember();
   }
+  function isolate() {
+    status.textContent='Starting isolated preview…';
+    const source=code.value;
+    playIsolated(source, message=>{
+      if (source!==code.value) return;
+      studio.preview(message);
+      if (message) {
+        if (previous) runs=previous;
+        previous=null;
+        fail(message);
+        status.textContent='Isolated preview stopped. Ask your assistant to fix this version.';
+        historyMenu();
+        return;
+      }
+      record(false,{ok:true});
+      status.textContent='Playing in isolation · live on this device only.';
+    });
+  }
   function preview(save) {
+    if (isolated || studio.connected()) {
+      isolated=true;
+      if (save) {
+        key='copy:'+Date.now();
+        remember();
+        studio.rename(key);
+        historyMenu();
+      }
+      previous=null;
+      return isolate();
+    }
     const src = fileSource(code.value, el('trigger').value);
     let result;
     try { result = run(src, clean(el('name').value), save, key); }
@@ -132,6 +165,9 @@ export function createEditor({ run, download, layout }) {
       el('name').value = result.name;
       studio.rename(key);
     }
+    record(save,result);
+  }
+  function record(save,result) {
     lastPreview = code.value;
     previous = runs;
     const trigger = el('trigger').value;
@@ -149,7 +185,7 @@ export function createEditor({ run, download, layout }) {
   }
   function runtimeError(message) {
     if (!panel.classList.contains('show')) return;
-    if (code.value !== lastPreview) return;
+    if (isolated || code.value !== lastPreview) return;
     studio.preview(message);
     if (previous) runs = previous;
     fail(message);
@@ -159,6 +195,7 @@ export function createEditor({ run, download, layout }) {
     if (e.target === el('resume')) return;
     if (e.target !== el('change')) studio.changed();
     if (e.target === code) {
+      stopPreview();
       error.textContent = '';
       status.textContent = 'Draft changed. Run to update the cube.';
     }
@@ -224,13 +261,13 @@ export function createEditor({ run, download, layout }) {
   el('copy').onclick = async () => {
     const d = snapshot();
     const prompt = [
-      'Help me with this visual. Read ' + panel.querySelector('a').href,
+      'Help me with this visual. Read ' + panel.querySelector('a[href*="docs/programs.md"]').href,
       'Preview at https://voidtype.github.io/cube-dance/studio/',
       'Return the full replacement Python file in one code block. Use API = 1 and def render(f, rgb).',
       'Use the supplied music data and NumPy. No file, network or device access. Avoid rapid full-cube flashing.',
       'Program: ' + d.name,
       'Visual goal: ' + (d.goal || 'Keep the character of the current effect.'),
-      'Preferred song or vibe (for the organiser only): ' + (d.trigger || 'unspecified'),
+      'Preferred song or vibe (for the event library): ' + (d.trigger || 'unspecified'),
       'My question or change: ' + (d.change.trim() || 'Help me work out the next step.'),
       error.textContent && 'Explain the error simply and fix it. I need the whole corrected program.',
       error.textContent && 'Python error:\n' + error.textContent,

@@ -96,3 +96,5 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 .studio-dialog .dismiss{position:absolute;right:12px;top:8px;font-size:23px;width:auto;border:0;background:none;margin:0}
 #pair-code{display:block;font:600 32px ui-monospace,monospace;color:var(--gold);letter-spacing:.13em;user-select:all}
 #pair-url,#pair-manual{font:13px/1.5 ui-monospace,monospace}
+
+#editor #ed-library{margin:0;white-space:nowrap}

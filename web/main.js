@@ -16,6 +16,8 @@ const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
 const { createMixer } = await import('./mixer.js' + ASSET_V);
+const { isolatedPlayer } = await import('./isolated.js' + ASSET_V);
+const player = isolatedPlayer(PYODIDE);
 const { createEditor } = await import('./editor.js' + ASSET_V);
 const { installTimes } = await import('./times.js' + ASSET_V);
 const { installActivities } = await import('./activities.js' + ASSET_V);
@@ -529,6 +531,8 @@ addEventListener('resize', () => {
 });
 const editor = createEditor({
   download, layout:layoutEditor,
+  preview: (source,result) => player.start(source,N*3,site.left.length*3,result),
+  stopPreview: player.stop,
   run(src, requested, save, draftKey) {
     const name = save ? uniqueName(requested || cur.name) : cur.name;
     const sc = toObj(BRIDGE.load_code(src, save ? name : (requested || name) + ' (edit)'));
@@ -909,12 +913,14 @@ function frame() {
     const sampleTime = mixer.playing() && actx ? actx.currentTime : null;
     programTime += sampleTime!=null && audioClock!=null ? Math.max(0,sampleTime-audioClock) : dt;
     audioClock=sampleTime;
-    BRIDGE.step(programTime,sampleTime==null?1:(lastKick>0 && sampleTime-lastKick<1.5 ? .6 : 0));
+    const confidence=sampleTime==null?1:(lastKick>0 && sampleTime-lastKick<1.5 ? .6 : 0);
+    const pixels=player.step(feat, programTime, confidence);
+    if (!pixels) BRIDGE.step(programTime,confidence);
     if(now-lastLights>=50 && STATE==='playing' && !walking && !inBooth){
       lastLights=now;
       renderLights();
     }
-    const [left, right] = updatePanels();
+    const [left, right] = updatePanels(pixels);
     bounce.value.copy(left).lerp(right,.5);
     updateClearing(t, left, right);
     stepMs = performance.now() - t1;

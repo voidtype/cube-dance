@@ -1,12 +1,13 @@
 import {z} from 'zod';
 import {studio, Problem, draft, preview, update, submit, access} from './sessions.js';
+import {deliverReview} from './review.js';
 import {mcp} from './mcp.js';
 
 async function library(db, key, secret, body) {
   const bytes = new TextEncoder();
-  if (!secret || secret.length < 24 || key.length !== secret.length ||
-      !crypto.subtle.timingSafeEqual(bytes.encode(key),bytes.encode(secret))) {
-    throw new Problem(403,'Check your organiser key.');
+  const digest=value=>crypto.subtle.digest('SHA-256',bytes.encode(value));
+  if (!secret || !key || !crypto.subtle.timingSafeEqual(await digest(key),await digest(secret))) {
+    throw new Problem(403,'Check your event passphrase.');
   }
   if (body.receipt) {
     const row = await db.prepare('SELECT title,source,song FROM submissions WHERE receipt=?')
@@ -23,7 +24,7 @@ async function library(db, key, secret, body) {
 async function api(path, request, env) {
   const key = request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] || '';
   const data = z.record(z.string(),z.unknown()).parse(await request.json());
-  if (path==='/api/library') return library(env.DB,key,env.LIBRARY_KEY,data);
+  if (path==='/api/library') return library(env.DB,key,env.EVENT_PASSPHRASE,data);
   const owner = studio(env.DB,'owner',key);
   if (path==='/start' || path==='/manual') return owner.start(draft.parse(data),path==='/start');
   if (!access.safeParse({key}).success) throw new Problem(403,'Invalid session.');
@@ -40,6 +41,7 @@ async function api(path, request, env) {
 export default {
   async scheduled(event, env) {
     await env.DB.prepare('DELETE FROM sessions WHERE expires<=unixepoch()').run();
+    await deliverReview(env);
   },
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
