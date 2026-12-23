@@ -202,3 +202,26 @@ def test_weighted_tripods_stand_on_ground_clear_of_cube():
     assert np.isfinite(mesh).all()
     assert np.min(np.abs(mesh[:, 0])) > 1.35  # includes bags, feet, braces and uprights
     assert mesh[:, 1].min() == pytest.approx(stage.ground_y)
+
+
+@pytest.mark.parametrize("interactive", [False, True])
+def test_player_and_mixer_envelopes(interactive):
+    from cube_dance.booth import LAYOUT
+    from cube_dance.scenery import build_dj_gear
+    from cube_dance.stage import load_stage
+
+    stage = load_stage()
+    table = next(b for b in stage.boxes if b.name == "DJ table")
+    origin = table.center + [0, table.size[1] / 2, 0]
+    xyz = (build_dj_gear(stage, interactive=interactive)[:, :3] - origin) * 1000
+    for centre in LAYOUT["centres"]:
+        player = xyz[abs(-xyz[:, 0] - centre) < 165]
+        np.testing.assert_allclose(np.ptp(player, axis=0), [329, 118, 453], atol=.001)
+        # Raised glass must clear the metal housing along the full display.
+        face = player[abs(player[:, 0] + centre) < 101]
+        band = face[abs(face[:, 2] - LAYOUT["screenZ"]) < 55]
+        height = LAYOUT["screenH"] + (band[:, 2] - LAYOUT["screenZ"]) * np.tan(LAYOUT["tilt"])
+        if interactive:
+            assert np.all(band[:, 1] < height + 1.)
+    mixer = xyz[abs(xyz[:, 0]) < 204]
+    np.testing.assert_allclose(np.ptp(mixer, axis=0), [407.4, 107.9, 458.3], atol=.001)

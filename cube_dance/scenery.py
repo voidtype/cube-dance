@@ -87,9 +87,6 @@ def build_dj_gear(stage, *, interactive=False) -> np.ndarray:
         return np.empty((0, 9), dtype="f4")
     origin = table.center + [0, table.size[1] / 2, 0]
     parts = []
-    case, fascia, trim = (0.085, 0.095, 0.115), (0.19, 0.21, 0.24), (0.56, 0.59, 0.65)
-    cyan, amber, mint = (0.05, 0.95, 1.38), (1.4, 0.51, 0.04), (0.13, 1.25, 0.51)
-
     def box(x, y, z, w, h, d, color, angle=0):
         p, n = _box(np.zeros(3), np.array([w, h, d]))
         if angle:
@@ -108,69 +105,8 @@ def build_dj_gear(stage, *, interactive=False) -> np.ndarray:
         p = cap.reshape(-1, 3)
         parts.append(_colored(p, np.tile([0, 1, 0], (len(p), 1)), color))
 
-    for x in (-0.374, 0, 0.374):
-        box(x, 0.045, 0, 0.346, 0.09, 0.45, case)
-        box(x, 0.093, 0, 0.345, 0.006, 0.448, fascia)
-        box(x, 0.071, 0.226, 0.32, 0.009, 0.003, (0.036, 0.036, 0.046))
-        if x == 0:
-            continue
-        # Jog wheel, cue and play rings, tempo slider and hot cues.
-        for y, r, h, col in [
-            (0.096, 0.106, 0.013, trim),
-            (0.109, 0.102, 0.009, case),
-            (0.118, 0.085, 0.002, fascia),
-            (0.12, 0.036, 0.002, cyan),
-            (0.122, 0.033, 0.001, case),
-        ]:
-            dial(x, y, -0.066, r, h, col)
-        for z, col in [(-0.178, mint), (-0.125, amber)]:
-            dial(x + 0.139, 0.096, z, 0.021, 0.006, col)
-            dial(x + 0.139, 0.102, z, 0.017, 0.003, case)
-        box(x - 0.14, 0.097, -0.104, 0.006, 0.002, 0.17, case)
-        box(x - 0.14, 0.104, -0.094, 0.029, 0.012, 0.013, trim)
-        for i in range(8):
-            box(x + (i - 3.5) * 0.032, 0.099, 0.071, 0.026, 0.006, 0.012, [amber, cyan, mint, fascia][i % 4])
-        # Tilt the displays back towards the performer. Waveform marks are decorative.
-        tilt = -0.51
-        box(x, 0.14, 0.16, 0.245, 0.022, 0.14, case, tilt)
-
-        def screen(u, v, height, w, d, col, x=x, tilt=tilt):
-            box(
-                x + u,
-                0.14 + height * np.cos(tilt) - v * np.sin(tilt),
-                0.16 + height * np.sin(tilt) + v * np.cos(tilt),
-                w,
-                0.001,
-                d,
-                col,
-                tilt,
-            )
-
-        screen(0, 0, 0.012, 0.221, 0.113, (0.04, 0.18, 0.31))
-        for j in range(45):
-            screen(
-                (j - 22) * 0.0046,
-                0,
-                0.013,
-                0.0033,
-                0.013 + 0.035 * abs(np.sin(j * 1.7 + x) * np.cos(j * 0.4)),
-                amber if j % 13 == 0 else cyan,
-            )
-        screen(0.04, 0.04, 0.013, 0.12, 0.005, trim)
-        screen(0, 0, 0.014, 0.002, 0.088, mint)
-
-    for i in range(4):
-        x = (i - 1.5) * 0.058
-        box(x, 0.097, -0.112, 0.006, 0.002, 0.1, case)
-        box(x, 0.105, -0.103 + 0.024 * np.sin(i * 4), 0.034, 0.016, 0.014, trim)
-        for j in range(5):
-            dial(x, 0.096, -0.032 + j * 0.05, 0.012, 0.023, case)
-            box(x, 0.12, -0.025 + j * 0.05, 0.002, 0.002, 0.008, trim)
-        for j in range(10):
-            box(x + 0.021, 0.098, -0.043 + j * 0.008, 0.005, 0.003, 0.005, mint if j < 7 else amber)
-    box(0, 0.097, -0.195, 0.126, 0.002, 0.005, case)
-    if not interactive:  # The web mixer draws a movable handle.
-        box(0, 0.106, -0.195, 0.013, 0.018, 0.032, trim)
+    from .booth import build_booth
+    build_booth(box, dial, interactive)
     data = np.vstack([np.column_stack(part) for part in parts]).astype("f4")
     data[:, :3] += origin
     return data

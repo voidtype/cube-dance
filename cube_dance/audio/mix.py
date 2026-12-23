@@ -45,7 +45,7 @@ class Player:
         self.strokes = deque()
         self.bank = _scratch_bank()
         self.speed = 0.
-        self.cues = [None] * 3
+        self.cues = [None] * 8
         self.filter = lfilter
         self._b = np.array([1, -1], "f4")
         self._a = np.array([1., -math.exp(-math.tau * 240 / DeckMix.sr)], "f4")

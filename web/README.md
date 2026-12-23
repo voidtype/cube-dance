@@ -10,15 +10,24 @@ uv run python web/serve.py
 
 Open [the preview](http://localhost:8137/web/#play). Drag to orbit and scroll to zoom.
 Press **E** or **DJ decks** to take the booth. Press **E** again to return.
-Start either side with Play or tap its jog wheel. Click the green ring to
-toggle playback, the amber ring to cue to the start, or the waveform to seek.
-Drag across a platter or the Scratch strip to move the record in either
-direction. Turn its rim for circular scratches. Release to restore the prior
-transport state. Click a numbered pad to save a cue, click again to play
-from there and Shift-click to clear it. The desktop mixer has the same strip
-and three hot cues per player.
-Drag the crossfader between A and B. A is selected initially. Centre blends both.
-Tempo changes pitch with speed. Low cut attenuates the bass on that player.
+The shared 3D model uses the published [CDJ-3000](https://www.pioneerdj.com/en/product/dj-players-turntables/cdj-3000/)
+and [DJM-A9](https://www.pioneerdj.com/en/product/dj-mixers/djm-a9/) dimensions.
+Control centres are estimates from top views. Choose CDJ A, DJM-A9 or CDJ B
+for a close-up, or **Mix panel** for the compact controls.
+
+Click the green ring to play, amber to return to the start, or **Browse**
+to load a file. Seek on the full waveform or pick a point on the scrolling
+detail. Drag the pitch fader for ±12% and tap Reset to return to zero.
+Drag across the jog to scratch or turn the rim. Tap a hot cue A–H to
+store it, tap again to play and Shift-click to clear. The desktop mixer
+also has eight hot cues and a scratch strip.
+
+Use channels 2 and 3 for A and B. Drag a channel fader for level or drag up
+and down on HI, MID and LOW for EQ. Shift-click a knob to reset it. The
+crossfader starts at A. The channel meters show pre-fader audio and the
+master pair shows the mix. Other controls, including Beat FX and the outer
+two channels, are visual details. The booth is a two-player simulation.
+
 The browser uses the post-fader stereo mix for both sound and lighting.
 
 Load a local audio file using either deck’s Load button or drop it onto a deck.
@@ -47,9 +56,9 @@ The web renderer lives in `main.js` and `stage.js`. The Python bridge loads the 
 
 ### Exploring the clearing
 
-**Walk** or **WASD** enters the scene on foot. Drag or use the arrow keys to look,
-hold Shift to run, press Space to jump, and press Escape
-to leave. On touch screens the thumb pad moves the character. Dragging the
+**Walk** or **WASD** enters first person and requests mouse lock. Move the mouse to look,
+hold Shift to run and press Space to jump. Escape releases the mouse.
+Click to recapture it, or drag if the browser declines pointer lock. On touch screens the thumb pad moves the character. Dragging the
 outside camera stops rotation. **Auto orbit** returns to the centre of the cube.
 **Stumpy** frames the wired canopy lights and the two outward-facing PAR beams.
 

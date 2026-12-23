@@ -89,7 +89,7 @@ composer.addPass(bloom);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
-  if (inBooth) camera.fov = boothFov();
+  if (inBooth) setDeskView(deskView);
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   if (controls.autoRotate) frameCube();
@@ -266,10 +266,7 @@ async function bootPython() {
   if(!sc.stump) $('#btn-stump').hidden=true;
   const deck = sc.boxes.find(b => b.kind === 'deck');
   const table = sc.boxes.find(b => b.name === 'DJ table');
-  if (table && deck) {
-    eye.set(0, deck.center[1] + deck.size[1]/2 + 1.61, table.center[2] - table.size[2]/2 - .54);
-    eye.multiplyScalar(POS_SCALE);
-  } else $('#btn-dj').hidden = true;
+  if (!table || !deck) $('#btn-dj').hidden = true;
   _rmax = sc.radius * POS_SCALE * 1.12;
   frameCube();
   updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
@@ -508,9 +505,27 @@ function openEditor() {
 }
 let inBooth = false, walking = false, drag, walker, site, lastFrame = 0;
 const eye = new THREE.Vector3();
-function boothFov() {
-  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2*Math.atan(.72/camera.aspect)),84,117);
+let deskView=0;
+const views=[...document.querySelectorAll('#desk-views button')];
+function setDeskView(index){
+  deskView=index;
+  landing=0;
+  views.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+  document.body.classList.toggle('mix-panel',index===4);
+  const table=site.boxes.find(b=>b.name==='DJ table');
+  const close=index>=1 && index<=3;
+  const offset=index===1?site.booth.centres[0]:index===3?site.booth.centres[1]:0;
+  // Clear the navigation at the bottom and leave enough room for the front lip.
+  const pitch=close ? 1.38 : index===4 ? .41 : 1.03;
+  const distance=close ? .64 : .84;
+  camera.position.set(-offset/1000,table.center[1]+table.size[1]/2+.085+distance*Math.sin(pitch),
+                      table.center[2]-distance*Math.cos(pitch)).multiplyScalar(POS_SCALE);
+  camera.rotation.set(-pitch,Math.PI,0,'YXZ');
+  const halfHeight=close?Math.max(.30,.23/camera.aspect):Math.max(.34,.68/camera.aspect);
+  camera.fov=index===4?86:THREE.MathUtils.radToDeg(2*Math.atan(halfHeight/distance));
+  camera.updateProjectionMatrix();
 }
+views.forEach((b,i)=>b.onclick=()=>setDeskView(i));
 function spin(on) {
   controls.autoRotate=on;
   if(on) controls.target.set(0,0,0);
@@ -522,14 +537,20 @@ let fromWalk=false, landing=0;
 // Walking looks around with the bare mouse, like a game. Browsers that refuse to hold
 // the pointer (and touch screens) still get drag-to-look.
 const looking=()=>document.pointerLockElement===renderer.domElement;
+function mouseDenied(){
+  if(walking && !looking())$('#walk-hint .free').textContent='Mouse lock unavailable · drag to look or click to retry';
+}
+document.addEventListener('pointerlockerror',mouseDenied);
 function holdMouse() {
-  if(matchMedia("(pointer:coarse)").matches||looking()||!renderer.domElement.requestPointerLock)return;
-  try { renderer.domElement.requestPointerLock()?.catch?.(()=>{}); } catch(_) {}
+  if(matchMedia("(pointer:coarse)").matches||looking())return;
+  if(!renderer.domElement.requestPointerLock)return mouseDenied();
+  try { renderer.domElement.requestPointerLock()?.catch?.(mouseDenied); } catch(_) { mouseDenied(); }
 }
 function jumpToDecks(){
   view(inBooth?(fromWalk?'walk':'outside'):'booth');
 }
 function view(mode) {
+  booth?.cancel();
   if(mode==='booth')fromWalk=walking;
   landing=0;
   const fromStump=document.body.classList.contains('at-stump');
@@ -546,13 +567,13 @@ function view(mode) {
   $('#btn-dj').textContent=inBooth?(fromWalk?'Step down':'Outside view'):(walking?'Jump to decks · E':'DJ decks');
   $('#btn-stump').textContent=mode==='stump'?'Cube':'Stumpy';
   $('#btn-dj').setAttribute('aria-pressed',String(inBooth));
-  camera.fov=inBooth?boothFov():walking?74:58;
+  camera.fov=walking?74:58;
   camera.updateProjectionMatrix();
   if(inBooth) {
     mixer.open();
-    camera.position.copy(eye);
+    setDeskView(0);
     if(fromWalk && !matchMedia('(prefers-reduced-motion: reduce)').matches)landing=performance.now();
-    camera.rotation.set(-.51,Math.PI,0,'YXZ');
+    eye.copy(camera.position);
   } else if(mode==='stump' || (walking && fromStump)) {
     const [x,z]=site.stump.position, [fx,fz]=site.stump.faces;
     const yaw=Math.atan2(fx-x,fz-z);
@@ -636,6 +657,7 @@ function installToolbar() {
   document.addEventListener('pointerlockchange',()=>{
     if(!looking())release(); else drag=null;
     document.body.classList.toggle('looking',looking());
+    if(looking())$('#walk-hint .free').textContent='Click to lock the mouse';
     if(looking()&&!walking)document.exitPointerLock();
   });
   document.addEventListener('mousemove',e=>{

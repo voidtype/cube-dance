@@ -119,12 +119,25 @@ def test_panel_scratch_restores_play_and_hot_cues_are_per_deck():
     panel.release()
     assert mix.decks[0].playing
     assert mix.decks[0].fraction == pytest.approx(.38*50/252)
-    panel.press(426, 252)
+    panel.press(280, 252)
     saved = mix.decks[0].frame
     assert mix.decks[1].cues[0] is None
     panel.press(155, 148)
     assert not mix.decks[0].playing
-    panel.press(426, 252)
+    panel.press(280, 252)
     assert mix.decks[0].frame == saved and mix.decks[0].playing
-    panel.press(426, 252, shift=True)
+    panel.press(280, 252, shift=True)
     assert mix.decks[0].cues[0] is None
+
+def test_eight_hot_cues_match_the_panel_and_stay_on_their_own_deck():
+    mix = make_mix()
+    panel = MixPanel(None, mix)
+    for slot in range(8):
+        mix.control(0, "seek", (slot+1)/10)
+        panel.press(280+slot*40, 252)
+    a, b = mix.decks
+    assert len(set(a.cues)) == 8 and b.cues == [None]*8
+    panel.press(560, 252)
+    assert a.frame == a.cues[7]
+    panel.press(560, 252, shift=True)
+    assert a.cues[7] is None
