@@ -15,6 +15,7 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.4/full/';
 const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
+const { createMixer } = await import('./mixer.js' + ASSET_V);
 const { makeWalker } = await import('./walk.js' + ASSET_V);
 const gain = {value:1}, width = {value:1};
 const bounce = {value:new THREE.Color()};
@@ -122,11 +123,11 @@ function buildRig(sc, trussFlat) {
     g.setRotationFromMatrix(new THREE.Matrix4().set(r[0],r[1],r[2],0, r[3],r[4],r[5],0, r[6],r[7],r[8],0, 0,0,0,1));
     g.position.set(...b.center); rig.add(g);
   }
-  buildBooth(rig, BRIDGE);
+  booth = buildBooth(rig, BRIDGE, sc, mixer);
 }
 
 // ---------------------------------------------------------------- Web Audio
-let actx, analyserL, analyserR, splitter, dataL, dataR, band, current = null;
+let actx, analyserL, analyserR, splitter, dataL, dataR, band, mixer, booth;
 const FFT = 2048;
 const WAVE_M = 96;                               // scope samples per channel (-> feat[25..])
 const _wL = new Float32Array(WAVE_M), _wR = new Float32Array(WAVE_M);
@@ -143,6 +144,7 @@ function ensureAudio() {
   dataL = new Float32Array(analyserL.frequencyBinCount);
   dataR = new Float32Array(analyserR.frequencyBinCount);
   band = computeBands(actx.sampleRate, FFT);
+  mixer = createMixer(actx,splitter);
   return actx;
 }
 function computeBands(sr, fft) {
@@ -193,18 +195,8 @@ function analyse() {
     bass_l: bl, bass_r: br, buckets_l, buckets_r, beat, kick, waveL: _wL, waveR: _wR,
   };
 }
-function playBuffer(buf) {
-  if (current) { try { current.stop(); } catch(_){} try { current.disconnect(); } catch(_){} }
-  const src = new AudioBufferSourceNode(actx, { buffer: buf, loop: true });
-  src.connect(actx.destination); src.connect(splitter); src.start(0); current = src;
-  audioPlaying = true;
-}
-async function unlock() { ensureAudio(); if (actx.state === 'suspended') await actx.resume(); return actx.state; }
-async function playURL(url) { ensureAudio(); await unlock(); const r = await fetch(url); playBuffer(await actx.decodeAudioData(await r.arrayBuffer())); }
-async function playFile(file) { ensureAudio(); await unlock(); playBuffer(await actx.decodeAudioData(await file.arrayBuffer())); }
-
 // ---------------------------------------------------------------- Pyodide bridge
-let pyodide, BRIDGE, featProxy, feat = new Float32Array(25 + 2 * WAVE_M), audioPlaying = false;
+let pyodide, BRIDGE, featProxy, feat = new Float32Array(25 + 2 * WAVE_M);
 
 // A gentle synthetic beat so the cube is ALWAYS alive — on load, and any time no
 // real audio is playing. Real audio takes over the moment a track starts.
@@ -369,7 +361,7 @@ function installDnD() {
       buildControls(sc);
       if (sc.ok) { addUserFx(name, src); cur = { name, source: src, isUser: true }; $('#preset').value = name; }
     } else if (/^audio\//.test(f.type) || /\.(mp3|wav|flac|ogg|m4a|aac|aiff)$/i.test(f.name)) {
-      await playFile(f); $('#hud').dataset.track = f.name;
+      await mixer.drop(f, inBooth && e.target.closest('.deck'));
     }
   });
 }
@@ -403,7 +395,13 @@ function spin(on) {
   $('#btn-orbit').textContent=on?'Pause orbit':'Auto orbit';
 }
 controls.addEventListener('start',()=>spin(false));
+let fromWalk=false, landing=0;
+function jumpToDecks(){
+  view(inBooth?(fromWalk?'walk':'outside'):'booth');
+}
 function view(mode) {
+  if(mode==='booth')fromWalk=walking;
+  landing=0;
   const fromStump=document.body.classList.contains('at-stump');
   walking=mode==='walk'; inBooth=mode==='booth';
   controls.enabled=!walking&&!inBooth;
@@ -414,14 +412,16 @@ function view(mode) {
   document.body.classList.toggle('walking',walking);
   document.body.classList.toggle('at-stump',mode==='stump');
   $('#btn-walk').textContent=walking?'Exit walk':'Walk';
-  $('#btn-dj').textContent=inBooth?'Outside view':'DJ view';
+  $('#btn-dj').textContent=inBooth?(fromWalk?'Step down':'Outside view'):(walking?'Jump to decks · E':'DJ decks');
   $('#btn-stump').textContent=mode==='stump'?'Cube':'Stumpy';
   $('#btn-dj').setAttribute('aria-pressed',String(inBooth));
   camera.fov=inBooth?boothFov():walking?74:58;
   camera.updateProjectionMatrix();
   if(inBooth) {
+    mixer.open();
     camera.position.copy(eye);
-    camera.rotation.set(-.39,Math.PI,0,'YXZ');
+    if(fromWalk && !matchMedia('(prefers-reduced-motion: reduce)').matches)landing=performance.now();
+    camera.rotation.set(-.51,Math.PI,0,'YXZ');
   } else if(mode==='stump' || (walking && fromStump)) {
     const [x,z]=site.stump.position, [fx,fz]=site.stump.faces;
     const yaw=Math.atan2(fx-x,fz-z);
@@ -441,7 +441,8 @@ function installToolbar() {
   $('#btn-orbit').onclick=()=>controls.autoRotate?spin(false):view('orbit');
   $('#btn-walk').onclick=()=>view(walking?'outside':'walk');
   $('#btn-stump').onclick=()=>view(document.body.classList.contains('at-stump')?'outside':'stump');
-  $('#btn-dj').onclick=()=>view(inBooth?'outside':'booth');
+  $('#btn-dj').onclick=jumpToDecks;
+  $('#mix-centre').onclick=()=>mixer.fade(.5);
   const moveKeys=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
   const stick=$('#stick');
   let steering=null;
@@ -455,9 +456,13 @@ function installToolbar() {
   // macOS can suppress letter keyup while Command is held. After an interruption
   // only a fresh press may start moving, even if the OS keeps repeating a key.
   addEventListener('keydown',e=>{
+    if(inBooth && (e.code==='Escape'||(e.code==='KeyE'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey))){
+      e.preventDefault();jumpToDecks();return;
+    }
     if(e.altKey||e.ctrlKey||e.metaKey||editing(e)) return release();
     if(STATE!=='playing'||$('#editor').classList.contains('show'))return;
-    if(e.code==='Escape' && (walking||inBooth))view('outside');
+    if(e.code==='KeyE' && !e.repeat && !$('#btn-dj').hidden){jumpToDecks();return;}
+    if(e.code==='Escape' && walking)view('outside');
     if(!moveKeys.includes(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
@@ -482,17 +487,22 @@ function installToolbar() {
   canvas.addEventListener('pointerdown',e=>{
     if(!inBooth&&!walking)return;
     canvas.setPointerCapture(e.pointerId);
+    if(inBooth && booth?.press(e,camera))return;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:walking?walker.yaw:camera.rotation.y,
           pitch:walking?walker.pitch:camera.rotation.x};
   });
   canvas.addEventListener('pointermove',e=>{
+    if(inBooth && booth?.move(e,camera))return;
     if(drag?.id!==e.pointerId)return;
     const k=2.3/innerHeight, yaw=drag.yaw+(e.clientX-drag.x)*k;
     const pitch=THREE.MathUtils.clamp(drag.pitch+(e.clientY-drag.y)*k,-1.51,1.48);
     if(walking){walker.yaw=yaw;walker.pitch=pitch;}
     else camera.rotation.set(pitch,yaw,0,'YXZ');
   });
-  canvas.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)drag=null;});
+  for(const type of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(type,e=>{
+    booth?.release(e.pointerId);
+    if(drag?.id===e.pointerId)drag=null;
+  });
   function steer(e) {
     const rect=stick.getBoundingClientRect();
     walker.stick.set((e.clientX-rect.left-52)/34,(rect.top+52-e.clientY)/34).clampLength(0,1);
@@ -650,9 +660,18 @@ function frame() {
   lastFrame=now;
   if(walking) walker.update(dt,t);
   else if(!inBooth) controls.update(dt);
+  else {
+    if(landing){
+      const f=Math.min(1,(now-landing)/360);
+      camera.position.y=eye.y+POS_SCALE*.21*Math.sin(Math.PI*f);
+      if(f===1)landing=0;
+    }
+    mixer.update(now);
+  }
+  booth?.update(now,inBooth);
   // 1. features -> Python's feature buffer (zero-copy view). Synthetic beat keeps
   //    the cube alive until a real track is playing.
-  const m = (STATE === 'intro') ? idleFeatures(t) : (audioPlaying ? analyse() : synthFeatures(t));
+  const m = (STATE === 'intro') ? idleFeatures(t) : (mixer.playing() ? analyse() : synthFeatures(t));
   feat[0]=m.level; feat[1]=m.bass; feat[2]=m.mid; feat[3]=m.treble; feat[4]=m.bass_l; feat[5]=m.bass_r;
   feat[6]=m.beat; feat[7]=m.kick?1:0; feat[8]=m.kick?Math.min(1,m.bass*1.5+0.4):0;
   feat.set(m.buckets_l, 9); feat.set(m.buckets_r, 17);
@@ -681,7 +700,7 @@ function frame() {
 // ---------------------------------------------------------------- experience flow
 // /play/ (or #play) skips the landing and drops straight into the tool.
 const SKIP_INTRO = /\/play\/?$/.test(location.pathname) || location.hash === '#play';
-const AUDIO = ['./anchorite.mp3', '../assets/smooth.mp3'];   // default track, then a site fallback
+
 
 function setState(s) {
   STATE = s;
@@ -691,22 +710,16 @@ function setState(s) {
   if (s === 'playing') window.scrollTo(0, 0);       // land on the cube, not mid-scroll
 }
 
-let preBuffer = null;
-async function predecodeAudio() {                   // decode the track DURING loading (no gesture needed
-  ensureAudio();                                    // to create a suspended context + decode)
-  for (const u of AUDIO) {
-    try { const r = await fetch(u); preBuffer = await actx.decodeAudioData(await r.arrayBuffer()); return; } catch (e) {}
-  }
-}
-async function startAudio() {                       // decode + play NOW; true on success
-  for (const u of AUDIO) { try { await playURL(u); $('#hud').dataset.track = 'Anchorite'; return true; } catch (e) {} }
-  return false;
-}
-async function beginAudio() {                       // on the click gesture -> INSTANT (already decoded)
+async function predecodeAudio() {
   ensureAudio();
-  if (actx.state === 'suspended') { try { await actx.resume(); } catch (e) {} }
-  if (preBuffer) { playBuffer(preBuffer); $('#hud').dataset.track = 'Anchorite'; return true; }
-  return startAudio();                              // fallback if the pre-decode never finished
+  await mixer.decks[0].load();
+}
+async function beginAudio() {
+  if(actx.state==='suspended')await actx.resume();
+  if(!mixer.decks[0].ready() && !mixer.decks[1].ready() && !await mixer.decks[0].load()){
+    $('#sound').textContent='Load audio at the decks'; return;
+  }
+  mixer.toggleMaster();
 }
 
 function enterPlaying() {                           // reveal the tool — cube + audio uninterrupted
@@ -734,12 +747,6 @@ function installStory() {
   $('#play-btn').addEventListener('click', enterPlaying);
 }
 
-async function onSoundClick() {                     // the /play/ direct-mode sound toggle
-  const snd = $('#sound'); snd.textContent = '…';
-  if (await beginAudio()) { snd.classList.add('on'); snd.textContent = '♪ Anchorite'; }
-  else snd.textContent = '▶ sound (drag a track in)';
-}
-
 // ---------------------------------------------------------------- boot
 (async function () {
   try {
@@ -758,7 +765,7 @@ async function onSoundClick() {                     // the /play/ direct-mode so
       $('#intro').classList.add('gone');            // no landing overlay in direct mode
       enterPlaying();
       const snd = $('#sound'); snd.classList.add('show');
-      snd.addEventListener('click', onSoundClick);
+      snd.addEventListener('click', beginAudio);
     } else {                                        // homepage -> the landing experience
       const intro = $('#intro');
       installStory();

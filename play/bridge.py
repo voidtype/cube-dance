@@ -80,7 +80,7 @@ class Bridge:
 
     def gear(self):
         stage = load_stage(self.model.cfg)
-        return np.vstack([build_dj_gear(stage), build_tripods(stage)]).ravel()
+        return np.vstack([build_dj_gear(stage, interactive=True), build_tripods(stage)]).ravel()
 
     def heights(self):
         grid = np.linspace(-24.,24.,193)
