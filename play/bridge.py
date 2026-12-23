@@ -42,7 +42,7 @@ _F = 25 + 2 * _WAVE_M
 
 # Downhill beyond the audience, across the clearing from Stumpy.
 _FIRE = (-9.0, 19.0)
-_WORKSHOP = (-4.5, -5.6)
+_WORKSHOP = (-4.5, -7.0)
 _RAFFLE = (7.03, 5.05)  # just beyond the right edge of Set Times, toward Stumpy
 
 

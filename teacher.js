@@ -41,9 +41,9 @@ export function buildTeacher(rig,sc) {
   const [x,z,ground]=sc.workshop;
   const target=new THREE.Group();
   target.name='Cube workshop';
-  // The uphill end of the two-metre counter is 49 cm above centre grade.
-  target.position.set(x,ground+.49,z);
-  target.rotation.y=-1.22;
+  // The uphill end of the two-metre counter is 39 cm above centre grade.
+  target.position.set(x,ground+.40,z);
+  target.rotation.y=-1.00;
   rig.add(target);
 
   // Bake the booth lights into two static batches. No extra scene lights or
