@@ -209,7 +209,7 @@ function analyse() {
   };
 }
 // ---------------------------------------------------------------- Pyodide bridge
-let pyodide, BRIDGE, featProxy, feat = new Float32Array(25 + 2 * WAVE_M);
+let pyodide, BRIDGE, featProxy, studioPixels, feat = new Float32Array(25 + 2 * WAVE_M);
 
 // A gentle synthetic beat so the cube is ALWAYS alive — on load, and any time no
 // real audio is playing. Real audio takes over the moment a track starts.
@@ -266,6 +266,7 @@ async function bootPython() {
   const mod = pyodide.pyimport('bridge');
   BRIDGE = mod.BRIDGE;
   featProxy = BRIDGE.feat;
+  studioPixels = BRIDGE.studio_rgb;
   window.__py = pyodide; window.__bridge = BRIDGE;   // debug handles
   // geometry
   const sc = JSON.parse(BRIDGE.scene_json());
@@ -306,18 +307,51 @@ async function bootPython() {
 const perDeck = new Map();
 let focus = 0, colourPage = false, previousErrors = '';
 const hex = rgb => '#' + rgb.map(x => x.toString(16).padStart(2,'0')).join('');
+// The lighting deck carrying Studio stays fixed while the operator focuses
+// another F1 column or changes either audio transport.
+let studioDeck=0, studioName='', activeSchema=null;
+const onStudio=i=>!!player.schema && i===studioDeck;
+function studioLevel() {
+  const level=f1fader[studioDeck];
+  $('#ed-deck').value=studioDeck;
+  $('#ed-level').value=level;
+  $('#ed-volume').textContent=level<=.005?'Muted':Math.round(level*100)+'%';
+  $('#ed-base').textContent=player.schema?'· Live':'';
+}
+function surfaceSchema(base) {
+  if (!player.schema) return base;
+  const decks=base.decks.slice();
+  decks[studioDeck]=studioName;
+  return {...base,decks,...(base.deck===studioDeck ? {...player.schema,name:studioName} : {})};
+}
+function updateStudioDeck() {
+  activeSchema=player.schema;
+  studioLevel();
+  buildControls(toObj(BRIDGE.schema()));
+  refreshList();
+  $('#preset').value=onStudio(focus)?'@studio':cur.name;
+}
+function stopStudio() {
+  player.stop();
+  if (activeSchema) updateStudioDeck();
+}
 function bindPad(el,deck,row) {
-  let owner;
+  let owner, remote;
   function release() {
-    if (owner != null) BRIDGE.release(owner,row);
+    if (owner != null) {
+      if (remote) player.control('release',0,row);
+      else BRIDGE.release(owner,row);
+    }
     owner = null;
   }
   function press() {
     if (owner != null) return;
     owner = deck();
-    BRIDGE.press(owner,row);
+    remote=onStudio(colourPage ? focus : owner);
+    if (remote) player.control('press',colourPage?owner:0,row,colourPage);
+    else BRIDGE.press(owner,row);
     if (colourPage) {
-      refreshSwatches(toObj(BRIDGE.schema()));
+      if (!remote) refreshSwatches(toObj(BRIDGE.schema()));
       renderLights();
     }
   }
@@ -338,7 +372,11 @@ function refreshSwatches(schema) {
   schema.swatches.forEach(([name,rgb],i)=>{
     const label=document.createElement('label'), chip=document.createElement('input');
     chip.type='color'; chip.value=hex(rgb); chip.setAttribute('aria-label',name+' colour');
-    chip.oninput=()=>{BRIDGE.assign(i,chip.value);renderLights();};
+    chip.oninput=()=>{
+      if (onStudio(focus)) player.control('assign',i,chip.value);
+      else BRIDGE.assign(i,chip.value);
+      renderLights();
+    };
     label.append(chip,name);
     tray.append(label);
   });
@@ -351,7 +389,8 @@ function changeKnob(i,v) {
   node.querySelector('input').value=v;
   node.querySelector('output').textContent=(k.low+v*(k.high-k.low)).toFixed(2);
   if(i<4)setKnob(i,v);
-  BRIDGE.set_knob(i,v);
+  if (onStudio(focus)) player.control('knob',i,v);
+  else BRIDGE.set_knob(i,v);
 }
 function showLevel(value) {
   $('#deck-volume').value=value;
@@ -361,6 +400,7 @@ function buildControls(schema) {
   const err = $('#err');
   if (!schema.ok) { err.style.display='block'; err.textContent=schema.error; $('#preset').value=cur.name; return; }
   err.style.display='none';
+  schema=surfaceSchema(schema);
   curSchema=schema;
   focus=schema.deck;
   $('#curname').textContent=schema.name;
@@ -402,10 +442,11 @@ function selectDeck(i) {
   const schema=toObj(BRIDGE.select(i));
   cur=perDeck.get(i) || {name:schema.name,source:BRIDGE.preset_source(schema.name),isUser:false};
   buildControls(schema);
-  $('#preset').value=cur.name;
+  $('#preset').value=onStudio(focus)?'@studio':cur.name;
 }
 function setPage(on) {
   BRIDGE.page(on);
+  player.control('page',on);
   colourPage=on;
   $('#pads').hidden=on;
   f1ui.page.textContent=on?'COLOUR  /  back to play':'PLAY  /  choose colours';
@@ -415,6 +456,13 @@ function setPage(on) {
 function renderLights() {
   if(!f1ui)return;
   const [cells,errors]=JSON.parse(BRIDGE.feedback());
+  if (player.lights && !f1ui.btnOn.CAPTURE) {
+    if (colourPage && onStudio(focus)) {
+      cells.splice(0,16,...player.lights);
+    } else if (!colourPage) {
+      for(let i=0;i<16;i+=4) cells[i+studioDeck]=player.lights[i];
+    }
+  }
   cells.forEach(([label,rgb,selected],i)=>{
     const el=f1ui.pads[i];
     const colour=hex(rgb);
@@ -461,6 +509,12 @@ function uniqueName(base) {
 }
 function refreshList() {
   const sel = $('#preset'), val = sel.value; sel.innerHTML = '';
+  if (player.schema) {
+    const live=opt('@studio');
+    live.textContent='Studio · '+studioName;
+    live.disabled=true;
+    sel.append(live);
+  }
   BUILTIN.forEach(n => sel.appendChild(opt(n)));
   const names = Object.keys(userFx);
   if (names.length) {
@@ -473,13 +527,17 @@ function persist() { try { localStorage.setItem('cubeUserFx', JSON.stringify(use
 function addUserFx(name, src) { userFx[name] = src; refreshList(); persist(); }
 
 function loadPreset(name) {
-  const sc=toObj(BRIDGE.load(name));buildControls(sc);if(!sc.ok)return;
+  const sc=toObj(BRIDGE.load(name));
+  if(sc.ok && onStudio(focus)) stopStudio();
+  buildControls(sc);if(!sc.ok)return;
   cur = { name, source: BRIDGE.preset_source(name) || '', isUser: false };
   $('#preset').value = name;
 }
 function loadUser(name) {
   const src = userFx[name]; if (src == null) return;
-  const sc=toObj(BRIDGE.load_code(src,name));buildControls(sc);if(!sc.ok)return;
+  const sc=toObj(BRIDGE.load_code(src,name));
+  if(sc.ok && onStudio(focus)) stopStudio();
+  buildControls(sc);if(!sc.ok)return;
   cur = { name, source: src, isUser: true };
   $('#preset').value = name;
 }
@@ -504,7 +562,7 @@ function installDnD() {
       const name = uniqueName(f.name.replace(/\.py$/i, ''));
       openEditor({source:src, name, fresh:true});
     } else if (/^audio\//.test(f.type) || /\.(mp3|wav|flac|ogg|m4a|aac|aiff)$/i.test(f.name)) {
-      await mixer.drop(f, inBooth && e.target.closest('.deck'));
+      await mixer.drop(f, e.target.closest('.deck'));
     }
   });
 }
@@ -531,10 +589,28 @@ addEventListener('resize', () => {
 });
 const editor = createEditor({
   download, layout:layoutEditor,
-  preview: (source,result) => player.start(source,N*3,site.left.length*3,result),
+  preview(source,result) {
+    const title=$('#ed-name').value.trim() || 'Studio';
+    player.start(source,N*3,site.left.length*3,message=>{
+      if (!message) {
+        studioName=title;
+        player.control('page',colourPage);
+        for (const [btn,flag] of Object.entries(flags)) {
+          if (f1ui.btnOn[btn] && flag!=='sync_pulse' && flag!=='blackout') player.control('flag',flag,true);
+        }
+        updateStudioDeck();
+      } else if (!player.schema) updateStudioDeck();
+      result(message,!!player.schema);
+    });
+  },
   warm:()=>player.warm(N*3,site.left.length*3),
-  stopPreview: player.stop,
+  stopPreview: stopStudio,
+  changeTool(tool) {
+    if (tool==='decks') mixer.open();
+    sizeF1();
+  },
   run(src, requested, save, draftKey) {
+    selectDeck(studioDeck);
     const name = save ? uniqueName(requested || cur.name) : cur.name;
     const sc = toObj(BRIDGE.load_code(src, save ? name : (requested || name) + ' (edit)'));
     if (!sc.ok) return sc;
@@ -547,8 +623,10 @@ const editor = createEditor({
 });
 function openEditor(seed,studio=false) {
   if (walking || inBooth || document.body.matches('.at-stump,.at-fire')) view('outside');
+  if (!player.schema && !editor.linked()) studioDeck=focus;
+  studioLevel();
   editor.open({
-    base:cur.name, deck:focus, draftKey:studio?'studio:starter':cur.draftKey,
+    base:cur.name, draftKey:studio?'studio:starter':cur.draftKey,
     seeded:!!seed, fresh:seed?.fresh, guided:studio || (seed && !seed.fresh),
     name:studio?'My visual':seed?.name || uniqueName(cur.name), source:studio?starter:seed?.source ?? cur.source ?? '',
     trigger:seed?.trigger || '', goal:seed?.goal || ''
@@ -769,7 +847,20 @@ function installToolbar() {
     const f = $('#f1'), b = $('#btn-f1'), show = !f.classList.contains('show');
     f.classList.toggle('show', show); b.classList.toggle('active', show);
   });
-  $('#btn-edit').addEventListener('click', () => openEditor());
+  $('#btn-edit').onclick=()=>openEditor(undefined,true);
+  $('#ed-deck').onchange=e=>{
+    player.control('cancel');
+    studioDeck=+e.target.value;
+    selectDeck(studioDeck);
+    updateStudioDeck();
+  };
+  $('#ed-level').oninput=e=>setFader(studioDeck,+e.target.value);
+  $('#ed-focus').onclick=()=>selectDeck(studioDeck);
+  $('#ed-unload').onclick=()=>{
+    stopStudio();
+    $('#ed-status').textContent='Studio layer off. Run or request a new version to bring it back.';
+  };
+  $('#edit-preset').onclick=()=>openEditor(undefined,onStudio(focus));
   $('#sheet-grip').addEventListener('click', () => $('#panel').classList.toggle('expanded'));  // mobile sheet peek/expand
 }
 
@@ -789,13 +880,29 @@ const fpx = v => v + 'px';   // natural panel coords; the whole #f1 is CSS-scale
 
 function setKnob(i, v) { f1knob[i] = v; if (f1ui) f1ui.inds[i].style.transform = `rotate(${-135 + 270 * v}deg)`; }
 function setFader(i, v) { f1fader[i] = v; const f = f1ui.faders[i];
-  f.th.style.top = ((1 - v) * (F1L.faderBot - F1L.faderTop) - 7) + 'px'; BRIDGE.volume(i,v); if(i===focus)showLevel(v); }
+  f.th.style.top = ((1 - v) * (F1L.faderBot - F1L.faderTop) - 7) + 'px'; BRIDGE.volume(i,v); if(i===focus)showLevel(v); if(i===studioDeck)studioLevel(); }
 function allEffects() { return [...BUILTIN, ...Object.keys(userFx)]; }
-function cycleEffect(d) { if(colourPage){BRIDGE.target_step(d);renderLights();return;} const a = allEffects(); let i = a.indexOf(cur.name); i = (i + d + a.length) % a.length;
-  (a[i] in userFx) ? loadUser(a[i]) : loadPreset(a[i]); }
+function cycleEffect(d) {
+  if (colourPage) {
+    if (onStudio(focus)) player.control('target',d);
+    else BRIDGE.target_step(d);
+    renderLights();
+    return;
+  }
+  const a=allEffects(), i=(a.indexOf(cur.name)+d+a.length)%a.length;
+  (a[i] in userFx) ? loadUser(a[i]) : loadPreset(a[i]);
+}
 
 function sizeF1(){
   const f1=$('#f1');
+  if (f1.parentNode.id==='ed-dock') {
+    const dock=$('#ed-dock');
+    const scale=Math.min(1,dock.clientWidth/F1L.W,Math.max(.64,(innerHeight-dock.getBoundingClientRect().top-20)/F1L.H));
+    f1.style.transform='scale('+scale+')';
+    f1.style.top='0px';
+    dock.style.height=(F1L.H*scale)+'px';
+    return;
+  }
   F1S=MOBILE ? Math.min(.85,Math.max(.24,(innerHeight-180)/F1L.H),.76*innerWidth/F1L.W)
     : Math.max(.45,Math.min(.9,(innerHeight-30)/F1L.H,innerWidth*.27/F1L.W));
   f1.style.transform='scale('+F1S+')';
@@ -814,8 +921,9 @@ function buildF1() {
   f1ui.page.onclick=()=>setPage(!colourPage);
   f1ui.selectors=[];
   $('#deck-volume').oninput=e=>setFader(focus,+e.target.value);
-  addEventListener('blur',()=>BRIDGE.cancel());
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)BRIDGE.cancel();});
+  const cancel=()=>{BRIDGE.cancel();player.control('cancel');};
+  addEventListener('blur',cancel);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});
   F1L.knobsX.forEach((cx, i) => {
     const k = node('f1-knob', cx - F1L.knobR, F1L.knobY - F1L.knobR, F1L.knobR * 2, F1L.knobR * 2);
     const ind = document.createElement('div'); ind.className = 'ind'; k.appendChild(ind); f1ui.inds.push(ind);
@@ -845,10 +953,14 @@ function buildF1() {
   for (const [name, [x0, y0, x1, y1]] of Object.entries(F1L.buttons)) {
     const b = node('f1-btn', x0, y0, x1 - x0, y1 - y0); b.textContent = name; f1ui.btn[name] = b; f1ui.btnOn[name] = false;
     b.addEventListener('click', () => {
-      if (name === 'BROWSE') { toObj(BRIDGE.reset_knobs()).forEach((v,i)=>changeKnob(i,v)); return; }
+      if (name === 'BROWSE') {
+        const values=onStudio(focus)?player.schema.knobs.map(k=>k.initial):toObj(BRIDGE.reset_knobs());
+        values.forEach((v,i)=>changeKnob(i,v)); return;
+      }
       const on = !f1ui.btnOn[name]; f1ui.btnOn[name] = on; const col = F1L.btnColor[name];
       b.style.background = on ? `rgb(${col[0]},${col[1]},${col[2]})` : '#23262d'; b.style.color = on ? '#05060a' : '#9aa0ac';
       BRIDGE.set_flag(flags[name],on);
+      if (name!=='SYNC' && name!=='CAPTURE') player.control('flag',flags[name],on);
       b.setAttribute('aria-pressed',on);
       renderLights();
     });
@@ -878,7 +990,10 @@ function updateF1(schema){
     f1ui.selectors[i].setAttribute('aria-pressed',focus===i);
     setKnob(i,k?.value||0);
   });
-  f1ui.disp.textContent=String(Math.max(0,allEffects().indexOf(schema.name))%100).padStart(2,'0');
+  $('#ed-focus').textContent='Focus deck '+(studioDeck+1);
+  $('#ed-focus').disabled=focus===studioDeck;
+  $('#ed-unload').hidden=!player.schema;
+  f1ui.disp.textContent=onStudio(focus)?'AI':String(Math.max(0,allEffects().indexOf(schema.name))%100).padStart(2,'0');
   renderLights();
 }
 let lastLights=0, programTime=0, audioClock=null;
@@ -898,8 +1013,8 @@ function frame() {
       camera.position.y=eye.y+POS_SCALE*.21*Math.sin(Math.PI*f);
       if(f===1)landing=0;
     }
-    mixer.update(now);
   }
+  if (inBooth || $('#mixer').parentNode.id==='ed-dock') mixer.update(now);
   booth?.update(now,inBooth,camera,deskView);
   // 1. features -> Python's feature buffer (zero-copy view). Synthetic beat keeps
   //    the cube alive until a real track is playing.
@@ -917,12 +1032,25 @@ function frame() {
     audioClock=sampleTime;
     const confidence=sampleTime==null?1:(lastKick>0 && sampleTime-lastKick<1.5 ? .6 : 0);
     const pixels=player.step(feat, programTime, confidence);
-    if (!pixels) BRIDGE.step(programTime,confidence);
+    if (pixels) {
+      const buffer=studioPixels.getBuffer('f32');
+      buffer.data.set(pixels.rgb);
+      buffer.release();
+      if (activeSchema!==player.schema) {
+        activeSchema=player.schema;
+        if (onStudio(focus)) {
+          curSchema.knobs=activeSchema.knobs;
+          curSchema.swatches=activeSchema.swatches;
+          refreshSwatches(activeSchema);
+        }
+      }
+    }
+    BRIDGE.step(programTime,confidence,pixels?studioDeck:-1);
     if(now-lastLights>=50 && STATE==='playing' && !walking && !inBooth){
       lastLights=now;
       renderLights();
     }
-    const [left, right] = updatePanels(pixels);
+    const [left, right] = updatePanels();
     bounce.value.copy(left).lerp(right,.5);
     updateClearing(t, left, right);
     stepMs = performance.now() - t1;

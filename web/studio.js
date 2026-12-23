@@ -30,6 +30,9 @@ export function connectStudio({snapshot,apply,warm}) {
   function active(s) {return !!s && s===session && editing===s.draftKey;}
   function display(message) {
     const s=session;
+    const entry=$('btn-edit');
+    entry.textContent=active(s) ? (conflict?'Studio · conflict':s.paired?'Studio · v'+s.revision:'Studio · linking') : 'Studio';
+    entry.classList.toggle('active',active(s) && s.paired);
     $('ed-pair').textContent=s?.paired && active(s) ? 'AI connected' : 'Connection';
     $('pair-intro').hidden=!!s;
     $('pair-live').hidden=!s;
@@ -50,7 +53,7 @@ export function connectStudio({snapshot,apply,warm}) {
       !active(s) ? 'A different draft is linked. See Connection.' :
       copiedUntil>Date.now() ? 'Copied! Paste into your AI chat (⌘V or Ctrl+V) and press Send.' :
       !s.paired ? 'Paste the message into your AI chat and press Send. Keep Studio open.' :
-      'Keep chatting with your AI. New versions play here automatically.';
+      'Keep chatting. New versions play even after you go back to the cube.';
     link.textContent=message ?? (s ? (!active(s) ? 'Other draft linked' :
       conflict ? 'Choose a version' : !same(current(),s.base) ? 'Syncing…' :
       s.receipt ? 'Sent #'+s.receipt+' · v'+s.revision :
@@ -304,7 +307,6 @@ export function connectStudio({snapshot,apply,warm}) {
       if (restorePreview) {warm();watch();}
       display();queue(0);
     },
-    close() {editing=null;clearTimeout(timer);unwatch();},
     changed() {
       feedback=null;
       if (session && active(session)) {display();queue(350);}

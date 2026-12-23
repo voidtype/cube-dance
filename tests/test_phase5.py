@@ -153,3 +153,24 @@ def test_virtual_f1_fader_touch_sets_focus():
         assert st.focus_deck == 2  # touching fader 3 focuses deck 3
     finally:
         ctx.release()
+
+
+def test_external_studio_layer_respects_faders_other_decks_and_blackout():
+    mix = DeckMixer(MODEL)
+    f = _f()
+    resident = mix.decks[1]
+    pixels = np.full_like(MODEL.colors, 0.4)
+    mix.volumes = [0, 0.5, 0, 0]
+    mix.update(MODEL, 0.0, f, external=(1, pixels))
+    np.testing.assert_allclose(MODEL.colors, 0.2)
+    mix.volumes = [0.4, 0.5, 0, 0]
+    mix.update(MODEL, 0.1, f, external=(1, pixels))
+    assert MODEL.colors.max() > 0.2
+    mix.vparams.blackout = True
+    mix.update(MODEL, 0.2, f, external=(1, pixels))
+    assert not MODEL.colors.any()
+    mix.vparams.blackout = False
+    mix.volumes = [0, 0, 0, 0]
+    mix.update(MODEL, 0.3, f, external=(1, pixels))
+    assert not MODEL.colors.any()
+    assert mix.decks[1] is resident

@@ -31,7 +31,7 @@ SHOWCASE_ASSETS = ROOT / "showcase" / "assets"
 # Files copied verbatim from web/ to the site root (and into play/).
 APP_FILES = ("index.html", "main.js", "stage.js", "players.js", "walk.js", "mixer.js", "scratch.js", "times.js", "times.css",
              "activities.js", "activities.css", "teacher.js", "raffle-model.js", "editor.js",
-             "editor.css", "isolated.js", "studio.js", "studio-api.js", "ai-help.js", "routes.js", "routes.json", "routes.css", "bridge.py")
+             "editor.css", "python-editor.js", "isolated.js", "studio.js", "studio-api.js", "ai-help.js", "routes.js", "routes.json", "routes.css", "bridge.py")
 
 # Large media are gitignored (kept out of the repo on purpose), so they may be
 # absent in a clean CI checkout. When missing we skip them; the deploy preserves

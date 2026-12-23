@@ -141,7 +141,8 @@ class DeckMixer:
         eng.knob_vals = [kb.default for kb in eng.knob_spec]
 
     # --- Frame ---------------------------------------------------------------
-    def update(self, model, t: float, features) -> None:
+    def update(self, model, t: float, features, *, external=None) -> None:
+        """Optionally mix a pre-rendered (deck index, RGB array) in one slot."""
         vp = self.vparams
         dt = 0.0 if self._last_t is None else max(0.0, min(t - self._last_t, 0.1))
         self._last_t = t
@@ -157,6 +158,10 @@ class DeckMixer:
                     deck.program.events.clear()
                     for pad in deck.program.buttons.values():
                         pad.pressed = pad.released = False
+                continue
+            if external is not None and i == external[0]:
+                # Keep the resident preset intact while Studio occupies its fader.
+                acc += external[1] * v
                 continue
             try:
                 deck.render(model, t, features, self._scratch.view())
