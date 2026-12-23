@@ -1,23 +1,25 @@
 # `web/` — the cube, in a browser (effect preview)
 
-A pure-additive browser preview of Cube Dance. It runs the **real Python engine
-unchanged** — `web/` imports `cube_dance` as-is; nothing in the package was
-edited. Drag in an audio file to swap the track, or a `.py` effect to preview it.
+This is the presentation view of the Python engine. The desktop viewer is the
+live tool. They share the physical layout, terrain, panel shading and LED map.
+The browser adds bloom and a camera at the decks.
 
 ```sh
-uv run python web/serve.py        # -> http://localhost:8137/web/
+uv run python web/serve.py
 ```
 
-Open it, click **Start**, and the cube reacts to **Smooth Operator** (the test
-track). Drag-orbit, scroll-zoom. Use the panel (bottom-left) to switch effect,
-turn the knobs, hit the pads.
+Open [the preview](http://localhost:8137/web/#play). Drag to orbit and scroll to zoom.
+Choose **DJ view** to stand behind the players, drag to look around and choose
+**Outside view** to return. The small displays on the model are decorative.
+Use the sound button, drop an audio file or load a Python effect. The default
+preview runs silently on simulated beats until you start playback.
 
 ## How it works
 
 | layer | tech | notes |
 |---|---|---|
 | effects engine | **Pyodide** (CPython + numpy, WASM) | the real `cube_dance` engine + all 57 presets, imported from a live zip of the package (`/cube_dance.zip`). ~5 ms/frame. |
-| render | **Three.js** (r184) | the **real hardware layout** — 11,236 LEDs (`HardwareCubeModel`, from `cube_dance/hardware/fixture_map.toml`) as an additive point cloud + UnrealBloom, over the clad panels, truss, stage and speakers (`cube_dance/stage.toml`); OrbitControls. |
+| render | **Three.js** (r184) | the **real hardware layout** — 11,236 LEDs (`HardwareCubeModel`, from `cube_dance/hardware/fixture_map.toml`) sampled directly by the shared panel shader, with Three.js bloom, truss, stage and speakers (`cube_dance/stage.toml`); OrbitControls. |
 | audio | **Web Audio** | stereo FFT → bass/mid/treble/8 buckets/beat/kick, in the same shape as the engine's `Features`. |
 | controller | HTML | preset picker, the preset's knobs + trigger pads. |
 | glue | `web/bridge.py` | the only new Python — imports the engine, owns the colour + feature buffers, exposes `step(t)`. Includes one WASM compat shim (`np.choose` int dtype). |
@@ -30,5 +32,19 @@ Note: it's a **preview / source for effects**, not an output device — no sACN
 here. The effects you make are real `Element`s, so they also run on the desktop
 app and the physical rig.
 
-Files: `index.html` · `main.js` · `bridge.py` · `serve.py` (all new; the engine
-package is untouched).
+The web renderer lives in `main.js` and `stage.js`. The Python bridge loads the same meshes and GLSL files as the desktop viewer.
+
+### Exploring the clearing
+
+**Walk** or **WASD** enters the scene on foot. Drag or use the arrow keys to look,
+hold Shift to run in first person, and press Escape
+to leave. On touch screens the thumb pad moves the character. Dragging the
+outside camera stops rotation. **Auto orbit** returns to the centre of the cube.
+**Stumpy** frames the wired canopy lights and the two outward-facing PAR beams.
+
+The offline star field uses the [Yale Bright Star Catalogue](https://github.com/brettonw/YaleBrightStarCatalog)
+through visual magnitude 6.5 and [sidereal time](https://aa.usno.navy.mil/faq/GAST).
+The setup in `cube_dance/stage.toml` uses an approximate Watagans location at
+midnight on 1 January 2027 AEDT. Set `crowd_bearing` to the compass bearing
+from the DJ towards the crowd when known. The sky is a fixed stellar snapshot
+with approximate colours and brightness. It omits planets, the Moon and weather.

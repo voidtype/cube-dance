@@ -25,7 +25,7 @@ class Box:
     """A box: ``size`` along its own axes, ``rot`` columns are those axes in the world."""
 
     name: str
-    kind: str          # "speaker" | "grille" | "deck" | "strap"
+    kind: str          # "speaker" | "grille" | "deck" | "strap" | "table"
     center: np.ndarray
     size: np.ndarray
     rot: np.ndarray    # (3, 3); a speaker's grille is on its local +z side
@@ -41,6 +41,7 @@ class Hill:
     wavelength: float = 9.0
     level: tuple[float, float] = (0.0, 0.0)
     extent: float = 8.0
+    bank: float = 0.0
 
     def height(self, x, z) -> np.ndarray:
         z = np.asarray(z, dtype=float)
@@ -48,8 +49,27 @@ class Hill:
         k = 2 * math.pi / self.wavelength
         # The slope is mean + swing * cos(k d) at distance d from the pad, so it stays in range.
         fall = lambda d: mean * d + swing * np.sin(k * d) / k
-        return (self.base - fall(np.maximum(z - self.level[1], 0)) + fall(np.maximum(self.level[0] - z, 0))
-                + 0.0 * np.asarray(x, dtype=float))
+        x = np.asarray(x, dtype=float)
+        uphill = np.maximum(self.level[0] - z, 0)
+        # Uneven banks above the stage and at the edges. Keep a clear, level
+        # pad under the entire truss and subs, even on the outer corners.
+        edge = np.clip((np.abs(x) - 3) / 9 + uphill / 8, 0, 1)
+        relief = 0.48 + 0.54 * np.sin(0.41*x + 0.24*z) + 0.24 * np.sin(0.8*z - 0.3*x)
+        return (self.base - fall(np.maximum(z - self.level[1], 0)) + fall(uphill)
+                + self.bank * edge**2 * (3 - 2*edge) * relief)
+
+
+@dataclass(frozen=True)
+class Tripod:
+    base: np.ndarray
+    height: float
+    radius: float
+
+    def feet(self):
+        for angle in (0, 2*math.pi/3, -2*math.pi/3):
+            yield self.base + self.radius * np.array([
+                np.sign(self.base[0]) * math.cos(angle), 0., math.sin(angle)
+            ])
 
 
 @dataclass(frozen=True)
@@ -59,6 +79,16 @@ class Stage:
     arms: tuple[tuple[np.ndarray, float, float], ...]  # (start, length, width), along +z
     hill: Hill
     stump: dict | None = None
+    tripods: tuple[Tripod, ...] = ()
+    sky: dict | None = None
+
+    @property
+    def sub_footprints(self):
+        """Centres and half-extents of the two ground shadows, in x,z metres."""
+        subs = [b for b in self.boxes if b.kind == "speaker" and b.model == "KS118"
+                and abs(b.center[1] - b.size[1]/2 - self.ground_y) < .001]
+        footprints = [(*b.center[[0,2]], *(b.size[[0,2]]/2)) for b in subs]
+        return (footprints + [(0.,0.,0.,0.)]*2)[:2]
 
 
 def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) -> Stage:
@@ -75,6 +105,36 @@ def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) ->
         boxes.append(Box("stage", "deck", np.array([0.0, deck["top"] - t / 2, 0.0]),
                          np.array([w, t, d]), np.eye(3)))
 
+    def cabinet(name, model, center, size, rot):
+        boxes.append(Box(name, "speaker", center, size, rot, model))
+        cover = np.array([size[0] * 0.95, size[1] * 0.96, 0.02])
+        grille = center + rot[:, 2] * (size[2] / 2 + 0.01)
+        boxes.append(Box(name + " cover", "grille", grille, cover, rot, model))
+
+    g = data.get("ground", {})
+    hill = Hill(ground, **{k: tuple(v) if isinstance(v, list) else v for k, v in g.items()})
+    tripods = []
+    booth = data.get("booth")
+    if booth and deck:
+        floor, z = deck["top"], booth["z"]
+        w, h, d = booth["size"]
+        top = np.array([0., floor + h - .025, z])
+        boxes.append(Box("DJ table", "table", top, np.array([w, .05, d]), np.eye(3)))
+        model = booth["foldback"]
+        size = np.array(data["models"][model]["size"])
+        for side, label in [(-1, "left"), (1, "right")]:
+            for end in (-1, 1):
+                leg = np.array([side * (w/2 - .075), floor + (h-.05)/2, z + end * (d/2 - .06)])
+                boxes.append(Box(f"{label} leg {end}", "table", leg, np.array([.05, h-.05, .05]), np.eye(3)))
+            x, mz = side * booth["foldback_x"], booth["foldback_z"]
+            mount = booth["mount_height"]
+            name = f"{model} foldback {label}"
+            base = np.array([x, hill.height(x, mz), mz])
+            tripods.append(Tripod(base, mount, booth["tripod_radius"]))
+            center = base + [0, mount + size[1]/2, 0]
+            rot = np.array([[0, 0, -side], [0, 1, 0], [side, 0, 0]], dtype=float)
+            cabinet(name, model, center, size, rot)
+
     for s in data.get("speaker", []):
         size = np.array(data["models"][s["model"]]["size"], dtype=float)
         a = math.radians(s.get("tilt", 0.0))
@@ -90,14 +150,8 @@ def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) ->
                              np.array([0.06, drop, 0.06]), np.eye(3)))
         if s.get("facing", "crowd") == "stage":
             rot = rot @ np.diag([-1.0, 1.0, -1.0])  # half a turn about its vertical
-        boxes.append(Box(s["name"], "speaker", center, size, rot, s["model"]))
-        # The cover: a full steel grille, so no drivers are visible.
-        cover = np.array([size[0] * 0.95, size[1] * 0.96, 0.02])
-        boxes.append(Box(s["name"] + " cover", "grille", center + rot[:, 2] * (size[2] / 2 + 0.01),
-                         cover, rot, s["model"]))
+        cabinet(s["name"], s["model"], center, size, rot)
 
     arms = tuple((np.array(m["from"], dtype=float), float(m["length"]), float(m["width"]))
                  for m in data.get("arm", []))
-    g = data.get("ground", {})
-    hill = Hill(ground, **{k: tuple(v) if isinstance(v, list) else v for k, v in g.items()})
-    return Stage(ground, tuple(boxes), arms, hill, data.get("stump"))
+    return Stage(ground, tuple(boxes), arms, hill, data.get("stump"), tuple(tripods), data.get("sky"))

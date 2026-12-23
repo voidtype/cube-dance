@@ -212,10 +212,10 @@ An explorable native 3D simulation of the cube with a dense, abstract LED repres
 - A **dull-aluminium F34 truss** beneath the LEDs — the 4 chords per beam (the LED rows
   sit on them), diagonal lacing (the triangles) on the visible faces, and corner-cube
   frames. Shaded as metal that reacts to light. Toggle with `--no-truss`.
-- Optional **scenery** for realism: a **clay ground**, surrounding **bushes** (it's a
-  bush doof), and rough **speaker** cabinets (one sub front-centre, two mains in the same
-  plane) with little **blue marker LEDs** at their base. Toggle with `--no-floor` /
-  `--no-speakers` / `--no-bushes`.
+- The desktop viewer opens at crowd height. Panel colours spill into the low mist
+  and onto the ground. This shading leaves the LED output unchanged. Hide the
+  hillside with `--no-floor`, the gum trees and scrub with `--no-bushes`, or the
+  speaker rig with `--no-speakers`.
 - A single `(N, 3)` RGB **color buffer** is the hand-off contract every later phase writes.
 - A placeholder, non-audio test pattern (edge sweep + corner pulse) animates the buffer
   so you can see the pixels light up. (Phase 1 replaces it with audio.)
@@ -276,7 +276,11 @@ moderngl-window flags pass through, e.g. `uv run cube-dance --window glfw --vsyn
 
 ## The real cube: LEDs, wiring and stage
 
-The desktop app, showing the clad cube with its stage, hung KW153 tops and KS118 subs:
+Both previews show two hung KW153 mains with one forward-facing KS118 on the ground
+beneath each. Two more KW153s face the DJ from telescoping tripods with shot bags
+on the ground beside the cube. Two players and a mixer sit on a level table on the
+stage. The table dimensions, tripod positions and heights are visual estimates in
+`[booth]`. This scenery has no effect on audio routing or LED output.
 
 | front | back |
 |---|---|
@@ -288,7 +292,7 @@ the web preview read them at startup, so changes need no code.
 | file | what it holds |
 |---|---|
 | `cube_dance/hardware/fixture_map.toml` | LED strips, clad faces, colour order, universes, controller outputs |
-| `cube_dance/stage.toml` | deck, speaker arms, KW153 tops, KS118 subs |
+| `cube_dance/stage.toml` | stage, DJ booth, KW153 mains and foldbacks, KS118 pair |
 
 The cube has **11,236 LEDs**: 80 long strips x 113 on the beams and columns, plus 18
 corner faces x 122 (four sides of 18 and two diagonals of 25). Check any edit with:
@@ -347,14 +351,17 @@ number is which corner, strip directions, and the order of strips on a corner fa
 
 ![Stumpy, the painted stump, in the desktop app](docs/stumpy.png)
 
-The painted stump on the dancefloor stands 5 m out from the speakers and 10 m stage left,
-on ground that falls 4-7 %. Move, turn or resize it under `[stump]` in `stage.toml`; the
-slope is under `[ground]`. It shows in the desktop app only.
+The painted stump on the dancefloor stands 5 m out from the speakers and 10 m
+stage left. Move, turn or resize it under `[stump]` in `cube_dance/stage.toml`.
+The clearing uses a provisional 8–13% downhill grade with uneven banks
+around a level stage pad. Adjust `grade` and `bank` under `[ground]`. The tree
+positions are approximate. The sand and leaf litter texture comes from the site photo.
+The old mossy log behind the right speaker, the smaller snag opposite it and their
+surrounding vegetation are modelled from visual references. Hide them along with the
+trees using `--no-bushes`.
 
-The ground everywhere is the sand and leaf litter from the same photo.
-
-It is traced from one front-on photo, so the front is measured and the back and sides are
-guesses. The editable scene is `models/stumpy/stumpy.blend`; the measurements are in the
+Stumpy was traced from one front-on photo. The sides and back are estimates.
+The editable scene is `models/stumpy/stumpy.blend`; the measurements are in the
 [checklist](docs/stump-guy-blender-checklist.md). To rebuild it (the photo has people in
 it, so it is not in the repo):
 
@@ -378,8 +385,10 @@ cube_dance/
   geometry.py       12 edges (beam chords) + 8 corner cubes, deterministic ordering
   led_topology.py   dense LED pixels, addressing, regions -> CubeModel + color buffer
   patterns.py       placeholder test pattern (no-audio fallback)
-  scenery.py        clay ground + bushes + the stage rig (non-LED realism props)
-  stage.toml/.py    deck, speaker arms, hung tops and sub stack
+  scenery.py        sloping ground and stage rig
+  woodland.py       procedural gum trees and scrub
+  deadwood.py       fallen gum, moss, snag and grass
+  stage.toml/.py    stage, DJ booth, speaker arms, tripods, mains and subs
   hardware/         the real cube: fixture_map.toml, placement, ArtNet + sACN output
   truss.py          F34 truss tubes (chords + lacing + corner frames) for the metal pass
   led_mesh.py       emissive LED-strip tubes (one per run), coloured per-pixel from a texture
@@ -393,7 +402,8 @@ cube_dance/
   render/virtual_f1.py   interactive on-screen F1 panel (knobs/faders/buttons/display/pads)
   recording.py      live-session capture -> shareable MP4 (ffmpeg)
   render/camera.py  orbit + fly cameras (numpy matrices)
-  render/scene.py   moderngl: LED points (single draw) + scenery, depth-correct
+  render/scene.py   ModernGL panels, bare strips and scenery
+  render/*.glsl     shared LED, terrain and woodland shaders
   render/hud.py     on-screen help overlay (Pillow text -> texture)
   app.py            moderngl-window viewer (render loop, dual nav modes, input, recording)
   selftest.py       headless data-path validation

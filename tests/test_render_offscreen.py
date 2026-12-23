@@ -56,3 +56,37 @@ def test_scene_renders_lit_pixels_offscreen():
         assert int(lit.sum()) > 200  # the cube actually drew something
     finally:
         ctx.release()
+
+
+def test_night_scene_drifts_without_changing_output_or_depth():
+    from cube_dance.hardware.model import build_hardware_model
+    from cube_dance.render.camera import OrbitCamera
+    from cube_dance.render.scene import CubeScene
+
+    ctx = _standalone_ctx()
+    try:
+        w, h = 384, 216
+        fbo = ctx.simple_framebuffer((w, h))
+        fbo.use()
+        model = build_hardware_model()
+        model.colors[:] = [0.5, 0.05, 0.3]
+        original = model.colors.copy()
+        scene = CubeScene(ctx, model)
+        cam = OrbitCamera(distance=6.77, azimuth_deg=25, elevation_deg=2)
+        cam.aspect = w / h
+        ps = scene.proj_scale(h, cam.fovy_deg)
+
+        def frame(seconds):
+            fbo.clear()
+            scene.render(cam.view_bytes(), cam.proj_bytes(), ps, seconds=seconds)
+            return (np.frombuffer(fbo.read(), dtype=np.uint8).reshape(h, w, 3),
+                    fbo.read(attachment=-1, components=1, dtype="f4"))
+
+        first, depth = frame(0)
+        later, next_depth = frame(9)
+        assert depth == next_depth
+        assert np.count_nonzero(first != later) > w * h // 10
+        assert np.percentile(first, 50) < 45
+        np.testing.assert_array_equal(model.colors, original)
+    finally:
+        ctx.release()

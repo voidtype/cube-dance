@@ -37,7 +37,7 @@ REFERENCE_FILES = (
 
 EXCLUDE_DIRS = {"__pycache__", ".git", ".venv", "venv", ".mypy_cache",
                 ".pytest_cache", ".ruff_cache", ".idea", ".vscode", "node_modules"}
-EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".glb", ".jpg")  # Stumpy and the ground photo are desktop-only
+EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".glb", ".jpg")  # loaded separately by Three.js
 
 MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -82,6 +82,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-store, max-age=0")
         super().end_headers()
+
+    def translate_path(self, path):
+        # Serve the same URLs as the built site without copying the models.
+        if path.split("?", 1)[0] in ("/assets/ground.jpg", "/assets/stumpy.glb"):
+            path = "/cube_dance" + path
+        return super().translate_path(path)
 
     def _is_zip(self) -> bool:
         # match /cube_dance.zip at any base (e.g. /web/cube_dance.zip) so the app

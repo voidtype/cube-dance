@@ -19,6 +19,16 @@ _DTYPE = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
+# GLB node prefixes shared with the browser. Negative selects the photographed
+# trunk's pigment mask. Bare timber, ropes and unpainted fittings default to zero.
+UV_RESPONSE = {
+    "trunk": -1., "eye_": .86, "tooth_": .50, "brow_": .31, "mouth": .65,
+    "maze_panel": .5, "cone": .42, "float_0": .72, "float_1": .72,
+    "pennant_": .6, "ribbon": .8, "flower": .7, "card_face": .48,
+    "plaque": .46, "pink_object": .78,
+}
+
+
 @dataclass
 class Batch:
     """Triangles that share one image (or, with no image, one plain colour each)."""
@@ -29,6 +39,7 @@ class Batch:
     uvs: np.ndarray
     colors: np.ndarray         # sRGB, white where there is an image
     names: tuple[str, ...]
+    response: np.ndarray       # UV response per vertex, retained across material batching
 
 
 def load_image(data: bytes) -> np.ndarray:
@@ -75,8 +86,20 @@ def read_glb(path: str | Path = STUMP_MODEL) -> list[Batch]:
         if src is not None:
             img = load_image(view(doc["images"][src]["bufferView"]))
         p, nrm, uv, col = (np.concatenate([it[k] for it in items]).astype(np.float32) for k in range(4))
-        out.append(Batch(img, p, nrm, uv, col, tuple(it[4] for it in items)))
+        names = tuple(it[4] for it in items)
+        weights = [next((w for prefix, w in UV_RESPONSE.items() if name.startswith(prefix)), 0.)
+                   for name in names]
+        response = np.repeat(weights, [len(it[0]) for it in items]).astype("f4")
+        out.append(Batch(img, p, nrm, uv, col, names, response))
     return out
+
+
+def stump_frame(stage):
+    (px, pz), (fx, fz) = stage.stump["position"], stage.stump["faces"]
+    a, k = math.atan2(fx - px, fz - pz), float(stage.stump.get("scale", 1.0))
+    rot = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+    here = float(stage.hill.height(px, pz))
+    return np.array([px,here,pz]),rot,k
 
 
 def load_stump(cfg: CubeConfig | None = None) -> list[Batch]:
@@ -84,14 +107,12 @@ def load_stump(cfg: CubeConfig | None = None) -> list[Batch]:
     stage = load_stage(cfg)
     if not stage.stump:
         return []
-    (px, pz), (fx, fz) = stage.stump["position"], stage.stump["faces"]
-    a, k = math.atan2(fx - px, fz - pz), float(stage.stump.get("scale", 1.0))
-    rot = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
-    here = float(stage.hill.height(px, pz))
+    origin, rot, k = stump_frame(stage)
+    here = origin[1]
     batches = read_glb()
     for b in batches:
         p = b.positions @ rot.T * k
-        world = p + [px, here, pz]
+        world = p + origin
         # The feet follow the slope; anything above 0.8 m stays plumb.
         follow = np.clip(1 - p[:, 1] / 0.8, 0, 1)
         world[:, 1] += follow * (stage.hill.height(world[:, 0], world[:, 2]) - here)

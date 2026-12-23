@@ -4,24 +4,28 @@ LEDs are drawn as thin **emissive tube geometry** (one tube per LED run), not
 point sprites. Solid geometry has proper per-fragment depth, so beams occlude and
 are occluded correctly with no popping, and brightness is independent of the view
 angle (no additive sprite pile-up). Per-pixel colour comes from the LED color
-buffer uploaded as a 1-D texture and sampled along each tube. Everything in the
-3D scene is opaque (depth test + write); the HUD does its own alpha blending.
+buffer uploaded as a 1-D texture and sampled along each tube. The opaque pass writes depth before
+the beams blend against it. The HUD does its own alpha blending.
 """
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import moderngl as mgl
 import numpy as np
 
+from ..deadwood import deadwood
 from ..led_mesh import build_led_strips
 from ..led_topology import CubeModel
 from ..panel_mesh import PanelMesh
 from ..scenery import build_ground, build_solids, build_speaker_markers
-from ..stage import GROUND_IMAGE
+from ..stage import GROUND_IMAGE, load_stage
 from ..stump import load_image, load_stump
+from ..stump_lights import lights
 from ..truss import build_truss
+from .night import AIR, Night
 
 # Emissive LED strip: colour sampled per-pixel from the LED color texture.
 LED_STRIP_VERTEX_SHADER = """
@@ -99,25 +103,39 @@ in vec3 in_normal;
 in vec3 in_color;
 out vec3 v_n;
 out vec3 v_color;
+out vec3 v_pos;
 void main() {
-    v_n = mat3(u_view) * in_normal;
+    v_pos = in_pos;
+    v_n = in_normal;
     v_color = in_color;
     gl_Position = u_proj * u_view * vec4(in_pos, 1.0);
 }
 """
 
-SOLID_FRAGMENT_SHADER = """
+SOLID_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("solid.glsl").read_text()
+
+WOOD_VERTEX_SHADER = """
 #version 330
-in vec3 v_n;
-in vec3 v_color;
-out vec4 f_color;
-uniform float u_ambient;
+uniform mat4 u_view;
+uniform mat4 u_proj;
+in vec3 in_pos;
+in vec3 in_normal;
+in vec3 in_color;
+in float in_bark;
+out vec3 v_n;
+out vec3 v_color;
+out vec3 v_pos;
+out float v_bark;
 void main() {
-    vec3 n = normalize(v_n);
-    float diff = max(dot(n, normalize(vec3(0.3, 0.8, 0.6))), 0.0);
-    f_color = vec4(v_color * (u_ambient + (1.0 - u_ambient) * diff), 1.0);
+    v_pos = in_pos;
+    v_n = in_normal;
+    v_color = in_color;
+    v_bark = in_bark;
+    gl_Position = u_proj * u_view * vec4(in_pos, 1.0);
 }
 """
+
+WOOD_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("wood.glsl").read_text()
 
 # Stumpy: the solid look, with a picture on it.
 STUMP_VERTEX_SHADER = """
@@ -128,29 +146,36 @@ in vec3 in_pos;
 in vec3 in_normal;
 in vec2 in_uv;
 in vec3 in_color;
+in float in_response;
+out float v_response;
 out vec3 v_n;
 out vec2 v_uv;
 out vec3 v_color;
+out vec3 v_pos;
 void main() {
+    v_pos = in_pos;
     v_n = in_normal;
     v_uv = in_uv;
     v_color = in_color;
+    v_response = in_response;
     gl_Position = u_proj * u_view * vec4(in_pos, 1.0);
 }
 """
 
-STUMP_FRAGMENT_SHADER = """
+STUMP_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("stump.glsl").read_text()
+
+BEAM_VERTEX = """
 #version 330
-uniform sampler2D u_image;
-in vec3 v_n;
-in vec2 v_uv;
-in vec3 v_color;
-out vec4 f_color;
-void main() {
-    vec3 n = normalize(v_n);
-    if (!gl_FrontFacing) n = -n;
-    float diff = max(dot(n, normalize(vec3(-0.5, 0.6, 0.3))), 0.0);
-    f_color = vec4(texture(u_image, v_uv).rgb * v_color * (0.62 + 0.38 * diff), 1.0);
+uniform mat4 u_view, u_proj;
+in vec3 in_pos, in_rgb;
+in float in_t;
+out vec3 v_pos, energy;
+out float reach;
+void main(){
+    v_pos=in_pos;
+    energy=in_rgb;
+    reach=in_t;
+    gl_Position=u_proj*u_view*vec4(in_pos,1.);
 }
 """
 
@@ -170,37 +195,7 @@ void main() {
 }
 """
 
-GROUND_FRAGMENT_SHADER = """
-#version 330
-uniform sampler2D u_image;
-in vec3 v_n;
-in vec3 v_pos;
-out vec4 f_color;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-void main() {
-    vec2 p = v_pos.xz;
-    // Two turned copies, swapped in patches, hide the 2 m repeat.
-    vec3 a = texture(u_image, p / 2.0).rgb;
-    vec3 b = texture(u_image, mat2(0.80, 0.60, -0.60, 0.80) * p / 2.0 + vec2(0.37, 0.61)).rgb;
-    vec3 c = mix(a, b, smoothstep(0.42, 0.58, noise(p * 0.9)));
-    // Broad drifts: barer sand here, thicker leaves there.
-    float drift = 0.6 * noise(p * 0.35 + 7.0) + 0.4 * noise(p * 1.1 + 3.0);
-    float bare = smoothstep(0.25, 0.75, drift);
-    float lum = dot(c, vec3(0.3, 0.6, 0.1));
-    c = mix(c, vec3(0.78, 0.66, 0.49) * (0.55 + lum), (0.25 + 0.5 * bare) * smoothstep(0.24, 0.44, lum));
-    c *= mix(0.85, 1.05, bare);
-    float diff = max(dot(normalize(v_n), normalize(vec3(0.0, 0.9, 0.35))), 0.0);
-    // Keep it a backdrop: softer detail, and dark enough that the cube is the bright thing.
-    vec3 plain = vec3(0.50, 0.41, 0.31);
-    c = mix(plain, c, 0.45);
-    f_color = vec4(c * (0.20 + 0.25 * diff), 1.0);
-}
-"""
+GROUND_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("ground.glsl").read_text()
 
 # Clad panels, matched to a close-up photo of a real lit corner panel and a video of one
 # running red, green, blue and white: 5 mm dots that burn out toward white, an 11 mm
@@ -229,97 +224,8 @@ void main() {
 }
 """
 
-PANEL_FRAGMENT_SHADER = """
-#version 330
-uniform sampler2D u_colors;    // one texel per LED
-uniform sampler2D u_strips;    // two texels per strip, one row per panel
-uniform sampler2D u_average;   // one texel per panel: colour, and half size in the next row
-in vec3 v_pos;
-in vec3 v_n;
-in vec2 v_local;
-flat in int v_panel;
-flat in int v_side;
-out vec4 f_color;
+PANEL_FRAGMENT_SHADER = "#version 330\n" + Path(__file__).with_name("panel.glsl").read_text()
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-vec3 led(int first, int n, int k) { return texelFetch(u_colors, ivec2(first + clamp(k, 0, n - 1), 0), 0).rgb; }
-
-void main() {
-    vec3 mean = texelFetch(u_average, ivec2(v_panel, 0), 0).rgb;
-    vec2 half_size = texelFetch(u_average, ivec2(v_panel, 1), 0).xy;
-
-    // Off-white canvas: barely uneven, with a fine weave up close.
-    vec2 q = v_local + float(v_panel) * vec2(3.7, 1.9);
-    float px = max(length(fwidth(v_local)), 1e-6);         // metres per screen pixel
-    float uneven = noise(q * 5.0);
-    float weave = 0.5 + 0.5 * sin(q.x * 5200.0) * sin(q.y * 5200.0);
-    vec3 cloth = vec3(0.86, 0.82, 0.74) * mix(0.96, 1.0, uneven);
-    cloth *= 1.0 - 0.10 * weave * clamp(1.0 - px / 0.0006, 0.0, 1.0);
-    vec2 to_edge = half_size - abs(v_local);
-    float edge = min(to_edge.x, to_edge.y);
-    float night = 0.17 + 0.05 * max(dot(normalize(v_n), normalize(vec3(0.3, 0.8, 0.6))), 0.0);
-
-    vec3 glow = mean * 0.17;            // light bouncing round inside the panel
-    vec3 dots = vec3(0.0);
-    for (int i = 0; i < 6; i++) {
-        vec4 ends = texelFetch(u_strips, ivec2(2 * i, v_panel), 0);
-        vec4 info = texelFetch(u_strips, ivec2(2 * i + 1, v_panel), 0);
-        int first = int(info.x + 0.5), n = int(info.y + 0.5);
-        if (n < 2) continue;
-        vec2 ab = ends.zw - ends.xy;
-        float len = length(ab);
-        vec2 dir = ab / len;
-        float pitch = len / float(n - 1);
-        vec2 rel = v_local - ends.xy;
-        float along = dot(rel, dir), off = abs(dot(rel, vec2(-dir.y, dir.x)));
-        float beyond = max(max(-along, along - len), 0.0);
-        float dist = length(vec2(off, beyond));
-        if (dist > 0.16) continue;
-
-        // The band along the strip: colour averaged over a few neighbours.
-        float at = along / pitch;
-        int k = int(floor(at + 0.5));
-        vec3 near = (led(first, n, k - 2) + led(first, n, k - 1) * 2.0 + led(first, n, k) * 3.0
-                     + led(first, n, k + 1) * 2.0 + led(first, n, k + 2)) / 9.0;
-        float wide = mix(0.011, 0.017, info.z);
-        glow += near * (0.26 * exp(-dist * dist / (2.0 * wide * wide)) + 0.13 * exp(-dist / 0.038));
-        if (v_side != 1 || dist > 0.05) continue;
-
-        // The dots. Never thinner than a screen pixel, and dimmer to match, so they
-        // don't sparkle when seen from across the dancefloor.
-        float core = mix(0.0021, 0.0031, info.z), halo = mix(0.0040, 0.0058, info.z);
-        float s1 = sqrt(core * core + 0.20 * px * px), s2 = sqrt(halo * halo + 0.20 * px * px);
-        for (int j = k - 1; j <= k + 1; j++) {
-            if (j < 0 || j >= n) continue;
-            vec3 c = led(first, n, j);
-            float d = length(vec2(off, along - float(j) * pitch));
-            float power = max(c.r, max(c.g, c.b));
-            vec3 hot = mix(c, vec3(power), 0.88 * power * (1.0 - 0.40 * info.z));
-            dots += hot * mix(1.7, 1.0, info.z) * exp(-d * d / (2.0 * s1 * s1)) * pow(core / s1, 1.1);
-            dots += c * 0.42 * exp(-d * d / (2.0 * s2 * s2)) * (halo / s2);
-        }
-    }
-
-    vec3 c;
-    if (v_side == 1) {
-        // The cloth is laid over a frame: no backlight on the last couple of centimetres.
-        float lit = mix(0.6, 1.0, smoothstep(0.000, 0.012, edge));
-        c = cloth * (night * mix(0.80, 1.0, smoothstep(0.0, 0.006, edge)) + 1.25 * glow * lit) + dots;
-    } else if (v_side == 0) {
-        c = cloth * (night * 0.75 + 0.22 * glow);          // folded edge
-    } else {
-        c = vec3(0.80, 0.82, 0.84) * (night * 0.7 + 0.45 * glow);   // white plastic behind
-    }
-    // Roll off like a camera, so bright colour goes pale rather than clipping flat.
-    c = mix(c, 1.0 - exp(-(c - 0.6) / 0.4) * 0.4, step(0.6, c));
-    f_color = vec4(c, 1.0);
-}
-"""
 
 METAL_VERTEX_SHADER = """
 #version 330
@@ -352,7 +258,7 @@ void main() {
     vec3 half_v = normalize(l + vdir);
     float spec = pow(max(dot(n, half_v), 0.0), 20.0) * 0.30;
     float fres = pow(1.0 - max(dot(n, vdir), 0.0), 3.0) * 0.12;
-    vec3 c = u_color * (0.22 + 0.55 * diff) + vec3(spec) + vec3(fres);
+    vec3 c = u_color * (0.11 + 0.22 * diff) + vec3(.44 * spec + .46 * fres);
     f_color = vec4(c, 1.0);
 }
 """
@@ -373,7 +279,7 @@ class CubeScene:
         *,
         led_radius_m: float = 0.012,
         led_surface_offset_m: float = 0.032,
-        marker_px: float = 9.0,
+        marker_px: float = 5.0,
         ambient: float = 0.55,
     ) -> None:
         self.ctx = ctx
@@ -381,6 +287,8 @@ class CubeScene:
         self.cfg = model.cfg
         self.marker_px = marker_px
         self.ambient = ambient
+        stage = load_stage(self.cfg)
+        self.night = Night(ctx, stage, self.cfg.show_bushes)
 
         self.strip_prog = ctx.program(
             vertex_shader=LED_STRIP_VERTEX_SHADER, fragment_shader=LED_STRIP_FRAGMENT_SHADER
@@ -399,6 +307,7 @@ class CubeScene:
         self.panels = PanelMesh(model) if getattr(model, "panels", None) else None
         if self.panels is not None:
             self.panel_prog = ctx.program(vertex_shader=PANEL_VERTEX_SHADER, fragment_shader=PANEL_FRAGMENT_SHADER)
+            self._left_panels = np.array([p["center"][0] < 0 for p in model.panels])
             table = self.panels.strips
             self._strips_tex = ctx.texture((table.shape[1], table.shape[0]), 4, table.tobytes(), dtype="f4")
             self._average_tex = ctx.texture((len(table), 2), 3, dtype="f4")
@@ -418,16 +327,27 @@ class CubeScene:
         if self.panels is None:
             self._build_bare_strips(led_radius_m, led_surface_offset_m)
 
-        # Solid scenery (speakers + bushes) -- one combined draw.
-        g_pos, g_nrm, g_col = build_solids(self.cfg)
-        self._solid_n = g_pos.shape[0]
+        # The closed speaker cabinets, rig and trunks share a single draw.
+        solids = np.vstack([np.column_stack(build_solids(self.cfg)), self.night.trunks])
+        self.beams = None
+        if self.cfg.show_stump and stage.stump:
+            fixtures, beams = lights(stage)
+            solids = np.vstack([solids,fixtures])
+            prog = ctx.program(vertex_shader=BEAM_VERTEX, fragment_shader="#version 330\n" +
+                               Path(__file__).with_name("beam.glsl").read_text())
+            self.beams = ctx.vertex_array(prog, [(ctx.buffer(beams.tobytes()), "3f 3f 1f", "in_pos","in_rgb","in_t")])
+            prog["u_noise"].value = 3
+        self.log_vao = None
+        if self.cfg.show_bushes:
+            self.log_prog = ctx.program(vertex_shader=WOOD_VERTEX_SHADER, fragment_shader=WOOD_FRAGMENT_SHADER)
+            self.log_vao = ctx.vertex_array(self.log_prog, [(ctx.buffer(deadwood(stage.hill).tobytes()),
+                                              "3f 3f 3f 1f", "in_pos", "in_normal", "in_color", "in_bark")])
+        self._solid_n = len(solids)
         self.solid_vao = None
         if self._solid_n:
             self.solid_vao = ctx.vertex_array(
                 self.solid_prog,
-                [(ctx.buffer(g_pos.tobytes()), "3f", "in_pos"),
-                 (ctx.buffer(g_nrm.tobytes()), "3f", "in_normal"),
-                 (ctx.buffer(g_col.tobytes()), "3f", "in_color")],
+                [(ctx.buffer(solids.tobytes()), "3f 3f 3f", "in_pos", "in_normal", "in_color")],
             )
 
         # The ground, plus the soil banked against Stumpy.
@@ -443,14 +363,23 @@ class CubeScene:
                     continue
                 img = b.image if b.image is not None else np.full((1, 1, 3), 255, np.uint8)
                 tex = self._picture(img)
-                data = np.hstack([b.positions, b.normals, b.uvs, b.colors]).astype("f4")
-                vao = ctx.vertex_array(self.stump_prog, [(ctx.buffer(data.tobytes()), "3f 3f 2f 3f",
-                                                          "in_pos", "in_normal", "in_uv", "in_color")])
+                data = np.hstack([b.positions, b.normals, b.uvs, b.colors, b.response[:, None]]).astype("f4")
+                vao = ctx.vertex_array(self.stump_prog, [(ctx.buffer(data.tobytes()), "3f 3f 2f 3f 1f",
+                                                          "in_pos", "in_normal", "in_uv", "in_color", "in_response")])
                 self.stump_draws.append((tex, vao))
 
         self.ground_vao = None
         if ground:
             self.ground_prog = ctx.program(vertex_shader=GROUND_VERTEX_SHADER, fragment_shader=GROUND_FRAGMENT_SHADER)
+            for i, footprint in enumerate(stage.sub_footprints):
+                self.ground_prog[f"u_sub{i}"].value = footprint if self.cfg.show_speakers else (0.,0.,0.,0.)
+            tripod = stage.tripods[-1] if self.cfg.show_speakers and stage.tripods else None
+            self.ground_prog["u_tripod"].value = (
+                (tripod.base[0], tripod.base[2], tripod.radius) if tripod else (0., 0., 0.)
+            )
+            self.ground_prog["u_wood"].value = self.cfg.show_bushes
+            self.ground_prog["u_stump"].value = ((*stage.stump["position"], 1.)
+                if stage.stump and self.cfg.show_stump else (0., 0., 0.))
             self._ground_tex = self._picture(load_image(GROUND_IMAGE.read_bytes()))
             data = np.concatenate([np.hstack(g) for g in ground]).astype("f4")
             self.ground_vao = ctx.vertex_array(
@@ -502,24 +431,30 @@ class CubeScene:
         self._color_tex.write(self.model.colors.astype("f4").tobytes())
         if self.panels is not None:
             mean = self.panels.average(self.model.colors)
+            # Only the preview uses this light spill. The LED buffer stays untouched.
+            self.night.left = tuple(mean[self._left_panels].mean(axis=0))
+            self.night.right = tuple(mean[~self._left_panels].mean(axis=0))
             self._average_tex.write(np.vstack([mean, self._panel_half]).astype("f4").tobytes())
 
     @staticmethod
     def proj_scale(viewport_height: int, fovy_deg: float) -> float:
         return viewport_height / (2.0 * math.tan(math.radians(fovy_deg) / 2.0))
 
-    def render(self, view_bytes: bytes, proj_bytes: bytes, proj_scale: float) -> None:
+    def render(self, view_bytes: bytes, proj_bytes: bytes, proj_scale: float, *, seconds: float = 0.0) -> None:
         ctx = self.ctx
         ctx.enable(mgl.DEPTH_TEST)
         ctx.disable(mgl.BLEND)  # whole 3D scene is opaque; the HUD blends separately
 
+        self.night.begin(view_bytes, proj_bytes, seconds)
         if self.solid_vao is not None:
+            self.night.shade(self.solid_prog)
             self.solid_prog["u_view"].write(view_bytes)
             self.solid_prog["u_proj"].write(proj_bytes)
             _set(self.solid_prog, "u_ambient", float(self.ambient))
             self.solid_vao.render(mgl.TRIANGLES, vertices=self._solid_n)
 
         if self.ground_vao is not None:
+            self.night.shade(self.ground_prog)
             self.ground_prog["u_view"].write(view_bytes)
             self.ground_prog["u_proj"].write(proj_bytes)
             _set(self.ground_prog, "u_image", 0)
@@ -527,12 +462,20 @@ class CubeScene:
             self.ground_vao.render(mgl.TRIANGLES)
 
         if self.stump_draws:
+            self.night.shade(self.stump_prog)
             self.stump_prog["u_view"].write(view_bytes)
             self.stump_prog["u_proj"].write(proj_bytes)
             _set(self.stump_prog, "u_image", 0)
             for tex, vao in self.stump_draws:
                 tex.use(0)
                 vao.render(mgl.TRIANGLES)
+
+        if self.log_vao is not None:
+            self.night.shade(self.log_prog)
+            self.log_prog["u_view"].write(view_bytes)
+            self.log_prog["u_proj"].write(proj_bytes)
+            self.log_vao.render(mgl.TRIANGLES)
+        self.night.draw_leaves(view_bytes, proj_bytes)
 
         if self.truss_vao is not None:
             self.metal_prog["u_view"].write(view_bytes)
@@ -558,6 +501,19 @@ class CubeScene:
             _set(self.strip_prog, "u_n_leds", float(self.model.n))
             _set(self.strip_prog, "u_led_frac", 0.6)
             self.strip_vao.render(mgl.TRIANGLES, vertices=self._strip_n)
+
+        if self.beams is not None:
+            prog = self.beams.program
+            prog["u_view"].write(view_bytes)
+            prog["u_proj"].write(proj_bytes)
+            prog["u_time"].value = seconds
+            ctx.enable(mgl.BLEND)
+            ctx.blend_func = mgl.ONE, mgl.ONE
+            ctx.fbo.depth_mask = False
+            self.beams.render(mgl.TRIANGLES)
+            ctx.fbo.depth_mask = True
+            ctx.blend_func = mgl.DEFAULT_BLENDING
+            ctx.disable(mgl.BLEND)
 
         if self.marker_vao is not None:
             ctx.enable(mgl.PROGRAM_POINT_SIZE)

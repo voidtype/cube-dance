@@ -409,7 +409,7 @@ class CubeWindow(mglw.WindowConfig):
         cam = self._cam()
         w, h = self.wnd.buffer_size
         ps = CubeScene.proj_scale(h, cam.fovy_deg)
-        self.scene.render(cam.view_bytes(), cam.proj_bytes(), ps)
+        self.scene.render(cam.view_bytes(), cam.proj_bytes(), ps, seconds=t)
 
         # The F1 panel is drawn BEFORE the recorder capture so it appears in the
         # video when shown; the HUD help/REC indicator is drawn AFTER (excluded).

@@ -149,11 +149,56 @@ def test_stage_layout():
     cfg = CubeConfig()
     st = load_stage(cfg)
     speakers = [b for b in st.boxes if b.kind == "speaker"]
-    tops = [b for b in speakers if b.model == "KW153"]
+    tops = [b for b in speakers if b.model == "KW153" and b.rot[2, 2] > 0]
     subs = [b for b in speakers if b.model == "KS118"]
-    assert len(tops) == 2 and len(subs) == 4 and len(st.arms) == 2
+    assert len(tops) == 2 and len(subs) == 2 and len(st.arms) == 2
     crowd = lambda b: b.center[2] + abs(b.rot[2, 2]) * b.size[2] / 2
-    assert np.ptp([crowd(b) for b in speakers]) < 1e-6           # all in one plane
+    assert np.ptp([crowd(b) for b in tops + subs]) < 1e-6           # all in one plane
     assert all(b.rot[1, 2] < 0 < b.rot[2, 2] for b in tops)      # tilted down at the crowd
-    assert sorted(np.sign(b.rot[2, 2]) for b in subs) == [-1, -1, 1, 1]  # cardioid pairs
-    assert min(b.center[1] - b.size[1] / 2 for b in subs) == pytest.approx(st.ground_y)
+    assert sorted(b.center[0] for b in subs) == sorted(b.center[0] for b in tops)
+    assert subs[0].center[0] < 0 < subs[1].center[0]
+    for sub, footprint in zip(subs, st.sub_footprints):
+        np.testing.assert_allclose(sub.rot[:, 2], [0, 0, 1])
+        assert sub.center[1] - sub.size[1]/2 == pytest.approx(st.ground_y)
+        np.testing.assert_allclose(footprint[:2], sub.center[[0, 2]])
+        np.testing.assert_allclose(footprint[2:], sub.size[[0, 2]] / 2)
+
+
+def test_decks_sit_on_level_table_inside_cube():
+    from cube_dance.scenery import build_dj_gear
+
+    stage = load_stage()
+    boxes = {b.name: b for b in stage.boxes}
+    deck, table = boxes["stage"], boxes["DJ table"]
+    floor = deck.center[1] + deck.size[1] / 2
+    top = table.center[1] + table.size[1] / 2
+    legs = [b for b in stage.boxes if " leg " in b.name]
+    assert len(legs) == 4
+    for leg in legs:
+        assert leg.center[1] - leg.size[1]/2 == pytest.approx(floor)
+        assert leg.center[1] + leg.size[1]/2 == pytest.approx(top - table.size[1])
+    gear = build_dj_gear(stage)
+    assert np.isfinite(gear).all()
+    assert gear[:, 1].min() == pytest.approx(top)
+    assert np.all(np.abs(gear[:, [0, 2]] - table.center[[0, 2]]) < table.size[[0, 2]]/2)
+
+
+def test_weighted_tripods_stand_on_ground_clear_of_cube():
+    from cube_dance.scenery import build_tripods
+
+    stage = load_stage()
+    monitors = [b for b in stage.boxes if b.kind == "speaker" and "foldback" in b.name]
+    assert len(monitors) == len(stage.tripods) == 2
+    for speaker, stand in zip(monitors, stage.tripods):
+        assert speaker.model == "KW153"
+        assert speaker.rot[0, 2] * speaker.center[0] < 0
+        np.testing.assert_allclose(stand.base[[0, 2]], speaker.center[[0, 2]])
+        assert stand.base[1] == pytest.approx(stage.ground_y)
+        assert stand.base[1] + stand.height == pytest.approx(speaker.center[1] - speaker.size[1]/2)
+        feet = np.array(list(stand.feet()))
+        assert len(feet) == 3
+        np.testing.assert_allclose(feet[:, 1], stage.hill.height(feet[:, 0], feet[:, 2]))
+    mesh = build_tripods(stage)
+    assert np.isfinite(mesh).all()
+    assert np.min(np.abs(mesh[:, 0])) > 1.35  # includes bags, feet, braces and uprights
+    assert mesh[:, 1].min() == pytest.approx(stage.ground_y)

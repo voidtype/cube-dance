@@ -28,7 +28,7 @@ ROOT = Path(REPO_ROOT)
 SHOWCASE_ASSETS = ROOT / "showcase" / "assets"
 
 # Files copied verbatim from web/ to the site root (and into play/).
-APP_FILES = ("index.html", "main.js", "bridge.py")
+APP_FILES = ("index.html", "main.js", "stage.js", "walk.js", "bridge.py")
 
 # Large media are gitignored (kept out of the repo on purpose), so they may be
 # absent in a clean CI checkout. When missing we skip them; the deploy preserves
@@ -68,6 +68,10 @@ def build(out_dir: Path) -> Path:
             raise SystemExit(f"missing app file: {src}")
         shutil.copy2(src, out_dir / name)
         shutil.copy2(src, play_dir / name)
+
+    # Textures and the stump load separately from the Python archive.
+    for name in ("ground.jpg", "stumpy.glb"):
+        shutil.copy2(ROOT / "cube_dance" / "assets" / name, out_dir / "assets" / name)
 
     # Optional gitignored media (root + play/); preserved on gh-pages if absent.
     for name in OPTIONAL_MEDIA:

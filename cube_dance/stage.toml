@@ -10,13 +10,14 @@ size = [0.470, 1.094, 0.427]
 [models.KS118]
 size = [0.520, 0.640, 0.785]
 
-# The speakers face down the hill (Evan: undulating, 4-7 % average grade). Level under
-# the rig, then falling toward the crowd; the grade swings between the two values.
+# Visual estimate for the desktop clearing. Level under the rig, descending
+# toward the crowd. The original site estimate was 4–7%, pending survey data.
 [ground]
-grade = [0.04, 0.07]
+grade = [0.08, 0.13]
+bank = 1.0               # scale of uneven ground around the clearing
 wavelength = 9.0          # metres between dips: a guess
 level = [-2.0, 2.25]      # z range of the level pad
-extent = 16.0
+extent = 44.0
 
 # Stumpy, the painted stump: 5 m out from the speakers, 10 m stage left (crowd's
 # right). faces = the x, z it looks at (a guess: the middle of the dancefloor).
@@ -24,6 +25,9 @@ extent = 16.0
 position = [10.0, 7.25]
 faces = [0.0, 6.0]
 scale = 1.0
+# Local x runs across the canopy. Positive z faces out from the painted face.
+par_spread = 34.0
+par_elevation = 27.0
 
 # The deck sits inside the base square, its top level with the top of the base beams.
 [deck]
@@ -57,27 +61,35 @@ crowd_face = [1.15, 0.28, 2.25]
 tilt = 10
 hang_from = 1.0
 
-# 2x2 KS118, cardioid: the bottom of each column faces the stage (Evan, per the
-# QSC manual).
+# Forward-facing stereo pair on the ground, aligned with the hung mains.
 [[speaker]]
-name = "KS118 bottom left"
+name = "KS118 left"
 model = "KS118"
-crowd_face = [-0.265, 0.32, 2.25]
+crowd_face = [-1.15, 0.32, 2.25]
 ground = true
-facing = "stage"
+facing = "crowd"
 [[speaker]]
-name = "KS118 bottom right"
+name = "KS118 right"
 model = "KS118"
-crowd_face = [0.265, 0.32, 2.25]
+crowd_face = [1.15, 0.32, 2.25]
 ground = true
-facing = "stage"
-[[speaker]]
-name = "KS118 top left"
-model = "KS118"
-crowd_face = [-0.265, 0.96, 2.25]
-ground = true
-[[speaker]]
-name = "KS118 top right"
-model = "KS118"
-crowd_face = [0.265, 0.96, 2.25]
-ground = true
+facing = "crowd"
+
+# Approximate booth dimensions. Z is the table centre, height is measured
+# from the flat stage. Foldbacks face in from tripods on the ground outside the cube.
+[booth]
+size = [1.42, 0.91, 0.62]
+z = 0.46
+foldback = "KW153"
+foldback_x = 1.96
+foldback_z = -0.25
+mount_height = 1.11  # ground to bottom of cabinet, visual estimate
+tripod_radius = 0.57
+
+# Approximate Watagans location and the New Year's show. Bearing is clockwise
+# from true north looking out at the crowd (+z). South until measured.
+[sky]
+latitude = -33.005
+longitude = 151.393
+when = 2027-01-01T00:00:00+11:00
+crowd_bearing = 180.0
