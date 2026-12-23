@@ -19,3 +19,6 @@ body.at-fire :is(#panel,#f1,#hud,#btn-controls,#btn-f1,#btn-edit){display:none!i
 body.mobile.f1-view #f1.show{display:block;left:50%;right:auto;transform-origin:top center;translate:-50% 0}
 body.mobile.f1-view #panel{display:none}
 body.mobile.f1-view #btn-f1{display:block}
+body.mobile.f1-view #sound{bottom:12px;top:auto}
+body.mobile.f1-view:not(.booth,.walking,.at-stump,.at-fire) #toolbar button:not(#btn-links,#btn-f1){display:none}
+body.mobile.f1-view #btn-f1::after{content:" ×"}

@@ -103,6 +103,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   if (controls.autoRotate) frameCube();
   applyMobile();
+  if(f1ui)sizeF1();
 });
 
 // ---------------------------------------------------------------- the rig: panels, truss, stage
@@ -783,10 +784,16 @@ function allEffects() { return [...BUILTIN, ...Object.keys(userFx)]; }
 function cycleEffect(d) { if(colourPage){BRIDGE.target_step(d);renderLights();return;} const a = allEffects(); let i = a.indexOf(cur.name); i = (i + d + a.length) % a.length;
   (a[i] in userFx) ? loadUser(a[i]) : loadPreset(a[i]); }
 
+function sizeF1(){
+  const f1=$('#f1');
+  F1S=MOBILE ? Math.min(.85,Math.max(.24,(innerHeight-180)/F1L.H),.76*innerWidth/F1L.W)
+    : Math.max(.45,Math.min(.9,(innerHeight-30)/F1L.H,innerWidth*.27/F1L.W));
+  f1.style.transform='scale('+F1S+')';
+  f1.style.top=(innerHeight-F1L.H*F1S)/2+'px';
+}
 function buildF1() {
-  F1S = Math.max(0.45, Math.min(0.9, Math.min((innerHeight - 30) / F1L.H, (innerWidth * 0.27) / F1L.W)));
   const f1 = $('#f1'); f1.style.width = F1L.W + 'px'; f1.style.height = F1L.H + 'px';
-  f1.style.transform = 'scale(' + F1S + ')'; f1.style.top = ((innerHeight - F1L.H * F1S) / 2) + 'px';
+  sizeF1();
   f1.innerHTML = '';
   const node = (cls, x, y, w, h) => { const d = document.createElement(['f1-btn','f1-stop','f1-pad'].includes(cls)?'button':'div'); d.className = cls;
     d.style.left = fpx(x); d.style.top = fpx(y); if (w != null) { d.style.width = fpx(w); d.style.height = fpx(h); } f1.appendChild(d); return d; };
