@@ -90,6 +90,7 @@ export function makeWalker(rig, camera, scale, sc, heights) {
   if (sc.stump) circles.push([...sc.stump.position,1.52]);
   if (sc.tripod[2]) for(const side of [-1,1]) circles.push([side*sc.tripod[0],sc.tripod[1],sc.tripod[2]+.22]);
   circles.push([-3.55,-3.55,.65], [...sc.fire,1.15]);
+  circles.push([2.02,1.78,.57],[-3.5,1.58,1.16]); // raffle and teaching stall
   function nearBoard(x,z) {
     const b=sc.board;
     if(!b)return false;

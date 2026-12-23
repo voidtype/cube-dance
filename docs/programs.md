@@ -9,7 +9,13 @@ def render(f, rgb):
     rgb[:] = (f.audio.bass, f.audio.mid, f.audio.treble)
 ```
 
-Save as `colour.py`. Drag it onto the [browser preview](https://voidtype.github.io/cube-dance/play/) on desktop, or paste it into **Edit Python** and run it. Start with deck 1. Raise the matching fader if you choose a silent deck. Try your own track from the DJ booth with **E**.
+Open [Make a visual](https://voidtype.github.io/cube-dance/play/) at the stall left of the cube or from the toolbar. Pick a song or vibe, describe the effect and use **Copy AI prompt** to start a conversation. **Open studio** gives you a starter file. You can also drag in a `.py` file on desktop or use **Edit Python**. Review the code and press **Run** to preview it.
+
+Keep the cube playing while you edit. Describe the next change below the code, then **Copy AI prompt** to send the current file, your idea and any Python error back to your AI. **Paste code** accepts a single fenced Python block. **Run** previews the revision. **Restore last run** brings back the last working source for another pass. **History** keeps up to eight recent runs per draft and lets you switch between eight recent drafts. Selecting a version puts the source in the editor for review. Drafts and saved programs live in this browser.
+
+Use **Download .py** to share your final file with the organisers. The song or vibe travels with the file as a comment for the organiser. The editor does not upload your work or automatically schedule songs.
+
+Start with deck 1. Raise the matching fader if you choose a silent deck. Try your own track from the DJ booth with **E**.
 
 **Only run Python you've reviewed and trust.** This also applies to the checker and browser editor. A file can run arbitrary code or stall the show. The host tries two frames before swapping and handles exceptions during playback. This is no sandbox. Keep imports, setup and drawing free of external side effects. Setup can run more than once.
 

@@ -41,3 +41,6 @@ web/*.mp3
 
 # Site photos with people in them: local reference only (this repo is public)
 reference/local-photos/
+
+# Local Cloudflare development state
+.wrangler/

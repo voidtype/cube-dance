@@ -103,29 +103,6 @@
   #toolbar button:hover{border-color:var(--gold);color:var(--gold)}
   #toolbar button.active{color:var(--gold);border-color:rgba(255,206,138,.5)}
 
-  /* python editor overlay */
-  #editor{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
-    background:rgba(3,4,8,.62);backdrop-filter:blur(3px);padding:24px}
-  #editor.show{display:flex}
-  .ed-box{width:min(840px,96vw);max-height:90vh;display:flex;flex-direction:column;background:#0a0d16;
-    border:1px solid rgba(255,255,255,.14);border-radius:14px;overflow:hidden;box-shadow:0 40px 120px -30px #000}
-  .ed-head{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.1)}
-  .ed-head .t{font:500 14px/1 "Hoefler Text",Georgia,serif;white-space:nowrap}
-  .ed-head .t b{color:var(--gold)}
-  #ed-name{flex:1;background:#070a12;border:1px solid rgba(255,255,255,.14);border-radius:7px;color:var(--ink);padding:7px 9px;font:inherit}
-  #ed-close{cursor:pointer;background:none;border:0;color:var(--dim);font-size:18px;line-height:1}
-  #ed-code{flex:1;min-height:46vh;resize:none;border:0;outline:none;padding:14px;background:#070a12;color:#cfe3ff;
-    font:12.5px/1.55 "SF Mono",ui-monospace,Menlo,monospace;tab-size:2;white-space:pre}
-  #ed-err{color:#ff9b9b;font:11px/1.45 ui-monospace,monospace;white-space:pre-wrap;max-height:130px;overflow:auto;display:none}
-  #ed-err.show{display:block;padding:10px 14px;border-top:1px solid rgba(255,155,155,.2)}
-  .ed-foot{display:flex;align-items:center;gap:8px;padding:11px 14px;border-top:1px solid rgba(255,255,255,.1)}
-  .ed-foot button{cursor:pointer;border:0;border-radius:8px;padding:9px 14px;font:600 12.5px/1 inherit}
-  #ed-run{background:rgba(134,227,216,.18);color:var(--teal);border:1px solid rgba(134,227,216,.4)}
-  #ed-save{background:var(--gold);color:#05060a}
-  #ed-download{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid rgba(255,255,255,.16)}
-  .ed-foot .tip{color:var(--faint);font-size:11px;margin-left:auto;text-align:right}
-  #preset optgroup{color:var(--gold)}
-
   /* simulated Traktor F1 */
   #f1{position:fixed;right:14px;top:0;transform-origin:top right;z-index:24;display:none;
     background:linear-gradient(#1a1c22,#121419);border:1px solid #2c2f37;border-radius:18px;box-shadow:0 30px 90px -20px #000}
@@ -206,7 +183,7 @@
   #walk-hint,#stick,#jump{display:none}
   body.mobile.walking #jump{display:block;position:fixed;right:24px;bottom:106px;z-index:26;border-radius:50%;
     width:74px;height:74px;touch-action:manipulation;background:#101723aa;color:white;border:1px solid #ffffff60}
-  body.mobile #hud,body.mobile #f1,body.mobile #btn-controls,body.mobile #btn-f1,body.mobile #btn-edit,
+  body.mobile #hud,body.mobile #f1,body.mobile #btn-controls,body.mobile #btn-f1,
   body:is(.walking,.booth,.at-stump) :is(#panel,#f1,#hud,#btn-controls,#btn-f1,#btn-edit),
   body.walking #btn-stump,body.booth #sound{display:none!important}
   body.walking #walk-hint{display:block;position:fixed;top:66px;left:50%;transform:translateX(-50%);z-index:16;
@@ -316,7 +293,9 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./times.css?v=20261224o">
+  <link rel="stylesheet" href="./editor.css?v=20261224p">
+  <link rel="stylesheet" href="./activities.css?v=20261224p">
+  <link rel="stylesheet" href="./times.css?v=20261224p">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -368,6 +347,8 @@
     <button id="btn-orbit" aria-pressed="true">Pause orbit</button>
     <button id="btn-stump">Stumpy</button>
     <button id="btn-times" title="Open Set Times (T)" hidden>Set times</button>
+    <button id="btn-raffle">Midnight raffle</button>
+    <button id="btn-teach">Make a visual</button>
     <button id="btn-dj" aria-pressed="false" title="Jump to the decks (E) and mix two tracks">DJ decks</button>
     <button id="btn-controls" class="active">⚙ Controls</button>
     <button id="btn-f1">🎛 F1</button>
@@ -382,24 +363,41 @@
   <div id="stick"><i></i></div>
   <div id="f1"></div>
 
-  <!-- python editor overlay -->
-  <div id="editor">
-    <div class="ed-box">
-      <div class="ed-head">
-        <span class="t">Editing <b id="ed-base">—</b></span>
-        <input id="ed-name" placeholder="save as… (new effect name)">
-        <button id="ed-close" title="close">✕</button>
-      </div>
-      <textarea id="ed-code" spellcheck="false" autocomplete="off"></textarea>
-      <div id="ed-err"></div>
-      <div class="ed-foot">
-        <button id="ed-run">▶ Run</button>
-        <button id="ed-save">💾 Save as new</button>
-        <button id="ed-download">⬇ Download .py</button>
-        <span class="tip">Run trusted Python only · Save to this browser · Download to share</span>
-      </div>
+  <!-- Python studio · the live renderer occupies the space next to it -->
+  <aside id="editor" aria-label="Python editor">
+    <div class="ed-head">
+      <strong>Python <span id="ed-base"></span></strong>
+      <select id="ed-resume" aria-label="Earlier runs and other drafts" hidden></select>
+      <button id="ed-close" aria-label="Close editor" title="Close (Esc)">✕</button>
     </div>
-  </div>
+    <div class="ed-row">
+      <input id="ed-name" aria-label="Program name" placeholder="Program name">
+      <button id="ed-save" title="Run and save a new copy in this browser">Save as new</button>
+      <button id="ed-download" title="Download the current file">Download .py</button>
+    </div>
+    <details id="ed-brief">
+      <summary>Idea &amp; song preference</summary>
+      <label>Visual idea <input id="ed-goal" placeholder="Seafoam racing up the posts on each kick"></label>
+      <label>Song or vibe <input id="ed-trigger" placeholder="Track title, artist or mood"></label>
+      <small>Your preference travels in a Python comment. It won’t trigger playback automatically.</small>
+    </details>
+    <div class="ed-row">
+      <button id="ed-run" title="Run on this deck (⌘ or Ctrl + Enter)">▶ Run</button>
+      <button id="ed-paste">Paste code</button>
+      <button id="ed-restore" disabled title="Bring back the last successful version without running it">Restore last run</button>
+      <a href="https://github.com/voidtype/cube-dance/blob/main/docs/programs.md" target="_blank" rel="noopener">Guide ↗</a>
+    </div>
+    <small>Run and Save execute Python. Only use code you trust.</small>
+    <textarea id="ed-code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
+    <div id="ed-err" role="alert"></div>
+    <div id="ed-status" role="status"></div>
+    <div class="ed-row">
+      <input id="ed-change" aria-label="What should your AI change?" placeholder="What would you change next?">
+      <button id="ed-copy" title="Copy your idea, code, changes and any error into a prompt">Copy AI prompt</button>
+    </div>
+    <textarea id="ed-prompt" aria-label="Select and copy this prompt" readonly hidden></textarea>
+    <small>Send it to your AI, paste the revised file above and run again.</small>
+  </aside>
 
   <!-- controller (also the mobile bottom-sheet) -->
   <div id="panel">
@@ -418,7 +416,7 @@
       <label>Orbit <input type="range" min="0" max="2.6" value=".57" step=".01"></label>
     </details>
     <div id="err"></div>
-    <div class="sheet-note">tap the pads · the full F1 console + Python editor are on desktop</div>
+    <div class="sheet-note">tap the pads · the full F1 console is on desktop</div>
   </div>
 
   <!-- INTRO: a bare loading screen, then a single directive to click -->
@@ -444,6 +442,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261224o"></script>
+  <script type="module" src="./main.js?v=20261224p"></script>
 </body>
 </html>

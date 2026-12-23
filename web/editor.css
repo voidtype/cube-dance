@@ -1,0 +1,53 @@
+/* Keep the actual live renderer visible while editing. */
+body.editing :is(#panel,#toolbar,#hud,#f1){display:none!important}
+body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw}
+#editor{
+  display:none;position:fixed;inset:0 0 0 auto;width:clamp(440px,46vw,840px);max-width:60vw;
+  z-index:60;background:#0c101b;border-left:1px solid #ffffff26;
+  padding:16px;gap:10px;flex-direction:column;overflow:auto;overscroll-behavior:contain;
+  font:500 13px/1.4 var(--display);
+}
+#editor.show{display:flex}
+#editor :is(.ed-row,.ed-head,label){display:flex;gap:8px;align-items:center}
+#editor strong{flex:1;font:500 21px/1.2 Georgia,serif}
+#ed-base,#editor a{color:var(--gold)}
+#editor a{margin-left:auto}
+#editor :is(input,textarea,button){
+  padding:8px 10px;border-radius:7px;border:1px solid #ffffff26;color:inherit;background:#060911;font:inherit;
+}
+#editor :is(input,textarea){min-width:0;flex:1;user-select:text}
+#editor :is(input,textarea,button):focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+#editor button{cursor:pointer;background:#181f2e;white-space:nowrap}
+#editor button:disabled{opacity:.45;cursor:default}
+#editor button:hover:enabled{border-color:var(--teal)}
+#editor #ed-run{background:var(--gold);color:#05060a;border-color:transparent;font-weight:700;padding-inline:20px}
+#editor #ed-copy{color:var(--teal);border-color:#86e3d86b;background:#86e3d811}
+#editor #ed-close{background:none;border:0}
+#editor summary{cursor:pointer;color:var(--moon)}
+#editor label{margin:6px 0}
+#editor small{color:#a8b1c6;font-size:12px}
+#editor textarea{
+  resize:none;font:13px/1.55 ui-monospace,monospace;tab-size:4;color:#cfe3ff;
+  min-height:150px;padding:12px;caret-color:var(--gold);overscroll-behavior:contain;
+}
+#editor #ed-prompt{flex:none;min-height:76px}
+#ed-err{color:#ffaaaa;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:16dvh;overflow:auto;flex:none}
+#ed-err:empty{display:none}
+#ed-status{color:var(--teal);overflow-wrap:anywhere}
+@media(max-width:760px) and (orientation:portrait), (max-width:650px) {
+  #editor{inset:auto 0 0;width:auto;max-width:none;height:64dvh;border:0;border-top:1px solid #ffffff26;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  body.editing #sound{max-width:65vw;top:6px;left:6px}
+}
+@media(max-width:900px), (max-height:680px) {
+  #editor{gap:6px;padding:9px;font-size:12px}
+  #editor :is(.ed-row,.ed-head,label){gap:5px}
+  #editor strong{font-size:17px}
+  #editor :is(button,input),#editor #ed-run{padding:7px}
+  #editor textarea{min-height:120px;padding:7px}
+  #editor small{font-size:11px}
+}
+@media(max-width:360px) {
+  #editor .ed-row{flex-wrap:wrap}
+  #editor .ed-row input{flex-basis:100%}
+}
+#ed-resume{max-width:37%;font:inherit;color:var(--teal);background:#171e2b;border:1px solid #ffffff24;border-radius:6px;padding:6px}
