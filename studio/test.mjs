@@ -109,3 +109,46 @@ test('GitHub requests reject redirects without a fetch mode unsupported by Worke
   }),/GitHub 302/);
   assert.equal(calls,1);
 });
+
+test('one-paste session, live wakeups, feedback, explicit review and revocation',async t=>{
+  const key=crypto.randomUUID();
+  const {owner,room,expires}=await api('/invite',{key,draft});
+  assert.ok(expires-Date.now()/1000>6.99*86400);
+  assert.equal((await api('/read',{since:0},owner)).paired,false);
+  const socket=new WebSocket(url.replace('http','ws')+'/watch/'+room);
+  t.after(()=>socket.close());
+  const wait=type=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Missing WebSocket '+type)),5000);
+    socket.addEventListener(type,e=>{clearTimeout(timer);resolve(e.data);},{once:true});
+  });
+  await wait('open');
+  const call=(action,data={},status)=>api('/live',{action,key,...data},'',status);
+  const signal=wait('message');
+  const initial=await call('read');
+  assert.deepEqual(initial.draft,draft);
+  assert.equal(initial.owner,undefined);
+  assert.equal(initial.room,undefined);
+  assert.equal(await signal,'sync');
+  await call('read',{key:owner},410);
+  await api('/disconnect',{},key);
+  const changed=wait('message');
+  const code=draft.code+'# Moonrise 🌙';
+  assert.equal((await call('update',{revision:1,code})).revision,2);
+  assert.equal(await changed,'sync');
+  await call('update',{revision:1,code},409);
+  const browser=await api('/read',{since:1},owner);
+  assert.deepEqual(browser.draft,{...draft,code});
+  assert.equal(browser.room,room);
+  assert.equal(browser.paired,true);
+  assert.equal(browser.receipt,null);
+  await api('/preview',{revision:2,result:'running',error:''},owner);
+  const status=await call('status');
+  assert.equal(status.preview.result,'running');
+  assert.equal(status.draft,undefined);
+  await call('submit',{revision:1,credit:'Demo'},409);
+  const receipt=await call('submit',{revision:2,credit:'Demo'});
+  assert.ok(receipt.receipt>0);
+  assert.equal((await call('status')).receipt,receipt.receipt);
+  await api('/disconnect',{},owner);
+  await call('read',{},410);
+});

@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 const version = new URL(import.meta.url).search;
-const {copyForAI} = await import('./ai-help.js'+version);
 const {buildRaffle} = await import('./raffle-model.js'+version);
 const {buildTeacher} = await import('./teacher.js'+version);
 const endpoint = 'https://stumpy-midnight-2026.pollack-evan.workers.dev/entry';
-const starter = `API = 1
+export const starter = `API = 1
 SWATCHES = {"ember": "#ff5524", "ice": "#58dcff"}
 
 def render(f, rgb):
@@ -27,33 +26,21 @@ function panel(kind, title, html) {
 function teach(studio) {
   const el=panel('teach', "I’ll teach you to program the cube", `
     <ol>
-      <li>Pick a vibe or a song. If yours is the only matching visual, it gets played.</li>
-      <li>Choose <b>Copy for AI</b>. Paste into ChatGPT, Claude or your favourite AI chat and press <b>Send</b>.</li>
-      <li>Copy the code from the reply. Back here, choose <b>Open studio → Paste code</b>. Review it and press <b>Run</b>.</li>
-      <li>Repeat until you love it, then choose <b>Submit visual</b>. Have an MCP connector? Choose <b>Pair with AI</b> in the studio to skip pasting code.</li>
+      <li>Describe what the lights should do, or leave it blank for ideas.</li>
+      <li>Choose <b>Copy for AI</b>. Paste the message once into your AI chat and press <b>Send</b>.</li>
+      <li>Watch the cube change as you chat. Try “make the waves slower”. When you love it, ask your AI to submit it under your DJ name.</li>
     </ol>
     <label>Song or vibe<input id="idea-trigger" maxlength="120" placeholder="Deep liquid DnB"></label>
     <label>What should the lights do?<textarea id="idea-goal" maxlength="1400" rows="2" placeholder="Let blue ripples roll up the corners on every kick."></textarea></label>
     <div class="actions"><button id="idea-copy">Copy for AI</button><button id="idea-open">Open studio →</button></div>
-    <p role="status">Stuck? Leave the boxes blank and choose Copy for AI. Your assistant can walk you through it.</p>`);
+    <p role="status">Use a chat that can send web requests. Keep the message private. It lets your AI read, edit and submit this draft.</p>`);
   const trigger=el.querySelector('input'),goal=el.querySelector('textarea');
-  const status=el.querySelector('[role=status]');
-  el.querySelector('#idea-copy').onclick=async()=>{
-    const prompt=[
-      'Help me make a visual for https://voidtype.github.io/cube-dance/workshop/ and iterate with me.',
-      'Song or vibe for the organiser: '+(trigger.value.trim()||'ask me'),
-      'My idea: '+(goal.value.trim()||'ask me how I want it to look'),
-      'Read https://raw.githubusercontent.com/voidtype/cube-dance/main/docs/programs.md for the API.',
-      'Return a complete, pasteable Python file each time. Use API = 1 and def render(f, rgb) to write in place to an (f.cube.n, 3) NumPy array with RGB floats in 0–1. f.audio.bass, mid and treble follow the music. Use named SWATCHES. No files, network, browser or device calls, no blocking loops or rapid flashing.',
-      'Minimal working example:',starter
-    ].join('\n');
-    const copied=await copyForAI(prompt,{startStudio:()=>el.querySelector('#idea-open').click()});
-    status.textContent=copied?'Message copied. Paste it into your AI chat and press Send.':'Choose Copy for AI to see the message again.';
-  };
-  el.querySelector('#idea-open').onclick=()=>{
+  function open(copy) {
     el.close();
-    studio({source:starter, name:'My visual', trigger:trigger.value.trim(),goal:goal.value.trim()});
-  };
+    studio({source:starter, name:'My visual', trigger:trigger.value.trim(),goal:goal.value.trim()},copy);
+  }
+  el.querySelector('#idea-copy').onclick=()=>open(true);
+  el.querySelector('#idea-open').onclick=()=>open(false);
   return el;
 }
 
@@ -146,7 +133,7 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,a
     ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera);
     if(ray.intersectObject(raffle.crank,true).length)raffle.el.querySelector('#crank').click();
   });
-  teacher.el=teach(seed=>{restore();studio(seed);});
+  teacher.el=teach((seed,copy)=>{restore();studio(seed,copy);});
   const available=()=>document.body.matches('.s-playing:not(.booth,.editing,.visiting)')&&!document.querySelector('dialog[open]');
   function visit(stand=walking() && near) {
     if(!stand || !available())return false;

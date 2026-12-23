@@ -10,13 +10,13 @@ Guide: https://raw.githubusercontent.com/voidtype/cube-dance/main/docs/programs.
 No files, network, device or browser access, blocking loops or rapid flashing. Keep the key private.
 The artist’s browser previews each edit in isolation. Read the preview result and ask the artist to check it. Submit only on their explicit request with their chosen credit.`;
 
-export async function mcp(request, db) {
+export async function mcp(request, db, notify) {
   const server = new McpServer({name:'cube-dance',version:'1.0.0'}, {instructions});
   const register = (name, description, inputSchema, run, readOnlyHint=false) => {
     server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint,destructiveHint:false}},
       async args => {
         try {
-          const result = await run(studio(db,'agent',args.key),args);
+          const result = await run(studio(db,'agent',args.key,notify),args);
           return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result};
         } catch (err) {
           const text = err instanceof Problem ? err.message : 'Studio unavailable. Try reading the session again.';
@@ -24,7 +24,7 @@ export async function mcp(request, db) {
         }
       });
   };
-  register('pair_studio','Exchange the one-use 8-character browser code for a private key valid for two hours. Then call read_studio.',
+  register('pair_studio','Exchange the one-use 8-character browser code for a private key valid until seven days of inactivity. Then call read_studio.',
     pairing, (s,a)=>s.pair(a));
   register('read_studio','Get the current Python file, goal, song or vibe, revision, browser preview result and any submission receipt.',
     access, s=>s.read(),true);

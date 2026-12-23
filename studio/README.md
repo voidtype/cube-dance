@@ -1,6 +1,6 @@
 # Cube Dance Studio
 
-This Worker serves the remote MCP endpoint at `/mcp`, the browser session API and the event library at `/library/`. The library runs on the Worker's own origin. It displays submitted code as text and never imports or executes it. Review every file before running it anywhere.
+This Worker serves the live draft endpoint at `/live`, the optional remote MCP endpoint at `/mcp`, the browser session API and the event library at `/library/`. The library runs on the Worker's own origin. It displays submitted code as text and never imports or executes it. Review every file before running it anywhere.
 
 ## Local development
 
@@ -33,8 +33,10 @@ Provision a dedicated D1 database, set its ID in wrangler.jsonc and apply schema
 
 ## Data and lifecycle
 
-- Pairing creates a shared draft. The eight-character code is single-use and expires in ten minutes. Each side has its own credential. The browser stores its key and last synced draft in tab-scoped session storage. Closing Studio pauses sync. Disconnect deletes the shared session. A paired session expires after two hours. A scheduled task deletes expired rows every two minutes.
-- The foreground editor polls every 2.5 seconds while linked. An edit checks the last revision atomically. Local changes stay in the editor on conflict until the artist chooses which version to keep. Agent replacements auto-preview in a sandboxed iframe with a disposable worker, a network-denying content policy and a frame timeout. The renderer receives bounded pixel arrays. Manual unpaired Run and Save remain trusted operations.
+- **Copy for AI** creates an invitation with POST `/invite`. The browser sends its draft and a fresh random UUID agent key. The response includes a separate owner credential and opaque room ID. The browser retains its session and last synced draft in local storage. Only the agent key goes into the prompt. The optional eight-character MCP pairing code is single-use and retired on first agent contact.
+- The assistant sends JSON to `/live` with `key` and `action` in the body. Use `read` for the draft, `update` with the current integer revision, complete code and optional name and trigger, and `status` for feedback without the source. A 409 means re-read and reconcile. Only use `submit` with a revision and credit approved by the artist. A 410 means reconnect.
+- A per-room Durable Object sends a content-free wakeup over `/watch/<room>` on changes. The browser authenticates separately to fetch the revision, reconciles on reconnect and periodically, and uses short polling if the socket is down. Local conflicts stay visible until the artist chooses. An unused sandbox starts warming when the invitation is created. Every new program gets a fresh opaque iframe with a disposable worker, network-denying content policy and frame timeout. The renderer receives bounded pixel arrays.
+- Closing Studio pauses sync. Assistant activity and edits extend the seven-day idle window. Background browser reads do not. Disconnect deletes the session and revokes both keys. A scheduled task deletes expired rows every two minutes.
 - Manual submission uses a separate ten-minute staging row without a pairing code or goal. Submitted versions are immutable snapshots, unique per session and revision. They persist after disconnection or expiry. No Python runs on the Worker.
 - Submission is open. Names are credits, not verified identities. Rate limits apply. The event passphrase unlocks the library. It stays in page memory until lock or navigation. Never include it in the pairing prompt.
 

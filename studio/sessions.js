@@ -16,12 +16,13 @@ export const preview = z.object({revision, result:z.enum(['running','error']), e
 export class Problem extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
+const WEEK = 7*86400;
 const now = () => Math.floor(Date.now()/1000);
 const pin = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
   n => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n & 31]).join('');
 const expired = () => new Problem(410, 'Session expired or disconnected. Pair again in Studio.');
 
-export function studio(db, role, key) {
+export function studio(db, role, key, notify=()=>{}) {
   // Role is selected by the endpoint. An agent key can never authenticate as an owner.
   const match = (role === 'agent' ? 'agent' : 'owner') + ' = ? AND expires > unixepoch()';
   const sql = (query, ...values) => db.prepare(query).bind(...values);
@@ -30,32 +31,45 @@ export function studio(db, role, key) {
     throw new Problem(409,'Draft changed. Read the latest revision before editing or submitting.');
   };
   return {
-    async start(initial, pairable) {
-      const owner = crypto.randomUUID(), code = pairable ? pin() : null, expires = now()+600;
-      await sql('INSERT INTO sessions(id,owner,pin,expires,draft) VALUES(?,?,?,?,?)',
-        crypto.randomUUID(),owner,code,expires,JSON.stringify(initial)).run();
-      return {owner, code, expires, revision:1};
+    async start(initial, pairable, agent=null) {
+      const owner = crypto.randomUUID(), code = pairable ? pin() : null, expires = now()+(pairable ? WEEK : 600);
+      const room=crypto.randomUUID();
+      await sql('INSERT INTO sessions(id,owner,pin,expires,draft,agent) VALUES(?,?,?,?,?,?)',
+        room,owner,code,expires,JSON.stringify(initial),agent).run();
+      return {owner, code, expires, room, revision:1};
     },
     async pair({code}) {
       const agent = crypto.randomUUID();
-      const row = await sql(`UPDATE sessions SET agent=?, pin=NULL, expires=unixepoch()+7200
-        WHERE pin=? AND expires>unixepoch() RETURNING expires, revision`,agent,code).first();
+      const row = await sql(`UPDATE sessions SET agent=coalesce(agent,?), pin=NULL, expires=unixepoch()+${WEEK}
+        WHERE pin=? AND expires>unixepoch() RETURNING id,agent,expires,revision`,agent,code).first();
       if (!row) throw new Problem(410,'Code expired or already used. Ask for a new code.');
-      return {key:agent,...row};
+      notify(row.id);
+      return {key:row.agent,expires:row.expires,revision:row.revision};
     },
     async read(since=0) {
-      const row = await sql(`SELECT revision, expires, agent IS NOT NULL AS paired, preview,
+      // Only an actual assistant request claims a live invitation. Browser
+      // reconciliation never extends an idle session on its own.
+      if (role==='agent') {
+        const contact=await sql(`UPDATE sessions SET pin=NULL, expires=unixepoch()+${WEEK}
+          WHERE ${match} AND (pin IS NOT NULL OR expires<unixepoch()+${WEEK-60}) RETURNING id`,key).first();
+        if (contact) notify(contact.id);
+      }
+      const row = await sql(`SELECT id, revision, expires, agent IS NOT NULL AND pin IS NULL AS paired, preview,
         CASE WHEN revision!=? THEN draft END AS draft,
         (SELECT receipt FROM submissions WHERE session_id=sessions.id AND revision=sessions.revision) AS receipt
         FROM sessions WHERE ${match}`,since,key).first();
       if (!row) throw expired();
-      return {...row, paired:!!row.paired, preview:JSON.parse(row.preview),
+      const {id,...data}=row;
+      return {...data,...(role==='owner'?{room:id}:{}), paired:!!row.paired, preview:JSON.parse(row.preview),
         draft:row.draft ? JSON.parse(row.draft) : undefined};
     },
     async write({revision,draft}) {
-      const row = await sql(`UPDATE sessions SET draft=?, revision=revision+1, preview=NULL
-        WHERE ${match} AND revision=? RETURNING revision`,JSON.stringify(draft),key,revision).first();
-      return row || changed();
+      const row = await sql(`UPDATE sessions SET draft=?, revision=revision+1, preview=NULL, expires=unixepoch()+${WEEK}
+        ${role==="agent"?",pin=NULL":""}
+        WHERE ${match} AND revision=? RETURNING id,revision,expires`,JSON.stringify(draft),key,revision).first();
+      if (!row) return changed();
+      notify(row.id);
+      return {revision:row.revision,expires:row.expires};
     },
     async feedback({revision,result,error}) {
       const row = await sql(`UPDATE sessions SET preview=? WHERE ${match} AND revision=? RETURNING revision`,
@@ -68,15 +82,20 @@ export function studio(db, role, key) {
         SELECT id, revision, ?, json_extract(draft,'$.name'), json_extract(draft,'$.trigger'), json_extract(draft,'$.code')
         FROM sessions WHERE ${match} AND revision=? AND length(trim(json_extract(draft,'$.name')))>0
         AND length(trim(json_extract(draft,'$.code')))>0
-        ON CONFLICT(session_id,revision) DO NOTHING RETURNING receipt,revision,credit,title`,credit,key,revision).first();
-      if (row) return row;
+        ON CONFLICT(session_id,revision) DO NOTHING RETURNING session_id,receipt,revision,credit,title`,credit,key,revision).first();
+      if (row) {
+        const {session_id,...receipt}=row;
+        notify(session_id);
+        return receipt;
+      }
       const current = await this.read();
       if (current.revision !== revision) return changed();
       if (!current.receipt) throw new Problem(400,'Give the program a name and add Python code first.');
       return sql('SELECT receipt,revision,credit,title FROM submissions WHERE receipt=?',current.receipt).first();
     },
     async disconnect() {
-      await sql('DELETE FROM sessions WHERE owner=?',key).run();
+      const row=await sql('DELETE FROM sessions WHERE owner=? RETURNING id',key).first();
+      if (row) notify(row.id);
       return {disconnected:true};
     }
   };

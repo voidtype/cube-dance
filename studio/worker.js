@@ -1,3 +1,5 @@
+import {watch} from './updates.js';
+export {DraftUpdates} from './updates.js';
 import {z} from 'zod';
 import {studio, Problem, draft, preview, update, submit, access} from './sessions.js';
 import {deliverReview} from './review.js';
@@ -21,11 +23,34 @@ async function library(db, key, secret, body) {
   return {items:results};
 }
 
-async function api(path, request, env) {
+// A single plain HTTPS endpoint for chat tools with no MCP installation.
+// The bearer capability is scoped to one visual. Keep it out of URLs and logs.
+async function live(db, data, notify) {
+  const {key}=access.parse(data);
+  const agent=studio(db,'agent',key,notify);
+  switch(data.action) {
+    case 'read': return agent.read();
+    case 'status': {
+      const {draft,...status}=await agent.read();
+      return status;
+    }
+    case 'update': {
+      const {draft:base}=await agent.read();
+      const {revision,code,name=base.name,trigger=base.trigger}=data;
+      return agent.write(update.parse({revision,draft:{...base,name,code,trigger}}));
+    }
+    case 'submit': return agent.submit(submit.parse(data));
+    default: throw new Problem(400,'Choose read, status, update or submit.');
+  }
+}
+
+async function api(path, request, env, notify) {
   const key = request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] || '';
   const data = z.record(z.string(),z.unknown()).parse(await request.json());
   if (path==='/api/library') return library(env.DB,key,env.EVENT_PASSPHRASE,data);
-  const owner = studio(env.DB,'owner',key);
+  if (path==='/live') return live(env.DB,data,notify);
+  const owner = studio(env.DB,'owner',key,notify);
+  if (path==='/invite') return owner.start(draft.parse(data.draft),true,access.parse(data).key);
   if (path==='/start' || path==='/manual') return owner.start(draft.parse(data),path==='/start');
   if (!access.safeParse({key}).success) throw new Problem(403,'Invalid session.');
   switch(path) {
@@ -43,7 +68,7 @@ export default {
     await env.DB.prepare('DELETE FROM sessions WHERE expires<=unixepoch()').run();
     await deliverReview(env);
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url), path = url.pathname;
     const origin = request.headers.get('Origin');
     const local = ['localhost','127.0.0.1'].includes(url.hostname);
@@ -55,6 +80,7 @@ export default {
       'Access-Control-Allow-Headers':'Content-Type, Authorization, MCP-Protocol-Version',
       'Access-Control-Allow-Methods':'POST','Access-Control-Max-Age':'3600'};
     const reply = (data,status=200) => Response.json(data,{status,headers});
+    if(path.startsWith('/watch/')) return watch(request,env,path.slice(7));
     if(request.method==='OPTIONS') return new Response(null,{status:204,headers});
     if(request.method!=='POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
     if(request.headers.get('Content-Type')?.split(';')[0]!=='application/json')
@@ -75,13 +101,14 @@ export default {
       request=new Request(url,{headers:request.headers,method:'POST',body:buffer.subarray(0,size)});
     }
     try {
-      if(['/mcp','/start','/manual','/submit','/api/library','/write'].includes(path)) {
+      if(['/mcp','/live','/invite','/start','/manual','/submit','/api/library','/write'].includes(path)) {
         const ip = request.headers.get('CF-Connecting-IP') || 'dev';
         if(!(await env.LIMIT.limit({key:path+ip})).success)
           return reply({error:'Too many requests. Wait a minute and try again.'},429);
       }
-      if(path==='/mcp') return await mcp(request,env.DB);
-      return reply(await api(path,request,env));
+      const notify=room=>ctx.waitUntil(env.UPDATES.getByName(room).changed().catch(()=>{}));
+      if(path==='/mcp') return await mcp(request,env.DB,notify);
+      return reply(await api(path,request,env,notify));
     } catch(e) {
       if(e instanceof Problem) return reply({error:e.message},e.status);
       if(e instanceof SyntaxError || e instanceof z.ZodError)

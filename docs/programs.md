@@ -1,25 +1,15 @@
 # Make a Cube Dance program
 
-## Stuck? Ask your AI to walk you through it
+## Make a visual by chatting
 
-You don’t need to know Python. You can start with “I want blue waves that move with the bass.”
+1. Open [Make a visual](https://voidtype.github.io/cube-dance/workshop/). Try “blue waves rising with the bass” or leave the boxes blank.
+2. Choose **Copy for AI**. Paste once into the message box of your AI chat and press **Send**. Use ⌘V on Mac, Ctrl+V on Windows, or press and hold on a phone and choose Paste.
+3. Keep Studio visible next to the chat. Look for **AI connected** and a version number. Say “slow the waves down” or “make the corners pink”. Each revision previews automatically. Your assistant can check for errors and fix them.
+4. When you love a version, ask “Submit version 3 as DJ Star” with your version and credit. Check the receipt in Studio.
 
-1. Open [Make a visual](https://voidtype.github.io/cube-dance/workshop/) or choose it from the Cube Dance toolbar. If you’re already editing, stay there.
-2. Choose **Copy for AI**. You can leave the boxes blank. In the editor this copies your current code and any error, so you don’t need to explain what broke.
-3. Open [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai/) or your usual assistant in another tab. Click **where you normally type a message**, paste and press **Send**. Use **⌘V** on Mac, **Ctrl+V** on Windows, or press and hold on a phone and choose **Paste**.
-4. In the reply, use **Copy** on the box containing the Python code. Return to the cube, open the studio if needed and choose **Paste code**. Review the code and press **Run** if you trust it.
-5. Want a change? Type something like “Make the blue waves slower” below the code. Choose **Copy for AI** again and paste into the same chat.
+**Keep the message private.** It gives access to read, change and submit this draft. The shared draft includes the file, title, idea, song preference and preview feedback. Opening Studio alone uploads nothing. Reopen [Studio](https://voidtype.github.io/cube-dance/studio/) in the same browser to resume. After seven days of inactivity, choose **Copy for AI** again. **AI connected → Disconnect** deletes the shared draft and leaves your local copy and submissions intact.
 
-**Can’t find the button?** Copy the message below into your AI chat. Add a screenshot if you need help finding a control.
-
-```text
-I’m new to Cube Dance. Walk me through making my first visual one click at a time.
-Start at https://voidtype.github.io/cube-dance/workshop/
-The guide is https://github.com/voidtype/cube-dance/blob/main/docs/programs.md
-Ask what I see on my screen and what I want the lights to do.
-When we’re ready, give me one complete Python file in one code block.
-Show me how to copy it, use Paste code and Run, then ask what I want to change.
-```
+**Stuck?** Tell your AI “I’m lost. Show me where to click next.” It needs a tool that can send an HTTPS POST. If your current chat can’t, ask which mode in the same product can and paste the same message there. Only if none can, ask for a complete Python block and use **Python editor → Paste code → Run**. A temporary connection failure can be retried.
 
 ## Your first Python file
 
@@ -40,17 +30,9 @@ def render(f, rgb):
 
 Choose **Submit visual**, enter your name or DJ alias and press **Send to library**. Keep the receipt number. Anyone with the event passphrase can review the title, credit, Python and song preference under **Library**. Leave secrets and personal details out of your code. To change it, keep editing and submit the new version. Submission doesn’t start playback or schedule a song. **Download .py** still saves a copy with the song preference in a comment.
 
-## Let an assistant edit this tab
+## Optional MCP connection
 
-You can skip the copy and paste loop if your assistant supports a remote MCP connector.
-
-1. In Studio choose **Pair with AI**. Copy the server address into your assistant’s connector settings. Choose Streamable HTTP and no login. If your assistant has no connector option, use the paste instructions above.
-2. Choose **Create pairing code** and **Copy pairing message**. Paste into your connected chat and press **Send**. The eight-character code works once within ten minutes. Treat it like a password. Whoever pairs can read, edit and submit this draft for two hours.
-3. Tell the assistant what you want. Keep Studio visible. Its edits appear in the editor and automatically preview on the cube in an isolated player on your device. Your assistant can read the result and fix errors. Try “Make the ripples half as fast.”
-4. When happy, say “Submit version 3 as DJ Star” using your actual version and chosen credit. Check the receipt in Studio. You can also press **Submit visual** yourself.
-5. Choose **AI connected → Disconnect** to delete the shared draft. Your local draft and any submissions stay available.
-
-Pairing shares the current Python file, title, idea, song preference and preview results. Keep personal information out of them. Opening Studio alone does not upload a draft.
+If you already use a remote MCP connector, choose **Connection → Optional MCP connector**. Use Streamable HTTP with no login. Choose **Create pairing code** and **Copy pairing message**. Send the message in your connected chat. The eight-character code works once.
 
 For MCP clients, call `pair_studio` once, keep the returned key private and call `read_studio`. Pass the full draft and the revision you read to `update_visual`. If a write conflicts, re-read and reconcile with the artist. Read the automatic preview result. A null preview means it hasn’t reported a result yet. Only call `submit_visual` for the specific revision and credit the artist has approved.
 
@@ -58,9 +40,9 @@ See the [organiser and development guide](../studio/README.md) for the submissio
 
 Start with deck 1. Raise the matching fader if you choose a silent deck. Try your own track from the DJ booth with **E**.
 
-**Only run unpaired Python you’ve reviewed and trust.** This applies to the checker, manual editor and saved effects. A file can run arbitrary code or stall the show. The host tries two frames before swapping and handles exceptions during playback. Only the paired player uses the isolated preview. Keep imports, setup and drawing free of external side effects. Setup can run more than once.
+**Only run unpaired Python you’ve reviewed and trust.** This applies to the checker, manual editor and saved effects. A file can run arbitrary code or stall the show. The host tries two frames before swapping and handles exceptions during playback. Live AI updates and the Paste code button use the isolated player. Keep imports, setup and drawing free of external side effects. Setup can run more than once.
 
-## A prompt to give your assistant
+## Manual fallback for assistants without web requests
 
 > Read docs/programs.md and examples/tide.py in https://github.com/voidtype/cube-dance. Write one self-contained Python API 1 program for my idea below. Return the whole file and a short performance guide. Use NumPy and the supplied music data. Keep it responsive on 11,236 LEDs, handle silence, and use named swatches for the colours I can change. Use up to four meaningful knobs and four playable pads if useful. Avoid rapid full-cube flashing. No file, network or device access. My idea is …
 

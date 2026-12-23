@@ -1,69 +1,117 @@
+const {livePrompt} = await import('./ai-help.js'+new URL(import.meta.url).search);
 const {endpoint,request} = await import('./studio-api.js'+new URL(import.meta.url).search);
 const $ = id => document.getElementById(id);
 const pairing = $('pair-dialog'), sending = $('send-dialog');
 const pairNote = pairing.querySelector('[role=status]'), sendNote = sending.querySelector('[role=status]');
 const form = sending.querySelector('form'), link = $('ed-link');
-const STORE = 'cube.studio.tab.v1';
+const STORE = 'cube.studio.live.v1';
 const same = (a,b) => ['name','trigger','code','goal'].every(k=>a[k]===b[k]);
 const clean = s => s.trim().replace(/\s+/g,' ');
 
-export function connectStudio({snapshot,apply}) {
+export function connectStudio({snapshot,apply,warm}) {
   let session, editing, conflict, timer, busy=false, retry=0, feedback, manual, pending;
+  let socket, reconnect, backoff=1000, again=false, restorePreview=false, creating=false;
+  let copiedUntil=0;
+  const instruction=$('ed-instruction');
   const current = () => {
     const {name,trigger,goal,code} = snapshot();
     return {name:clean(name),trigger:clean(trigger),goal,code};
   };
-  try { session=JSON.parse(sessionStorage.getItem(STORE)); } catch {}
+  try {
+    session=JSON.parse(localStorage.getItem(STORE) || sessionStorage.getItem('cube.studio.tab.v1'));
+    sessionStorage.removeItem('cube.studio.tab.v1');
+  } catch {}
   function persist() {
     try {
-      if (session) sessionStorage.setItem(STORE,JSON.stringify(session));
-      else sessionStorage.removeItem(STORE);
+      if (session) localStorage.setItem(STORE,JSON.stringify(session));
+      else localStorage.removeItem(STORE);
     } catch {} // Private browsing can still pair until reload.
   }
+  function active(s) {return !!s && s===session && editing===s.draftKey;}
   function display(message) {
     const s=session;
-    $('ed-pair').textContent = !s ? 'Pair with AI' : s.paired ? 'AI connected' : 'Pairing…';
+    $('ed-pair').textContent=s?.paired && active(s) ? 'AI connected' : 'Connection';
     $('pair-intro').hidden=!!s;
     $('pair-live').hidden=!s;
-    $('pair-wait').hidden=!!s?.paired;
+    $('pair-wait').hidden=!s?.code;
     $('pair-code').textContent=s?.code || '';
     $('ed-conflict').hidden=!conflict;
     $('ed-submit').disabled=!!conflict;
+    $('ed-copy').disabled=creating || !!conflict;
+    $('pair-start').disabled=creating;
+    $('ed-copy').textContent=creating ? 'Connecting…' : 'Copy for AI';
     if (s) {
-      const time = new Date(s.expires*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-      $('pair-progress').textContent=s.paired
-        ? 'Connected until '+time+'. New AI revisions preview automatically in an isolated player. Ask your AI to submit when ready, or use Submit visual.'
-        : 'Waiting for your AI until '+time+'.';
+      $('pair-progress').textContent=(active(s) ? '' : 'Another draft is connected. Open it from History or disconnect it first. ')+
+        (s.paired ? 'Your AI can edit and submit this draft.' : 'Waiting for your AI to open the draft.')+
+        ' Access expires after seven days of inactivity. Disconnect to revoke it now. Your local copy and submissions stay saved.';
     }
-    link.textContent=message ?? (s ? (s.draftKey!==editing ? 'Other draft paired' :
+    instruction.textContent=creating ? 'Starting your live preview…' :
+      !s ? 'Copy once, paste into your AI chat and press Send.' :
+      !active(s) ? 'A different draft is linked. See Connection.' :
+      copiedUntil>Date.now() ? 'Copied! Paste into your AI chat (⌘V or Ctrl+V) and press Send.' :
+      !s.paired ? 'Paste the message into your AI chat and press Send. Keep Studio open.' :
+      'Keep chatting with your AI. New versions play here automatically.';
+    link.textContent=message ?? (s ? (!active(s) ? 'Other draft linked' :
       conflict ? 'Choose a version' : !same(current(),s.base) ? 'Syncing…' :
-      s.receipt ? 'Sent #'+s.receipt+' · v'+s.revision : 'Version '+s.revision) : '');
+      s.receipt ? 'Sent #'+s.receipt+' · v'+s.revision :
+      s.paired ? 'Version '+s.revision : 'Waiting for AI…') : '');
   }
-  function queue(delay=2500) {
+  function unwatch() {
+    clearTimeout(reconnect);
+    const old=socket;
+    socket=null;
+    old?.close();
+  }
+  function watch() {
+    const s=session;
+    if (!active(s) || !s.room || socket) return;
+    const lost=()=>{
+      socket=null;
+      if (!active(s)) return;
+      reconnect=setTimeout(watch,backoff);
+      backoff=Math.min(backoff*2,30000);
+      queue(0);
+    };
+    try {
+      const ws=socket=new WebSocket(endpoint.replace(/^http/,'ws')+'/watch/'+s.room);
+      ws.onopen=()=>{if (socket===ws) {backoff=1000;queue(0);}};
+      ws.onmessage=e=>{if (socket===ws && e.data==='sync') queue(0);};
+      ws.onclose=()=>{if (socket===ws) lost();};
+    } catch {lost();}
+  }
+  function queue(delay=0) {
     clearTimeout(timer);
-    if (session && editing===session.draftKey && !conflict && !document.hidden)
-      timer=setTimeout(sync,delay);
+    if (!active(session) || conflict || document.hidden) return;
+    if (busy) {again=true;return;}
+    timer=setTimeout(sync,delay);
   }
-  function active(s) {return s===session && editing===s.draftKey;}
   function clear(message) {
     clearTimeout(timer);
+    unwatch();
     session=conflict=feedback=null;
+    copiedUntil=0;
+    $('pair-wait').open=false;
+    $('pair-manual').value='';
+    $('pair-manual').hidden=true;
     persist(); display(message);
   }
   function accept(s,row) {
+    if ((!s.paired && row.paired) || row.draft) copiedUntil=0;
     Object.assign(s,{paired:row.paired,expires:row.expires,receipt:row.receipt});
-    if (row.paired) {
-      delete s.code;
-      $('pair-manual').value='';
-      $('pair-manual').hidden=true;
-      pairNote.textContent='';
-    }
+    if (!s.room && row.room) {s.room=row.room;watch();}
+    if (row.paired) delete s.code;
     if (row.draft) {
       if (!same(current(),s.base) && !same(current(),row.draft)) {
         conflict=row; display(); return;
       }
       s.base=row.draft; s.revision=row.revision;
-      if (!same(current(),s.base)) { feedback=null; apply(s.base); }
+      if (!same(current(),s.base) || s.paired) {
+        restorePreview=false; feedback=null; apply(s.base);
+      }
+    }
+    if (restorePreview && s.paired && s.revision>1 && same(current(),s.base)) {
+      restorePreview=false;
+      apply(s.base);
     }
     persist(); display();
   }
@@ -76,7 +124,7 @@ export function connectStudio({snapshot,apply}) {
       if (!same(draft,s.base)) {
         const row=await request('/write',{revision:s.revision,draft},s.owner);
         if (s!==session) return;
-        Object.assign(s,{base:draft,revision:row.revision,receipt:null});
+        Object.assign(s,{base:draft,revision:row.revision,expires:row.expires,receipt:null});
         persist(); display();
       } else {
         const row=await request('/read',{since:s.revision},s.owner);
@@ -91,7 +139,7 @@ export function connectStudio({snapshot,apply}) {
       retry=0;
     } catch(err) {
       if (!active(s)) return;
-      if (err.status===410) clear('Session ended. Pair again.');
+      if (err.status===410) clear('Session ended. Choose Copy for AI again.');
       else if (err.status===409) {
         try {
           const row=await request('/read',{since:0},s.owner);
@@ -100,21 +148,31 @@ export function connectStudio({snapshot,apply}) {
       } else { display(err.message); retry=Math.min(30000,(retry||2000)*2); }
     } finally {
       busy=false;
-      queue(retry || (session && !same(current(),session.base) ? 650 : 2500));
+      const idle=socket?.readyState===1 ? 30000 : 2000;
+      queue(retry || (again ? 0 : active(session) && !same(current(),session.base) ? 350 : idle));
+      again=false;
     }
   }
   function resolve(useAI) {
     const row=conflict;
     conflict=null;
+    restorePreview=false;
     if (useAI) {feedback=null; apply(row.draft);}
     session.base=row.draft; session.revision=row.revision;
     persist(); display(); queue(0);
   }
   $('ed-theirs').onclick=()=>resolve(true);
   $('ed-mine').onclick=()=>resolve(false);
-  document.addEventListener('visibilitychange',()=>queue(0));
+  document.addEventListener('visibilitychange',()=>queue());
+  window.addEventListener('online',()=>{watch();queue();});
+  window.addEventListener('pagehide',unwatch);
+  window.addEventListener('pageshow',()=>{watch();queue();});
 
   for (const dialog of [pairing,sending]) dialog.querySelector('.dismiss').onclick=()=>dialog.close();
+  pairing.addEventListener('close',()=>{
+    $('pair-manual').value='';
+    $('pair-manual').hidden=true;
+  });
   $('ed-library').href=endpoint+'/library/';
   $('pair-url').value=endpoint+'/mcp';
   $('pair-url').onclick=e=>e.target.select();
@@ -126,30 +184,65 @@ export function connectStudio({snapshot,apply}) {
     try { await navigator.clipboard.writeText($('pair-url').value); pairNote.textContent='Server address copied.'; }
     catch { $('pair-url').select(); pairNote.textContent='Copy the selected address.'; }
   };
-  $('pair-start').onclick=async()=>{
+  // Start the clipboard operation in the click gesture, including on Safari.
+  // Only the draft-scoped agent key goes into the prompt, never the owner key.
+  async function clipboard(message) {
+    try {await navigator.clipboard.writeText(message);return true;}
+    catch {return false;}
+  }
+  function selectMessage(message) {
+    const manual=$('pair-manual');
+    manual.value=message;manual.hidden=false;
+    if (!pairing.open) pairing.showModal();
+    manual.focus();manual.select();
+    pairNote.textContent='Copy the selected message (⌘C or Ctrl+C), paste it into your AI chat and press Send.';
+  }
+  async function invite(mcp=false) {
+    if (creating || conflict) return;
+    if (session && (!active(session) || !session.key)) {
+      $('ed-pair').click();
+      pairNote.textContent='Disconnect the previous session before starting a new one.';
+      return;
+    }
     const base=current(),draftKey=editing;
-    $('pair-start').disabled=true;
+    const key=session?.key || crypto.randomUUID();
+    const message=livePrompt(endpoint,key,base,snapshot().change.trim(),$('ed-err').textContent);
+    const copied=!mcp && clipboard(message);
+    creating=true;
+    display();
+    warm();
     try {
-      const row=await request('/start',base);
-      session={...row,base,draftKey};
-      pairNote.textContent=''; $('pair-manual').hidden=true;
-      persist();display();queue();
-    } catch(err) {pairNote.textContent=err.message;}
-    finally {$('pair-start').disabled=false;}
-  };
+      if (!session) {
+        const row=await request('/invite',{key,draft:base});
+        session={...row,key,base,draftKey};
+        persist();
+      }
+      creating=false;
+      display();watch();queue();
+      if (mcp) {$('pair-wait').open=true;return;}
+      if (!await copied) selectMessage(message);
+      else {
+        copiedUntil=Date.now()+12000;
+        display();
+      }
+    } catch(err) {
+      creating=false;
+      display();
+      const note=err.message+' Choose Copy for AI again before pasting.';
+      if (pairing.open) pairNote.textContent=note;
+      else instruction.textContent=note;
+    }
+  }
+  $('pair-start').onclick=()=>invite(true);
   $('pair-copy').onclick=async()=>{
     const message=[
-      'Connect to my Cube Dance Studio using the remote MCP server at '+endpoint+'/mcp.',
-      'Call pair_studio with code '+session.code+' once. Keep the returned key private. Use read_studio to see my draft and ask me what I want.',
-      'Use update_visual for each revision. Studio previews updates automatically in isolation. Read the preview result before fixing errors.',
-      'Only call submit_visual when I explicitly ask, with my chosen name and the revision I approve.',
-      'If you cannot access these tools, explain how to add the server, or guide me through Copy for AI and Paste code instead.'
+      'Use my Cube Dance Studio MCP server at '+endpoint+'/mcp.',
+      'Call pair_studio with code '+session.code+' once. Keep the key private. Use read_studio to see my idea.',
+      'Use update_visual for each revision. Studio previews automatically. Read the result and fix any errors.',
+      'Only call submit_visual when I explicitly ask, with my chosen credit and revision.'
     ].join('\n');
-    try {await navigator.clipboard.writeText(message);pairNote.textContent='Copied. Paste into your AI chat and press Send.';}
-    catch {
-      const manual=$('pair-manual');manual.value=message;manual.hidden=false;manual.select();
-      pairNote.textContent='Copy the selected message and paste it into your AI chat.';
-    }
+    if (await clipboard(message)) pairNote.textContent='Copied. Paste into your AI chat and press Send.';
+    else selectMessage(message);
   };
   $('pair-end').onclick=async()=>{
     const s=session;
@@ -191,6 +284,7 @@ export function connectStudio({snapshot,apply}) {
     finally {button.disabled=false;}
   };
   return {
+    copy:()=>invite(),
     connected() {return !!session && active(session);},
     resume() {
       return session && {key:session.draftKey,isolated:true,...session.base};
@@ -206,13 +300,15 @@ export function connectStudio({snapshot,apply}) {
     },
     open(key) {
       editing=key; conflict=feedback=null;
-      if (session?.paired && session.expires*1000<=Date.now()) clear();
+      unwatch();
+      restorePreview=active(session);
+      if (restorePreview) {warm();watch();}
       display();queue(0);
     },
-    close() {editing=null;clearTimeout(timer);},
+    close() {editing=null;clearTimeout(timer);unwatch();},
     changed() {
       feedback=null;
-      if (session && active(session)) {display();queue(650);}
+      if (session && active(session)) {display();queue(350);}
       else display(manual?.receipt && same(current(),manual.base) ? 'Sent #'+manual.receipt : '');
     },
     preview(error='') {
