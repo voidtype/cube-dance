@@ -30,7 +30,7 @@ from cube_dance.panel_mesh import PanelMesh
 from cube_dance.scenery import build_dj_gear, build_ground, build_tripods
 from cube_dance.truss import build_arm, build_truss
 from cube_dance.visuals.base import Features
-from cube_dance.visuals.engine import VisualEngine
+from cube_dance.visuals.engine.mixer import DeckMixer
 from cube_dance import presets
 
 # feat buffer layout (JS writes these each frame; see web/main.js):
@@ -41,7 +41,7 @@ _WAVE_M = 96  # downsampled oscilloscope samples per channel (fed by the web glu
 _F = 25 + 2 * _WAVE_M
 
 # Downhill beyond the audience, across the clearing from Stumpy.
-_FIRE = (-9., 19.)
+_FIRE = (-9.0, 19.0)
 
 
 class _Ev:  # the minimal onset event the engine reads (.kind / .strength)
@@ -60,16 +60,25 @@ class Bridge:
         self.n = int(self.model.n)
         self.panels = PanelMesh(self.model)
         self.panel_means = np.zeros((len(self.model.panels), 3), np.float32)
-        self.eng = VisualEngine(self.model, n_buckets=8)
-        self.out = np.zeros((self.n, 3), np.float32)   # JS reads this -> LED colours
-        self.feat = np.zeros(_F, np.float32)            # JS writes audio features here
-        self.preset = ""
-        self.load(preset)
+        self.mixer = DeckMixer(self.model, deck_presets=[preset, "snake", "impulse", "countdown"])
+        self.mixer.volumes[0] = 1.0
+        self.surface = self.mixer.surface
+        self.out = self.model.colors
+        self.feat = np.zeros(_F, np.float32)
+
+    @property
+    def eng(self):
+        return self.mixer.decks[self.surface.focus]
+
+    @property
+    def preset(self):
+        return self.mixer.preset_name[self.surface.focus]
 
     # --- one-time geometry for the renderer -------------------------------
     def shaders(self):
         import json
         from pathlib import Path
+
         folder = Path("cube_dance/render")
         return json.dumps({p.stem: p.read_text() for p in folder.glob("*.glsl")})
 
@@ -78,26 +87,30 @@ class Bridge:
         return np.vstack([build_dj_gear(stage, interactive=True), build_tripods(stage)]).ravel()
 
     def heights(self):
-        grid = np.linspace(-24.,24.,193)
-        return load_stage(self.model.cfg).hill.height(*np.meshgrid(grid,grid)).astype("f4").ravel()
+        grid = np.linspace(-24.0, 24.0, 193)
+        return load_stage(self.model.cfg).hill.height(*np.meshgrid(grid, grid)).astype("f4").ravel()
 
     def lamps(self):
         from cube_dance.stump_lights import lights
+
         fixtures, self.beams = lights(load_stage(self.model.cfg))
         return fixtures.ravel()
 
     def stars(self):
         from cube_dance.sky import star_field
+
         return star_field(load_stage(self.model.cfg).sky).ravel()
 
     def board_mesh(self):
         from cube_dance.set_times import structure
+
         mesh, self.notice = structure(load_stage(self.model.cfg))
         return mesh.ravel()
 
     def board_art(self, data=""):
         import json
         from cube_dance.set_times import art
+
         return json.dumps(art(json.loads(data) if data else None))
 
     def ground(self):
@@ -105,40 +118,55 @@ class Bridge:
 
     def trees(self):
         from cube_dance.woodland import build_woodland
+
         trunks, leaves = build_woodland(load_stage(self.model.cfg))
         # Leave a small pocket around the stone ring without moving any gums.
         quads = leaves.reshape(-1, 6, 6)
         x, y, z = quads[:, :, :3].mean(axis=1).T
-        brush = (y < 0) & (np.hypot(x - _FIRE[0], z - _FIRE[1]) < 2.)
+        brush = (y < 0) & (np.hypot(x - _FIRE[0], z - _FIRE[1]) < 2.0)
         self.leaves = quads[~brush].reshape(-1, 6)
         return trunks.ravel()
 
     def wood(self):
         from cube_dance.deadwood import deadwood
+
         return deadwood(load_stage(self.model.cfg).hill).ravel()
 
     def scene_json(self) -> str:
         """Panels, stage and speakers for the renderer (metres), as JSON."""
         import json
+
         stage = load_stage(self.model.cfg)
         from cube_dance.stump import UV_RESPONSE
         from cube_dance.set_times import placement
+
         tripod = stage.tripods[-1] if stage.tripods else None
         vec = lambda a: [round(float(x), 5) for x in np.ravel(a)]
-        return json.dumps({
-            "subs": stage.sub_footprints,
-            "fire": _FIRE,
-            "fireY": float(stage.hill.height(*_FIRE)),
-            "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],
-            "board": placement(stage) if stage.board else None,
-            "stump": stage.stump,
-            "uvResponse": UV_RESPONSE,
-            "stumpY": float(stage.hill.height(*stage.stump["position"])) if stage.stump else None,
-            "left": [bool(p["center"][0] < 0) for p in self.model.panels],
-            "radius": float(np.linalg.norm(self.model.positions, axis=1).max()),
-            "boxes": [{"name": b.name, "kind": b.kind, "model": b.model, "center": vec(b.center),
-                       "size": vec(b.size), "rot": vec(b.rot)} for b in stage.boxes],
-        })
+        return json.dumps(
+            {
+                "subs": stage.sub_footprints,
+                "fire": _FIRE,
+                "fireY": float(stage.hill.height(*_FIRE)),
+                "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],
+                "board": placement(stage) if stage.board else None,
+                "stump": stage.stump,
+                "uvResponse": UV_RESPONSE,
+                "stumpY": float(stage.hill.height(*stage.stump["position"])) if stage.stump else None,
+                "left": [bool(p["center"][0] < 0) for p in self.model.panels],
+                "radius": float(np.linalg.norm(self.model.positions, axis=1).max()),
+                "boxes": [
+                    {
+                        "name": b.name,
+                        "kind": b.kind,
+                        "model": b.model,
+                        "center": vec(b.center),
+                        "size": vec(b.size),
+                        "rot": vec(b.rot),
+                    }
+                    for b in stage.boxes
+                ],
+            }
+        )
 
     def truss(self) -> np.ndarray:
         """Aluminium: flat float32 [x y z nx ny nz] per vertex, cube truss + speaker arms."""
@@ -154,6 +182,7 @@ class Bridge:
         rewritten to absolute so the edited copy runs standalone via load_code()."""
         import os
         import re
+
         path = os.path.join(os.path.dirname(presets.__file__), name + ".py")
         try:
             src = open(path).read()
@@ -162,94 +191,126 @@ class Bridge:
         return re.sub(r"(?m)^from \.\.", "from cube_dance.", src)
 
     # --- schema (knobs + trigger pads) for the on-screen controller -------
-    def _schema(self, name):
+    def schema(self):
+        eng = self.eng
+        focus = self.surface.focus
+        ranges = list(eng.program.knobs.values()) if eng.program else []
         return {
-            "ok": True, "name": name,
-            "knobs": [{"label": k.label, "effect": k.effect, "value": float(v)}
-                      for k, v in zip(self.eng.knob_spec, self.eng.knob_vals)],
-            "triggers": [{"label": lbl, "hold": bool(self.eng.triggers[lbl].hold),
-                          "color": list(self.eng.triggers[lbl].color)}
-                         for lbl in self.eng.trigger_order],
+            "ok": True,
+            "name": self.preset,
+            "deck": focus,
+            "decks": list(self.mixer.preset_name),
+            "page": self.surface.page,
+            "volumes": list(self.mixer.volumes),
+            "knobs": [
+                {
+                    "label": k.label,
+                    "effect": k.effect,
+                    "value": float(v),
+                    "low": ranges[i].low if ranges else 0.0,
+                    "high": ranges[i].high if ranges else 1.0,
+                }
+                for i, (k, v) in enumerate(zip(eng.knob_spec, eng.knob_vals))
+            ],
+            "triggers": [
+                {"label": k, "hold": eng.triggers[k].hold, "color": list(rgb)}
+                for k, rgb in self.mixer.trigger_cells(focus)
+            ],
+            "swatches": self.surface.swatches(focus),
         }
 
-    def load(self, name: str):
+    def select(self, deck):
+        self.surface.focus = int(deck)
+        return self.schema()
+
+    def volume(self, i, value):
+        self.mixer.volumes[i] = max(0.0, min(1.0, float(value)))
+
+    def load(self, name):
         try:
-            self.eng = VisualEngine(self.model, n_buckets=8)
-            presets.load(name, self.eng)
-            self.preset = name
-            return self._schema(name)
-        except Exception:  # noqa: BLE001
+            self.mixer.set_deck_preset(self.surface.focus, name)
+            return self.schema()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def load_code(self, src, name="dropped"):
+        try:
+            self.mixer.load_code(self.surface.focus, src, name)
+            return self.schema()
+        except Exception:
             import traceback
+
             return {"ok": False, "error": traceback.format_exc()}
 
-    def load_code(self, src: str, name: str = "dropped"):
-        """Preview a dragged-in .py effect. Same contract as a preset module:
-        it may define ``build(engine)``, ``KNOBS``, ``TRIGGERS`` -- or an
-        ``Element`` subclass named ``Effect``."""
-        try:
-            ns: dict = {}
-            exec(src, ns)  # the user's own file, run in the WASM sandbox
-            self.eng = VisualEngine(self.model, n_buckets=8)
-            if callable(ns.get("build")):
-                ns["build"](self.eng)
-            elif "Effect" in ns:
-                e = ns["Effect"]
-                try:
-                    el = e(self.model)        # Element(model) — the common form
-                except TypeError:
-                    el = e()                  # …or a no-arg Element
-                self.eng.add(el)
-            else:
-                return {"ok": False, "error": "drop a .py with build(engine), or an Element subclass named Effect"}
-            self.eng.set_schema(ns.get("KNOBS"), ns.get("TRIGGERS"))
-            self.preset = name
-            return self._schema(name)
-        except Exception:  # noqa: BLE001
-            import traceback
-            return {"ok": False, "error": traceback.format_exc()}
+    def set_knob(self, i, v):
+        self.mixer.set_knob(self.surface.focus, i, v)
 
-    # --- live controls ----------------------------------------------------
-    def set_knob(self, i: int, v: float) -> None:
-        if 0 <= i < len(self.eng.knob_vals):
-            self.eng.knob_vals[i] = float(v)
+    def fire(self, label):
+        self.press(self.surface.focus, self.eng.trigger_order.index(label))
 
-    def fire(self, label: str) -> None:
-        try:
-            self.eng.fire(label)
-        except Exception:  # noqa: BLE001
-            pass
+    def press(self, deck, row):
+        self.surface.press(deck, row)
 
-    # --- F1 buttons -------------------------------------------------------
-    def set_flag(self, name: str, on: bool) -> None:
-        """Toggle a VisualParams flag the engine honours (mono/reverse/freeze/size_boost)."""
-        if hasattr(self.eng.vparams, name):
-            setattr(self.eng.vparams, name, bool(on))
+    def release(self, deck, row):
+        self.surface.release(deck, row)
+
+    def cancel(self):
+        self.surface.cancel()
+
+    def page(self, enabled):
+        self.surface.show_colours(bool(enabled))
+
+    def target_step(self, step):
+        i = self.surface.focus
+        count = len(self.surface.swatches(i))
+        if count:
+            self.surface.target[i] = (self.surface.target[i] + step) % count
+
+    def assign(self, index, hexcode):
+        self.surface.assign(self.surface.focus, index, hexcode)
+
+    def feedback(self):
+        import json
+
+        return json.dumps([self.surface.cells(), self.mixer.errors])
+
+    def set_flag(self, name, on):
+        if name == "quant":
+            self.surface.quant = bool(on)
+        elif hasattr(self.mixer.vparams, name):
+            setattr(self.mixer.vparams, name, bool(on))
 
     def reset_knobs(self):
-        """BROWSE: knobs back to the preset defaults; returns the new values."""
-        self.eng.knob_vals = [kb.default for kb in self.eng.knob_spec]
-        return [float(v) for v in self.eng.knob_vals]
-
-    def clear(self) -> None:
-        """Stop row: drop any active transients."""
-        self.eng.transients = []
+        self.mixer.reset_knobs(self.surface.focus)
+        return self.mixer.knob_vals(self.surface.focus)
 
     # --- the frame --------------------------------------------------------
-    def step(self, t: float) -> None:
+    def step(self, t: float, confidence=0.0) -> None:
         b = self.feat
         evs = [_Ev("kick", float(b[8]) or 1.0)] if b[7] > 0.5 else []
         feats = Features(
-            level=float(b[0]), bass=float(b[1]), mid=float(b[2]), treble=float(b[3]),
-            bass_l=float(b[4]), bass_r=float(b[5]),
-            buckets_l=np.asarray(b[9:17], np.float32), buckets_r=np.asarray(b[17:25], np.float32),
-            events=evs, beat=float(b[6]),
+            level=float(b[0]),
+            bass=float(b[1]),
+            mid=float(b[2]),
+            treble=float(b[3]),
+            bass_l=float(b[4]),
+            bass_r=float(b[5]),
+            buckets_l=np.asarray(b[9:17], np.float32),
+            buckets_r=np.asarray(b[17:25], np.float32),
+            events=evs,
+            beat=float(b[6]),
+            beat_confidence=float(confidence),
+            event_kinds=("kick",),
             # (m,2) stereo waveform for scope effects — atlas's oscilloscope reads this.
-            wave=np.stack([np.asarray(b[25:25 + _WAVE_M], np.float32),
-                           np.asarray(b[25 + _WAVE_M:25 + 2 * _WAVE_M], np.float32)], axis=1),
+            wave=np.stack(
+                [
+                    np.asarray(b[25 : 25 + _WAVE_M], np.float32),
+                    np.asarray(b[25 + _WAVE_M : 25 + 2 * _WAVE_M], np.float32),
+                ],
+                axis=1,
+            ),
         )
-        self.out[:] = 0.0
-        self.eng.render(self.model, float(t), feats, self.out)
-        np.clip(self.out, 0.0, 1.0, self.out)
+        self.mixer.update(self.model, float(t), feats)
         self.panel_means[:] = self.panels.average(self.out)
 
 
