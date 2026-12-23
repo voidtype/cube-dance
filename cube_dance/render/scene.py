@@ -329,6 +329,24 @@ class CubeScene:
 
         # The closed speaker cabinets, rig and trunks share a single draw.
         solids = np.vstack([np.column_stack(build_solids(self.cfg)), self.night.trunks])
+        self.board = None
+        if stage.board and self.cfg.show_stump:
+            from ..set_times import raster, structure
+
+            frame, surface = structure(stage)
+            solids = np.vstack([solids, frame])
+            prog = ctx.program(vertex_shader="""#version 330
+                uniform mat4 u_view,u_proj;
+                in vec3 in_pos;
+                in vec2 in_uv;
+                out vec3 v_pos;
+                out vec2 v_uv;
+                void main(){
+                    v_pos=in_pos; v_uv=in_uv;
+                    gl_Position=u_proj*u_view*vec4(in_pos,1.);
+                }""", fragment_shader="#version 330\n" + AIR + Path(__file__).with_name("set_times.glsl").read_text())
+            self.board = ctx.vertex_array(prog, [(ctx.buffer(surface.tobytes()), "3f 2f", "in_pos", "in_uv")])
+            self.board_tex = self._picture(raster(self.cfg.lineup))
         self.beams = None
         if self.cfg.show_stump and stage.stump:
             fixtures, beams = lights(stage)
@@ -460,6 +478,15 @@ class CubeScene:
             _set(self.ground_prog, "u_image", 0)
             self._ground_tex.use(0)
             self.ground_vao.render(mgl.TRIANGLES)
+
+        if self.board is not None:
+            prog = self.board.program
+            self.night.shade(prog)
+            prog["u_view"].write(view_bytes)
+            prog["u_proj"].write(proj_bytes)
+            prog["u_image"].value = 0
+            self.board_tex.use(0)
+            self.board.render(mgl.TRIANGLES)
 
         if self.stump_draws:
             self.night.shade(self.stump_prog)

@@ -85,7 +85,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path):
         # Serve the same URLs as the built site without copying the models.
-        if path.split("?", 1)[0] in ("/assets/ground.jpg", "/assets/stumpy.glb"):
+        if path.split("?", 1)[0] in ("/assets/ground.jpg", "/assets/stumpy.glb", "/assets/set-times.json"):
             path = "/cube_dance" + path
         elif path.split("?", 1)[0] in ("/assets/moondance.mp3", "/assets/smooth.mp3"):
             path = "/showcase" + path

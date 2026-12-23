@@ -80,8 +80,7 @@ class HardwareCubeModel:
             self.group = np.concatenate(group).astype(np.uint8)
             self.element_id = np.concatenate(element_id).astype(np.int32)
             self.param = np.concatenate(param).astype(np.float32)
-            # The beams/columns; corner panels are False. Used to keep the cube outline always
-            # visible (a base glow) even under a dark audio-reactive effect.
+            # The beams/columns, excluding the corner panels.
             self.structural_mask = np.concatenate(structural)
         else:  # empty mapping (no addressable fixtures)
             self.positions = np.zeros((0, 3), np.float32)

@@ -6,7 +6,7 @@ origin, and use +Y as up (the cube rests on the floor at ``y = -half``).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # --- Constants from reference/whole_cube.scad (SCAD units = cm) ---------------
 SCAD_STICK_CM = 200.0  # stick_height: clear LED run per edge
@@ -50,6 +50,8 @@ class CubeConfig:
     show_bushes: bool = True  # gum trees and undergrowth
     show_stump: bool = True  # Stumpy, the painted stump on the dancefloor
     show_truss: bool = True  # dull-aluminium F34 truss beneath the LEDs
+
+    lineup: tuple = field(default=(), repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not (1 <= self.corner_x_faces <= 3):

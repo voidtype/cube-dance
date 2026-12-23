@@ -16,6 +16,7 @@ const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
 const { createMixer } = await import('./mixer.js' + ASSET_V);
+const { installTimes } = await import('./times.js' + ASSET_V);
 const { makeWalker } = await import('./walk.js' + ASSET_V);
 const gain = {value:1}, width = {value:1};
 const bounce = {value:new THREE.Color()};
@@ -273,6 +274,12 @@ async function bootPython() {
   frameCube();
   updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
   updateClearing = buildClearing(rig, BRIDGE, sc, POS_SCALE, camera);
+  if (sc.notice) installTimes(sc.notice, BRIDGE, renderer.domElement, camera, new THREE.Raycaster(), () => {
+    walker.stop();
+    drag = null;
+    spin(false);
+    if (document.pointerLockElement) document.exitPointerLock();
+  });
   const tp = BRIDGE.truss(), tb = tp.getBuffer('f32'); buildRig(sc, new Float32Array(tb.data)); tb.release(); tp.destroy();
 }
 
@@ -457,11 +464,17 @@ function installToolbar() {
   // macOS can suppress letter keyup while Command is held. After an interruption
   // only a fresh press may start moving, even if the OS keeps repeating a key.
   addEventListener('keydown',e=>{
+    if($('#times')?.open)return;
     if(inBooth && (e.code==='Escape'||(e.code==='KeyE'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey))){
       e.preventDefault();jumpToDecks();return;
     }
     if(e.altKey||e.ctrlKey||e.metaKey||editing(e)) return release();
     if(STATE!=='playing'||$('#editor').classList.contains('show'))return;
+    if(e.code==='KeyT' && !e.repeat && !$('#btn-times').hidden){
+      e.preventDefault();
+      $('#btn-times').click();
+      return;
+    }
     if(e.code==='KeyE' && !e.repeat && !$('#btn-dj').hidden){jumpToDecks();return;}
     if(e.code==='Escape' && walking)view('outside');
     if(e.code==='Space' && !inBooth && (walking || !e.target.closest?.('button'))){
@@ -573,7 +586,7 @@ const F1L = {
 };
 let F1S = 0.55, f1ui = null, curSchema = null;
 const f1knob = [0, 0, 0, 0], f1fader = [0.46, 0.48, 0.36, 0.22];
-const FADERMAP = [ v => gain.value = .31 + 1.5 * v, v => bloom.strength = 1.58 * v,
+const FADERMAP = [ v => gain.value = Math.min(2.17 * v, .31 + 1.5 * v), v => bloom.strength = 1.58 * v,
   v => width.value = .55 + 1.25 * v, v => controls.autoRotateSpeed = 2.6 * v ];
 const FADERLAB = ['bright', 'bloom', 'size', 'spin'];
 const fpx = v => v + 'px';   // natural panel coords; the whole #f1 is CSS-scaled by F1S

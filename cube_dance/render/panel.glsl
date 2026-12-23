@@ -38,7 +38,7 @@ void main() {
     cloth *= 1.0 - 0.10 * weave * clamp(1.0 - px / 0.0006, 0.0, 1.0);
     vec2 to_edge = half_size - abs(v_local);
     float edge = min(to_edge.x, to_edge.y);
-    float night = 0.055 + 0.028 * max(dot(normalize(v_n), normalize(vec3(0.3, 0.8, 0.6))), 0.0);
+    float night = 0.046 + 0.035 * max(dot(normalize(v_n), normalize(vec3(0.3, 0.8, 0.6))), 0.0);
 
     // Less diffuse fill on the small corner faces keeps their X legible.
     vec3 glow = mean * (max(half_size.x,half_size.y) < .25 ? .066 : .125);
@@ -99,16 +99,20 @@ void main() {
         }
     }
 
-    vec3 c;
+    // Only light from the diodes passes through the camera's exposure gain.
+    // At RGB zero the diffuser is still visible under cool forest light.
+    vec3 fabric = cloth * night * vec3(.84,.95,1.12);
+    vec3 emission;
     if (v_side == 1) {
-        // The cloth is laid over a frame: no backlight on the last couple of centimetres.
         float lit = mix(0.6, 1.0, smoothstep(0.000, 0.012, edge));
-        c = cloth * night * mix(.80, 1., smoothstep(0., .006, edge));
-        c += mix(cloth, vec3(.83), .74) * glow * lit + dots;
+        fabric *= mix(.80, 1., smoothstep(0., .006, edge));
+        emission = mix(cloth, vec3(.83), .74) * glow * lit + dots;
     } else if (v_side == 0) {
-        c = cloth * (night * 0.75 + 0.22 * glow);          // folded edge
+        fabric *= .75;
+        emission = cloth * .22 * glow;
     } else {
-        c = vec3(0.80, 0.82, 0.84) * (night * 0.7 + 0.45 * glow);   // white plastic behind
+        fabric *= .70;
+        emission = vec3(.80,.82,.84) * .45 * glow;
     }
 #ifdef BROWSER
     // Retain headroom for the browser lens pass. Only the narrow emitters
@@ -116,9 +120,10 @@ void main() {
     float drive = max(mean.r, max(mean.g, mean.b));
     float fill = min(mean.r, min(mean.g, mean.b));
     float exposure = 1. + .48*(1.-smoothstep(.09,.62,drive)) - .19*smoothstep(.45,1.,fill);
-    f_color = vec4(c * exposure * u_gain, 1.);
+    f_color = vec4(fabric + emission * exposure * u_gain, 1.);
 #else
     // Roll off like a camera, so bright colour goes pale rather than clipping flat.
+    vec3 c = fabric + emission;
     c = mix(c, 1.0 - exp(-(c - 0.6) / 0.4) * 0.4, step(0.6, c));
     f_color = vec4(c, 1.0);
 #endif

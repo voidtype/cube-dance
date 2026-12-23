@@ -41,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--audio", type=str, default=None,
         help="Path to an audio file (WAV/FLAC/AIFF/OGG) to play as a VU meter.",
     )
+    p.add_argument("--unlock-times", action="store_true", help="Prompt for the Set Times passphrase.")
     p.add_argument("--mix", nargs="*", metavar="FILE",
                    help="Open two DJ players. Supply two audio files or omit both for a demo.")
     p.add_argument("--demo", action="store_true", help="Use a synthetic demo beat (no file needed).")
@@ -138,6 +139,16 @@ def main(argv: list[str] | None = None) -> int:
         "corner_leds_per_m": ns.corner_leds_per_m,
     }
     overrides = {k: v for k, v in overrides.items() if v is not None}
+    if ns.unlock_times:
+        from getpass import getpass
+        from .set_times import unlock
+
+        try:
+            overrides["lineup"] = unlock(getpass("Set Times passphrase: "))
+        except ImportError:
+            parser.error("Use uv run --extra lineup cube-dance --unlock-times")
+        except ValueError as exc:
+            parser.error(str(exc))
     if ns.no_floor:
         overrides["show_floor"] = False
     if ns.no_speakers:

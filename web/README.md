@@ -62,3 +62,22 @@ The setup in `cube_dance/stage.toml` uses an approximate Watagans location at
 midnight on 1 January 2027 AEDT. Set `crowd_bearing` to the compass bearing
 from the DJ towards the crowd when known. The sky is a fixed stellar snapshot
 with approximate colours and brightness. It omits planets, the Moon and weather.
+
+### Set Times
+
+Click the timber board, choose **Set times** or press **T**. Unlocking fills
+the three cards in both the reader and the clearing. Close to keep them in
+view, or choose **Lock** to clear the lineup and discard local edits.
+
+Use **Edit** to change the running order. Enter one slot per line, for example
+`23:00–00:00 | DJ name`. Keep after-midnight slots on the previous evening's
+card. **Apply locally** previews changes in the current tab. **Download encrypted
+file** saves a new `set-times.json` using the same passphrase. Replace
+`cube_dance/assets/set-times.json` with this file and deploy the usual way.
+Never commit the readable schedule or the passphrase. Anyone can download
+the encrypted file and try guesses offline. Old versions remain in Git history.
+
+The Python model shows the same sign. Run
+`uv run --extra lineup cube-dance --unlock-times` to open it with a
+passphrase prompt. Both renderers use the placement in `cube_dance/stage.toml`
+and the artwork in `cube_dance/set_times.py`.

@@ -320,6 +320,28 @@ export function buildClearing(rig, bridge, sc, scale, camera) {
   }
   const base = {position:3, normal:3};
   add(array(bridge.ground()), base, sc.shaders.ground);
+  if (sc.board) {
+    add(array(bridge.board_mesh()), {...base,tint:3}, sc.shaders.solid);
+    const canvas = document.createElement('canvas');
+    canvas.width = 1800;
+    canvas.height = 1080;
+    const map = new THREE.CanvasTexture(canvas);
+    map.flipY = false;
+    map.anisotropy = 4;
+    const face = new THREE.Mesh(geometry(array(bridge.notice), {position:3,uv:2}),
+      new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: {...uniforms, u_image:{value:map}},
+        vertexShader: `out vec3 v_pos; out vec2 v_uv;
+          void main(){
+            v_pos=position; v_uv=uv;
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          }`,
+        fragmentShader: sc.shaders.air + sc.shaders.set_times
+      }));
+    rig.add(face);
+    sc.notice = {face, map, url:asset('set-times.json')};
+  }
   add(array(bridge.trees()), {...base,tint:3}, sc.shaders.solid);
   add(array(bridge.leaves), {position:3,uv:2,shade:1}, sc.shaders.leaf);
   add(array(bridge.wood()), {...base,tint:3,bark:1}, sc.shaders.wood);

@@ -20,6 +20,11 @@ dependencies = [
 [project.scripts]
 cube-dance = "cube_dance.cli:main"
 
+[project.optional-dependencies]
+lineup = [
+    "cryptography>=51.0.1",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
