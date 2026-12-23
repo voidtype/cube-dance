@@ -68,9 +68,7 @@ view, or choose **Lock** to clear the lineup and discard local edits.
 
 Use **Edit** to change the running order. Enter one slot per line, for example
 `23:00–00:00 | DJ name`. Keep after-midnight slots on the previous evening's
-card. **Apply locally** previews changes in the current tab. **Download encrypted
-file** saves a new `set-times.json` using the same passphrase. Replace
-`cube_dance/assets/set-times.json` with this file and deploy the usual way.
+card. **Apply locally** previews changes in the current tab.
 Never commit the readable schedule or the passphrase. Anyone can download
 the encrypted file and try guesses offline. Old versions remain in Git history.
 
