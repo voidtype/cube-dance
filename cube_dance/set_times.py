@@ -183,40 +183,69 @@ def art(days=None):
     for i,(date,tint) in enumerate(zip(DATES,PAPERS)):
         x=50+i*574
         y=230+(0,10,-4)[i]
+        if days:
+            # Pin every slip directly to the timber. Stagger the corners and
+            # leave a band of bare wood visible even on the busiest night.
+            ops.append(["tilt","",x+274,y+24,(-1.7,1.4,-.8)[i]])
+            rect(x+9,y+8,548,86,"#1d1215")
+            rect(x,y,548,86,tint)
+            text(x+274,y+44,49,date,ink,432)
+            for u in (x+24,x+524):
+                circle(u+3,y+23,11,"#754531")
+                circle(u,y+19,10,"#bb3827")
+                circle(u-3,y+16,3,cream)
+            ops.append(["untilt","",0,0])
+            day=days[i]
+            pitch=min(75,653/max(1,len(day)))
+            for j,(slot,artist) in enumerate(day):
+                left=x+int(rng.integers(0,21))
+                top=y+108+j*pitch
+                width=520+int(rng.integers(-10,13))
+                h=pitch*.79
+                # Each ticket is a small local layer for the native renderer.
+                ops.append(["tilt","",left,top,float(rng.uniform(-.42,.42)),width,h])
+                paper=("#ffebc4","#f3d49b","#ffe8b2","#fff1d4")[j%4]
+                edge=[(left,top+1),(left+width*.4,top),(left+width,top+1),
+                      (left+width-3,top+h*.38),(left+width,top+h-10),
+                      (left+width-12,top+h),(left+13,top+h-1),(left+7,top+h-4),
+                      (left,top+h),(left+2,top+h*.63)]
+                poly([(a+5,b+5) for a,b in edge],"#1d1215")
+                poly(edge,paper)
+                poly([(left+width-12,top+h),(left+width,top+h-10),
+                      (left+width-14,top+h-12)],"#c49163")
+                rect(left+4,top+2,28,h-5,tint)
+                v=top+h*.49
+                circle(left+20,v+3,8,"#8b4933")
+                circle(left+18,v,7,"#bf3720")
+                circle(left+16,v-2,2,cream)
+                text(left+133,v,min(29,h*.74),slot,"#62392c",180)
+                line(left+230,top+4,left+230,top+h-5,2,"#c99869")
+                text(left+(width+225)/2,v,min(36,h*.8),artist,ink,width-261)
+                ops.append(["untilt","",0,0])
+            continue
         start = len(ops)
-        torn_paper(x,y,548,784,tint, (52,83,63)[i] if not days else 39)
+        torn_paper(x,y,548,784,tint, (52,83,63)[i])
         text(x+274,y+79,59,date,ink,470)
         line(x+33,y+125,x+515,y+125,6,ink)
-        if days:
-            day=days[i]
-            spacing=min(58,607/max(1,len(day)))
-            for j,(slot,artist) in enumerate(day):
-                v=y+148+spacing*j
-                rect(x+33,v-2,482,spacing-3,"#ffeaca")
-                text(x+132,v+spacing*.41,min(28,spacing*.76),slot,ink,180)
-                text(x+368,v+spacing*.41,min(32,spacing*.8),artist,ink,275)
-            if len(day)<=9:
-                flare(x+274,y+703,40,ink)
+        cx,cy=x+274,y+375
+        if i==0:
+            circle(cx,cy,133,ink)
+            circle(cx+53,cy-40,118,tint)
+            flare(cx+68,cy-16,54,ink,8)
+        elif i==1:
+            flare(cx,cy,182,ink,24)
+            circle(cx,cy,52,tint)
+            circle(cx,cy,34,ink)
         else:
-            cx,cy=x+274,y+375
-            if i==0:
-                circle(cx,cy,133,ink)
-                circle(cx+53,cy-40,118,tint)
-                flare(cx+68,cy-16,54,ink,8)
-            elif i==1:
-                flare(cx,cy,182,ink,24)
-                circle(cx,cy,52,tint)
-                circle(cx,cy,34,ink)
-            else:
-                flare(cx,cy+50,180,ink,24)
-                rect(cx-204,cy+50,408,200,tint)
-                for j in range(5):
-                    w=380-j*58
-                    line(cx-w/2,cy+50+j*22,cx+w/2,cy+50+j*22,10,ink)
-            for k in [-1,1]:
-                flare(cx+157*k,cy-135,23,ink,8)
-            text(cx,y+641,42,("NIGHT ONE","NEW YEAR’S EVE","NEW YEAR’S DAY")[i],ink,453)
-            text(cx,y+709,26,("30 . 12 . 26","31 . 12 . 26","01 . 01 . 27")[i],ink,415)
+            flare(cx,cy+50,180,ink,24)
+            rect(cx-204,cy+50,408,200,tint)
+            for j in range(5):
+                w=380-j*58
+                line(cx-w/2,cy+50+j*22,cx+w/2,cy+50+j*22,10,ink)
+        for k in [-1,1]:
+            flare(cx+157*k,cy-135,23,ink,8)
+        text(cx,y+641,42,("NIGHT ONE","NEW YEAR’S EVE","NEW YEAR’S DAY")[i],ink,453)
+        text(cx,y+709,26,("30 . 12 . 26","31 . 12 . 26","01 . 01 . 27")[i],ink,415)
         # Metal pin heads with cast shadows.
         for u in [x+35,x+507]:
             circle(u+4,y+34,13,"#63372b")
@@ -247,20 +276,29 @@ def raster(days=None):
                 pass
         return ImageFont.load_default(size=size)
 
+    origin = (0,0)
     for kind,colour,x,y,*args in art(days):
+        ox, oy = origin
+        x,y = x-ox,y-oy
         if kind == "tilt":
             pivot, angle = (x,y), args[0]
-            paper = Image.new("RGBA", img.size)
+            size = img.size
+            if len(args) == 3:
+                origin = (round(x)-16, round(y)-16)
+                pivot = (x-origin[0],y-origin[1])
+                size = (round(args[1])+36, round(args[2])+36)
+            paper = Image.new("RGBA", size)
             pen = ImageDraw.Draw(paper)
         elif kind == "untilt":
             rotated = paper.rotate(-angle, center=pivot, resample=Image.Resampling.BICUBIC)
-            img.paste(rotated, mask=rotated)
+            img.paste(rotated, origin, rotated)
+            origin = (0,0)
             pen = ImageDraw.Draw(img)
         elif kind == "poly":
-            pen.polygon([x, y, *args], fill=colour)
+            pen.polygon([(x,y), *((a-ox,b-oy) for a,b in zip(args[::2],args[1::2]))], fill=colour)
         elif kind == "line":
             u,v,w = args
-            pen.line((x,y,u,v),fill=colour,width=w)
+            pen.line((x,y,u-ox,v-oy),fill=colour,width=w)
         elif kind == "rect":
             w,h = args
             pen.rectangle((x,y,x+w,y+h),fill=colour)

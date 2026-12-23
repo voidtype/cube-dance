@@ -110,7 +110,7 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
     $('.cancel').hidden = !edit;
     $('.export').hidden = edit;
     $('.hint').textContent = edit ? 'One slot per line, e.g. 18:00–19:00 | DJ name. Edits stay in this tab until you lock or reload.'
-      : 'Stumpy NYE 2026  ·  Local time  ·  After midnight, stay on the same card';
+      : 'Stumpy NYE 2026  ·  Local time  ·  Late sets stay with the night they start';
     session.days.forEach((day,i) => {
       const card = document.createElement('article');
       const heading = document.createElement('h3');
@@ -126,8 +126,11 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
       } else {
         for (const [slot,artist] of day) {
           const row = document.createElement('div'), time = document.createElement('b');
+          row.className = 'ticket';
+          const name = document.createElement('strong');
+          name.textContent = artist;
           time.textContent = slot;
-          row.append(time,artist);
+          row.append(time,name);
           card.append(row);
         }
       }

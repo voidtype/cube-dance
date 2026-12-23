@@ -30,6 +30,7 @@ def test_notice_has_no_slots_until_open():
     assert all(date in locked for date in DATES)
     days = [[["00:30", "Sample set"]]*n for n in (9, 17, 12)]
     assert json.dumps(art(days)).count("Sample set") == 38
+    assert sum(op[0] == "tilt" for op in art(days)) == 3 + 38  # dates and individual cards
     assert "Sample set" not in locked
     assert raster(days).shape == (H, W, 3)
     assert set(json.loads(FILE.read_text())) == {"salt", "iv", "ciphertext"}
