@@ -249,6 +249,14 @@
     padding:13px 16px;gap:16px;background:linear-gradient(110deg,#101b24f5,#0c0e16f5 50%,#201922f5);
     border:1px solid #ffffff25;border-radius:16px;box-shadow:0 12px 40px #0009;user-select:none}
   body.booth #mixer{display:grid}
+  #desk-views{display:none}
+  body.booth #desk-views{display:flex;gap:4px;position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
+    border-radius:12px;padding:5px;z-index:25;background:#090b10ec;border:1px solid #ffffff28}
+  #desk-views button{cursor:pointer;padding:8px 12px;font:600 12px var(--display);background:none;color:#cdd4df;white-space:nowrap;border:0;border-radius:7px}
+  #desk-views button[aria-pressed=true]{color:#131119;background:var(--gold)}
+  body.booth:not(.mix-panel) #mixer,body.booth :is(#btn-walk,#btn-orbit,#btn-stump,#btn-times){display:none}
+  body.booth.mix-panel #mixer{bottom:66px;max-height:calc(100dvh - 125px);overflow:auto}
+  @media(max-width:550px){#desk-views button{padding:8px 6px;font-size:11px}}
   #deck-A{--accent:#60e5ed}
   #deck-B{--accent:#ffb372}
   #mixer .deck{min-width:0;display:grid;gap:6px}
@@ -282,12 +290,13 @@
     background:repeating-linear-gradient(95deg,#ffffff0b,#ffffff0b 2px,transparent 2px,transparent 5px);
     color:var(--accent);letter-spacing:.05em;font-size:11px;overflow:hidden}
   #mixer .held .scratch{background:var(--accent);color:#071019;cursor:grabbing}
-  #mixer .hot{font:600 12px ui-monospace,monospace;min-width:28px}
-  #mixer .hot.saved{background:var(--accent);color:#08131a}
+  #mixer .vinyl .hot{font:600 12px ui-monospace,monospace;min-width:0;flex:0 1 26px;color:var(--pad);border-bottom:2px solid var(--pad);padding:2px}
+  #mixer .hot.saved{background:var(--pad);color:#08131a}
   #mixer .vinyl span{font:10px ui-monospace,monospace;color:#bdc8db}
   @media(max-width:760px){
     #mixer .vinyl span{display:none}
-    #mixer .vinyl .hot{min-width:20px;padding:3px}
+    #mixer .vinyl{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+    #mixer .vinyl .scratch{grid-column:1/-1}
     #mixer .vinyl .scratch{font-size:10px;letter-spacing:0;padding:3px}
   }
   #mixer .air{font:600 10px var(--display);color:var(--accent);visibility:hidden}
@@ -307,7 +316,7 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./times.css?v=20261224m">
+  <link rel="stylesheet" href="./times.css?v=20261224n">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -329,13 +338,20 @@
     </div>
     <div class="vinyl">
       <button class="scratch" title="Drag left or right to scratch">↔ Scratch</button>
-      <span>HOT CUE</span>
-      <button class="hot" title="Set hot cue 1">1</button>
-      <button class="hot" title="Set hot cue 2">2</button>
-      <button class="hot" title="Set hot cue 3">3</button>
+      <button class="hot" title="Set hot cue A" style="--pad:#ff6969">A</button>
+      <button class="hot" title="Set hot cue B" style="--pad:#5cffff">B</button>
+      <button class="hot" title="Set hot cue C" style="--pad:#c0ef20">C</button>
+      <button class="hot" title="Set hot cue D" style="--pad:#d28af7">D</button>
+      <button class="hot" title="Set hot cue E" style="--pad:#67fc44">E</button>
+      <button class="hot" title="Set hot cue F" style="--pad:#ffae24">F</button>
+      <button class="hot" title="Set hot cue G" style="--pad:#419fff">G</button>
+      <button class="hot" title="Set hot cue H" style="--pad:#ffee5c">H</button>
     </div>
     <div class="tempo-line"><label>Tempo</label><input class="tempo" type="range" min="-12" max="12" value="0" step=".1" title="Tempo"><output>0.0%</output></div>
   </template>
+  <nav id="desk-views" aria-label="Booth view">
+    <button>Booth</button><button>CDJ A</button><button>DJM-A9</button><button>CDJ B</button><button>Mix panel</button>
+  </nav>
   <section id="mixer" aria-label="DJ mixer">
     <div class="deck" id="deck-A"></div>
     <div class="bus">
@@ -428,6 +444,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261224m"></script>
+  <script type="module" src="./main.js?v=20261224n"></script>
 </body>
 </html>

@@ -27,6 +27,36 @@ function overview(buffer) {
   return peaks;
 }
 
+// Observe the signal in parallel so display work adds no playback latency.
+function meter(ctx,source) {
+  const tap=ctx.createAnalyser();
+  tap.fftSize=512;
+  source.connect(tap);
+  const wave=new Float32Array(tap.fftSize);
+  return ()=>{
+    tap.getFloatTimeDomainData(wave);
+    let peak=0;
+    for(let i=0;i<wave.length;i++)peak=Math.max(peak,Math.abs(wave[i]));
+    return peak;
+  };
+}
+
+// One amplitude peak per 10 ms, derived from the loaded PCM for the moving trace.
+function detail(buffer) {
+  const peaks=new Float32Array(Math.ceil(buffer.duration*100));
+  const stride=buffer.sampleRate/100;
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    const data=buffer.getChannelData(c);
+    for(let i=0;i<peaks.length;i++){
+      let peak=peaks[i];
+      const end=Math.min(data.length,Math.floor((i+1)*stride));
+      for(let j=Math.floor(i*stride);j<end;j+=4)peak=Math.max(peak,Math.abs(data[j]));
+      peaks[i]=peak;
+    }
+  }
+  return peaks;
+}
+
 function makeDeck(id, ctx, output, change, audio) {
   const root=$('#deck-'+id);
   root.append($('#deck-template').content.cloneNode(true));
@@ -37,11 +67,28 @@ function makeDeck(id, ctx, output, change, audio) {
   const colour=getComputedStyle(root).getPropertyValue('--accent').trim();
   const gain=ctx.createGain(), low=ctx.createBiquadFilter();
   low.type='lowshelf'; low.frequency.value=240;
-  low.connect(gain); gain.connect(output);
+  const mid=ctx.createBiquadFilter(), high=ctx.createBiquadFilter();
+  mid.type='peaking'; mid.frequency.value=1000; mid.Q.value=.65;
+  high.type='highshelf'; high.frequency.value=4000;
+  low.connect(mid); mid.connect(high); high.connect(gain); gain.connect(output);
+  const filters=[high,mid,low], eq=[0,0,0];
+  function setEQ(i,db) {
+    eq[i]=Math.max(-30,Math.min(6,db));
+    filters[i].gain.setTargetAtTime(eq[i],ctx.currentTime,.012);
+    if(i===2)get('.cut').setAttribute('aria-pressed',String(eq[i]===-30));
+  }
+  function setSlider(selector,value) {
+    const el=get(selector);
+    el.value=value;
+    el.oninput({target:el});
+  }
   let buffer, source, envelope, offset=0, anchor=0, rate=1, request=0, level=1, lastTime='';
   let stylus, held=null;
-  const cues=[null,null,null];
-  const deck={grab,scrub,lift,hot,cues,scratching:false,id,colour,peaks:null,title:'',playing:false,loading:false,volume:1,position,play:toggle,
+  const cues=Array(8).fill(null);
+  const deck={eq,setEQ,meter:meter(ctx,high), get rate(){return rate;},
+              get duration(){return buffer?.duration||0;},
+              setLevel:value=>setSlider('.level',value), setTempo:pct=>setSlider('.tempo',pct),
+              browse:()=>input.click(),grab,scrub,lift,hot,cues,scratching:false,id,colour,peaks:null,title:'',playing:false,loading:false,volume:1,position,play:toggle,
               cue,seek:jump,load,update,fraction:()=>buffer?position()/buffer.duration:0,ready:()=>!!buffer};
   for(const input of root.querySelectorAll('input,button')) {
     input.setAttribute('aria-label','Deck '+id+' '+input.title);
@@ -108,7 +155,7 @@ function makeDeck(id, ctx, output, change, audio) {
     if(clear || cues[i]===null){
       cues[i]=clear?null:position();
       pads[i].classList.toggle('saved', !clear);
-      pads[i].title=clear?'Set hot cue '+(i+1):'Jump to '+clock(cues[i])+' · Shift-click to clear';
+      pads[i].title=clear?'Set hot cue '+'ABCDEFGH'[i]:'Jump to '+clock(cues[i])+' · Shift-click to clear';
       pads[i].setAttribute('aria-label','Deck '+id+' '+pads[i].title);
       return;
     }
@@ -193,7 +240,7 @@ function makeDeck(id, ctx, output, change, audio) {
         const peaks=overview(decoded);
         release();stop(); buffer=decoded; offset=0;
         pads.forEach((_,i)=>hot(i,true));
-        deck.peaks=peaks; deck.title=title.textContent=name;
+        deck.detail=detail(decoded); deck.peaks=peaks; deck.title=title.textContent=name;
         title.title=name;
         deck.loading=false;status.textContent='';
         brush.clearRect(0,0,wave.width,wave.height);
@@ -229,8 +276,7 @@ function makeDeck(id, ctx, output, change, audio) {
   get('.tempo').ondblclick=e=>{e.target.value=0; e.target.oninput(e);};
   get('.cut').onclick=e=>{
     const cut=e.target.getAttribute('aria-pressed')!=='true';
-    low.gain.setTargetAtTime(cut?-30:0,ctx.currentTime,.012);
-    e.target.setAttribute('aria-pressed',String(cut));
+    setEQ(2,cut?-30:0);
   };
   const input=get('[type=file]');
   get('.load').onclick=()=>input.click();
@@ -297,7 +343,14 @@ export function createMixer(ctx, splitter) {
       fade(0); decks[0].play();
     } else sound.textContent='Cannot decode file';
   }
-  return {decks,playing,fade,open,drop,toggleMaster,get blend(){return +fader.value;},
+  const stereo=ctx.createChannelSplitter(2);
+  master.connect(stereo);
+  const meters=[0,1].map(i=>{
+    const channel=ctx.createGain();
+    stereo.connect(channel,i);
+    return meter(ctx,channel);
+  });
+  return {decks,meters,playing,fade,open,drop,toggleMaster,get blend(){return +fader.value;},
     update(now){
       if(now-lastTick<33)return;
       lastTick=now;

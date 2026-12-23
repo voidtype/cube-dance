@@ -139,12 +139,14 @@ class Bridge:
         stage = load_stage(self.model.cfg)
         from cube_dance.stump import UV_RESPONSE
         from cube_dance.set_times import placement
+        from cube_dance.booth import LAYOUT
 
         tripod = stage.tripods[-1] if stage.tripods else None
         vec = lambda a: [round(float(x), 5) for x in np.ravel(a)]
         return json.dumps(
             {
                 "subs": stage.sub_footprints,
+                "booth": LAYOUT,
                 "fire": _FIRE,
                 "fireY": float(stage.hill.height(*_FIRE)),
                 "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],
