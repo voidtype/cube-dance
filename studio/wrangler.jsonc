@@ -14,6 +14,6 @@
   "d1_databases": [{
     "binding": "DB",
     "database_name": "cube-dance-studio",
-    "database_id": "local"
+    "database_id": "d6035f07-633f-4894-a2a0-89a421985a38"
   }]
 }
