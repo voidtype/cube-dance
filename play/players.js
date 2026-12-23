@@ -232,6 +232,37 @@ function djm(desk,g,mixer){
 export function mountDesk(desk,g,mixer){
   const updatePlayers=mixer.decks.map((d,i)=>player(desk,g,d,i));
   const updateMixer=djm(desk,g,mixer);
+  // Keep the file buttons just above the CDJ screens as the camera moves.
+  const loaders=mixer.decks.map((deck,index)=>{
+    const button=document.createElement('button');
+    button.className='song-loader';
+    button.hidden=true;
+    button.textContent='＋ Load song · '+deck.id;
+    button.setAttribute('aria-describedby','song-tip-'+index);
+    button.onclick=()=>deck.browse();
+    const tip=document.createElement('span');
+    tip.id='song-tip-'+index;
+    tip.role='tooltip';
+    tip.textContent='Choose an audio file, then press the green Play button. Fade toward '+deck.id+' to hear it.';
+    button.append(tip);
+    document.body.append(button);
+    const point=new THREE.Vector3();
+    return (camera,view)=>{
+      if(view!==0 && view!==1+index*2){button.hidden=true;return;}
+      point.set(-g.centres[index],g.screenH+80*Math.sin(g.tilt),g.screenZ+80*Math.cos(g.tilt))
+        .applyMatrix4(desk.matrixWorld).project(camera);
+      const left=Math.round((point.x+1)*innerWidth/2), top=Math.round((1-point.y)*innerHeight/2);
+      button.hidden=point.z>1||point.z< -1||left<45||left>innerWidth-45||top<34||top>innerHeight-56;
+      if(button.hidden)return;
+      const position='translate('+left+'px, '+top+'px) translate(-50%, -100%)';
+      if(button.style.transform!==position){
+        button.style.transform=position;
+        tip.style.bottom=top<135?'auto':'';
+        tip.style.top=top<135?'calc(100% + 8px)':'';
+        tip.style.marginLeft=(clamp(left,110,innerWidth-110)-left)+'px';
+      }
+    };
+  });
   const ray=new THREE.Raycaster(), worldToDesk=new THREE.Matrix4();
   const pointers=new Map();
   let next=0;
@@ -328,10 +359,11 @@ export function mountDesk(desk,g,mixer){
   addEventListener('blur',cancel);
   return {
     press,release,cancel,
-    update(now,active){
+    update(now,active,camera,view){
       if(now<next)return;
       next=now+(active?33:180);
       updatePlayers.forEach(draw=>draw());updateMixer();
+      if(active)for(const place of loaders)place(camera,view);
     },
     move(e,camera){
       const action=pointers.get(e.pointerId);

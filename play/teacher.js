@@ -1,4 +1,4 @@
-// The workshop faces the dancefloor, to the audience's left of the rig.
+// A workshop hidden in the trees behind the stage.
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -38,12 +38,12 @@ function marquee() {
 }
 
 export function buildTeacher(rig,sc) {
-  const sub=sc.boxes.find(b=>b.model==='KS118');
-  const ground=sub ? sub.center[1]-sub.size[1]*.5 : -1.35;
+  const [x,z,ground]=sc.workshop;
   const target=new THREE.Group();
   target.name='Cube workshop';
-  target.position.set(-3.5,ground,1.58);
-  target.rotation.y=.40;
+  // The uphill end of the two-metre counter is 49 cm above centre grade.
+  target.position.set(x,ground+.49,z);
+  target.rotation.y=-1.22;
   rig.add(target);
 
   // Bake the booth lights into two static batches. No extra scene lights or
@@ -86,6 +86,13 @@ export function buildTeacher(rig,sc) {
   const navy=0x253253, lapel=0x435581, linen=0xffedd1, tie=0xe64846;
   const mint=0x69ffdf, coral=0xff7655;
 
+  // A dark back and side keep the lit sign out of sight from the dancefloor.
+  box(0x201a21,[0,1.2,-.56],[1.95,2.6,.055]);
+  box(0x2a2026,[.955,1.2,-.07],[.05,2.6,1.0]);
+  // Level plinth with timber skirting down to the uneven bank.
+  box(wood,[0,-.06,0],[2.08,.12,1.27]);
+  for(let i=0;i<10;i++)box(i%2?0x412921:0x523227,[0,-.16-i*.085,0],[2,.081,1.08]);
+  for(const side of [-1,1])box(wood,[side*.92,-.49,.55],[.075,.95,.045]);
   // Solid timber counter, striped awning and a string of warm globe lamps.
   for(const s of [-1,1]) {
     box(wood,[s*.926,1.26,.045],[.083,2.58,.083]);

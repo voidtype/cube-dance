@@ -49,3 +49,26 @@ body.dropping canvas{pointer-events:none}
   body:not(.mobile,.walking,.booth,.at-stump) #toolbar:has(#btn-f1.active){max-width:calc(73vw - 32px);gap:5px}
   #toolbar button{padding:7px 9px}
 }
+#raffle #crank{background:none;color:var(--accent);border-color:currentColor;padding:6px 10px}
+#raffle #crank:hover{background:#fff5}
+#raffle form{margin-top:12px}
+#raffle [role=status]{overflow-wrap:anywhere}
+@media(max-height:800px),(max-width:839px){
+  #raffle{padding:22px 26px}
+  #raffle h2{font-size:28px;margin:10px 0}
+  #raffle p,#raffle label{margin:8px 0}
+  #raffle input{padding:6px}
+  #raffle button[type=submit]{margin-top:6px}
+}
+.song-loader{display:none}
+body.booth:not(.mix-panel) .song-loader:not([hidden]){
+  display:block;position:fixed;left:0;top:0;z-index:22;white-space:nowrap;cursor:pointer;
+  color:#fce2b0;background:#16141aeb;border:1px solid #ffce8a88;border-radius:14px;
+  padding:5px 10px;box-shadow:0 4px 14px #0008;font:600 12px var(--display)}
+.song-loader::after{content:"";position:absolute;top:100%;left:calc(50% - 5px);
+  border:5px solid transparent;border-top-color:var(--gold)}
+.song-loader span{display:none;position:absolute;left:50%;bottom:calc(100% + 6px);width:206px;
+  transform:translateX(-50%);background:#101520;color:white;border-radius:8px;
+  padding:8px 10px;box-shadow:0 4px 14px #000a;white-space:normal;pointer-events:none;font:500 13px/1.35 var(--display)}
+.song-loader:is(:hover,:focus-visible) span{display:block}
+@media(max-width:500px){body.booth:not(.mix-panel) .song-loader:not([hidden]){font-size:11px;padding:6px}}

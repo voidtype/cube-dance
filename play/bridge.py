@@ -42,6 +42,8 @@ _F = 25 + 2 * _WAVE_M
 
 # Downhill beyond the audience, across the clearing from Stumpy.
 _FIRE = (-9.0, 19.0)
+_WORKSHOP = (-4.5, -5.6)
+_RAFFLE = (7.03, 5.05)  # just beyond the right edge of Set Times, toward Stumpy
 
 
 class _Ev:  # the minimal onset event the engine reads (.kind / .strength)
@@ -124,6 +126,8 @@ class Bridge:
         quads = leaves.reshape(-1, 6, 6)
         x, y, z = quads[:, :, :3].mean(axis=1).T
         brush = (y < 0) & (np.hypot(x - _FIRE[0], z - _FIRE[1]) < 2.0)
+        # Clear low brush from the short path to the hidden workshop.
+        brush |= (y < 3.5) & (np.hypot(x - _WORKSHOP[0] + 2, z - _WORKSHOP[1] - 0.6) < 3.7)
         self.leaves = quads[~brush].reshape(-1, 6)
         return trunks.ravel()
 
@@ -147,6 +151,8 @@ class Bridge:
             {
                 "subs": stage.sub_footprints,
                 "booth": LAYOUT,
+                "raffle": [*_RAFFLE, float(stage.hill.height(*_RAFFLE))],
+                "workshop": [*_WORKSHOP, float(stage.hill.height(*_WORKSHOP))],
                 "fire": _FIRE,
                 "fireY": float(stage.hill.height(*_FIRE)),
                 "tripod": [tripod.base[0], tripod.base[2], tripod.radius] if tripod else [0, 0, 0],

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 const version = new URL(import.meta.url).search;
+const {copyForAI} = await import('./ai-help.js'+version);
 const {buildRaffle} = await import('./raffle-model.js'+version);
 const {buildTeacher} = await import('./teacher.js'+version);
 const endpoint = 'https://stumpy-midnight-2026.pollack-evan.workers.dev/entry';
@@ -27,15 +28,14 @@ function teach(studio) {
   const el=panel('teach', "I’ll teach you to program the cube", `
     <ol>
       <li>Pick a vibe or a song. If yours is the only matching visual, it gets played.</li>
-      <li>Copy the prompt into your favourite AI chat. It includes your idea and the Cube Dance link.</li>
-      <li>Paste the Python into the studio and hit <b>Run</b>. Tell your AI what to change, then try again.</li>
+      <li>Choose <b>Copy for AI</b>. Paste into ChatGPT, Claude or your favourite AI chat and press <b>Send</b>.</li>
+      <li>Copy the code from the reply. Back here, choose <b>Open studio → Paste code</b>. Review it and press <b>Run</b>.</li>
     </ol>
     <label>Song or vibe<input id="idea-trigger" maxlength="120" placeholder="Deep liquid DnB"></label>
     <label>What should the lights do?<textarea id="idea-goal" maxlength="1400" rows="2" placeholder="Let blue ripples roll up the corners on every kick."></textarea></label>
-    <div class="actions"><button id="idea-copy">Copy AI prompt</button><button id="idea-open">Open studio →</button></div>
-    <p role="status">You can also start with a two-colour example. Download your final .py to share with the organisers.</p>
-    <textarea aria-label="Prompt to copy" hidden readonly rows="5"></textarea>`);
-  const trigger=el.querySelector('input'),goal=el.querySelector('textarea'),manual=el.querySelector('[readonly]');
+    <div class="actions"><button id="idea-copy">Copy for AI</button><button id="idea-open">Open studio →</button></div>
+    <p role="status">Stuck? Leave the boxes blank and choose Copy for AI. Your assistant can walk you through it.</p>`);
+  const trigger=el.querySelector('input'),goal=el.querySelector('textarea');
   const status=el.querySelector('[role=status]');
   el.querySelector('#idea-copy').onclick=async()=>{
     const prompt=[
@@ -46,14 +46,8 @@ function teach(studio) {
       'Return a complete, pasteable Python file each time. Use API = 1 and def render(f, rgb) to write in place to an (f.cube.n, 3) NumPy array with RGB floats in 0–1. f.audio.bass, mid and treble follow the music. Use named SWATCHES. No files, network, browser or device calls, no blocking loops or rapid flashing.',
       'Minimal working example:',starter
     ].join('\n');
-    try {
-      await navigator.clipboard.writeText(prompt);
-      manual.hidden=true;
-      status.textContent='Prompt copied. Paste into your AI, then bring the Python back here.';
-    } catch {
-      manual.value=prompt; manual.hidden=false; manual.select();
-      status.textContent='Copy the selected prompt and paste it into your AI.';
-    }
+    const copied=await copyForAI(prompt,{startStudio:()=>el.querySelector('#idea-open').click()});
+    status.textContent=copied?'Message copied. Paste it into your AI chat and press Send.':'Choose Copy for AI to see the message again.';
   };
   el.querySelector('#idea-open').onclick=()=>{
     el.close();
@@ -64,24 +58,34 @@ function teach(studio) {
 
 function ticket(raffle, drop) {
   const el=panel('raffle','Midnight song raffle',`
-    <p>One ticket per person. If we draw your name, <strong>you choose the song that plays at midnight.</strong></p>
+    <p>One ticket per person. If we draw yours, <strong>your song plays at midnight.</strong></p>
+    <button id="crank" type="button">↻ Turn the handle</button>
     <form autocomplete="off">
       <label>Write your name<input name="entrant" placeholder="Your name" maxlength="72" required></label>
+      <label>Your midnight song · title and artist<input name="song" placeholder="Song title — artist" maxlength="140" required></label>
       <label>Event passphrase<input name="phrase" maxlength="128" required spellcheck="false" autocapitalize="off"></label>
-      <p class="fine">The organisers keep your name and a random browser ID for the draw. Use a name they’ll recognise.</p>
+      <p class="fine">The organisers keep your name, song and a random browser ID. Entered before songs were added? Use the same name and browser to complete your ticket.</p>
       <button type="submit">Put my ticket in ↓</button>
     </form>
     <p role="status"></p>`);
   const form=el.querySelector('form'),button=form.querySelector('button'),status=el.querySelector('[role=status]');
-  const {entrant,phrase}=form.elements;
+  const {entrant,phrase,song}=form.elements;
+  const crank=el.querySelector('#crank');
+  crank.onclick=async()=>{
+    crank.disabled=button.disabled=true;
+    try{await raffle.spin();}
+    finally{crank.disabled=button.disabled=false;}
+  };
   const idKey='stumpy.midnight.2026';
   el.addEventListener('close',()=>{form.reset();});
   form.onsubmit=async e=>{
     e.preventDefault();
     const name=entrant.value.trim();
     if(!name){status.textContent='Write your name first.';entrant.focus();return;}
+    const choice=song.value.trim();
+    if(!choice){status.textContent='Add your midnight song.';song.focus();return;}
     if(button.disabled)return;
-    button.disabled=true;
+    crank.disabled=button.disabled=true;
     status.textContent='Checking your ticket…';
     let result;
     try{
@@ -90,7 +94,7 @@ function ticket(raffle, drop) {
       const response=await fetch(endpoint,{
         method:'POST',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
         headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(12000),
-        body:JSON.stringify({name,token,passphrase:phrase.value})
+        body:JSON.stringify({name,song:choice,token,passphrase:phrase.value})
       });
       result=await response.json();
       if(!response.ok || result.status!=='entered'){
@@ -98,6 +102,7 @@ function ticket(raffle, drop) {
           denied:'Check the event passphrase and try again.',
           closed:'The draw has closed.',
           duplicate:'This name or browser already has a ticket. If you share a name, ask the organisers.',
+          song_required:'Enter the song title and try again.',
           invalid:'Check your name and try again.'
         })[result.status] || 'Couldn’t confirm entry. Please retry.';
         return;
@@ -105,10 +110,10 @@ function ticket(raffle, drop) {
     }catch{
       status.textContent='Couldn’t confirm entry. Check your connection and allow browser storage, then retry.';
       return;
-    }finally{button.disabled=false;}
+    }finally{crank.disabled=button.disabled=false;}
     form.hidden=true;
-    status.textContent='You’re in the midnight draw. One ticket, one chance.';
-    if(el.open)await drop(raffle,name);
+    status.textContent='You’re in the midnight draw with “'+choice+'”.';
+    if(el.open)await drop(raffle,name,choice);
   };
   return el;
 }
@@ -122,15 +127,23 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,p
   const ray=new THREE.Raycaster();
   const stands=[raffle,teacher];
   for(const stand of stands)stand.pointScaled=stand.point.clone().multiplyScalar(scale);
-  raffle.el=ticket(raffle,async(model,name)=>{
+  raffle.el=ticket(raffle,async(model,name,song)=>{
     dropping=true;
     model.el.close();
     document.body.classList.add('dropping');
-    try {await model.insert(name);}
+    try {await model.insert(name,song);}
     finally {
       dropping=false; document.body.classList.remove('dropping');
       model.el.showModal();
     }
+  });
+  // A modal backdrop receives clicks that land on the visible 3D crank.
+  raffle.el.addEventListener('click',e=>{
+    if(e.target!==raffle.el)return;
+    const r=raffle.el.getBoundingClientRect();
+    if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)return;
+    ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera);
+    if(ray.intersectObject(raffle.crank,true).length)raffle.el.querySelector('#crank').click();
   });
   teacher.el=teach(seed=>{restore();studio(seed);});
   const available=()=>document.body.matches('.s-playing:not(.booth,.editing,.visiting)')&&!document.querySelector('dialog[open]');
@@ -149,13 +162,18 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,p
   }
   function focus(){
     const isBox=current===raffle;
-    const delta=dropping?[-.2,.38,.95]:isBox?[-.38,.35,1.62]:[1.44,.13,3.4];
+    const yaw=teacher.target.rotation.y;
+    const angle=raffle.target.rotation.y+(dropping ? .08 : .55);
+    const distance=dropping ? .92 : 1.57;
+    const delta=isBox?[distance*Math.sin(angle),.5,distance*Math.cos(angle)]:[3.85*Math.sin(yaw),.05,3.85*Math.cos(yaw)];
     const aim=current.point.clone().multiplyScalar(scale);
-    camera.fov=52;
+
     const narrow=innerWidth<840;
     const sheet=narrow&&!dropping?current.el.offsetHeight:0;
     const fit=Math.max(1,(isBox ? .53 : .79)/camera.aspect, .95*innerHeight/(innerHeight-sheet));
-    camera.position.copy(aim).add(new THREE.Vector3(...delta).multiplyScalar(scale*fit));
+    // Keep the physical viewpoint clear of foliage even on narrow phones.
+    camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(26*Math.PI/180)*fit));
+    camera.position.copy(aim).add(new THREE.Vector3(...delta).multiplyScalar(scale));
     camera.lookAt(aim);
     const offset=dropping?0:narrow?0:current.el.offsetWidth/2+20;
     camera.setViewOffset(innerWidth,innerHeight,offset,sheet/2,innerWidth,innerHeight);

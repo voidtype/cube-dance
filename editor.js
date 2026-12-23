@@ -1,4 +1,5 @@
 // Drafts are text only. Opening, pasting, restoring and downloading never run Python.
+const {copyForAI, isHelpMessage} = await import('./ai-help.js'+new URL(import.meta.url).search);
 const STORE = 'cubePythonDrafts.v1';
 const TRIGGER = /(?:^|\n)# Cube Dance trigger: ([^\r\n]*)\r?\n?$/;
 const clean = value => value.replace(/\s+/g, ' ').trim();
@@ -55,7 +56,6 @@ export function createEditor({ run, download, layout }) {
   }
   function changed() {
     const good = runs[0];
-    el('prompt').hidden = true;
     el('restore').disabled = !good || (good.code === code.value && good.trigger === el('trigger').value);
   }
   function setSource(source) {
@@ -100,7 +100,8 @@ export function createEditor({ run, download, layout }) {
   function fail(message) {
     error.textContent = message;
     error.scrollTop = error.scrollHeight;
-    status.textContent = 'Copy the AI prompt to send this error with the code.';
+    el('copy').scrollIntoView({block:'nearest'});
+    status.textContent = 'Choose Copy for AI below. It includes this error and your code.';
     changed();
     remember();
   }
@@ -178,6 +179,10 @@ export function createEditor({ run, download, layout }) {
     download(/\.py$/i.test(name) ? name : name + '.py', fileSource(code.value, el('trigger').value));
   };
   function paste(text) {
+    if (isHelpMessage(text)) {
+      status.textContent = 'That’s the help message. Paste it into your AI chat first, then copy the Python code from the reply.';
+      return;
+    }
     setSource(pythonOnly(text));
     code.dispatchEvent(new Event('input', {bubbles:true}));
     code.focus();
@@ -193,30 +198,25 @@ export function createEditor({ run, download, layout }) {
       if (text.trim()) return paste(text);
     } catch { /* Browser blocked clipboard reads. Leave the selection ready to paste. */ }
     code.focus(); code.select();
-    status.textContent = 'Use Paste now to replace the selected file.';
+    status.textContent = 'Paste the reply’s code here with ⌘V or Ctrl+V. On a phone, hold and tap Paste.';
   };
   el('copy').onclick = async () => {
     const d = snapshot();
     const prompt = [
-      'Revise my Cube Dance program. Read ' + panel.querySelector('a').href,
+      'Help me with this visual. Read ' + panel.querySelector('a').href,
       'Preview at https://voidtype.github.io/cube-dance/play/',
       'Return the full replacement Python file in one code block. Use API = 1 and def render(f, rgb).',
       'Use the supplied music data and NumPy. No file, network or device access. Avoid rapid full-cube flashing.',
       'Program: ' + d.name,
       'Visual goal: ' + (d.goal || 'Keep the character of the current effect.'),
       'Preferred song or vibe (for the organiser only): ' + (d.trigger || 'unspecified'),
-      'Next change: ' + (d.change || (error.textContent ? 'Fix the error below.' : 'Ask me what I want to change.')),
+      'My question or change: ' + (d.change.trim() || 'Help me work out the next step.'),
+      error.textContent && 'Explain the error simply and fix it. I need the whole corrected program.',
       error.textContent && 'Python error:\n' + error.textContent,
       'Current code:\n```python\n' + fileSource(d.code, d.trigger) + '\n```',
     ].filter(Boolean).join('\n\n');
-    try {
-      await navigator.clipboard.writeText(prompt);
-      status.textContent = 'Prompt copied. Paste it into your AI chat.';
-    } catch {
-      const out = el('prompt');
-      out.value = prompt; out.hidden = false; out.focus(); out.select();
-      status.textContent = 'Copy the selected prompt below.';
-    }
+    const copied = await copyForAI(prompt, {hasError:!!error.textContent});
+    status.textContent = copied ? 'Message copied. Paste it into your AI chat and press Send.' : 'Choose Copy for AI to see the message again.';
   };
   return { open, runtimeError };
 }

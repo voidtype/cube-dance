@@ -293,9 +293,9 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261224p">
-  <link rel="stylesheet" href="./activities.css?v=20261224p">
-  <link rel="stylesheet" href="./times.css?v=20261224p">
+  <link rel="stylesheet" href="./editor.css?v=20261224q">
+  <link rel="stylesheet" href="./activities.css?v=20261224q">
+  <link rel="stylesheet" href="./times.css?v=20261224q">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -305,7 +305,7 @@
 
   <template id="deck-template">
     <header><b></b><strong>Load audio</strong><span class="air">ON AIR</span><time>0:00</time>
-      <button class="load" title="Load audio">Load</button><input type="file" accept="audio/*,.flac,.aiff" title="Audio file" hidden>
+      <button class="load" title="Choose an audio file, then press Play">Load song</button><input type="file" accept="audio/*,.flac,.aiff" title="Audio file" hidden>
     </header>
     <small role="status"></small>
     <div class="wave"><canvas width="960" height="84"></canvas>
@@ -391,12 +391,13 @@
     <textarea id="ed-code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
     <div id="ed-err" role="alert"></div>
     <div id="ed-status" role="status"></div>
-    <div class="ed-row">
-      <input id="ed-change" aria-label="What should your AI change?" placeholder="What would you change next?">
-      <button id="ed-copy" title="Copy your idea, code, changes and any error into a prompt">Copy AI prompt</button>
+    <div class="ed-help">
+      <label for="ed-change">Stuck? Copy for AI, then paste into ChatGPT or Claude.</label>
+      <div class="ed-row">
+        <input id="ed-change" placeholder="Optional question or change" aria-label="Question or change for your AI">
+        <button id="ed-copy" title="Copy your idea, code and any error for your AI chat">Copy for AI</button>
+      </div>
     </div>
-    <textarea id="ed-prompt" aria-label="Select and copy this prompt" readonly hidden></textarea>
-    <small>Send it to your AI, paste the revised file above and run again.</small>
   </aside>
 
   <!-- controller (also the mobile bottom-sheet) -->
@@ -442,6 +443,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261224p"></script>
+  <script type="module" src="./main.js?v=20261224q"></script>
 </body>
 </html>

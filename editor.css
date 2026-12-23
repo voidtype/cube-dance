@@ -30,7 +30,6 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
   resize:none;font:13px/1.55 ui-monospace,monospace;tab-size:4;color:#cfe3ff;
   min-height:150px;padding:12px;caret-color:var(--gold);overscroll-behavior:contain;
 }
-#editor #ed-prompt{flex:none;min-height:76px}
 #ed-err{color:#ffaaaa;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:16dvh;overflow:auto;flex:none}
 #ed-err:empty{display:none}
 #ed-status{color:var(--teal);overflow-wrap:anywhere}
@@ -51,3 +50,23 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
   #editor .ed-row input{flex-basis:100%}
 }
 #ed-resume{max-width:37%;font:inherit;color:var(--teal);background:#171e2b;border:1px solid #ffffff24;border-radius:6px;padding:6px}
+#editor .ed-help{position:sticky;bottom:-1px;background:#0c101b;padding:6px 0;box-shadow:0 10px 0 #0c101b}
+#editor .ed-help label{display:block;margin:0 0 6px;color:var(--teal);font-weight:600}
+#editor #ed-copy{background:var(--teal);color:#08131a;font-weight:700}
+#ai-help{width:min(450px,94vw);max-height:92dvh;margin:auto;overscroll-behavior:contain;
+  padding:clamp(18px,5vw,28px);border:1px solid #86e3d84d;border-radius:18px;
+  background:#101521;color:var(--ink);font:400 15px/1.45 var(--display);box-shadow:0 16px 80px #0009}
+#ai-help::backdrop{background:#030611b8}
+#ai-help .eyebrow{font-size:11px;letter-spacing:.15em;color:var(--teal)}
+#ai-help h2{font:500 31px/1.1 Georgia,serif;margin:14px 0 8px}
+#ai-help p{margin:0 0 6px;color:#c2cadb}
+#ai-help :is(a,summary){color:var(--teal);cursor:pointer}
+#ai-help textarea{width:100%;border:1px solid #ffffff36;border-radius:6px;margin-top:8px;
+  background:#090d16;color:inherit;padding:9px;user-select:text;font:13px/1.4 monospace}
+#ai-help small{display:block;margin-top:5px;color:#b5c4dc}
+#ai-help ol{padding-left:23px;margin:18px 0 20px}
+#ai-help li{padding-left:5px;margin-top:14px}
+#ai-help li::marker{color:var(--gold);font-weight:700}
+#ai-help button{font:700 15px var(--display);cursor:pointer;border:0}
+#ai-help .back{width:100%;background:var(--teal);color:#08131a;border-radius:8px;padding:11px}
+#ai-help .dismiss{position:absolute;right:12px;top:10px;background:transparent;color:inherit;padding:5px 9px;font-size:22px}
