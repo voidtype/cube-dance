@@ -17,7 +17,8 @@ const manifest={
   url:'https://github.com/'+repository,
   redirect_url:base+'/registered',
   public:false,
-  hook_attributes:{active:false},
+  // The scheduled queue needs no webhooks. Even an inactive hook object
+  // requires its own URL in GitHub's manifest schema, so omit it entirely.
   default_permissions:{contents:'write',pull_requests:'write'}
 };
 const server=createServer(async(req,res)=>{
