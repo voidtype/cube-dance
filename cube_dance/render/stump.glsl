@@ -33,11 +33,21 @@ void main() {
     float emission = mask * hi * (1.62+.28*diff);
     c += uv * min(1.16,emission) + .11*paint*mask;
     c += paint * vec3(.13,.058,.023) * smoothstep(.45,1.,-n.y);
-    // At arm's length a single brush stroke covers many bloom texels.
-    // Roll the highlights off before bloom, preserving hue and ink variation.
-    float closeUp = 1. - smoothstep(1.8, 6.5, distance(u_eye,v_pos));
+    // The reflectance curve is independent of viewing distance. Roll off
+    // overexposed pigment while keeping the luminance of fine brushwork.
     float peak = max(.001,max(c.r,max(c.g,c.b)));
-    float shoulder = .40 + .40 * (1. - exp(-2.25 * max(peak-.40,0.)));
-    vec3 detail = c * min(1., shoulder / peak) * (.85 + .15 * hi);
-    f_color = vec4(air(mix(c, detail, closeUp), v_pos), 1.0);
+    float shoulder = .53 + .47 * (1. - exp(-2.12 * max(peak-.53,0.)));
+    vec3 detail = c * min(1., shoulder / peak) * (.86 + .14 * hi);
+    float coverage = 1.;
+#ifdef STUMP_BLOOM
+    // This is an opaque draw. The post-process reads alpha as scatter strength.
+    // Distant, subpixel strokes need a halo. Close strokes stay crisp.
+    vec3 delta = u_eye-v_pos;
+    float d2 = dot(delta,delta);
+    float edge = smoothstep(.04,.34,fwidth(peak));
+    float halo = .04 + .96 * d2 / (d2 + 15.);
+    float scatter = mix(halo, 1., .13*edge);
+    coverage = .98 * scatter * smoothstep(.56,1.12,peak);
+#endif
+    f_color = vec4(air(detail, v_pos), coverage);
 }
