@@ -36,7 +36,25 @@ def render(f, rgb):
 
 **Restore last run** brings back the last working source for another pass. **History** keeps up to eight recent runs per draft and lets you switch between eight recent drafts. Selecting a version puts the source in the editor for review. Drafts and saved programs live in this browser.
 
-Use **Download .py** to share your final file with the organisers. The song or vibe travels with the file as a comment for the organiser. The editor does not upload your work or automatically schedule songs.
+## Send your visual
+
+Choose **Submit visual**, enter your name or DJ alias and press **Send to organiser**. Keep the receipt number. The organiser can review the title, credit, Python and song preference. To change it, keep editing and submit the new version. Submission doesn’t start playback or schedule a song. **Download .py** still saves a copy with the song preference in a comment.
+
+## Let an assistant edit this tab
+
+You can skip the copy and paste loop if your assistant supports a remote MCP connector.
+
+1. In Studio choose **Pair with AI**. Copy the server address into your assistant’s connector settings. Choose Streamable HTTP and no login. If your assistant has no connector option, use the paste instructions above.
+2. Choose **Create pairing code** and **Copy pairing message**. Paste into your connected chat and press **Send**. The eight-character code works once within ten minutes. Treat it like a password. Whoever pairs can read, edit and submit this draft for two hours.
+3. Tell the assistant what you want. Its updates appear in the open editor. Review the code and press **Run** if you trust it. Your assistant can read the result and fix errors. Try “Make the ripples half as fast.”
+4. When happy, say “Submit version 3 as DJ Star” using your actual version and chosen credit. Check the receipt in Studio. You can also press **Submit visual** yourself.
+5. Choose **AI connected → Disconnect** to delete the shared draft. Your local draft and any submissions stay available.
+
+Pairing shares the current Python file, title, idea, song preference and preview results. Keep personal information out of them. Opening Studio alone does not upload a draft.
+
+For MCP clients, call `pair_studio` once, keep the returned key private and call `read_studio`. Pass the full draft and the revision you read to `update_visual`. If a write conflicts, re-read and reconcile with the artist. Read the preview after the artist runs the code. Only call `submit_visual` for the specific revision and credit the artist has approved.
+
+See the [organiser and development guide](../studio/README.md) for the submission library.
 
 Start with deck 1. Raise the matching fader if you choose a silent deck. Try your own track from the DJ booth with **E**.
 

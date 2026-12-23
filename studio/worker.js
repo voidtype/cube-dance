@@ -1,0 +1,90 @@
+import {z} from 'zod';
+import {studio, Problem, draft, preview, update, submit, access} from './sessions.js';
+import {mcp} from './mcp.js';
+
+async function library(db, key, secret, body) {
+  const bytes = new TextEncoder();
+  if (!secret || secret.length < 24 || key.length !== secret.length ||
+      !crypto.subtle.timingSafeEqual(bytes.encode(key),bytes.encode(secret))) {
+    throw new Problem(403,'Check your organiser key.');
+  }
+  if (body.receipt) {
+    const row = await db.prepare('SELECT title,source,song FROM submissions WHERE receipt=?')
+      .bind(z.number().int().positive().parse(body.receipt)).first();
+    if (!row) throw new Problem(404,'Submission not found.');
+    return row;
+  }
+  const before = z.number().int().positive().optional().parse(body.before) || Number.MAX_SAFE_INTEGER;
+  const {results} = await db.prepare(`SELECT receipt,revision,created,title,song,credit FROM submissions
+    WHERE receipt < ? ORDER BY receipt DESC LIMIT 100`).bind(before).all();
+  return {items:results};
+}
+
+async function api(path, request, env) {
+  const key = request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] || '';
+  const data = z.record(z.string(),z.unknown()).parse(await request.json());
+  if (path==='/api/library') return library(env.DB,key,env.LIBRARY_KEY,data);
+  const owner = studio(env.DB,'owner',key);
+  if (path==='/start' || path==='/manual') return owner.start(draft.parse(data),path==='/start');
+  if (!access.safeParse({key}).success) throw new Problem(403,'Invalid session.');
+  switch(path) {
+    case '/read': return owner.read(z.number().int().nonnegative().parse(data.since));
+    case '/write': return owner.write(update.parse(data));
+    case '/preview': return owner.feedback(preview.parse(data));
+    case '/submit': return owner.submit(submit.parse(data));
+    case '/disconnect': return owner.disconnect();
+    default: throw new Problem(404,'Not found.');
+  }
+}
+
+export default {
+  async scheduled(event, env) {
+    await env.DB.prepare('DELETE FROM sessions WHERE expires<=unixepoch()').run();
+  },
+  async fetch(request, env) {
+    const url = new URL(request.url), path = url.pathname;
+    const origin = request.headers.get('Origin');
+    const local = ['localhost','127.0.0.1'].includes(url.hostname);
+    const allowed = path==='/api/library' ? origin===url.origin : origin==='https://voidtype.github.io' ||
+      (local && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin));
+    if (origin && !allowed) return new Response(null,{status:403});
+    const headers = {'Cache-Control':'no-store','Vary':'Origin',
+      'Access-Control-Allow-Origin':origin || 'https://voidtype.github.io',
+      'Access-Control-Allow-Headers':'Content-Type, Authorization, MCP-Protocol-Version',
+      'Access-Control-Allow-Methods':'POST','Access-Control-Max-Age':'3600'};
+    const reply = (data,status=200) => Response.json(data,{status,headers});
+    if(request.method==='OPTIONS') return new Response(null,{status:204,headers});
+    if(request.method!=='POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
+    if(request.headers.get('Content-Type')?.split(';')[0]!=='application/json')
+      return reply({error:'JSON required.'},415);
+    // Some remote MCP clients stream the request body without a Content-Length.
+    const limit=256*1024;
+    const tooLarge=()=>reply({error:'Request too large. Keep Python under 64K.'},413);
+    if (request.headers.has('Content-Length')) {
+      if (Number(request.headers.get('Content-Length'))>limit) return tooLarge();
+    } else if (request.body) {
+      const buffer=new Uint8Array(limit);
+      let size=0;
+      for await (const chunk of request.body) {
+        if (size+chunk.length>limit) return tooLarge();
+        buffer.set(chunk,size);
+        size+=chunk.length;
+      }
+      request=new Request(url,{headers:request.headers,method:'POST',body:buffer.subarray(0,size)});
+    }
+    try {
+      if(['/mcp','/start','/manual','/submit','/api/library','/write'].includes(path)) {
+        const ip = request.headers.get('CF-Connecting-IP') || 'dev';
+        if(!(await env.LIMIT.limit({key:path+ip})).success)
+          return reply({error:'Too many requests. Wait a minute and try again.'},429);
+      }
+      if(path==='/mcp') return await mcp(request,env.DB);
+      return reply(await api(path,request,env));
+    } catch(e) {
+      if(e instanceof Problem) return reply({error:e.message},e.status);
+      if(e instanceof SyntaxError || e instanceof z.ZodError)
+        return reply({error:'Check your input. Use a short name, song and idea, and at most 65,536 characters of Python.'},400);
+      return reply({error:'Studio unavailable. Try again shortly.'},503);
+    }
+  }
+};

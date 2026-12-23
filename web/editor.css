@@ -70,3 +70,29 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 #ai-help button{font:700 15px var(--display);cursor:pointer;border:0}
 #ai-help .back{width:100%;background:var(--teal);color:#08131a;border-radius:8px;padding:11px}
 #ai-help .dismiss{position:absolute;right:12px;top:10px;background:transparent;color:inherit;padding:5px 9px;font-size:22px}
+#ed-share {flex-wrap:wrap}
+#ed-link {flex:1;min-width:5em;color:var(--teal);font-size:12px}
+#editor #ed-submit,.studio-dialog .primary {font-weight:700;background:var(--teal);color:#08131a}
+#ed-conflict {color:var(--gold)}
+.studio-dialog {
+  width:min(440px,94vw);max-height:92dvh;margin:auto;padding:24px;
+  font:400 15px/1.45 var(--display);border-radius:16px;
+  color:var(--ink);background:#101521;border:1px solid #86e3d84d;
+  box-shadow:0 16px 80px #0009;overscroll-behavior:contain;
+}
+.studio-dialog::backdrop{background:#030611bd}
+.studio-dialog h2{font:500 32px Georgia,serif;margin:12px 0}
+.studio-dialog .kicker{letter-spacing:.15em;font-size:11px;color:var(--teal)}
+.studio-dialog p,.studio-dialog small{color:#c2cadb;margin:14px 0;overflow-wrap:anywhere}
+.studio-dialog small{display:block}
+.studio-dialog [role=status]{color:var(--gold);margin-bottom:0}
+.studio-dialog :is(button,input,textarea){
+  font:inherit;color:inherit;border:1px solid #ffffff30;border-radius:7px;
+  width:100%;background:#070d16;padding:10px;margin-top:7px;user-select:text
+}
+.studio-dialog button{background:#181f2e;font-weight:600;cursor:pointer}
+.studio-dialog button:hover{border-color:var(--teal)}
+.studio-dialog button:disabled{opacity:.5}
+.studio-dialog .dismiss{position:absolute;right:12px;top:8px;font-size:23px;width:auto;border:0;background:none;margin:0}
+#pair-code{display:block;font:600 32px ui-monospace,monospace;color:var(--gold);letter-spacing:.13em;user-select:all}
+#pair-url,#pair-manual{font:13px/1.5 ui-monospace,monospace}

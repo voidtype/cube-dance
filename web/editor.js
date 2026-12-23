@@ -1,5 +1,6 @@
 // Drafts are text only. Opening, pasting, restoring and downloading never run Python.
 const {copyForAI, isHelpMessage} = await import('./ai-help.js'+new URL(import.meta.url).search);
+const {connectStudio} = await import('./studio.js'+new URL(import.meta.url).search);
 const STORE = 'cubePythonDrafts.v1';
 const TRIGGER = /(?:^|\n)# Cube Dance trigger: ([^\r\n]*)\r?\n?$/;
 const clean = value => value.replace(/\s+/g, ' ').trim();
@@ -23,7 +24,16 @@ export function createEditor({ run, download, layout }) {
   const code = el('code'), status = el('status'), error = el('err');
   const fields = ['name', 'goal', 'trigger', 'change', 'code'];
   const snapshot = () => Object.fromEntries(fields.map(id => [id, el(id).value]));
-  let drafts = [], key, runs = [], previous, storageOK = true;
+  const studio = connectStudio({snapshot, apply(draft) {
+    for (const id of ['name','trigger','goal','code']) el(id).value = draft[id];
+    code.scrollTop = code.scrollLeft = 0;
+    previous = null;
+    error.textContent = '';
+    status.textContent = 'New AI revision. Review the code and press Run if you trust it.';
+    changed();
+    remember();
+  }});
+  let initial = true, lastPreview, drafts = [], key, runs = [], previous, storageOK = true;
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) || '[]');
     if (Array.isArray(saved)) drafts = saved.filter(d => d && typeof d.code === 'string');
@@ -77,12 +87,16 @@ export function createEditor({ run, download, layout }) {
       ? 'Draft restored. Run to preview it.'
       : 'Paste a Python file or edit this one. Press ⌘ / Ctrl + Enter to run.';
     changed();
+    studio.open(key);
   }
   function open({ base, name, source, goal, trigger, deck, seeded, fresh, draftKey }) {
     if (panel.classList.contains('show')) remember();
     el('base').textContent = '· Deck ' + (deck + 1);
     const id = seeded ? JSON.stringify(['idea',name,goal,trigger]) : draftKey || 'program:' + base;
-    show((!fresh && drafts.find(d => d.key === id)) || { key:id, name, goal, trigger, code:source });
+    const resume = initial && !seeded && !fresh && studio.resume();
+    initial = false;
+    show((!fresh && drafts.find(d => d.key === (resume?.key || id))) || resume ||
+      { key:id, name, goal, trigger, code:source });
     panel.classList.add('show');
     document.body.classList.add('editing');
     layout();
@@ -91,6 +105,7 @@ export function createEditor({ run, download, layout }) {
     else el('close').focus({preventScroll:true});
   }
   function close() {
+    studio.close();
     remember();
     panel.classList.remove('show');
     document.body.classList.remove('editing');
@@ -109,12 +124,15 @@ export function createEditor({ run, download, layout }) {
     const src = fileSource(code.value, el('trigger').value);
     let result;
     try { result = run(src, clean(el('name').value), save, key); }
-    catch (err) { return fail(String(err)); }
+    catch (err) { result = {ok:false,error:String(err)}; }
+    studio.preview(result.ok ? '' : result.error || 'Could not load Python.');
     if (!result.ok) return fail(result.error || 'Python could not load this file.');
     if (save) {
       key = 'program:' + result.name;
       el('name').value = result.name;
+      studio.rename(key);
     }
+    lastPreview = code.value;
     previous = runs;
     const trigger = el('trigger').value;
     if (!runs.length || runs[0].code !== code.value || runs[0].trigger !== trigger) {
@@ -131,12 +149,15 @@ export function createEditor({ run, download, layout }) {
   }
   function runtimeError(message) {
     if (!panel.classList.contains('show')) return;
+    if (code.value !== lastPreview) return;
+    studio.preview(message);
     if (previous) runs = previous;
     fail(message);
     historyMenu();
   }
   panel.addEventListener('input', e => {
     if (e.target === el('resume')) return;
+    if (e.target !== el('change')) studio.changed();
     if (e.target === code) {
       error.textContent = '';
       status.textContent = 'Draft changed. Run to update the cube.';

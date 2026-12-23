@@ -1,0 +1,19 @@
+{
+  "name": "cube-dance-studio",
+  "assets": {"directory":"./public"},
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "triggers": {"crons":["17 * * * *"]},
+  "ratelimits": [
+    {"name":"LIMIT","namespace_id":"2701","simple":{"limit":30,"period":60}}
+  ],
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "cube-dance-studio",
+    "database_id": "local"
+  }]
+}

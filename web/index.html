@@ -293,10 +293,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261224v">
-  <link rel="stylesheet" href="./activities.css?v=20261224v">
-  <link rel="stylesheet" href="./times.css?v=20261224v">
-  <link rel="stylesheet" href="./routes.css?v=20261224v">
+  <link rel="stylesheet" href="./editor.css?v=20261224w">
+  <link rel="stylesheet" href="./activities.css?v=20261224w">
+  <link rel="stylesheet" href="./times.css?v=20261224w">
+  <link rel="stylesheet" href="./routes.css?v=20261224w">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -384,6 +384,16 @@
       <button id="ed-save" title="Run and save a new copy in this browser">Save as new</button>
       <button id="ed-download" title="Download the current file">Download .py</button>
     </div>
+    <div class="ed-row" id="ed-share">
+      <button id="ed-pair">Pair with AI</button>
+      <span id="ed-link" role="status"></span>
+      <button id="ed-submit">Submit visual ↗</button>
+    </div>
+    <div id="ed-conflict" hidden>
+      Both of you edited this version. Which should we keep?
+      <button id="ed-mine">Keep mine</button>
+      <button id="ed-theirs">Use AI version</button>
+    </div>
     <details id="ed-brief">
       <summary>Idea &amp; song preference</summary>
       <label>Visual idea <input id="ed-goal" placeholder="Seafoam racing up the posts on each kick"></label>
@@ -408,6 +418,43 @@
       </div>
     </div>
   </aside>
+
+  <dialog class="studio-dialog" id="pair-dialog" aria-labelledby="pair-title">
+    <button class="dismiss" aria-label="Close pairing">×</button>
+    <b class="kicker">CUBE DANCE &nbsp; / &nbsp; STUDIO</b>
+    <h2 id="pair-title">Pair with AI</h2>
+    <div id="pair-intro">
+      <p>Connect an assistant that supports remote MCP. Add this server in your assistant’s connector settings. Choose Streamable HTTP with no login.</p>
+      <input id="pair-url" aria-label="MCP server address" readonly>
+      <button id="pair-address">Copy server address</button>
+      <p>Creating a code shares this draft, including your idea, song and preview errors. Whoever uses the code can read, change and submit this visual for two hours.</p>
+      <button class="primary" id="pair-start">Create pairing code</button>
+      <small>No MCP option? Close this and choose Copy for AI. You can paste each reply and submit it yourself.</small>
+    </div>
+    <div id="pair-live" hidden>
+      <div id="pair-wait">
+        <output id="pair-code"></output>
+        <p>Paste the message into the chat with the connector enabled. Keep this code private. It works once within ten minutes.</p>
+        <button id="pair-copy" class="primary">Copy pairing message</button>
+        <textarea id="pair-manual" aria-label="Pairing message" readonly hidden rows="4"></textarea>
+      </div>
+      <p id="pair-progress"></p>
+      <button id="pair-end">Disconnect &amp; delete shared draft</button>
+    </div>
+    <p role="status"></p>
+  </dialog>
+  <dialog class="studio-dialog" id="send-dialog" aria-labelledby="send-title">
+    <button class="dismiss" aria-label="Close submission">×</button>
+    <b class="kicker">CUBE DANCE &nbsp; / &nbsp; STUDIO</b>
+    <h2 id="send-title">Submit visual</h2>
+    <form>
+      <p id="send-summary"></p>
+      <label>Your name or DJ alias<input id="send-credit" maxlength="72" required autocomplete="off" placeholder="How should we credit you?"></label>
+      <p>The organiser gets your name, title, Python file and song preference for review. You can keep editing and send another version later.</p>
+      <button class="primary">Send to organiser</button>
+    </form>
+    <p role="status"></p>
+  </dialog>
 
   <!-- controller (also the mobile bottom-sheet) -->
   <div id="panel">
@@ -452,6 +499,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261224v"></script>
+  <script type="module" src="./main.js?v=20261224w"></script>
 </body>
 </html>

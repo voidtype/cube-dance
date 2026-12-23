@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Submission library · Cube Dance</title>
+<link rel="stylesheet" href="./library.css">
+<script type="module" src="./library.js"></script>
+</head>
+<body>
+<main>
+<header><b>CUBE DANCE &nbsp; / &nbsp; ORGANISER</b><button id="lock" hidden>Lock library</button></header>
+<h1>Submission library</h1>
+<form>
+  <label>Organiser key<input type="password" id="key" autocomplete="off" required></label>
+  <button class="primary">Unlock</button>
+</form>
+<p role="status">Use your private organiser key. Pairing codes and the event passphrase won’t work here.</p>
+<section hidden>
+  <div class="row">
+    <input type="search" id="search" placeholder="Find a visual, artist, song or receipt" aria-label="Search submissions">
+    <button id="refresh">Refresh</button>
+  </div>
+  <div class="split">
+    <nav aria-label="Submissions"></nav>
+    <article hidden>
+      <div class="row"><h2></h2><button id="download" class="primary">Download .py</button></div>
+      <p id="details"></p>
+      <p>Review before running. Submitted Python can execute arbitrary code.</p>
+      <pre tabindex="0" aria-label="Python source"></pre>
+    </article>
+  </div>
+</section>
+</main>
+</body>
+</html>
