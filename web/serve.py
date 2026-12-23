@@ -37,7 +37,7 @@ REFERENCE_FILES = (
 
 EXCLUDE_DIRS = {"__pycache__", ".git", ".venv", "venv", ".mypy_cache",
                 ".pytest_cache", ".ruff_cache", ".idea", ".vscode", "node_modules"}
-EXCLUDE_SUFFIXES = (".pyc", ".pyo")
+EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".glb", ".jpg")  # Stumpy and the ground photo are desktop-only
 
 MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",

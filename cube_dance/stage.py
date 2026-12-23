@@ -15,6 +15,8 @@ import numpy as np
 
 from .config import CubeConfig
 
+STUMP_MODEL = Path(__file__).resolve().parent / "assets" / "stumpy.glb"
+GROUND_IMAGE = Path(__file__).resolve().parent / "assets" / "ground.jpg"  # 2 m tile
 DEFAULT_STAGE = Path(__file__).resolve().parent / "stage.toml"
 
 
@@ -31,10 +33,32 @@ class Box:
 
 
 @dataclass(frozen=True)
+class Hill:
+    """Ground height: level under the rig, falling toward the crowd, rising behind."""
+
+    base: float
+    grade: tuple[float, float] = (0.0, 0.0)
+    wavelength: float = 9.0
+    level: tuple[float, float] = (0.0, 0.0)
+    extent: float = 8.0
+
+    def height(self, x, z) -> np.ndarray:
+        z = np.asarray(z, dtype=float)
+        mean, swing = sum(self.grade) / 2, (self.grade[1] - self.grade[0]) / 2
+        k = 2 * math.pi / self.wavelength
+        # The slope is mean + swing * cos(k d) at distance d from the pad, so it stays in range.
+        fall = lambda d: mean * d + swing * np.sin(k * d) / k
+        return (self.base - fall(np.maximum(z - self.level[1], 0)) + fall(np.maximum(self.level[0] - z, 0))
+                + 0.0 * np.asarray(x, dtype=float))
+
+
+@dataclass(frozen=True)
 class Stage:
     ground_y: float
     boxes: tuple[Box, ...]
     arms: tuple[tuple[np.ndarray, float, float], ...]  # (start, length, width), along +z
+    hill: Hill
+    stump: dict | None = None
 
 
 def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) -> Stage:
@@ -74,4 +98,6 @@ def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) ->
 
     arms = tuple((np.array(m["from"], dtype=float), float(m["length"]), float(m["width"]))
                  for m in data.get("arm", []))
-    return Stage(ground, tuple(boxes), arms)
+    g = data.get("ground", {})
+    hill = Hill(ground, **{k: tuple(v) if isinstance(v, list) else v for k, v in g.items()})
+    return Stage(ground, tuple(boxes), arms, hill, data.get("stump"))

@@ -1,5 +1,8 @@
 # Stumpy: Blender modelling checklist
 
+**Built 2026-12-23:** `models/stumpy/stumpy.blend`, made by `tools/stumpy/`. This list stays as the
+record of what was measured and what is still a guess.
+
 Stumpy, a painted tree stump with a face, standing on the dancefloor near the cube. This is
 everything visible in the one reference photo, for an agent modelling it in Blender.
 
@@ -286,8 +289,6 @@ Colours are judged by eye from an overcast photo with processing: sample the pho
       over the people's hands, heads and bodies**; they cover both sides of the trunk.
 - [ ] Target: GLB with textures packed, **[guess]** under 150k triangles and 2 x 4K textures,
       since the desktop app will need to load it.
-- [ ] Note: the desktop app's ground is flat and only reaches 8 m from the cube, and it has no
-      mesh loader yet. Both need work before this can be placed.
 
 ## 12. Acceptance checks
 

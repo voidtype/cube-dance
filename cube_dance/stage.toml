@@ -10,6 +10,21 @@ size = [0.470, 1.094, 0.427]
 [models.KS118]
 size = [0.520, 0.640, 0.785]
 
+# The speakers face down the hill (Evan: undulating, 4-7 % average grade). Level under
+# the rig, then falling toward the crowd; the grade swings between the two values.
+[ground]
+grade = [0.04, 0.07]
+wavelength = 9.0          # metres between dips: a guess
+level = [-2.0, 2.25]      # z range of the level pad
+extent = 16.0
+
+# Stumpy, the painted stump: 5 m out from the speakers, 10 m stage left (crowd's
+# right). faces = the x, z it looks at (a guess: the middle of the dancefloor).
+[stump]
+position = [10.0, 7.25]
+faces = [0.0, 6.0]
+scale = 1.0
+
 # The deck sits inside the base square, its top level with the top of the base beams.
 [deck]
 size = [1.98, 1.98]

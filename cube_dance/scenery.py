@@ -74,15 +74,19 @@ def _colored(pos: np.ndarray, nrm: np.ndarray, color) -> tuple[np.ndarray, np.nd
     return pos, nrm, col
 
 
-def build_ground(cfg: CubeConfig, extent: float = 8.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    y = load_stage(cfg).ground_y
-    p = [
-        (-extent, y, -extent), (extent, y, -extent), (extent, y, extent),
-        (-extent, y, -extent), (extent, y, extent), (-extent, y, extent),
-    ]
-    pos = np.array(p, dtype=np.float32)
-    nrm = np.tile(np.array([0, 1, 0], dtype=np.float32), (6, 1))
-    return _colored(pos, nrm, CLAY)
+def build_ground(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The hill, as a grid of triangles."""
+    hill = load_stage(cfg).hill
+    a = np.linspace(-hill.extent, hill.extent, int(hill.extent * 4) + 1)
+    x, z = np.meshgrid(a, a)
+    grid = np.stack([x, hill.height(x, z), z], axis=-1)
+    p00, p10, p11, p01 = grid[:-1, :-1], grid[:-1, 1:], grid[1:, 1:], grid[1:, :-1]
+    pos = np.stack([p00, p01, p11, p00, p11, p10], axis=2).reshape(-1, 3)
+    e = 0.05
+    slope = (hill.height(pos[:, 0], pos[:, 2] + e) - hill.height(pos[:, 0], pos[:, 2] - e)) / (2 * e)
+    nrm = np.stack([np.zeros_like(slope), np.ones_like(slope), -slope], axis=1)
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
+    return _colored(pos.astype(np.float32), nrm.astype(np.float32), CLAY)
 
 
 def build_speakers(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -107,12 +111,15 @@ def build_speaker_markers(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray]:
 
 def build_bushes(cfg: CubeConfig, count: int = 44, seed: int = 7):
     rng = np.random.default_rng(seed)
-    floor = -cfg.half
+    hill = load_stage(cfg).hill
     pos_all, nrm_all, col_all = [], [], []
     for _ in range(count):
         ang = rng.uniform(0, 2 * math.pi)
         rad = rng.uniform(5.6, 6.7)  # a perimeter ring at the clearing's edge
+        if math.sin(ang) > -0.1:
+            rad += 9.0  # leave the dancefloor and Stumpy clear, downhill of the rig
         cx, cz = rad * math.cos(ang), rad * math.sin(ang)
+        floor = float(hill.height(cx, cz))
         green = np.array([rng.uniform(0.04, 0.10), rng.uniform(0.16, 0.30), rng.uniform(0.05, 0.11)])
         for _ in range(rng.integers(2, 5)):
             r = rng.uniform(0.28, 0.55)
@@ -129,10 +136,8 @@ def build_bushes(cfg: CubeConfig, count: int = 44, seed: int = 7):
 
 
 def build_solids(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Combined (positions, normals, colors) for all enabled solid scenery."""
+    """Combined (positions, normals, colors) for the plain-coloured scenery (not the ground)."""
     parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
-    if cfg.show_floor:
-        parts.append(build_ground(cfg))
     if cfg.show_speakers:
         parts.append(build_speakers(cfg))
     if cfg.show_bushes:

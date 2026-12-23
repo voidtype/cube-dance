@@ -343,10 +343,26 @@ MadMapper: 170 RGB pixels per universe, last two channels unused.
 **Not confirmed on the rig yet:** colour order, outputs and addresses, which vertex
 number is which corner, strip directions, and the order of strips on a corner face.
 
-### Still to model
+### Stumpy
 
-[Stumpy](docs/stump-guy-blender-checklist.md), the painted stump on the dancefloor: a
-feature checklist for modelling it in Blender.
+![Stumpy, the painted stump, in the desktop app](docs/stumpy.png)
+
+The painted stump on the dancefloor stands 5 m out from the speakers and 10 m stage left,
+on ground that falls 4-7 %. Move, turn or resize it under `[stump]` in `stage.toml`; the
+slope is under `[ground]`. It shows in the desktop app only.
+
+The ground everywhere is the sand and leaf litter from the same photo.
+
+It is traced from one front-on photo, so the front is measured and the back and sides are
+guesses. The editable scene is `models/stumpy/stumpy.blend`; the measurements are in the
+[checklist](docs/stump-guy-blender-checklist.md). To rebuild it (the photo has people in
+it, so it is not in the repo):
+
+```bash
+uv run python tools/stumpy/textures.py PHOTO build/stumpy
+blender -b --factory-startup --python tools/stumpy/build.py -- build/stumpy build/stumpy/out
+cp build/stumpy/out/stumpy.glb build/stumpy/ground.jpg cube_dance/assets/
+```
 
 ## Develop
 
