@@ -16,7 +16,10 @@ const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
 const { createMixer } = await import('./mixer.js' + ASSET_V);
+const { createEditor } = await import('./editor.js' + ASSET_V);
 const { installTimes } = await import('./times.js' + ASSET_V);
+const { installActivities } = await import('./activities.js' + ASSET_V);
+let activities;
 const { makeWalker } = await import('./walk.js' + ASSET_V);
 const gain = {value:1}, width = {value:1};
 const bounce = {value:new THREE.Color()};
@@ -276,6 +279,12 @@ async function bootPython() {
   frameCube();
   updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
   updateClearing = buildClearing(rig, BRIDGE, sc, POS_SCALE, camera);
+  activities=installActivities({
+    rig, sc, canvas:renderer.domElement, camera, controls, scale:POS_SCALE,
+    walking:()=>walking, pause:()=>{walker.stop(); drag=null; if(walking)walker.show(false);},
+    resume:()=>{if(walking)walker.show(true);},
+    studio:seed=>{view('outside');openEditor(seed);}
+  });
   if (sc.notice) installTimes(sc.notice, BRIDGE, renderer.domElement, camera, new THREE.Raycaster(), () => {
     walker.stop();
     drag = null;
@@ -422,6 +431,7 @@ function renderLights() {
       errors.forEach((e,i)=>{if(e)perDeck.delete(i);});
       const schema=toObj(BRIDGE.schema());
       if(errors[focus]){
+        editor.runtimeError(errors[focus]);
         cur={name:schema.name,source:userFx[schema.name]||BRIDGE.preset_source(schema.name),isUser:schema.name in userFx};
         $('#preset').value=cur.name;
       }
@@ -478,13 +488,13 @@ function installDnD() {
   ['dragenter','dragover'].forEach(ev => body.addEventListener(ev, e => { stop(e); e.dataTransfer.dropEffect='copy'; body.classList.add('drag'); }));
   ['dragleave','drop'].forEach(ev => body.addEventListener(ev, e => { stop(e); body.classList.remove('drag'); }));
   body.addEventListener('drop', async e => {
-    stop(e); const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
+    stop(e);
+    if(activities?.busy || $('#times')?.open)return;
+    const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
     if (/\.py$/i.test(f.name)) {
       const src = await f.text();
       const name = uniqueName(f.name.replace(/\.py$/i, ''));
-      const sc = toObj(BRIDGE.load_code(src, name));
-      buildControls(sc);
-      if (sc.ok) { addUserFx(name, src); cur = { name, source: src, isUser: true }; $('#preset').value = name; }
+      openEditor({source:src, name, fresh:true});
     } else if (/^audio\//.test(f.type) || /\.(mp3|wav|flac|ogg|m4a|aac|aiff)$/i.test(f.name)) {
       await mixer.drop(f, inBooth && e.target.closest('.deck'));
     }
@@ -497,16 +507,40 @@ function download(filename, text) {
   const a = document.createElement('a'); a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 100);
 }
-function edErr(sc) {
-  const e = $('#ed-err'); if (sc.ok) { e.classList.remove('show'); return true; }
-  e.textContent = sc.error || 'failed'; e.classList.add('show'); return false;
+function layoutEditor() {
+  const box = $('#editor').getBoundingClientRect();
+  const below = box.width > 0 && box.left < 1;
+  const w = Math.round(below ? innerWidth : innerWidth - box.width);
+  const h = Math.round(below ? innerHeight - box.height : innerHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  frameCube();
 }
-function openEditor() {
-  $('#ed-base').textContent = cur.name || '—';
-  $('#ed-code').value = cur.source || '# no source available\n';
-  $('#ed-name').value = uniqueName(cur.name || 'effect');
-  $('#ed-err').classList.remove('show');
-  $('#editor').classList.add('show'); $('#ed-code').focus();
+addEventListener('resize', () => {
+  if ($('#editor').classList.contains('show')) layoutEditor();
+});
+const editor = createEditor({
+  download, layout:layoutEditor,
+  run(src, requested, save, draftKey) {
+    const name = save ? uniqueName(requested || cur.name) : cur.name;
+    const sc = toObj(BRIDGE.load_code(src, save ? name : (requested || name) + ' (edit)'));
+    if (!sc.ok) return sc;
+    if (save) addUserFx(name, src);
+    cur = { name, source:src, isUser:true, draftKey:save ? null : draftKey };
+    buildControls(sc);
+    $('#preset').value = name;
+    return {ok:true, name, muted:sc.volumes[sc.deck] <= .005};
+  }
+});
+function openEditor(seed) {
+  if (walking || inBooth || document.body.classList.contains('at-stump')) view('outside');
+  editor.open({
+    base:cur.name, deck:focus, draftKey:cur.draftKey, seeded:!!seed, fresh:seed?.fresh,
+    name:seed?.name || uniqueName(cur.name), source:seed?.source ?? cur.source ?? '',
+    trigger:seed?.trigger || '', goal:seed?.goal || ''
+  });
 }
 let inBooth = false, walking = false, drag, walker, site, lastFrame = 0;
 const eye = new THREE.Vector3();
@@ -618,12 +652,13 @@ function installToolbar() {
   // macOS can suppress letter keyup while Command is held. After an interruption
   // only a fresh press may start moving, even if the OS keeps repeating a key.
   addEventListener('keydown',e=>{
-    if($('#times')?.open)return;
+    if($('#times')?.open || activities?.busy)return;
     if(inBooth && (e.code==='Escape'||(e.code==='KeyE'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey))){
       e.preventDefault();jumpToDecks();return;
     }
     if(e.altKey||e.ctrlKey||e.metaKey||editing(e)) return release();
     if(STATE!=='playing'||$('#editor').classList.contains('show'))return;
+    if(e.code==='KeyF' && !e.repeat && activities?.visit()){e.preventDefault();return;}
     if(e.code==='KeyT' && !e.repeat && !$('#btn-times').hidden){
       e.preventDefault();
       $('#btn-times').click();
@@ -711,32 +746,8 @@ function installToolbar() {
     const f = $('#f1'), b = $('#btn-f1'), show = !f.classList.contains('show');
     f.classList.toggle('show', show); b.classList.toggle('active', show);
   });
-  $('#btn-edit').addEventListener('click', openEditor);
+  $('#btn-edit').addEventListener('click', () => openEditor());
   $('#sheet-grip').addEventListener('click', () => $('#panel').classList.toggle('expanded'));  // mobile sheet peek/expand
-  $('#ed-close').addEventListener('click', () => $('#editor').classList.remove('show'));
-  $('#editor').addEventListener('click', e => { if (e.target.id === 'editor') $('#editor').classList.remove('show'); });
-  $('#ed-run').addEventListener('click', () => {                       // preview the edit, no save
-    const src = $('#ed-code').value, sc = toObj(BRIDGE.load_code(src, (cur.name || 'effect') + ' (edit)'));
-    if (edErr(sc)) { buildControls(sc); cur = { name: cur.name, source: src, isUser: true }; }
-  });
-  $('#ed-save').addEventListener('click', () => {                      // save -> a new item in the list
-    const src = $('#ed-code').value, name = uniqueName(($('#ed-name').value || '').trim() || cur.name || 'effect');
-    const sc = toObj(BRIDGE.load_code(src, name));
-    if (edErr(sc)) {
-      addUserFx(name, src); buildControls(sc); cur = { name, source: src, isUser: true };
-      $('#preset').value = name; $('#editor').classList.remove('show');
-    }
-  });
-  $('#ed-download').addEventListener('click', () => {                  // download .py to send back
-    const n = (($('#ed-name').value || cur.name || 'effect').trim().replace(/[^\w.-]+/g, '_')) || 'effect';
-    download(n.endsWith('.py') ? n : n + '.py', $('#ed-code').value);
-  });
-  $('#ed-code').addEventListener('keydown', e => {                     // tab = 2 spaces; cmd/ctrl+enter = Run
-    if (e.key === 'Tab') {
-      e.preventDefault(); const t = e.target, s = t.selectionStart;
-      t.value = t.value.slice(0, s) + '  ' + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = s + 2;
-    } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); $('#ed-run').click(); }
-  });
 }
 
 // ---------------------------------------------------------------- simulated Traktor F1
@@ -848,7 +859,9 @@ function frame() {
   const now = performance.now(), t = (now - t0) / 1000;
   const dt=Math.min(.06,(now-lastFrame)/1000);
   lastFrame=now;
-  if(walking) walker.update(dt,t);
+  activities?.update();
+  if(activities?.busy) activities.focus();
+  else if(walking) walker.update(dt,t);
   else if(!inBooth) controls.update(dt);
   else {
     if(landing){
