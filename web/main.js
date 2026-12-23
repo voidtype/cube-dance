@@ -281,17 +281,21 @@ async function bootPython() {
   frameCube();
   updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
   updateClearing = buildClearing(rig, BRIDGE, sc, POS_SCALE, camera);
+  // Move the visitor before showing the overlay. Closing it, including via
+  // Escape, reveals the world at the destination without restarting orbit.
+  function arrive(point,yaw,width,minDistance){
+    view('walk',false);
+    walker.face(point,yaw,width,minDistance);
+  }
   activities=installActivities({
     rig, sc, canvas:renderer.domElement, camera, controls, scale:POS_SCALE,
-    walking:()=>walking, pause:()=>{walker.stop(); drag=null; if(walking)walker.show(false);},
+    walking:()=>walking, arrive, pause:()=>walker.show(false),
     resume:()=>{if(walking)walker.show(true);},
     studio:seed=>{view('outside');openEditor(seed);}
   });
   if (sc.notice) installTimes(sc.notice, BRIDGE, renderer.domElement, camera, new THREE.Raycaster(), () => {
-    walker.stop();
-    drag = null;
-    spin(false);
-    if (document.pointerLockElement) document.exitPointerLock();
+    const {x,y,z,centre,yaw,width}=sc.board;
+    arrive(new THREE.Vector3(x,y+centre+.12,z),yaw,width,2.8);
   });
   const tp = BRIDGE.truss(), tb = tp.getBuffer('f32'); buildRig(sc, new Float32Array(tb.data)); tb.release(); tp.destroy();
 }

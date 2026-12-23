@@ -106,6 +106,7 @@ export function makeWalker(rig, camera, scale, sc, heights) {
   let phase=0, stride=0, airborne=false, velocity=0, impact=0;
   const state={yaw:0,pitch:.02,keys:new Set(),stick:new THREE.Vector2()};
   const pos=root.position;
+  const eyeHeight=1.61, eyeForward=.265;
   pos.set(.18,0,6.4);
   const key=k=>Number(state.keys.has(k));
   state.stop=()=>{state.keys.clear(); state.stick.set(0,0);};
@@ -121,6 +122,18 @@ export function makeWalker(rig, camera, scale, sc, heights) {
     impact=0;
   };
   state.visit=(x,z,yaw)=>{pos.set(x,0,z);state.yaw=yaw;state.pitch=0;};
+  // Stand on the actual slope facing the destination. Leave enough room for
+  // the whole sign on narrow screens, measured from the eyes, not the feet.
+  state.face=(point,yaw,width,minDistance)=>{
+    const halfWidthAtOneMetre=Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect;
+    const distance=clamp(width*.61/halfWidthAtOneMetre,minDistance,5.5);
+    const x=point.x+(distance+eyeForward)*Math.sin(yaw);
+    const z=point.z+(distance+eyeForward)*Math.cos(yaw);
+    state.visit(x,z,yaw);
+    state.pitch=Math.atan2(point.y-height(x,z)-eyeHeight,distance);
+    stride=0;
+    state.update(0,0);
+  };
   // Mouse or finger right looks right, up looks up.
   state.look=(right,down)=>{state.yaw-=right;state.pitch=clamp(state.pitch-down,-1.4,1.4);};
   state.update=(dt,t)=>{
@@ -150,9 +163,9 @@ export function makeWalker(rig, camera, scale, sc, heights) {
     camera.rotation.set(state.pitch,state.yaw,0,'YXZ');
     animate(phase,stride,dx/norm,dz/norm,t,pos.y-floor,impact);
     camera.position.copy(pos);
-    camera.position.y+=1.61 - .06*impact + .012*stride*Math.cos(phase*2);
-    camera.position.x-=s*.265;
-    camera.position.z-=c*.265;
+    camera.position.y+=eyeHeight - .06*impact + .012*stride*Math.cos(phase*2);
+    camera.position.x-=s*eyeForward;
+    camera.position.z-=c*eyeForward;
     camera.position.multiplyScalar(scale);
   };
   return state;
