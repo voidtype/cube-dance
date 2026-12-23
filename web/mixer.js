@@ -1,5 +1,8 @@
 // Two independent transports. Offsets and rate changes use the Web Audio clock,
 // so animation frame drops never accumulate as drift in the playheads.
+const scratchURL = new URL('./scratch.js',import.meta.url);
+scratchURL.search = new URL(import.meta.url).search;
+const {prepareScratch, stylusOutput} = await import(scratchURL.href);
 const $ = selector => document.querySelector(selector);
 const asset = name => new URL((/\/(play|web)\/$/.test(new URL('.', import.meta.url).pathname)
   ? '../assets/' : './assets/') + name, import.meta.url).href;
@@ -24,7 +27,7 @@ function overview(buffer) {
   return peaks;
 }
 
-function makeDeck(id, ctx, output, change) {
+function makeDeck(id, ctx, output, change, audio) {
   const root=$('#deck-'+id);
   root.append($('#deck-template').content.cloneNode(true));
   const get=selector=>root.querySelector(selector);
@@ -35,19 +38,94 @@ function makeDeck(id, ctx, output, change) {
   const gain=ctx.createGain(), low=ctx.createBiquadFilter();
   low.type='lowshelf'; low.frequency.value=240;
   low.connect(gain); gain.connect(output);
-  let buffer, source, offset=0, anchor=0, rate=1, request=0, level=1, lastTime='';
-  const deck={id,colour,peaks:null,title:'',playing:false,loading:false,volume:1,position,play:toggle,
+  let buffer, source, envelope, offset=0, anchor=0, rate=1, request=0, level=1, lastTime='';
+  let stylus, held=null;
+  const cues=[null,null,null];
+  const deck={grab,scrub,lift,hot,cues,scratching:false,id,colour,peaks:null,title:'',playing:false,loading:false,volume:1,position,play:toggle,
               cue,seek:jump,load,update,fraction:()=>buffer?position()/buffer.duration:0,ready:()=>!!buffer};
   for(const input of root.querySelectorAll('input,button')) {
     input.setAttribute('aria-label','Deck '+id+' '+input.title);
   }
+  const strip=get('.scratch');
+  const pads=[...root.querySelectorAll('.hot')];
+  function grab(pointer,stamp) {
+    if(held || !buffer)return false;
+    if(ctx.state!=='running')ctx.resume().catch(()=>{status.textContent='Tap to enable audio';});
+    const resume=!!source;
+    stop();
+    held={pointer,resume,at:offset};
+    deck.scratching=true;
+    stylus??=stylusOutput(ctx,low,audio.worklet);
+    stylus('grab',buffer,offset,stamp);
+    root.classList.add('held');
+    sync();
+    return true;
+  }
+  function scrub(pointer,delta,stamp) {
+    if(held?.pointer!==pointer || !Number.isFinite(delta))return;
+    held.at+=Math.min(.35,Math.max(-.35,delta));
+    offset=((held.at%buffer.duration)+buffer.duration)%buffer.duration;
+    stylus('move',buffer,held.at,stamp);
+  }
+  function lift(pointer, tap=false) {
+    if(!held || held.pointer!==pointer)return;
+    const playAfter=tap?!held.resume:held.resume;
+    const glide=playAfter && !tap ? .072 : 0;
+    const handover=ctx.currentTime+glide;
+    const end=held.at+glide*rate*.5;
+    stylus('lift',buffer,end,0,glide?rate:0,handover);
+    offset=((end%buffer.duration)+buffer.duration)%buffer.duration;
+    held=null;
+    deck.scratching=false;
+    root.classList.remove('held');
+    if(playAfter)start(handover);
+    sync();
+  }
+  function release(){if(held)lift(held.pointer);}
+  addEventListener('blur',release);
+  document.addEventListener('visibilitychange',release);
+  new MutationObserver(()=>{if(!document.body.classList.contains('booth'))release();})
+    .observe(document.body,{attributes:true,attributeFilter:['class']});
+  let prevX;
+  strip.onpointerdown=e=>{
+    if(e.button!==0 || !grab(e.pointerId,e.timeStamp))return;
+    strip.setPointerCapture(e.pointerId);
+    prevX=e.clientX;
+  };
+  strip.onpointermove=e=>{
+    if(held?.pointer!==e.pointerId || !strip.hasPointerCapture(e.pointerId))return;
+    const samples=e.getCoalescedEvents?.();
+    const scale=.38/Math.max(140,strip.clientWidth);
+    for(const point of samples?.length?samples:[e]){
+      scrub(e.pointerId,(point.clientX-prevX)*scale,point.timeStamp);
+      prevX=point.clientX;
+    }
+  };
+  strip.onpointercancel=strip.onlostpointercapture=strip.onpointerup=e=>lift(e.pointerId);
+  function hot(i,clear=false) {
+    if(!buffer)return;
+    release();
+    if(clear || cues[i]===null){
+      cues[i]=clear?null:position();
+      pads[i].classList.toggle('saved', !clear);
+      pads[i].title=clear?'Set hot cue '+(i+1):'Jump to '+clock(cues[i])+' · Shift-click to clear';
+      pads[i].setAttribute('aria-label','Deck '+id+' '+pads[i].title);
+      return;
+    }
+    jump(cues[i]/buffer.duration);
+    if(!source)toggle();
+  }
+  pads.forEach((pad,i)=>{
+    pad.onclick=e=>hot(i,e.shiftKey);
+    pad.oncontextmenu=e=>{e.preventDefault();hot(i,true);};
+  });
   function position() {
     if(!buffer)return 0;
-    return (offset+(source?(ctx.currentTime-anchor)*rate:0))%buffer.duration;
+    return (offset+(source?Math.max(0,ctx.currentTime-anchor)*rate:0))%buffer.duration;
   }
   function update() {
     if(!buffer)return;
-    const t=position(), label=clock(t)+' / '+clock(buffer.duration);
+    const t=position(), label=held?clock(t)+'.'+String(Math.floor((t%1)*1000)).padStart(3,'0'):clock(t)+' / '+clock(buffer.duration);
     if(label!==lastTime){time.textContent=label;lastTime=label;}
     const f=t/buffer.duration;
     seek.value=f;
@@ -56,23 +134,35 @@ function makeDeck(id, ctx, output, change) {
   function stop() {
     if(!source)return;
     offset=position();
-    source.stop(); source.disconnect(); source=null;
+    const now=ctx.currentTime;
+    envelope.gain.cancelScheduledValues(now);
+    envelope.gain.setValueAtTime(now<anchor?0:Math.min(1,(now-anchor)/.004),now);
+    envelope.gain.linearRampToValueAtTime(0,now+.004);
+    source.stop(now+.005);
+    source=null;
     deck.playing=false;
   }
-  function start() {
+  function start(when=ctx.currentTime) {
     source=ctx.createBufferSource();
     source.buffer=buffer; source.loop=true; source.playbackRate.value=rate;
-    source.connect(low); anchor=ctx.currentTime; source.start(anchor,offset);
+    const node=source, amp=envelope=ctx.createGain();
+    node.connect(amp);amp.connect(low);
+    anchor=when;
+    amp.gain.setValueAtTime(0,when);
+    amp.gain.linearRampToValueAtTime(1,when+.004);
+    node.onended=()=>{node.disconnect();amp.disconnect();};
+    node.start(when,offset);
     deck.playing=true;
   }
   function sync() {
-    play.textContent=deck.playing?'Pause':'▶ Play';
+    play.textContent=held?'Hold':deck.playing?'Pause':'▶ Play';
     play.setAttribute('aria-pressed',String(deck.playing));
     root.classList.toggle('spinning',deck.playing);
     update(); change();
   }
   function toggle() {
     if(!buffer)return;
+    release();
     if(source)stop();
     else {
       if(ctx.state!=='running')ctx.resume().catch(()=>{stop();sync();status.textContent='Tap play to enable audio';});
@@ -80,9 +170,10 @@ function makeDeck(id, ctx, output, change) {
     }
     sync();
   }
-  function cue() {stop(); offset=0; sync();}
+  function cue() {release();stop(); offset=0; sync();}
   function jump(f) {
     if(!buffer)return;
+    release();
     const resume=!!source;
     stop(); offset=Math.min(buffer.duration-.001,Math.max(0,f*buffer.duration));
     if(resume)start();
@@ -100,7 +191,8 @@ function makeDeck(id, ctx, output, change) {
         const decoded=await ctx.decodeAudioData(await data.arrayBuffer());
         if(token!==request)return false;
         const peaks=overview(decoded);
-        stop(); buffer=decoded; offset=0;
+        release();stop(); buffer=decoded; offset=0;
+        pads.forEach((_,i)=>hot(i,true));
         deck.peaks=peaks; deck.title=title.textContent=name;
         title.title=name;
         deck.loading=false;status.textContent='';
@@ -155,8 +247,10 @@ export function createMixer(ctx, splitter) {
   channels.forEach(c=>c.connect(master));
   const fader=$('#crossfade'), sound=$('#sound');
   let paused=[], touched=false, lastTick=0;
-  const decks=['A','B'].map((id,i)=>makeDeck(id,ctx,channels[i],change));
-  function playing(){return decks.some(d=>d.playing);}
+  const audio={worklet:false};
+  prepareScratch(ctx).then(ready=>{audio.worklet=ready;});
+  const decks=['A','B'].map((id,i)=>makeDeck(id,ctx,channels[i],change,audio));
+  function playing(){return decks.some(d=>d.playing||d.scratching);}
   function change() {
     const live=decks.filter(d=>d.playing);
     if(live.length)touched=true;
@@ -164,7 +258,7 @@ export function createMixer(ctx, splitter) {
     if(touched) sound.textContent=live.length?'Ⅱ  '+live.map(d=>d.title).join(' + '):'▶ Resume mix';
     decks.forEach((d,i)=>{
       const fraction=i ? +fader.value : 1-fader.value;
-      $('#deck-'+d.id).classList.toggle('audible',d.playing && fraction>0 && d.volume>0);
+      $('#deck-'+d.id).classList.toggle('audible',(d.playing||d.scratching) && fraction>0 && d.volume>0);
     });
   }
   function fade(value) {
@@ -207,6 +301,6 @@ export function createMixer(ctx, splitter) {
     update(now){
       if(now-lastTick<33)return;
       lastTick=now;
-      for(const d of decks)if(d.playing)d.update();
+      for(const d of decks)if(d.playing||d.scratching)d.update();
     }};
 }

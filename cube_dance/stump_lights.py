@@ -78,7 +78,7 @@ def lights(stage):
         for u, v in itertools.pairwise(run):
             wire(u, v)
         for j in (3, 9):
-            bulb(run[j] - 0.044 * UP, (1.68, 0.87, 0.38) if (i + j) % 3 else (1.19, 0.56, 1.6))
+            bulb(run[j] - 0.044 * UP, (1.68, 0.87, 0.38) if (i + j) % 3 else (0.58, 0.26, 1.85))
 
     # Lead down the left edge instead of crossing the artwork.
     cable = [
@@ -93,7 +93,7 @@ def lights(stage):
     for a, b in itertools.pairwise(cable):
         wire(a, b, 0.009)
     for a, b in itertools.pairwise(cable[1:-1]):
-        bulb((np.array(a) + b) * 0.5 + [-0.02, -0.028, 0.01], (1.45, 0.52, 0.89))
+        bulb((np.array(a) + b) * 0.5 + [-0.02, -0.028, 0.01], (1.68, 0.22, 1.17))
 
     def fixture(base, axis, colour, size, reach):
         # Folded metal yoke, pivot screws, cooling ribs and a seven-lens face.

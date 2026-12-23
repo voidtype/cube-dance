@@ -12,6 +12,11 @@ Open [the preview](http://localhost:8137/web/#play). Drag to orbit and scroll to
 Press **E** or **DJ decks** to take the booth. Press **E** again to return.
 Start either side with Play or tap its jog wheel. Click the green ring to
 toggle playback, the amber ring to cue to the start, or the waveform to seek.
+Drag across a platter or the Scratch strip to move the record in either
+direction. Turn its rim for circular scratches. Release to restore the prior
+transport state. Click a numbered pad to save a cue, click again to play
+from there and Shift-click to clear it. The desktop mixer has the same strip
+and three hot cues per player.
 Drag the crossfader between A and B. A is selected initially. Centre blends both.
 Tempo changes pitch with speed. Low cut attenuates the bass on that player.
 The browser uses the post-fader stereo mix for both sound and lighting.
@@ -46,7 +51,7 @@ The web renderer lives in `main.js` and `stage.js`. The Python bridge loads the 
 ### Exploring the clearing
 
 **Walk** or **WASD** enters the scene on foot. Drag or use the arrow keys to look,
-hold Shift to run in first person, and press Escape
+hold Shift to run, press Space to jump, and press Escape
 to leave. On touch screens the thumb pad moves the character. Dragging the
 outside camera stops rotation. **Auto orbit** returns to the centre of the cube.
 **Stumpy** frames the wired canopy lights and the two outward-facing PAR beams.

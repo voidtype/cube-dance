@@ -444,6 +444,7 @@ function installToolbar() {
   $('#btn-dj').onclick=jumpToDecks;
   $('#mix-centre').onclick=()=>mixer.fade(.5);
   const moveKeys=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
+  $('#jump').onclick=()=>walker.jump();
   const stick=$('#stick');
   let steering=null;
   function release() {
@@ -463,6 +464,13 @@ function installToolbar() {
     if(STATE!=='playing'||$('#editor').classList.contains('show'))return;
     if(e.code==='KeyE' && !e.repeat && !$('#btn-dj').hidden){jumpToDecks();return;}
     if(e.code==='Escape' && walking)view('outside');
+    if(e.code==='Space' && !inBooth && (walking || !e.target.closest?.('button'))){
+      e.preventDefault();
+      if(e.repeat)return;
+      if(!walking)view('walk');
+      walker.jump();
+      return;
+    }
     if(!moveKeys.includes(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
@@ -500,7 +508,7 @@ function installToolbar() {
     else camera.rotation.set(pitch,yaw,0,'YXZ');
   });
   for(const type of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(type,e=>{
-    booth?.release(e.pointerId);
+    booth?.release(e.pointerId,e.type);
     if(drag?.id===e.pointerId)drag=null;
   });
   function steer(e) {

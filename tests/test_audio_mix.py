@@ -89,3 +89,42 @@ def test_panel_drives_players_and_fader():
     panel.press(1050, 150)
     assert not mix.decks[1].playing
     assert mix.decks[1].fraction == 0
+
+
+def test_scratch_reads_samples_backward_through_zero_and_holds_silently():
+    mix = make_mix()
+    d = mix.decks[0]
+    d.track.samples[:, 0] = np.linspace(.1, .9, len(d.track.samples))
+    mix.control(0, "play")  # pause before grabbing
+    mix.control(0, "grab")
+    mix.control(0, "scratch", -.05)
+    back = render(mix)
+    assert np.all(np.diff(back[390:, 0]) < 0)
+    for _ in range(30):
+        held = render(mix)
+    assert np.max(np.abs(held)) < .0001
+    mix.control(0, "scratch", .025)
+    forward = render(mix)
+    assert np.all(np.diff(forward[390:, 0]) > 0)
+    mix.control(0, "release")
+    assert not d.playing and d.fraction == pytest.approx(.975)
+    assert not render(mix).any()
+
+
+def test_panel_scratch_restores_play_and_hot_cues_are_per_deck():
+    mix = make_mix()
+    panel = MixPanel(None, mix)
+    panel.press(52, 256)
+    panel.move(102)
+    panel.release()
+    assert mix.decks[0].playing
+    assert mix.decks[0].fraction == pytest.approx(.38*50/252)
+    panel.press(426, 252)
+    saved = mix.decks[0].frame
+    assert mix.decks[1].cues[0] is None
+    panel.press(155, 148)
+    assert not mix.decks[0].playing
+    panel.press(426, 252)
+    assert mix.decks[0].frame == saved and mix.decks[0].playing
+    panel.press(426, 252, shift=True)
+    assert mix.decks[0].cues[0] is None

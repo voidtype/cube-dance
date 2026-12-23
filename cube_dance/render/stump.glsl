@@ -22,8 +22,16 @@ void main() {
         mask *= 1.-smoothstep(.29,.47,abs(v_uv.x-.5));
     }
     vec3 c = paint * (.028+.047*diff);
-    vec3 uv = paint * vec3(.88,.62,1.46) * (.72+.28*diff);
-    c += min(vec3(.92),uv*mask*1.22);
+    // Separate fluorescent pigment from the photographed grey base. Only
+    // the strongest marks cross the bloom threshold, preserving fine ink.
+    float hi = max(paint.r,max(paint.g,paint.b));
+    float lo = min(paint.r,min(paint.g,paint.b));
+    vec3 pigment = (paint-lo)/max(.06,hi-lo);
+    vec3 dye = vec3(pigment.r+.08*pigment.b, .92*pigment.g,
+                    pigment.b+.42*pigment.r+.12*pigment.g);
+    vec3 uv = mix(vec3(.46,.36,1.),dye,smoothstep(.035,.22,hi-lo));
+    float emission = mask * hi * (1.62+.28*diff);
+    c += uv * min(1.16,emission) + .11*paint*mask;
     c += paint * vec3(.13,.058,.023) * smoothstep(.45,1.,-n.y);
     f_color = vec4(air(c, v_pos), 1.0);
 }

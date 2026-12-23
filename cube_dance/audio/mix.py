@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 import threading
+import time
+from collections import deque
+from functools import lru_cache
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,6 +14,16 @@ import numpy as np
 
 from .file import AudioFile
 from .source import AudioSource
+
+
+@lru_cache(maxsize=1)
+def _scratch_bank():
+    """Windowed sinc coefficients indexed by playback speed, then phase."""
+    x = np.arange(-15, 17) - np.arange(128)[:, None] / 128
+    cutoff = 1 / (1 + np.arange(25)[:, None, None] * .25)
+    w = np.pi * x / 16
+    coeff = np.sinc(x * cutoff) * (.42 + .5 * np.cos(w) + .08 * np.cos(2*w))
+    return (coeff / coeff.sum(axis=2, keepdims=True)).astype("f4")
 
 
 @dataclass
@@ -28,6 +41,11 @@ class Player:
             raise ValueError(f"Empty track: {self.name}")
         from scipy.signal import lfilter
 
+        self.scratch_target = None
+        self.strokes = deque()
+        self.bank = _scratch_bank()
+        self.speed = 0.
+        self.cues = [None] * 3
         self.filter = lfilter
         self._b = np.array([1, -1], "f4")
         self._a = np.array([1., -math.exp(-math.tau * 240 / DeckMix.sr)], "f4")
@@ -38,16 +56,47 @@ class Player:
     def fraction(self):
         return self.frame / len(self.track.samples)
 
+    def stroke(self, frames, sr):
+        # Convert timestamped drags to a continuous speed curve. The audio
+        # callback consumes the curve even when the GUI misses a frame.
+        velocity = np.zeros(frames)
+        i = 0
+        while self.strokes and i < frames:
+            n, rate = self.strokes[0]
+            take = min(frames-i, n)
+            velocity[i:i+take] = rate
+            i += take
+            if n == take:
+                self.strokes.popleft()
+            else:
+                self.strokes[0] = (n-take, rate)
+        pole = math.exp(-1 / (.0025*sr))
+        speed, _ = self.filter([1-pole], [1, -pole], velocity, zi=[self.speed*pole])
+        self.speed = speed[-1]
+        at = self.frame + np.cumsum(speed)
+        self.frame = at[-1] % len(self.track.samples)
+        base = np.floor(at).astype(np.int64)
+        phase = ((at-base)*128).astype(np.int64)
+        band = np.clip(np.rint((np.abs(speed)-1)*4), 0, 24).astype(np.int64)
+        indices = (base[:, None] + np.arange(-15, 17)) % len(self.track.samples)
+        samples = self.track.samples[indices, :2]
+        block = np.einsum("nt,ntc->nc", self.bank[band, phase], samples)
+        block *= np.minimum(1., np.abs(speed)*18)[:, None]
+        return block
+
     def read(self, frames, sr, weight):
         samples = self.track.samples[:, :2]
-        step = self.rate * self.track.sr / sr
-        offsets = self.frame + np.arange(frames) * step
-        indices = offsets.astype(np.int64)
-        frac = (offsets - indices).astype("f4")[:, None]
-        a = samples[indices % len(samples)]
-        b = samples[(indices + 1) % len(samples)]
-        block = a + (b - a) * frac
-        self.frame = (self.frame + frames * step) % len(samples)
+        if self.scratch_target is not None:
+            block = self.stroke(frames, sr)
+        else:
+            step = self.rate * self.track.sr / sr
+            offsets = self.frame + np.arange(frames) * step
+            indices = offsets.astype(np.int64)
+            frac = (offsets - indices).astype("f4")[:, None]
+            a = samples[indices % len(samples)]
+            b = samples[(indices + 1) % len(samples)]
+            block = a + (b - a) * frac
+            self.frame = (self.frame + frames * step) % len(samples)
         if block.shape[1] == 1:
             block = np.repeat(block, 2, axis=1)
         if self.low_cut:
@@ -98,6 +147,42 @@ class DeckMix:
         """UI changes are atomic with respect to rendering a device block."""
         with self._lock:
             d = self.decks[index]
+            if action == "grab":
+                d.strokes.clear()
+                d.speed = 0.
+                d.last_move = time.monotonic()
+                d.scratch_target = d.frame
+                return
+            if action == "scratch":
+                if d.scratch_target is not None:
+                    now = time.monotonic()
+                    elapsed = max(.001, min(.04, now - d.last_move))
+                    d.last_move = now
+                    distance = max(-.35, min(.35, value)) * d.track.sr
+                    d.scratch_target += distance
+                    steps = max(round(self.sr * elapsed), math.ceil(abs(distance) / 5))
+                    if len(d.strokes) < 32:
+                        d.strokes.append((steps, distance / steps))
+                return
+            if action == "release":
+                if d.scratch_target is not None:
+                    d.frame = d.scratch_target % len(d.track.samples)
+                    d.scratch_target = None
+                    d.gain = 0.
+                return
+            if action in ("hot", "clear"):
+                slot = int(value)
+                if action == "clear":
+                    d.cues[slot] = None
+                elif d.cues[slot] is None:
+                    d.cues[slot] = d.frame
+                else:
+                    d.frame = d.cues[slot]
+                    d.playing = True
+                    d.scratch_target = None
+                    d.filter_state.fill(0.)
+                    d.gain = 0.
+                return
             value = max(0., min(1., value))
             if action == "play":
                 d.playing = not d.playing
@@ -106,6 +191,7 @@ class DeckMix:
                 if action == "cue":
                     d.playing = False
                     value = 0.
+                d.scratch_target = None
                 d.frame = min(len(d.track.samples) - 1, value * len(d.track.samples))
                 d.gain = 0.
                 d.filter_state.fill(0.)
@@ -126,7 +212,7 @@ class DeckMix:
             headroom = 1 + .35 * math.sin(math.pi * x)
             out.fill(0)
             for d, f in zip(self.decks, (1 - x, x)):
-                if d.playing:
+                if d.playing or d.scratch_target is not None:
                     out += d.read(len(out), self.sr, math.sin(math.pi * f / 2) / headroom)
             np.clip(out, -1., 1., out=out)
             n = min(len(out), len(self._recent))

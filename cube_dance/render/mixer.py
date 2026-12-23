@@ -9,7 +9,7 @@ COLOURS = ("#60e5ed", "#ffb372")
 INK = "#e5eaf1"
 DIM = "#a9b9c9"
 DARK = "#0a1019"
-WIDTH, HEIGHT = 1500, 238
+WIDTH, HEIGHT = 1500, 292
 ORIGINS = (22, 922)
 SPAN = 556
 
@@ -50,9 +50,9 @@ class MixPanel:
         img = self.base.copy()
         p = ImageDraw.Draw(img)
 
-        def button(x, w, text, colour, on=False):
-            p.rounded_rectangle((x, 130, x+w, 172), 7, outline=colour, fill=colour if on else None)
-            p.text((x+w/2, 152), text, font=self.font, fill=DARK if on else colour, anchor="mm")
+        def button(x, w, text, colour, on=False, y=130):
+            p.rounded_rectangle((x, y, x+w, y+42), 7, outline=colour, fill=colour if on else None)
+            p.text((x+w/2, y+22), text, font=self.font, fill=DARK if on else colour, anchor="mm")
 
         def slider(x, y, length, f, colour):
             p.line((x, y, x+length, y), fill="#37404a", width=6)
@@ -74,6 +74,11 @@ class MixPanel:
             p.text((x, 206), "Tempo", font=self.font, fill=DIM, anchor="lm")
             slider(x+87, 206, 369, (d.rate-.88)/.24, colour)
             p.text((x+SPAN, 206), f"{100*(d.rate-1):+.1f}%", font=self.font, fill=INK, anchor="rm")
+            button(x, 252, "<   Scratch   >", colour, d.scratch_target is not None, y=232)
+            p.text((x+271, 253), "HOT CUE", fill=DIM, font=self.font, anchor="lm")
+            for j, cue in enumerate(d.cues):
+                button(x+374+j*63, 56, str(j+1), colour, cue is not None, y=232)
+        p.text((750, 253), "Shift-click clears a cue", font=self.font, fill=DIM, anchor="mm")
         slider(634, 92, 232, self.mix.crossfade, "#ffda91")
         button(622, 50, "A", COLOURS[0])
         button(686, 128, "Centre", INK)
@@ -86,8 +91,14 @@ class MixPanel:
             self.next_draw = now + .066
         self.hud.render(w, h, bottom=True)
 
-    def press(self, x, y):
+    def release(self):
+        if self.drag and self.drag[1] == "scratch":
+            self.mix.control(self.drag[0], "release")
         self.drag = None
+        self.next_draw = 0.
+
+    def press(self, x, y, shift=False):
+        self.release()
         self.next_draw = 0.
         for i, start in enumerate(ORIGINS):
             u = x-start
@@ -102,6 +113,12 @@ class MixPanel:
                     self.mix.control(i, "play" if u < 98 else "cue" if u < 186 else "cut")
             elif 184 <= y <= 230:
                 self.drag = (i, "tempo", start+87, 369)
+            elif 231 <= y <= 282:
+                if u <= 252:
+                    self.mix.control(i, "grab")
+                    self.drag = (i, "scratch", x, 252)
+                elif u >= 374:
+                    self.mix.control(i, "clear" if shift else "hot", min(2, int((u-374)//63)))
         if 613 <= x <= 887:
             if 65 <= y <= 119:
                 self.drag = (0, "crossfade", 634, 232)
@@ -113,6 +130,9 @@ class MixPanel:
         if self.drag:
             i, action, start, width = self.drag
             value = (x-start)/width
+            if action == "scratch":
+                value *= .38
+                self.drag = (i, action, x, width)
             if action == "tempo" and abs(value-.5) < .008:
                 value = .5
             self.mix.control(i, action, value)

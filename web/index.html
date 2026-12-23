@@ -187,7 +187,9 @@
   /* ===== mobile: touch-first — no desktop F1 hardware sim; controls = bottom sheet ===== */
   #sheet-grip,.sheet-note{display:none}                 /* desktop: hidden */
   #toolbar{flex-wrap:wrap;max-width:calc(100vw - 28px)}
-  #walk-hint,#stick{display:none}
+  #walk-hint,#stick,#jump{display:none}
+  body.mobile.walking #jump{display:block;position:fixed;right:24px;bottom:106px;z-index:26;border-radius:50%;
+    width:74px;height:74px;touch-action:manipulation;background:#101723aa;color:white;border:1px solid #ffffff60}
   body.mobile #hud,body.mobile #f1,body.mobile #btn-controls,body.mobile #btn-f1,body.mobile #btn-edit,
   body:is(.walking,.booth,.at-stump) :is(#panel,#f1,#hud,#btn-controls,#btn-f1,#btn-edit),
   body.walking #btn-stump,body.booth #sound{display:none!important}
@@ -252,6 +254,19 @@
   #mixer .bus .row{width:100%}
   #mixer .bus button{padding:3px 6px}
   #fade-a{color:#60e5ed!important}#fade-b{color:#ffb372!important}
+  #mixer .vinyl{display:flex;gap:5px;align-items:center}
+  #mixer .vinyl .scratch{flex:1;min-width:0;cursor:grab;touch-action:none;user-select:none;
+    background:repeating-linear-gradient(95deg,#ffffff0b,#ffffff0b 2px,transparent 2px,transparent 5px);
+    color:var(--accent);letter-spacing:.05em;font-size:11px;overflow:hidden}
+  #mixer .held .scratch{background:var(--accent);color:#071019;cursor:grabbing}
+  #mixer .hot{font:600 12px ui-monospace,monospace;min-width:28px}
+  #mixer .hot.saved{background:var(--accent);color:#08131a}
+  #mixer .vinyl span{font:10px ui-monospace,monospace;color:#bdc8db}
+  @media(max-width:760px){
+    #mixer .vinyl span{display:none}
+    #mixer .vinyl .hot{min-width:20px;padding:3px}
+    #mixer .vinyl .scratch{font-size:10px;letter-spacing:0;padding:3px}
+  }
   #mixer .air{font:600 10px var(--display);color:var(--accent);visibility:hidden}
   #mixer .audible .air{visibility:visible}
   @media(max-width:760px){
@@ -288,6 +303,13 @@
       <button class="cut" title="Cut bass" aria-pressed="false">Low cut</button>
       <label>Level <input class="level" type="range" min="0" max="1" value="1" step=".01" title="Level"></label>
     </div>
+    <div class="vinyl">
+      <button class="scratch" title="Drag left or right to scratch">↔ Scratch</button>
+      <span>HOT CUE</span>
+      <button class="hot" title="Set hot cue 1">1</button>
+      <button class="hot" title="Set hot cue 2">2</button>
+      <button class="hot" title="Set hot cue 3">3</button>
+    </div>
     <div class="tempo-line"><label>Tempo</label><input class="tempo" type="range" min="-12" max="12" value="0" step=".1" title="Tempo"><output>0.0%</output></div>
   </template>
   <section id="mixer" aria-label="DJ mixer">
@@ -310,7 +332,8 @@
     <button id="btn-f1">🎛 F1</button>
     <button id="btn-edit">&lt;/&gt; Edit Python</button>
   </div>
-  <div id="walk-hint">WASD move · Drag to look · Shift run · E decks · Esc exit</div>
+  <div id="walk-hint">WASD move · Drag to look · Shift run · Space jump · E decks · Esc exit</div>
+  <button id="jump">Jump</button>
   <div id="stick"><i></i></div>
   <div id="f1"></div>
 
@@ -367,6 +390,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261223n"></script>
+  <script type="module" src="./main.js?v=20261224e"></script>
 </body>
 </html>

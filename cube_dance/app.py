@@ -553,7 +553,7 @@ class CubeWindow(mglw.WindowConfig):
                 and not self.wnd.mouse_exclusivity):
             point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
             if point is not None:
-                self.mix_panel.press(*point)
+                self.mix_panel.press(*point, shift=self._shift)
                 self._mix_pressed = True
                 return
         if self.show_controls and self.f1.contains(x, y):
@@ -564,7 +564,7 @@ class CubeWindow(mglw.WindowConfig):
     def on_mouse_release_event(self, x: int, y: int, button: int) -> None:
         if getattr(self, "_mix_pressed", False) and button == self._left:
             self._mix_pressed = False
-            self.mix_panel.drag = None
+            self.mix_panel.release()
             return
         if self.show_controls:
             self.f1.on_release(self.controls)
@@ -581,9 +581,9 @@ class CubeWindow(mglw.WindowConfig):
     def on_mouse_drag_event(self, x: int, y: int, dx: int, dy: int) -> None:
         self._mouse = (x, y)
         if self._mix_pressed:
-            point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
-            if point is not None:
-                self.mix_panel.move(point[0])
+            w, h = self.wnd.buffer_size
+            left, _, scale = self.mix_panel.hud._placement(w, h, 12, True)
+            self.mix_panel.move((x * w / max(1, self.wnd.size[0]) - left) / scale)
             return
         if self.show_controls:
             self.f1.on_drag(x, y, self.controls)
