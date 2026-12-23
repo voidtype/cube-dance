@@ -204,7 +204,7 @@ export function createEditor({ run, download, layout }) {
     const d = snapshot();
     const prompt = [
       'Help me with this visual. Read ' + panel.querySelector('a').href,
-      'Preview at https://voidtype.github.io/cube-dance/play/',
+      'Preview at https://voidtype.github.io/cube-dance/studio/',
       'Return the full replacement Python file in one code block. Use API = 1 and def render(f, rgb).',
       'Use the supplied music data and NumPy. No file, network or device access. Avoid rapid full-cube flashing.',
       'Program: ' + d.name,

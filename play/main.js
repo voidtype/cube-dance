@@ -20,6 +20,7 @@ const { createEditor } = await import('./editor.js' + ASSET_V);
 const { installTimes } = await import('./times.js' + ASSET_V);
 const { installActivities } = await import('./activities.js' + ASSET_V);
 let activities;
+const {initialRoute,installRoutes}=await import('./routes.js'+ASSET_V);
 const { makeWalker } = await import('./walk.js' + ASSET_V);
 const gain = {value:1}, width = {value:1};
 const bounce = {value:new THREE.Color()};
@@ -535,7 +536,7 @@ const editor = createEditor({
   }
 });
 function openEditor(seed) {
-  if (walking || inBooth || document.body.classList.contains('at-stump')) view('outside');
+  if (walking || inBooth || document.body.matches('.at-stump,.at-fire')) view('outside');
   editor.open({
     base:cur.name, deck:focus, draftKey:cur.draftKey, seeded:!!seed, fresh:seed?.fresh,
     name:seed?.name || uniqueName(cur.name), source:seed?.source ?? cur.source ?? '',
@@ -588,20 +589,22 @@ function holdMouse() {
 function jumpToDecks(){
   view(inBooth?(fromWalk?'walk':'outside'):'booth');
 }
-function view(mode) {
+function view(mode,capture=true) {
   booth?.cancel();
   if(mode==='booth')fromWalk=walking;
   landing=0;
   const fromStump=document.body.classList.contains('at-stump');
+  const fromFire=document.body.classList.contains('at-fire');
   walking=mode==='walk'; inBooth=mode==='booth';
   controls.enabled=!walking&&!inBooth;
   spin(mode==='orbit');
   walker.show(walking);
   drag=null;
-  if(walking)holdMouse(); else if(looking())document.exitPointerLock();
+  if(walking&&capture)holdMouse(); else if(looking())document.exitPointerLock();
   document.body.classList.toggle('booth',inBooth);
   document.body.classList.toggle('walking',walking);
   document.body.classList.toggle('at-stump',mode==='stump');
+  document.body.classList.toggle('at-fire',mode==='fire');
   $('#btn-walk').textContent=walking?'Exit walk':'Walk';
   $('#btn-dj').textContent=inBooth?(fromWalk?'Step down':'Outside view'):(walking?'Jump to decks · E':'DJ decks');
   $('#btn-stump').textContent=mode==='stump'?'Cube':'Stumpy';
@@ -613,6 +616,14 @@ function view(mode) {
     setDeskView(0);
     if(fromWalk && !matchMedia('(prefers-reduced-motion: reduce)').matches)landing=performance.now();
     eye.copy(camera.position);
+  } else if(walking&&fromFire) {
+    const [x,z]=site.fire;
+    walker.visit(x+1.5,z-3.3,Math.atan2(1.5,-3.3));
+  } else if(mode==='fire') {
+    const [x,z]=site.fire;
+    controls.target.set(x,site.fireY+.63,z).multiplyScalar(POS_SCALE);
+    camera.position.copy(controls.target).add(new THREE.Vector3(1.5,1.05,-3.3).multiplyScalar(POS_SCALE));
+    controls.update();
   } else if(mode==='stump' || (walking && fromStump)) {
     const [x,z]=site.stump.position, [fx,fz]=site.stump.faces;
     const yaw=Math.atan2(fx-x,fz-z);
@@ -652,7 +663,7 @@ function installToolbar() {
   // macOS can suppress letter keyup while Command is held. After an interruption
   // only a fresh press may start moving, even if the OS keeps repeating a key.
   addEventListener('keydown',e=>{
-    if($('#times')?.open || activities?.busy)return;
+    if($('#links').open || $('#times')?.open || activities?.busy)return;
     if(inBooth && (e.code==='Escape'||(e.code==='KeyE'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey))){
       e.preventDefault();jumpToDecks();return;
     }
@@ -742,6 +753,7 @@ function installToolbar() {
     p.classList.toggle('show', show); b.classList.toggle('active', show);
   });
   $('#btn-f1').addEventListener('click', () => {
+    if(MOBILE&&document.body.classList.contains('f1-view'))return applyRoute('play');
     if(colourPage)setPage(false);
     const f = $('#f1'), b = $('#btn-f1'), show = !f.classList.contains('show');
     f.classList.toggle('show', show); b.classList.toggle('active', show);
@@ -910,8 +922,8 @@ function frame() {
 }
 
 // ---------------------------------------------------------------- experience flow
-// /play/ (or #play) skips the landing and drops straight into the tool.
-const SKIP_INTRO = /\/play\/?$/.test(location.pathname) || location.hash === '#play';
+// A direct destination skips the intro. The homepage still starts with the story.
+const SKIP_INTRO = !!initialRoute;
 
 
 function setState(s) {
@@ -934,14 +946,56 @@ async function beginAudio() {
   mixer.toggleMaster();
 }
 
-function enterPlaying() {                           // reveal the tool — cube + audio uninterrupted
-  setState('playing');
-  $('#panel').classList.add('show');
-  if (MOBILE) {                                     // phone: a touch bottom-sheet, no desktop F1
-    $('#panel').classList.add('expanded');
-  } else {
-    $('#f1').classList.add('show'); $('#btn-f1').classList.add('active');
+// The address describes a destination, never a visitor's private form or draft.
+const deckRoutes=['decks','cdj-a','djm-a9','cdj-b','mix'];
+function currentRoute(){
+  if($('#links').open)return 'links';
+  if($('#times')?.open)return 'settimes';
+  if($('#raffle').open||document.body.classList.contains('dropping'))return 'raffle';
+  if($('#teach').open)return 'workshop';
+  if($('#editor').classList.contains('show'))return 'studio';
+  if(inBooth)return deckRoutes[deskView];
+  if(walking)return 'walk';
+  if(document.body.classList.contains('at-stump'))return 'stumpy';
+  if(document.body.classList.contains('at-fire'))return 'fire';
+  const panel=$('#panel').classList.contains('show'),f1=$('#f1').classList.contains('show');
+  if(f1&&!panel)return 'f1';
+  if(panel&&!f1&&(!MOBILE||document.body.classList.contains('controls-view')))return 'controls';
+  return 'play';
+}
+function applyRoute(key){
+  activities.dismiss();
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  if($('#editor').classList.contains('show'))$('#ed-close').click();
+  const controller=key==='f1'||key==='controls';
+  document.body.classList.toggle('f1-view',key==='f1');
+  document.body.classList.toggle('controls-view',key==='controls');
+  const panel=key!=='f1',f1=key==='f1'||(!controller&&!MOBILE);
+  $('#panel').classList.toggle('show',panel);
+  $('#panel').classList.toggle('expanded',MOBILE&&panel);
+  $('#btn-controls').classList.toggle('active',panel);
+  $('#f1').classList.toggle('show',f1);
+  $('#btn-f1').classList.toggle('active',f1);
+  if(key==='walk')return view('walk',false);
+  if(key==='stumpy'&&site.stump)return view('stump');
+  if(key==='fire')return view('fire');
+  const deck=deckRoutes.indexOf(key);
+  if(deck>=0){
+    if(!inBooth)view('booth');
+    return setDeskView(deck);
   }
+  view('orbit');
+  if(key==='studio')openEditor();
+  const button={settimes:'times',raffle:'raffle',workshop:'teach',links:'links'}[key];
+  if(button)$('#btn-'+button).click();
+}
+function enterPlaying(){
+  setState('playing');
+  if(!initialRoute)applyRoute('play');
+  installRoutes({apply:applyRoute,current:currentRoute,pause(){
+    walker.stop();drag=null;
+    if(looking())document.exitPointerLock();
+  }});
 }
 
 function installStory() {

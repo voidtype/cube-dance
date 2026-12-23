@@ -1,0 +1,18 @@
+{
+  "play": "Cube",
+  "walk": "Walk",
+  "stumpy": "Stumpy",
+  "fire": "Campfire",
+  "settimes": "Set Times",
+  "raffle": "Midnight raffle",
+  "workshop": "Make a visual",
+  "studio": "Python studio",
+  "decks": "DJ decks",
+  "cdj-a": "CDJ A",
+  "cdj-b": "CDJ B",
+  "djm-a9": "DJM-A9",
+  "mix": "Mix panel",
+  "controls": "Controls",
+  "f1": "F1 controller",
+  "links": "All links"
+}

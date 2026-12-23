@@ -7,7 +7,7 @@ const $ = selector => document.querySelector(selector);
 const asset = name => new URL((/\/(play|web)\/$/.test(new URL('.', import.meta.url).pathname)
   ? '../assets/' : './assets/') + name, import.meta.url).href;
 const demos = [
-  [['Anchorite','./anchorite.mp3'], ['Smooth',asset('smooth.mp3')]],
+  [['Anchorite',new URL('./anchorite.mp3',import.meta.url).href], ['Smooth',asset('smooth.mp3')]],
   [['Moondance',asset('moondance.mp3')], ['Smooth',asset('smooth.mp3')]]
 ];
 const clock = seconds => Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
