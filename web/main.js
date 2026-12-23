@@ -519,6 +519,13 @@ function spin(on) {
 }
 controls.addEventListener('start',()=>spin(false));
 let fromWalk=false, landing=0;
+// Walking looks around with the bare mouse, like a game. Browsers that refuse to hold
+// the pointer (and touch screens) still get drag-to-look.
+const looking=()=>document.pointerLockElement===renderer.domElement;
+function holdMouse() {
+  if(matchMedia("(pointer:coarse)").matches||looking()||!renderer.domElement.requestPointerLock)return;
+  try { renderer.domElement.requestPointerLock()?.catch?.(()=>{}); } catch(_) {}
+}
 function jumpToDecks(){
   view(inBooth?(fromWalk?'walk':'outside'):'booth');
 }
@@ -531,6 +538,7 @@ function view(mode) {
   spin(mode==='orbit');
   walker.show(walking);
   drag=null;
+  if(walking)holdMouse(); else if(looking())document.exitPointerLock();
   document.body.classList.toggle('booth',inBooth);
   document.body.classList.toggle('walking',walking);
   document.body.classList.toggle('at-stump',mode==='stump');
@@ -625,20 +633,30 @@ function installToolbar() {
   addEventListener('focusin',e=>{if(editing(e))release();});
   document.addEventListener('visibilitychange',release);
   const canvas=renderer.domElement;
-  canvas.addEventListener('pointerdown',e=>{
-    if(!inBooth&&!walking)return;
-    canvas.setPointerCapture(e.pointerId);
-    if(inBooth && booth?.press(e,camera))return;
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:walking?walker.yaw:camera.rotation.y,
-          pitch:walking?walker.pitch:camera.rotation.x};
+  document.addEventListener('pointerlockchange',()=>{
+    if(!looking())release(); else drag=null;
+    document.body.classList.toggle('looking',looking());
+    if(looking()&&!walking)document.exitPointerLock();
   });
+  document.addEventListener('mousemove',e=>{
+    if(!walking||!looking())return;
+    if(Math.abs(e.movementX)>300||Math.abs(e.movementY)>300)return;   // some browsers report a jump on entry
+    walker.look(e.movementX*.0023,e.movementY*.0023);
+  });
+  canvas.addEventListener('pointerdown',e=>{
+    if((!inBooth&&!walking)||looking())return;
+    try { canvas.setPointerCapture(e.pointerId); } catch(_) {}
+    if(inBooth && booth?.press(e,camera))return;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+  });
+  canvas.addEventListener('click',()=>{if(walking)holdMouse();});   // after any drag: capture and lock can't overlap
   canvas.addEventListener('pointermove',e=>{
     if(inBooth && booth?.move(e,camera))return;
     if(drag?.id!==e.pointerId)return;
-    const k=2.3/innerHeight, yaw=drag.yaw-(e.clientX-drag.x)*k;
-    const pitch=THREE.MathUtils.clamp(drag.pitch-(e.clientY-drag.y)*k,-1.51,1.48);
-    if(walking){walker.yaw=yaw;walker.pitch=pitch;}
-    else camera.rotation.set(pitch,yaw,0,'YXZ');
+    const k=3/innerHeight, right=(e.clientX-drag.x)*k, down=(e.clientY-drag.y)*k;
+    drag.x=e.clientX; drag.y=e.clientY;
+    if(walking)walker.look(right,down);
+    else camera.rotation.set(THREE.MathUtils.clamp(camera.rotation.x-down,-1.4,1.4),camera.rotation.y-right,0,'YXZ');
   });
   for(const type of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(type,e=>{
     booth?.release(e.pointerId,e.type);
