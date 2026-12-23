@@ -82,8 +82,8 @@ export function buildTeacher(rig,sc) {
     add(new THREE.TubeGeometry(path,12,r,6),col,[0,0,0]);
   }
   const teak=0x985637, wood=0x643524, brass=0xfbb55a, ink=0x151124;
-  const skin=0xffc298, blush=0xdb8768, hair=0x986038, gold=0xe4a355;
-  const navy=0x253253, lapel=0x435581, linen=0xffedd1, tie=0xe64846;
+  const skin=0xeab699, blush=0xd68572, hair=0x42261e;
+  const green=0x175448, lapel=0x327462, linen=0xf5e3c0;
   const mint=0x69ffdf, coral=0xff7655;
 
   // A dark back and side keep the lit sign out of sight from the dancefloor.
@@ -127,17 +127,17 @@ export function buildTeacher(rig,sc) {
     bar(i%7===0?coral:mint,[i*.031,.49-h,.538],[i*.031,.49+h,.538],.006);
   }
 
-  // Navy two-piece suit, cuffed sleeves and a palm-up gesture to the demo cube.
+  // Green blazer, cuffed sleeves and a palm-up gesture to the demo cube.
   for(const s of [-1,1]) {
-    bar(navy,[s*.131,.09,-.25],[s*.092,.91,-.25],.061,.099);
+    bar(ink,[s*.131,.09,-.25],[s*.092,.91,-.25],.061,.099);
     box(ink,[s*.13,.07,-.20],[.138,.12,.274],.047);
-    oval(navy,[s*.20,1.403,-.25],[.099,.102,.119]);
+    oval(green,[s*.20,1.403,-.25],[.099,.102,.119]);
     const elbow=[s*.313,1.139,-.146];
     const wrist=s>0?[.473,1.224,.048]:[-.365,1.044,.094];
-    bar(navy,[s*.224,1.41,-.25],elbow,.088,.067);
-    oval(navy,elbow,[.067,.067,.067]);
+    bar(green,[s*.224,1.41,-.25],elbow,.088,.067);
+    oval(green,elbow,[.067,.067,.067]);
     const cuff=vector(wrist).lerp(vector(elbow),.08).toArray();
-    bar(navy,elbow,cuff,.068,.051);
+    bar(green,elbow,cuff,.068,.051);
     bar(linen,cuff,wrist,.047);
     const hand=s>0?[.525,1.233,.086]:[-.354,1.029,.137];
     oval(skin,hand,[.049,.028,.069],s*.12);
@@ -149,19 +149,20 @@ export function buildTeacher(rig,sc) {
     oval(skin,[hand[0]-s*.034,hand[1]+.014,hand[2]+.019],[.016,.017,.038],.4);
   }
   bar(skin,[0,1.427,-.25],[0,1.61,-.25],.075,.067);
-  add(new THREE.CylinderGeometry(.228,.178,.563,20).scale(1,1,.63),navy,[0,1.157,-.25]);
-  oval(navy,[0,1.421,-.25],[.246,.085,.122]);
+  add(new THREE.CylinderGeometry(.228,.178,.563,20).scale(1,1,.63),green,[0,1.157,-.25]);
+  oval(green,[0,1.421,-.25],[.246,.085,.122]);
   add(new THREE.CylinderGeometry(.124,.001,.304,12).scale(1,1,.41),linen,[0,1.315,-.108]);
   for(const s of [-1,1]) {
     box(lapel,[s*.081,1.302,-.087],[.055,.347,.021],0,[0,0,-s*.40]);
-    box(linen,[s*.043,1.449,-.069],[.068,.071,.016],0,[0,0,s*.46]);
+    box(linen,[s*.064,1.448,-.057],[.058,.082,.016],0,[0,0,s*.62]);
   }
-  bar(tie,[0,1.178,-.062],[0,1.42,-.062],.028,.014);
-  box(tie,[0,1.426,-.047],[.042,.042,.026],.007,[0,0,.785]);
-  box(linen,[.153,1.31,-.124],[.068,.025,.021],0,[0,0,.16]);
+  // Open collar and a folded pocket square.
+  add(new THREE.CylinderGeometry(.053,.001,.078,12).scale(1,1,.38),skin,[0,1.437,-.051]);
+  for(const y of [1.29,1.34,1.384])oval(wood,[0,y,-.071],[.006,.006,.006]);
+  box(0xffba50,[.153,1.31,-.124],[.068,.025,.021],0,[0,0,.16]);
   for(const y of [1.049,1.13]) oval(brass,[0,y,-.126],[.011,.011,.01]);
 
-  // Warm face, arched brows, side part and layered honey-coloured locks.
+  // Warm face, arched brows and round tortoiseshell glasses.
   oval(skin,[0,1.651,-.25],[.126,.158,.117]);
   oval(skin,[0,1.598,-.224],[.108,.109,.104]);
   for(const s of [-1,1]) {
@@ -172,16 +173,22 @@ export function buildTeacher(rig,sc) {
     oval(0x425665,[s*.044,1.66,-.126],[.012,.013,.006]);
     oval(ink,[s*.044,1.66,-.121],[.007,.008,.003]);
     oval(linen,[s*.044-.004,1.665,-.118],[.003,.003,.002],0,false);
+    add(new THREE.TorusGeometry(.036,.0045,6,28),0x392320,[s*.047,1.658,-.111]);
+    bar(wood,[s*.082,1.662,-.114],[s*.131,1.663,-.244],.004);
     stitch(hair,[[s*.021,1.692,-.136],[s*.046,1.699,-.14],[s*.077,1.692,-.156]],.006);
   }
+  stitch(0x392320,[[-.012,1.661,-.11],[0,1.665,-.106],[.012,1.661,-.11]],.004);
   oval(skin,[0,1.633,-.123],[.017,.028,.021]);
   stitch(0x903e35,[[-.042,1.589,-.127],[0,1.575,-.12],[.042,1.592,-.127]],.004);
-  oval(hair,[0,1.752,-.268],[.132,.076,.126]);
-  oval(hair,[-.034,1.768,-.192],[.113,.049,.063],.29);
-  oval(hair,[.086,1.757,-.201],[.055,.041,.061],-.52);
-  for(let i=0;i<4;i++) {
-    const dy=i*.01;
-    stitch(i%2?gold:0xc58745,[[.06,1.783+dy,-.164],[-.019,1.754+dy,-.129],[-.089,1.740+dy,-.144],[-.13,1.751+dy,-.187]],.004);
+  // Crop the sides and vary the curl heights around the crown.
+  oval(hair,[0,1.738,-.265],[.135,.079,.131]);
+  const browns=[hair,0x573126,0x63382a,0x38221c];
+  for(let i=0;i<16;i++) {
+    const a=i*Math.PI/8, r=.034+.006*Math.cos(i*2.4);
+    oval(browns[i%4],[.111*Math.sin(a),1.753+.011*Math.sin(5*a),-.25+.097*Math.cos(a)],[r,r*1.15,r]);
+  }
+  for(let i=-2;i<=2;i++) {
+    oval(browns[(i+2)%4],[i*.041,1.797-.006*i*i,-.222+.014*Math.sin(4*i)],[.043,.036,.069],i*.18);
   }
 
   // Open laptop and a wireframe miniature, with a different colour per axis.
