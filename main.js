@@ -77,13 +77,18 @@ bloom.materialHighPassFilter.fragmentShader = `
   uniform float luminosityThreshold;
   varying vec2 vUv;
   void main(){
-    vec3 c = texture2D(tDiffuse,vUv).rgb;
+    vec4 source = texture2D(tDiffuse,vUv);
+    vec3 c = source.rgb;
     float peak = max(c.r,max(c.g,c.b));
     // A broad white wash has much more energy than a short coloured chase.
     // Keep it from filling the negative space inside the corner crosses.
     float neutral = min(c.r,min(c.g,c.b))/max(.001,peak);
     float gain = mix(1.,.29,smoothstep(.42,.94,neutral));
-    gl_FragColor = vec4(min(c,vec3(1.9))*gain*smoothstep(luminosityThreshold,luminosityThreshold+.38,peak),1.);
+    float highlight = smoothstep(luminosityThreshold,luminosityThreshold+.38,peak);
+    // Only the opaque stump writes a reduced alpha. Additive lights can exceed one.
+    // Keep that optical scatter separate from the colour of the paint.
+    if (source.a < .99) highlight = 1.30 * source.a;
+    gl_FragColor = vec4(min(c,vec3(1.9))*gain*highlight,1.);
   }`;
 composer.addPass(bloom);
 

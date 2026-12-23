@@ -283,6 +283,7 @@ export function buildClearing(rig, bridge, sc, scale, camera) {
                 v_response=response; v_color=paint; v_uv=uv; v_pos=(modelMatrix*vec4(position,1.)).xyz/unit;
                 gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
               }`,
+            defines:{STUMP_BLOOM:1},
             fragmentShader:sc.shaders.air+sc.shaders.stump
           }));
         }
