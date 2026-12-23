@@ -294,10 +294,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261224x">
-  <link rel="stylesheet" href="./activities.css?v=20261224x">
-  <link rel="stylesheet" href="./times.css?v=20261224x">
-  <link rel="stylesheet" href="./routes.css?v=20261224x">
+  <link rel="stylesheet" href="./editor.css?v=20261224y">
+  <link rel="stylesheet" href="./activities.css?v=20261224y">
+  <link rel="stylesheet" href="./times.css?v=20261224y">
+  <link rel="stylesheet" href="./routes.css?v=20261224y">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -376,17 +376,20 @@
   <!-- Python studio · the live renderer occupies the space next to it -->
   <aside id="editor" aria-label="Python editor">
     <div class="ed-head">
-      <strong>Python <span id="ed-base"></span></strong>
+      <strong>Studio <span id="ed-base"></span></strong>
       <select id="ed-resume" aria-label="Earlier runs and other drafts" hidden></select>
       <button id="ed-close" aria-label="Close editor" title="Close (Esc)">✕</button>
     </div>
-    <div class="ed-row">
-      <input id="ed-name" aria-label="Program name" placeholder="Program name">
-      <button id="ed-save" title="Run and save a new copy in this browser">Save as new</button>
-      <button id="ed-download" title="Download the current file">Download .py</button>
+    <div class="ed-help">
+      <label for="ed-change" id="ed-instruction" role="status">Copy once, paste into your AI chat and press Send.</label>
+      <div class="ed-row">
+        <input id="ed-change" maxlength="500" placeholder="Optional idea or question" aria-label="Question or change for your AI">
+        <button id="ed-copy" title="Copy a private message linking your AI to this visual">Copy for AI</button>
+      </div>
+      <small>Keep the message private. It lets your AI read, change and submit this draft. Access ends after seven days of inactivity.</small>
     </div>
     <div class="ed-row" id="ed-share">
-      <button id="ed-pair">Pair with AI</button>
+      <button id="ed-pair">Connection</button>
       <a id="ed-library" target="_blank" rel="noopener noreferrer">Library ↗</a>
       <span id="ed-link" role="status"></span>
       <button id="ed-submit">Submit visual ↗</button>
@@ -396,53 +399,58 @@
       <button id="ed-mine">Keep mine</button>
       <button id="ed-theirs">Use AI version</button>
     </div>
+    <div id="ed-status" role="status"></div>
+    <div id="ed-err" role="alert"></div>
+    <div class="ed-row">
+      <input id="ed-name" maxlength="100" aria-label="Program name" placeholder="Program name">
+      <button id="ed-download" title="Download the current file">Download .py</button>
+    </div>
     <details id="ed-brief">
       <summary>Idea &amp; song preference</summary>
-      <label>Visual idea <input id="ed-goal" placeholder="Seafoam racing up the posts on each kick"></label>
-      <label>Song or vibe <input id="ed-trigger" placeholder="Track title, artist or mood"></label>
+      <label>Visual idea <input id="ed-goal" maxlength="1800" placeholder="Seafoam racing up the posts on each kick"></label>
+      <label>Song or vibe <input id="ed-trigger" maxlength="160" placeholder="Track title, artist or mood"></label>
       <small>Your preference travels in a Python comment. It won’t trigger playback automatically.</small>
     </details>
-    <div class="ed-row">
-      <button id="ed-run" title="Run on this deck (⌘ or Ctrl + Enter)">▶ Run</button>
-      <button id="ed-paste">Paste code</button>
-      <button id="ed-restore" disabled title="Bring back the last successful version without running it">Restore last run</button>
-      <a href="https://github.com/voidtype/cube-dance/blob/main/docs/programs.md" target="_blank" rel="noopener">Guide ↗</a>
-    </div>
-    <small>AI edits preview in isolation. Only run unpaired Python you trust.</small>
-    <textarea id="ed-code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
-    <div id="ed-err" role="alert"></div>
-    <div id="ed-status" role="status"></div>
-    <div class="ed-help">
-      <label for="ed-change">Stuck? Copy for AI, then paste into ChatGPT or Claude.</label>
+    <details id="ed-source">
+      <summary>Python editor</summary>
       <div class="ed-row">
-        <input id="ed-change" placeholder="Optional question or change" aria-label="Question or change for your AI">
-        <button id="ed-copy" title="Copy your idea, code and any error for your AI chat">Copy for AI</button>
+        <button id="ed-run" title="Run on this deck (⌘ or Ctrl + Enter)">▶ Run</button>
+        <button id="ed-paste">Paste code</button>
+        <button id="ed-save" title="Run and save a new copy in this browser">Save as new</button>
+        <button id="ed-restore" disabled title="Bring back the last successful version without running it">Restore last run</button>
+        <a href="https://github.com/voidtype/cube-dance/blob/main/docs/programs.md" target="_blank" rel="noopener">Guide ↗</a>
       </div>
-    </div>
+      <small>AI edits preview in isolation. Only run unpaired Python you trust.</small>
+      <textarea id="ed-code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
+    </details>
   </aside>
 
   <dialog class="studio-dialog" id="pair-dialog" aria-labelledby="pair-title">
     <button class="dismiss" aria-label="Close pairing">×</button>
     <b class="kicker">CUBE DANCE &nbsp; / &nbsp; STUDIO</b>
-    <h2 id="pair-title">Pair with AI</h2>
+    <h2 id="pair-title">AI connection</h2>
+    <p>Use <b>Copy for AI</b> in Studio. Paste once where you normally chat, then press Send. If you’re stuck, ask “Can you show me where to click?”</p>
+    <p>If your chat can’t send web requests, ask it which mode can. Only if none can, ask for one Python block, open <b>Python editor → Paste code</b> and press <b>Run</b>.</p>
     <div id="pair-intro">
-      <p>Connect an assistant that supports remote MCP. Add this server in your assistant’s connector settings. Choose Streamable HTTP with no login.</p>
-      <input id="pair-url" aria-label="MCP server address" readonly>
-      <button id="pair-address">Copy server address</button>
-      <p>AI edits preview automatically in an isolated player on your device. Creating a code shares your draft, idea, song and errors. Whoever uses the code can read, change and submit this visual for two hours.</p>
-      <button class="primary" id="pair-start">Create pairing code</button>
-      <small>No MCP option? Close this and choose Copy for AI. You can paste each reply and submit it yourself.</small>
+      <details>
+        <summary>Optional MCP connector</summary>
+        <p>Use Streamable HTTP with no login. Creating a code shares the draft, idea, song and preview errors.</p>
+        <input id="pair-url" aria-label="MCP server address" readonly>
+        <button id="pair-address">Copy server address</button>
+        <button class="primary" id="pair-start">Create pairing code</button>
+      </details>
     </div>
     <div id="pair-live" hidden>
-      <div id="pair-wait">
-        <output id="pair-code"></output>
-        <p>Paste the message into the chat with the connector enabled. Keep this code private. It works once within ten minutes.</p>
-        <button id="pair-copy" class="primary">Copy pairing message</button>
-        <textarea id="pair-manual" aria-label="Pairing message" readonly hidden rows="4"></textarea>
-      </div>
       <p id="pair-progress"></p>
       <button id="pair-end">Disconnect &amp; delete shared draft</button>
+      <details id="pair-wait">
+        <summary>Optional MCP pairing code</summary>
+        <output id="pair-code"></output>
+        <p>Use this once with your existing connector. Keep it private.</p>
+        <button id="pair-copy" class="primary">Copy pairing message</button>
+      </details>
     </div>
+    <textarea id="pair-manual" aria-label="Pairing message" readonly hidden rows="4"></textarea>
     <p role="status"></p>
   </dialog>
   <dialog class="studio-dialog" id="send-dialog" aria-labelledby="send-title">
@@ -501,6 +509,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261224x"></script>
+  <script type="module" src="./main.js?v=20261224y"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
-// Drafts are text only. Opening, pasting, restoring and downloading never run Python.
-const {copyForAI, isHelpMessage} = await import('./ai-help.js'+new URL(import.meta.url).search);
+// Live agent revisions run only in the isolated player.
+const {isHelpMessage} = await import('./ai-help.js'+new URL(import.meta.url).search);
 const {connectStudio} = await import('./studio.js'+new URL(import.meta.url).search);
 const STORE = 'cubePythonDrafts.v1';
 const TRIGGER = /(?:^|\n)# Cube Dance trigger: ([^\r\n]*)\r?\n?$/;
@@ -18,13 +18,13 @@ function pythonOnly(text) {
   return blocks.length === 1 ? blocks[0][1] : text;
 }
 
-export function createEditor({ run, download, layout, preview:playIsolated, stopPreview }) {
+export function createEditor({ run, download, layout, preview:playIsolated, warm, stopPreview }) {
   const panel = document.getElementById('editor');
   const el = id => document.getElementById('ed-' + id);
   const code = el('code'), status = el('status'), error = el('err');
   const fields = ['name', 'goal', 'trigger', 'change', 'code'];
   const snapshot = () => Object.fromEntries(fields.map(id => [id, el(id).value]));
-  const studio = connectStudio({snapshot, apply(draft) {
+  const studio = connectStudio({snapshot, warm, apply(draft) {
     for (const id of ['name','trigger','goal','code']) el(id).value = draft[id];
     code.scrollTop = code.scrollLeft = 0;
     previous = null;
@@ -86,13 +86,11 @@ export function createEditor({ run, download, layout, preview:playIsolated, stop
     setSource(draft.code);
     error.textContent = draft.error || '';
     el('brief').open = false;
-    status.textContent = drafts.includes(draft)
-      ? 'Draft restored. Run to preview it.'
-      : 'Paste a Python file or edit this one. Press ⌘ / Ctrl + Enter to run.';
+    status.textContent = drafts.includes(draft) ? 'Draft restored.' : '';
     changed();
     studio.open(key);
   }
-  function open({ base, name, source, goal, trigger, deck, seeded, fresh, draftKey }) {
+  function open({ base, name, source, goal, trigger, deck, seeded, fresh, draftKey, guided }) {
     if (panel.classList.contains('show')) remember();
     el('base').textContent = '· Deck ' + (deck + 1);
     const id = seeded ? JSON.stringify(['idea',name,goal,trigger]) : draftKey || 'program:' + base;
@@ -100,11 +98,13 @@ export function createEditor({ run, download, layout, preview:playIsolated, stop
     initial = false;
     show((!fresh && drafts.find(d => d.key === (resume?.key || id))) || resume ||
       { key:id, name, goal, trigger, code:source });
+    el('source').open=!(guided || resume || studio.connected());
     panel.classList.add('show');
     document.body.classList.add('editing');
     layout();
     panel.scrollTop = 0;
-    if (matchMedia('(pointer:fine)').matches) code.focus({preventScroll:true});
+    if (!el('source').open) el('copy').focus({preventScroll:true});
+    else if (matchMedia('(pointer:fine)').matches) code.focus({preventScroll:true});
     else el('close').focus({preventScroll:true});
   }
   function close() {
@@ -120,7 +120,7 @@ export function createEditor({ run, download, layout, preview:playIsolated, stop
     error.textContent = message;
     error.scrollTop = error.scrollHeight;
     el('copy').scrollIntoView({block:'nearest'});
-    status.textContent = 'Choose Copy for AI below. It includes this error and your code.';
+    status.textContent = 'Choose Copy for AI to get help with this error.';
     changed();
     remember();
   }
@@ -228,6 +228,7 @@ export function createEditor({ run, download, layout, preview:playIsolated, stop
       show(draft);
     }
   };
+  el('source').ontoggle = () => {if (panel.classList.contains('show')) layout();};
   el('close').onclick = close;
   el('run').onclick = () => preview(false);
   el('save').onclick = () => preview(true);
@@ -238,9 +239,10 @@ export function createEditor({ run, download, layout, preview:playIsolated, stop
   };
   function paste(text) {
     if (isHelpMessage(text)) {
-      status.textContent = 'That’s the help message. Paste it into your AI chat first, then copy the Python code from the reply.';
+      status.textContent = 'That’s the connection message. Paste it into your AI chat and press Send.';
       return;
     }
+    isolated=true;
     setSource(pythonOnly(text));
     code.dispatchEvent(new Event('input', {bubbles:true}));
     code.focus();
@@ -258,23 +260,6 @@ export function createEditor({ run, download, layout, preview:playIsolated, stop
     code.focus(); code.select();
     status.textContent = 'Paste the reply’s code here with ⌘V or Ctrl+V. On a phone, hold and tap Paste.';
   };
-  el('copy').onclick = async () => {
-    const d = snapshot();
-    const prompt = [
-      'Help me with this visual. Read ' + panel.querySelector('a[href*="docs/programs.md"]').href,
-      'Preview at https://voidtype.github.io/cube-dance/studio/',
-      'Return the full replacement Python file in one code block. Use API = 1 and def render(f, rgb).',
-      'Use the supplied music data and NumPy. No file, network or device access. Avoid rapid full-cube flashing.',
-      'Program: ' + d.name,
-      'Visual goal: ' + (d.goal || 'Keep the character of the current effect.'),
-      'Preferred song or vibe (for the event library): ' + (d.trigger || 'unspecified'),
-      'My question or change: ' + (d.change.trim() || 'Help me work out the next step.'),
-      error.textContent && 'Explain the error simply and fix it. I need the whole corrected program.',
-      error.textContent && 'Python error:\n' + error.textContent,
-      'Current code:\n```python\n' + fileSource(d.code, d.trigger) + '\n```',
-    ].filter(Boolean).join('\n\n');
-    const copied = await copyForAI(prompt, {hasError:!!error.textContent});
-    status.textContent = copied ? 'Message copied. Paste it into your AI chat and press Send.' : 'Choose Copy for AI to see the message again.';
-  };
-  return { open, runtimeError };
+  el('copy').onclick = studio.copy;
+  return { open, runtimeError, copy:studio.copy };
 }

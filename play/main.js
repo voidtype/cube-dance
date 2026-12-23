@@ -20,7 +20,7 @@ const { isolatedPlayer } = await import('./isolated.js' + ASSET_V);
 const player = isolatedPlayer(PYODIDE);
 const { createEditor } = await import('./editor.js' + ASSET_V);
 const { installTimes } = await import('./times.js' + ASSET_V);
-const { installActivities } = await import('./activities.js' + ASSET_V);
+const { installActivities, starter } = await import('./activities.js' + ASSET_V);
 let activities;
 const {initialRoute,installRoutes}=await import('./routes.js'+ASSET_V);
 const { makeWalker } = await import('./walk.js' + ASSET_V);
@@ -293,7 +293,7 @@ async function bootPython() {
     rig, sc, canvas:renderer.domElement, camera, controls, scale:POS_SCALE,
     walking:()=>walking, arrive, pause:()=>walker.show(false),
     resume:()=>{if(walking)walker.show(true);},
-    studio:seed=>{view('outside');openEditor(seed);}
+    studio:(seed,copy)=>{view('outside');openEditor(seed);if (copy) editor.copy();}
   });
   if (sc.notice) installTimes(sc.notice, BRIDGE, renderer.domElement, camera, new THREE.Raycaster(), () => {
     const {x,y,z,centre,yaw,width}=sc.board;
@@ -532,6 +532,7 @@ addEventListener('resize', () => {
 const editor = createEditor({
   download, layout:layoutEditor,
   preview: (source,result) => player.start(source,N*3,site.left.length*3,result),
+  warm:()=>player.warm(N*3,site.left.length*3),
   stopPreview: player.stop,
   run(src, requested, save, draftKey) {
     const name = save ? uniqueName(requested || cur.name) : cur.name;
@@ -544,11 +545,12 @@ const editor = createEditor({
     return {ok:true, name, muted:sc.volumes[sc.deck] <= .005};
   }
 });
-function openEditor(seed) {
+function openEditor(seed,studio=false) {
   if (walking || inBooth || document.body.matches('.at-stump,.at-fire')) view('outside');
   editor.open({
-    base:cur.name, deck:focus, draftKey:cur.draftKey, seeded:!!seed, fresh:seed?.fresh,
-    name:seed?.name || uniqueName(cur.name), source:seed?.source ?? cur.source ?? '',
+    base:cur.name, deck:focus, draftKey:studio?'studio:starter':cur.draftKey,
+    seeded:!!seed, fresh:seed?.fresh, guided:studio || (seed && !seed.fresh),
+    name:studio?'My visual':seed?.name || uniqueName(cur.name), source:studio?starter:seed?.source ?? cur.source ?? '',
     trigger:seed?.trigger || '', goal:seed?.goal || ''
   });
 }
@@ -1002,7 +1004,7 @@ function applyRoute(key){
     return setDeskView(deck);
   }
   view('orbit');
-  if(key==='studio')openEditor();
+  if(key==='studio')openEditor(undefined,true);
   const button={settimes:'times',raffle:'raffle',workshop:'teach',links:'links'}[key];
   if(button)$('#btn-'+button).click();
 }

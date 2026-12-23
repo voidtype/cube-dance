@@ -92,37 +92,61 @@ function relay() {
 }
 
 export function isolatedPlayer(cdn) {
-  let current=null;
-  function stop() {
-    if (!current) return;
-    clearTimeout(current.timer);
-    current.port.close();
-    current.frame.remove();
-    current=null;
+  let current=null, spare=null, refill;
+  function dispose(s) {
+    if (!s) return;
+    clearTimeout(s.timer);
+    s.port.close();
+    s.frame.remove();
+    if (s===current) current=null;
+    if (s===spare) spare=null;
   }
-  async function start(code,n,m,onResult) {
-    stop();
+  function stop() {
+    clearTimeout(refill);
+    dispose(current);
+    dispose(spare);
+  }
+  // Only an unused, blank sandbox can be a spare. Never reuse a Python
+  // interpreter after it has seen an artist's program.
+  function warm(n,m) {
+    if (!spare) boot(n,m);
+  }
+  function start(code,n,m,onResult) {
+    clearTimeout(refill);
+    const previous=current?.pixels || current?.previous;
+    dispose(current);
+    warm(n,m);
+    current=spare;
+    spare=null;
+    Object.assign(current,{code,onResult,previous});
+    if (current.stage==='warm') current.load();
+  }
+  async function boot(n,m) {
     const frame=document.createElement('iframe');
     frame.hidden=true;
     frame.setAttribute('sandbox','allow-scripts');
     frame.title='Isolated visual preview';
     const {port1:port,port2}=new MessageChannel();
-    const s=current={frame,port,stage:'boot',pixels:null};
+    const s=spare={frame,port,stage:'boot',pixels:null};
     function fail(error) {
-      if (s!==current) return;
-      stop(); onResult(error);
+      dispose(s);
+      s.onResult?.(error);
     }
     function limit(ms) {
       clearTimeout(s.timer);
       s.timer=setTimeout(()=>fail('Preview timed out. Simplify the program or try again.'),ms);
     }
     s.limit=limit;
+    s.load=()=>{
+      s.stage='loading';limit(5000);port.postMessage({code:s.code});
+    };
     limit(60000);
     port.onmessage=({data})=>{
-      if (s!==current) return;
+      if (s!==current && s!==spare) return;
       if (typeof data?.error==='string') return fail(data.error);
       if (s.stage==='boot' && data==='ready') {
-        s.stage='loading';limit(5000);port.postMessage({code});
+        s.stage='warm';clearTimeout(s.timer);
+        if (s===current) s.load();
       } else if (s.stage==='loading' && data==='loaded') {
         s.stage='ready';clearTimeout(s.timer);
       } else if (s.stage==='drawing' && data?.rgb instanceof Float32Array && data.average instanceof Float32Array) {
@@ -131,17 +155,21 @@ export function isolatedPlayer(cdn) {
           for(let i=0;i<buf.length;i++) buf[i]=Math.max(0,Math.min(1,buf[i])) || 0;
         }
         clearTimeout(s.timer);s.stage='ready';
-        if (!s.pixels) onResult('');
+        if (!s.pixels) {
+          s.previous=null;
+          s.onResult('');
+          refill=setTimeout(()=>{if (s===current) warm(n,m);},300);
+        }
         s.pixels=data;
       }
     };
     try {
       const bundle=await (assets ??=runtime(cdn).catch(err=>{assets=null;throw err;}));
-      if (s!==current) return;
+      if (s!==current && s!==spare) return;
       const nonce=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('');
       frame.srcdoc=`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' 'unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'"><script nonce="${nonce}">(${relay.toString()})();</script>`;
       frame.onload=()=>{
-        if (s===current) frame.contentWindow.postMessage({...bundle,n,m},'*',[port2]);
+        if (s===current || s===spare) frame.contentWindow.postMessage({...bundle,n,m},'*',[port2]);
       };
       document.body.append(frame);
     } catch(err) {fail(String(err));}
@@ -152,7 +180,7 @@ export function isolatedPlayer(cdn) {
       current.limit(2500);
       current.port.postMessage({feat,t,confidence});
     }
-    return current?.pixels;
+    return current?.pixels || current?.previous;
   }
-  return {start,stop,step};
+  return {start,stop,step,warm};
 }

@@ -2,12 +2,16 @@
 body.editing :is(#panel,#toolbar,#hud,#f1){display:none!important}
 body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw}
 #editor{
-  display:none;position:fixed;inset:0 0 0 auto;width:clamp(440px,46vw,840px);max-width:60vw;
+  display:none;position:fixed;inset:0 0 0 auto;width:clamp(408px,34vw,560px);max-width:60vw;
   z-index:60;background:#0c101b;border-left:1px solid #ffffff26;
   padding:16px;gap:10px;flex-direction:column;overflow:auto;overscroll-behavior:contain;
   font:500 13px/1.4 var(--display);
 }
 #editor.show{display:flex}
+@media(min-width:761px) {
+  #editor:has(#ed-source[open]){width:clamp(440px,46vw,840px)}
+}
+#ed-source textarea{width:100%;height:clamp(180px,34dvh,640px)}
 #editor :is(.ed-row,.ed-head,label){display:flex;gap:8px;align-items:center}
 #editor strong{flex:1;font:500 21px/1.2 Georgia,serif}
 #ed-base,#editor a{color:var(--gold)}
@@ -50,26 +54,15 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
   #editor .ed-row input{flex-basis:100%}
 }
 #ed-resume{max-width:37%;font:inherit;color:var(--teal);background:#171e2b;border:1px solid #ffffff24;border-radius:6px;padding:6px}
-#editor .ed-help{position:sticky;bottom:-1px;background:#0c101b;padding:6px 0;box-shadow:0 10px 0 #0c101b}
+#editor .ed-help{background:#10212a;border:1px solid #86e3d837;border-radius:12px;padding:12px}
+#editor .ed-help small{display:block;margin-top:8px}
+#editor #ed-status:empty{display:none}
+#ed-source[open]{flex:1;display:flex;flex-direction:column;gap:8px;min-height:290px}
+#ed-source .ed-row{flex-wrap:wrap}
+#ed-source summary,.studio-dialog summary{color:var(--teal);cursor:pointer}
+#pair-wait{margin-top:14px}
 #editor .ed-help label{display:block;margin:0 0 6px;color:var(--teal);font-weight:600}
 #editor #ed-copy{background:var(--teal);color:#08131a;font-weight:700}
-#ai-help{width:min(450px,94vw);max-height:92dvh;margin:auto;overscroll-behavior:contain;
-  padding:clamp(18px,5vw,28px);border:1px solid #86e3d84d;border-radius:18px;
-  background:#101521;color:var(--ink);font:400 15px/1.45 var(--display);box-shadow:0 16px 80px #0009}
-#ai-help::backdrop{background:#030611b8}
-#ai-help .eyebrow{font-size:11px;letter-spacing:.15em;color:var(--teal)}
-#ai-help h2{font:500 31px/1.1 Georgia,serif;margin:14px 0 8px}
-#ai-help p{margin:0 0 6px;color:#c2cadb}
-#ai-help :is(a,summary){color:var(--teal);cursor:pointer}
-#ai-help textarea{width:100%;border:1px solid #ffffff36;border-radius:6px;margin-top:8px;
-  background:#090d16;color:inherit;padding:9px;user-select:text;font:13px/1.4 monospace}
-#ai-help small{display:block;margin-top:5px;color:#b5c4dc}
-#ai-help ol{padding-left:23px;margin:18px 0 20px}
-#ai-help li{padding-left:5px;margin-top:14px}
-#ai-help li::marker{color:var(--gold);font-weight:700}
-#ai-help button{font:700 15px var(--display);cursor:pointer;border:0}
-#ai-help .back{width:100%;background:var(--teal);color:#08131a;border-radius:8px;padding:11px}
-#ai-help .dismiss{position:absolute;right:12px;top:10px;background:transparent;color:inherit;padding:5px 9px;font-size:22px}
 #ed-share {flex-wrap:wrap}
 #ed-link {flex:1;min-width:5em;color:var(--teal);font-size:12px}
 #editor #ed-submit,.studio-dialog .primary {font-weight:700;background:var(--teal);color:#08131a}
