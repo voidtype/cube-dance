@@ -1,22 +1,14 @@
-// Only the encrypted envelope is fetched or exported. Keys live for this page.
 const bytes = new TextEncoder();
 const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const encode = b => btoa(String.fromCharCode(...new Uint8Array(b)));
 const cipher = iv => ({name:'AES-GCM', iv, additionalData:bytes.encode('cube-set-times-v1')});
 
 export async function unlockTimes({salt,iv,ciphertext}, password) {
   const source = await crypto.subtle.importKey('raw', bytes.encode(password), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({
     name:'PBKDF2', hash:'SHA-256', iterations:600000, salt:decode(salt)
-  }, source, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+  }, source, {name:'AES-GCM', length:256}, false, ['decrypt']);
   const raw = await crypto.subtle.decrypt(cipher(decode(iv)), key, decode(ciphertext));
-  return {key, salt, days:JSON.parse(new TextDecoder().decode(raw))};
-}
-
-export async function sealTimes({key,salt,days}) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt(cipher(iv), key, bytes.encode(JSON.stringify(days)));
-  return {salt, iv:encode(iv), ciphertext:encode(encrypted)};
+  return {days:JSON.parse(new TextDecoder().decode(raw))};
 }
 
 function paint(map, bridge, days) {
@@ -88,7 +80,6 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
       <footer>
         <button class="edit">Edit</button>
         <button class="cancel">Cancel</button>
-        <button class="export">Download encrypted file</button>
         <button class="lock">Lock</button>
       </footer>
     </section>
@@ -108,7 +99,6 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
     if (!session) return;
     $('.edit').textContent = edit ? 'Apply locally' : 'Edit';
     $('.cancel').hidden = !edit;
-    $('.export').hidden = edit;
     $('.hint').textContent = edit ? 'One slot per line, e.g. 18:00–19:00 | DJ name. Edits stay in this tab until you lock or reload.'
       : 'Stumpy NYE 2026  ·  Local time  ·  Late sets stay with the night they start';
     session.days.forEach((day,i) => {
@@ -178,19 +168,10 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
       paint(map,bridge,days);
       session.days = days;
       display();
-      status.textContent = 'Updated in this tab. Download the encrypted file to keep your edits.';
+      status.textContent = 'Updated in this tab until you lock or reload.';
     } catch (err) { status.textContent = err.message; }
   };
   $('.cancel').onclick = () => display();
-  $('.export').onclick = async () => {
-    const link = document.createElement('a');
-    const output = await sealTimes(session);
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(output)+'\n'], {type:'application/json'}));
-    link.download = 'set-times.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    status.textContent = 'Replace cube_dance/assets/set-times.json and redeploy to update the site.';
-  };
   button.hidden = false;
   button.onclick = () => {
     pause();
