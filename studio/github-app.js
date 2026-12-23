@@ -14,11 +14,11 @@ export async function installationToken(secret,send=fetch) {
   const headers={'User-Agent':'Cube-Dance-Studio','Accept':'application/vnd.github+json',
     Authorization:'Bearer '+jwt,'Content-Type':'application/json'};
   const api='https://api.github.com';
-  const installation=await send(api+'/repos/'+repository+'/installation',{headers,redirect:'error'});
+  const installation=await send(api+'/repos/'+repository+'/installation',{headers,redirect:'manual'});
   if (!installation.ok) throw Error('Check the GitHub App installation.');
   const {id}=await installation.json();
   const result=await send(api+'/app/installations/'+id+'/access_tokens',{
-    method:'POST',headers,redirect:'error',
+    method:'POST',headers,redirect:'manual',
     body:JSON.stringify({repository_ids:[repoId],permissions:{contents:'write',pull_requests:'write'}})
   });
   if (!result.ok) throw Error('GitHub App permission check failed.');

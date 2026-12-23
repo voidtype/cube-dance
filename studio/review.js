@@ -10,7 +10,7 @@ function encode(text) {
 }
 export async function openReview(row,token,send=fetch) {
   async function github(path,method='GET',data,missing=false) {
-    const response=await send(base+path,{method,redirect:'error',headers:{
+    const response=await send(base+path,{method,redirect:'manual',headers:{
       'User-Agent':'Cube-Dance-Studio','Accept':'application/vnd.github+json',
       Authorization:'Bearer '+token,'Content-Type':'application/json'
     },body:data ? JSON.stringify(data) : undefined});

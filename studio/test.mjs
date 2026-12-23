@@ -99,3 +99,13 @@ test('queued review rejects a different repo and retries avoid duplicate PRs', a
   assert.ok(published.review.endsWith('/library/#17'));
   assert.ok(!JSON.stringify(writes).includes('@someone'));
 });
+
+test('GitHub requests reject redirects without a fetch mode unsupported by Workers',async()=>{
+  let calls=0;
+  await assert.rejects(openReview({receipt:1},'test',async (url,init)=>{
+    calls++;
+    assert.equal(init.redirect,'manual');
+    return Response.redirect('https://example.org/',302);
+  }),/GitHub 302/);
+  assert.equal(calls,1);
+});
