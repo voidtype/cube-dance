@@ -81,6 +81,69 @@ addEventListener('resize', () => {
   frameCube(); applyMobile();
 });
 
+// ---------------------------------------------------------------- the rig: panels, truss, stage
+// Solid things hide the LEDs behind them. Panels are translucent fabric over the
+// strips, so each takes on the colour of its own LEDs (a cheap stand-in for spill).
+const rig = new THREE.Group(); rig.scale.setScalar(POS_SCALE); scene.add(rig);
+rig.add(new THREE.HemisphereLight(0x9fb2d8, 0x3a322c, 1.5));
+const keyLight = new THREE.DirectionalLight(0xcfdcff, 1.6); keyLight.position.set(2, 3, 4); rig.add(keyLight);
+const PANEL_BASE = [0.055, 0.058, 0.066], SPILL = 0.42, NEAR = 10;   // stays under the bloom threshold
+let panelColor = null, spillIdx = null, spillW = null;
+
+function buildPanels(panels, posFlat) {
+  const pos = [], index = [], idx = [], wt = [];
+  for (const p of panels) {
+    const nu = p.kind === 'long' ? 20 : 6, nv = p.kind === 'long' ? 4 : 6, first = pos.length / 3;
+    const leds = p.spans.flatMap(([s, n]) => Array.from({ length: n }, (_, i) => s + i));
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+      const a = 2 * i / nu - 1, b = 2 * j / nv - 1;
+      // 4 mm behind the LEDs so the points always win the depth test
+      const q = [0, 1, 2].map(k => p.center[k] + a * p.u[k] + b * p.v[k] - 0.004 * p.normal[k]);
+      pos.push(...q);
+      const near = leds.map(l => [Math.hypot(posFlat[l*3]-q[0], posFlat[l*3+1]-q[1], posFlat[l*3+2]-q[2]), l])
+        .sort((x, y) => x[0] - y[0]).slice(0, NEAR);
+      for (const [d, l] of near) { idx.push(l * 3); wt.push(SPILL / NEAR * Math.exp(-d * d / 0.018)); }
+      if (i < nu && j < nv) { const o = first + i * (nv + 1) + j, r = o + nv + 1; index.push(o, r, o + 1, r, r + 1, o + 1); }
+    }
+  }
+  spillIdx = new Uint32Array(idx); spillW = new Float32Array(wt);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  panelColor = new THREE.BufferAttribute(new Float32Array(pos.length), 3); panelColor.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('color', panelColor); geo.setIndex(index);
+  rig.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+}
+function updatePanels(led) {
+  const c = panelColor.array;
+  for (let v = 0, k = 0; v < c.length; v += 3) {
+    let r = PANEL_BASE[0], g = PANEL_BASE[1], b = PANEL_BASE[2];
+    for (let i = 0; i < NEAR; i++, k++) { const w = spillW[k], l = spillIdx[k]; r += w * led[l]; g += w * led[l+1]; b += w * led[l+2]; }
+    c[v] = r; c[v+1] = g; c[v+2] = b;
+  }
+  panelColor.needsUpdate = true;
+}
+function buildRig(sc, trussFlat) {
+  const inter = new THREE.InterleavedBuffer(trussFlat, 6), tg = new THREE.BufferGeometry();
+  tg.setAttribute('position', new THREE.InterleavedBufferAttribute(inter, 3, 0));
+  tg.setAttribute('normal', new THREE.InterleavedBufferAttribute(inter, 3, 3));
+  rig.add(new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ color: 0x6d7178, side: THREE.DoubleSide })));
+
+  const lam = c => new THREE.MeshLambertMaterial({ color: c });
+  const mats = { speaker: lam(0x2c2e34), deck: lam(0x4a3d33), strap: lam(0x6d7178), grille: lam(0x43464e) };
+  const led = new THREE.MeshBasicMaterial({ color: 0x2f7dff });
+  for (const b of sc.boxes) {
+    const [w, h, d] = b.size, g = new THREE.Group(), r = b.rot;
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats[b.kind]));
+    if (b.kind === 'speaker') {
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), led); dot.position.set(0, -h * 0.45, d / 2 + 0.022); g.add(dot);
+    }
+    g.setRotationFromMatrix(new THREE.Matrix4().set(r[0],r[1],r[2],0, r[3],r[4],r[5],0, r[6],r[7],r[8],0, 0,0,0,1));
+    g.position.set(...b.center); rig.add(g);
+  }
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(7, 64), lam(0x2a211a));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = sc.ground; rig.add(ground);
+}
+
 function buildCloud(posFlat) {
   N = posFlat.length / 3;
   const pos = new Float32Array(N * 3);
@@ -96,7 +159,7 @@ function buildCloud(posFlat) {
   geo.setAttribute('color', colorAttr);
   if (points) scene.remove(points);
   points = new THREE.Points(geo, pointMat); scene.add(points);
-  _rmax = rmax; frameCube();
+  _rmax = rmax * 1.12; frameCube();   // leave room for the hung speakers
 }
 
 // ---------------------------------------------------------------- Web Audio
@@ -239,7 +302,11 @@ async function bootPython() {
   window.__py = pyodide; window.__bridge = BRIDGE;   // debug handles
   // geometry
   const pp = BRIDGE.positions(); const pb = pp.getBuffer('f32');
-  buildCloud(new Float32Array(pb.data)); pb.release(); pp.destroy();
+  const posFlat = new Float32Array(pb.data); pb.release(); pp.destroy();
+  buildCloud(posFlat);
+  const sc = JSON.parse(BRIDGE.scene_json());
+  buildPanels(sc.panels, posFlat);
+  const tp = BRIDGE.truss(), tb = tp.getBuffer('f32'); buildRig(sc, new Float32Array(tb.data)); tb.release(); tp.destroy();
 }
 
 // ---------------------------------------------------------------- controller UI
@@ -503,7 +570,7 @@ function frame() {
     const fb = featProxy.getBuffer('f32'); fb.data.set(feat); fb.release();
     BRIDGE.step(t);                                   // run the REAL engine
     const ob = outProxy.getBuffer('f32'); colorAttr.array.set(ob.data); ob.release();
-    colorAttr.needsUpdate = true;
+    colorAttr.needsUpdate = true; updatePanels(colorAttr.array);
     stepMs = performance.now() - t1;
   }
   const t2 = performance.now();
