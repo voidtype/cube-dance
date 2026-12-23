@@ -30,6 +30,7 @@ function teach(studio) {
       <li>Pick a vibe or a song. If yours is the only matching visual, it gets played.</li>
       <li>Choose <b>Copy for AI</b>. Paste into ChatGPT, Claude or your favourite AI chat and press <b>Send</b>.</li>
       <li>Copy the code from the reply. Back here, choose <b>Open studio → Paste code</b>. Review it and press <b>Run</b>.</li>
+      <li>Repeat until you love it, then choose <b>Submit visual</b>. Have an MCP connector? Choose <b>Pair with AI</b> in the studio to skip pasting code.</li>
     </ol>
     <label>Song or vibe<input id="idea-trigger" maxlength="120" placeholder="Deep liquid DnB"></label>
     <label>What should the lights do?<textarea id="idea-goal" maxlength="1400" rows="2" placeholder="Let blue ripples roll up the corners on every kick."></textarea></label>

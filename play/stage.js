@@ -26,12 +26,12 @@ function texture(w, h, data = new Float32Array(w*h*4)) {
   return tex;
 }
 
-function upload(tex, proxy) {
-  const view = proxy.getBuffer('f32'), rgb = view.data, rgba = tex.image.data;
+function upload(tex, proxy, pixels) {
+  const view = pixels ? null : proxy.getBuffer('f32'), rgb = pixels || view.data, rgba = tex.image.data;
   for (let i=0, j=0; i<rgb.length; i+=3, j+=4) {
     rgba[j] = rgb[i]; rgba[j+1] = rgb[i+1]; rgba[j+2] = rgb[i+2];
   }
-  view.release();
+  view?.release();
   tex.needsUpdate = true;
 }
 
@@ -72,9 +72,9 @@ export function buildPanels(rig, bridge, sc, gain, width) {
   const out = bridge.out, means = bridge.panel_means;
   const left = new THREE.Color(), right = new THREE.Color();
   const nLeft = sc.left.filter(Boolean).length;
-  return () => {
-    upload(leds, out);
-    upload(average, means);
+  return pixels => {
+    upload(leds, out, pixels?.rgb);
+    upload(average, means, pixels?.average);
     left.setRGB(0,0,0); right.setRGB(0,0,0);
     const rgb = average.image.data;
     for (let i=0; i<count; i++) {
