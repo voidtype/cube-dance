@@ -31,6 +31,7 @@ const prog = $('#prog');
 const setProg = m => { prog.textContent = m; };
 
 // ---------------------------------------------------------------- Three.js
+setProg('Starting 3D graphics…');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
@@ -1230,6 +1231,9 @@ async function boot() {
   installDnD();
   installToolbar();
   buildF1();
+  // Keep the first draw inside the loader's error boundary.
+  setProg('Drawing the first frame…');
+  frame();
   const intro=$('#intro'), sound=$('#sound');
   sound.addEventListener('click',beginAudio);
   if (SKIP_INTRO) {
@@ -1247,7 +1251,6 @@ async function boot() {
       $('#scrollhint').classList.add('show');
     },{once:true});
   }
-  requestAnimationFrame(frame);
 }
 // Propagate startup failures, including top-level imports, to the page loader.
 await boot();
