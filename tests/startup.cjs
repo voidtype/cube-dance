@@ -11,7 +11,8 @@ async function test() {
     args:process.env.CI ? ['--use-angle=swiftshader'] : []});
   console.log(process.platform,'Chrome',browser.version());
   try {
-    const page=await browser.newPage(desktop?{}:{isMobile:true,hasTouch:true,viewport:{width:390,height:844}});
+    const context=await browser.newContext(desktop?{}:{isMobile:true,hasTouch:true,viewport:{width:390,height:844}});
+    const page=await context.newPage();
     page.on('pageerror',e=>console.log('Page error',e.message.slice(0,250)));
     page.on('console',m=>{if(m.type()==='error')console.log('Browser error',m.text().slice(0,220));});
     page.on('requestfailed',r=>console.log('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
@@ -40,7 +41,7 @@ async function test() {
     console.log('PASS blocked dependency, retry and landing without audio',Date.now()-start,'ms');
     // Closing the landing page can cancel its preload and race a retry.
     // Count requests from a fresh direct Studio visit independently.
-    const direct=await page.context().newPage();
+    const direct=await context.newPage();
     await page.close();
     const studio=Date.now(), downloads=[];
     await direct.route(/\.mp3/,r=>{downloads.push(r.request().url());return r.abort();});
