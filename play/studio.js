@@ -49,7 +49,7 @@ export function connectStudio({snapshot,apply,warm}) {
     $('ed-copy').textContent=creating ? 'Connecting…' : 'Copy for AI';
     if (s) {
       $('pair-progress').textContent=(active(s) ? '' : 'Another draft is connected. Open it from History or disconnect it first. ')+
-        (s.paired ? 'Your AI can edit and submit this draft.' : 'Waiting for your AI to open the draft.')+
+        (s.paired ? 'Your AI can edit and publish this Python on GitHub.' : 'Waiting for your AI to open the draft.')+
         ' Access expires after seven days of inactivity. Disconnect to revoke it now. Your local copy and submissions stay saved.';
     }
     instruction.textContent=creating ? 'Starting your live preview…' :
@@ -257,7 +257,7 @@ export function connectStudio({snapshot,apply,warm}) {
       'Use my Cube Dance Studio MCP server at '+endpoint+'/mcp.',
       'Call pair_studio with code '+session.code+' once. Keep the key private. Before programming, call read_studio until it returns connected:true and my draft. If still waiting after ten seconds, stop and help me reconnect.',
       'Use update_visual for each revision. Studio previews automatically. Read the result and fix any errors.',
-      'Only call submit_visual when I explicitly ask, with my chosen credit and revision.'
+      'Only call submit_visual with publicSource:true after I approve my credit and publishing this exact Python revision publicly on GitHub, including comments.'
     ].join('\n');
     if (await clipboard(message)) pairNote.textContent='Copied. Paste into your AI chat and press Send.';
     else selectMessage(message);
@@ -286,7 +286,7 @@ export function connectStudio({snapshot,apply,warm}) {
     async function refresh() {
       if (watch!==tracking) return;
       if (row.pr) {
-        status.textContent='Your pull request is ready for review. Only the receipt is public.';
+        status.textContent='Your Python is public on GitHub and ready for review.';
         links.prepend(pullLink(row.pr));
         if (target.receipt===receipt) {
           target.pr=row.pr;
@@ -340,7 +340,7 @@ export function connectStudio({snapshot,apply,warm}) {
       if (!s && (!manual || !same(manual.base,submitted) || manual.expires*1000<=Date.now()))
         manual={...await request('/manual',{...submitted,goal:''}),base:submitted};
       const target=s || manual;
-      const row=await request('/submit',{revision:target.revision,credit},target.owner);
+      const row=await request('/submit',{revision:target.revision,credit,publicSource:true},target.owner);
       if (target.revision===row.revision) Object.assign(target,{receipt:row.receipt,pr:row.pr});
       if (s) persist();
       if (pending===submitted) showReceipt(target,row);
