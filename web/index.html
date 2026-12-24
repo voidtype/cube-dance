@@ -23,7 +23,7 @@
   }
 }
 </script>
-<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225g">
+<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225h">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.mjs">
 <style>
   :root{ --gold:#ffce8a; --moon:#9ec5ff; --ink:#e9edf6; --dim:#8a93a9; --faint:#525c73; --teal:#86e3d8; --panel:rgba(10,12,20,.82);
@@ -322,10 +322,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261225g">
-  <link rel="stylesheet" href="./activities.css?v=20261225g">
-  <link rel="stylesheet" href="./times.css?v=20261225g">
-  <link rel="stylesheet" href="./routes.css?v=20261225g">
+  <link rel="stylesheet" href="./editor.css?v=20261225h">
+  <link rel="stylesheet" href="./activities.css?v=20261225h">
+  <link rel="stylesheet" href="./times.css?v=20261225h">
+  <link rel="stylesheet" href="./routes.css?v=20261225h">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -437,7 +437,7 @@
         <input id="ed-change" maxlength="500" placeholder="Optional idea or question" aria-label="Question or change for your AI">
         <button id="ed-copy" title="Copy a private message linking your AI to this visual">Copy for AI</button>
       </div>
-      <small>Keep the message private. It lets your AI read, change and submit this draft. Access ends after seven days of inactivity.</small>
+      <small>Keep the message private. Your AI can read, edit and publish this Python on GitHub. Access ends after seven days of inactivity.</small>
     </div>
     <div class="ed-row" id="ed-share">
       <button id="ed-pair">Connection</button>
@@ -520,8 +520,8 @@
     <form>
       <p id="send-summary"></p>
       <label>Your name or DJ alias<input id="send-credit" maxlength="72" required autocomplete="off" placeholder="How should we credit you?"></label>
-      <p>Anyone with the event passphrase can read your credit, title, Python and song preference. GitHub gets a public receipt linking to the locked file. You can keep editing and send another version later.</p>
-      <button class="primary">Submit for review</button>
+      <p><strong>Your Python will be public on GitHub as soon as you submit, including comments.</strong> Remove secrets and personal details first. Your credit, title and song preference stay in the passphrase-protected event library.</p>
+      <button class="primary">Publish Python for review</button>
     </form>
     <div role="status"></div>
   </dialog>

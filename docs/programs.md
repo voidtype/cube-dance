@@ -39,13 +39,13 @@ def render(f, rgb):
 
 ## Send your visual
 
-Choose **Submit visual**, enter your name or DJ alias and press **Send to library**. Keep the receipt number. Anyone with the event passphrase can review the title, credit, Python and song preference under **Library**. Leave secrets and personal details out of your code. To change it, keep editing and submit the new version. Submission doesn’t start playback or schedule a song. **Download .py** still saves a copy with the song preference in a comment.
+Choose **Submit visual** and enter your name or DJ alias. **Publish Python for review** puts your full Python file, including comments, in a public GitHub pull request immediately. Remove secrets and personal details before publishing. Studio keeps the title, credit and song fields in the event library. Keep the receipt number. Anyone with the event passphrase can review the title, credit, Python and song preference under **Library**. To change it, keep editing and submit the new version. Submission doesn’t start playback or schedule a song. **Download .py** still saves a copy with the song preference in a comment.
 
 ## Optional MCP connection
 
 If you already use a remote MCP connector, choose **Connection → Optional MCP connector**. Use Streamable HTTP with no login. Choose **Create pairing code** and **Copy pairing message**. Send the message in your connected chat. The eight-character code works once.
 
-For MCP clients, call `pair_studio` once, keep the returned key private and call `read_studio`. Pass the full draft and the revision you read to `update_visual`. If a write conflicts, re-read and reconcile with the artist. Read the automatic preview result. A null preview means it hasn’t reported a result yet. Only call `submit_visual` for the specific revision and credit the artist has approved.
+For MCP clients, call `pair_studio` once, keep the returned key private and call `read_studio`. Pass the full draft and the revision you read to `update_visual`. If a write conflicts, re-read and reconcile with the artist. Read the automatic preview result. A null preview means it hasn’t reported a result yet. Before using `submit_visual` or the live `submit` action, confirm the artist approves posting this exact Python revision publicly on GitHub and confirm their credit. Only then send `publicSource:true`.
 
 See the [organiser and development guide](../studio/README.md) for the submission library.
 

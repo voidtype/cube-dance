@@ -9,7 +9,8 @@ export const draft = z.object({
   code: z.string().max(65536).refine(s => !s.includes('\0'))
 }).strict();
 export const update = z.object({revision, draft});
-export const submit = z.object({revision, credit});
+export const submit = z.object({revision, credit,
+  publicSource:z.literal(true).describe('The artist approved publishing this exact Python file publicly on GitHub.')});
 export const pairing = z.object({code:z.string().trim().toUpperCase().regex(/^[A-Z2-9]{8}$/)});
 export const access = z.object({key:token});
 export const preview = z.object({revision, result:z.enum(['running','error']), error:z.string().max(2000)});
@@ -113,6 +114,8 @@ export function studio(db, role, key, notify=()=>{}) {
         SELECT id, revision, ?, json_extract(draft,'$.name'), json_extract(draft,'$.trigger'), json_extract(draft,'$.code')
         FROM sessions WHERE ${match}${ready} AND revision=? AND length(trim(json_extract(draft,'$.name')))>0
         AND length(trim(json_extract(draft,'$.code')))>0
+        AND instr(json_extract(draft,'$.code'),owner)=0
+        AND (agent IS NULL OR instr(json_extract(draft,'$.code'),agent)=0)
         ON CONFLICT(session_id,revision) DO NOTHING RETURNING session_id,receipt,revision,credit,title`,credit,key,revision).first();
       if (row) {
         const {session_id,...receipt}=row;
@@ -121,7 +124,11 @@ export function studio(db, role, key, notify=()=>{}) {
       }
       const current = await this.read();
       if (current.revision !== revision) return changed();
-      if (!current.receipt) throw new Problem(400,'Give the program a name and add Python code first.');
+      if (!current.receipt) {
+        if (current.draft?.name.trim() && current.draft.code.trim())
+          throw new Problem(400,'Remove the private Studio key from your Python before publishing.');
+        throw new Problem(400,'Give the program a name and add Python code first.');
+      }
       return this.review(current.receipt);
     },
     async review(receipt) {

@@ -47,11 +47,13 @@ test('one draft, two clients, versioned edits and immutable receipts',async t=>{
   assert.equal((await call('read_studio',{key})).preview.error,'test');
   await api('/write',{revision:2,draft:change},owner);
   assert.equal((await call('read_studio',{key})).preview,null);
-  await call('submit_visual',{key,revision:2,credit:'DJ'},true);
-  const sent=await call('submit_visual',{key,revision:3,credit:'Artist'});
+  await call('submit_visual',{key,revision:2,publicSource:true,credit:'DJ'},true);
+  await call('submit_visual',{key,revision:3,credit:'Artist'},true);
+  assert.equal((await call('read_studio',{key})).receipt,null);
+  const sent=await call('submit_visual',{key,revision:3,publicSource:true,credit:'Artist'});
   assert.ok(sent.receipt>0);
   assert.equal(sent.pr,null);
-  assert.deepEqual(await api('/submit',{revision:3,credit:'Other'},owner),sent);
+  assert.deepEqual(await api('/submit',{revision:3,publicSource:true,credit:'Other'},owner),sent);
   assert.equal((await api('/read',{since:3},owner)).receipt,sent.receipt);
   await api('/write',{revision:3,draft},owner);
   assert.equal((await api('/read',{since:4},owner)).receipt,null);
@@ -75,8 +77,11 @@ test('one draft, two clients, versioned edits and immutable receipts',async t=>{
 test('direct submit, size and origin checks',async()=>{
   const {owner,code}=await api('/manual',draft);
   assert.equal(code,null);
-  await api('/submit',{revision:1,credit:'  '},owner,400);
-  const {receipt}=await api('/submit',{revision:1,credit:'Local artist'},owner);
+  await api('/submit',{revision:1,publicSource:true,credit:'  '},owner,400);
+  const deniedPublish=await api('/submit',{revision:1,credit:'Local artist'},owner,400);
+  assert.match(deniedPublish.error,/public on GitHub/);
+  assert.equal((await api('/read',{since:1},owner)).receipt,null);
+  const {receipt}=await api('/submit',{revision:1,publicSource:true,credit:'Local artist'},owner);
   assert.ok(receipt>0);
   await api('/disconnect',{},owner);
   await api('/start',{...draft,code:'x'.repeat(65537)},'',400);
@@ -84,11 +89,27 @@ test('direct submit, size and origin checks',async()=>{
   assert.equal(denied.status,403);
 });
 
+test('private Studio credentials cannot be published in code',async()=>{
+  const key=crypto.randomUUID();
+  const {owner}=await api('/invite',{draft,key});
+  let revision=1;
+  for (const secret of [owner,key]) {
+    await api('/write',{revision,draft:{...draft,code:'# '+secret}},owner);
+    revision++;
+    const denial=await api('/submit',{revision,credit:'Artist',publicSource:true},owner,400);
+    assert.match(denial.error,/private Studio key/);
+    assert.equal((await api('/read',{since:revision},owner)).receipt,null);
+  }
+  await api('/disconnect',{},owner);
+});
+
 import {openReview} from './review.js';
 test('queued review rejects a different repo and retries avoid duplicate PRs', async()=>{
-  const row={receipt:17,source:'# 🌅\nAPI = 1\n',title:'@someone'};
+  const row={receipt:17,source:'# 🌅\r\nAPI = 1',title:'@someone'};
   const info={id:1254918790,full_name:'voidtype/cube-dance',default_branch:'main'};
   await assert.rejects(openReview(row,'test',async()=>Response.json({...info,id:999})),/destination/);
+  await assert.rejects(openReview({receipt:17},'test'),/Missing submitted Python/);
+  await assert.rejects(openReview({...row,receipt:-1},'test'),/Invalid receipt/);
   let created=false;
   const writes=[];
   const mock=async (url,{method,body})=>{
@@ -98,6 +119,7 @@ test('queued review rejects a different repo and retries avoid duplicate PRs', a
       if (url.endsWith('/git/ref/heads/main')) return Response.json({object:{sha:'head'}});
       return Response.json(info);
     }
+    if (method==='PUT') assert.ok(url.endsWith('/contents/submissions/17.py'));
     writes.push(JSON.parse(body));
     if (url.endsWith('/pulls')) created=true;
     return Response.json({number:31});
@@ -105,15 +127,26 @@ test('queued review rejects a different repo and retries avoid duplicate PRs', a
   assert.equal(await openReview(row,'test',mock),31);
   assert.equal(await openReview(row,'test',mock),31);
   assert.equal(writes.length,3);
-  const published=JSON.parse(Buffer.from(writes[1].content,'base64').toString());
-  assert.deepEqual(Object.keys(published),['receipt','review']);
-  assert.ok(published.review.endsWith('/library/#17'));
+  assert.deepEqual(Buffer.from(writes[1].content,'base64'),Buffer.from(row.source));
+  assert.equal(writes[1].branch,'studio-review-17');
+  assert.match(writes[2].body,/submissions\/17\.py/);
+  assert.match(writes[2].body,/library\/#17/);
   assert.ok(!JSON.stringify(writes).includes('@someone'));
+  // A retry after a successful PUT may reuse that file, never overwrite another one.
+  created=false;
+  const resume=(content)=>(url,init)=>{
+    if (url.endsWith('/git/ref/heads/studio-review-17')) return Response.json({object:{sha:'head'}});
+    if (url.endsWith('/contents/submissions/17.py?ref=studio-review-17')) return Response.json({content});
+    return mock(url,init);
+  };
+  await assert.rejects(openReview(row,'test',resume('different')),/Conflicting/);
+  assert.equal(await openReview(row,'test',resume(writes[1].content+'\n')),31);
+  assert.deepEqual(writes.slice(3),[writes[2]]);
 });
 
 test('GitHub requests reject redirects without a fetch mode unsupported by Workers',async()=>{
   let calls=0;
-  await assert.rejects(openReview({receipt:1},'test',async (url,init)=>{
+  await assert.rejects(openReview({receipt:1,source:'API = 1'},'test',async (url,init)=>{
     calls++;
     assert.equal(init.redirect,'manual');
     return Response.redirect('https://example.org/',302);
@@ -153,7 +186,7 @@ test('one-paste session, live wakeups, feedback, explicit review and revocation'
   assert.equal(pending.connected,false);
   assert.deepEqual(await call('read'),pending);
   await call('update',{revision:1,code:'ignored'},409);
-  await call('submit',{revision:1,credit:'ignored'},409);
+  await call('submit',{revision:1,publicSource:true,credit:'ignored'},409);
   const secondSignal=wait('message');
   const opening=api('/live',first);
   assert.equal(await secondSignal,'sync');
@@ -189,8 +222,10 @@ test('one-paste session, live wakeups, feedback, explicit review and revocation'
   const status=await call('status');
   assert.equal(status.preview.result,'running');
   assert.equal(status.draft,undefined);
-  await call('submit',{revision:1,credit:'Demo'},409);
-  const receipt=await call('submit',{revision:2,credit:'Demo'});
+  await call('submit',{revision:1,publicSource:true,credit:'Demo'},409);
+  await call('submit',{revision:2,credit:'Demo',publicSource:false},400);
+  assert.equal((await call('status')).receipt,null);
+  const receipt=await call('submit',{revision:2,publicSource:true,credit:'Demo'});
   assert.ok(receipt.receipt>0);
   assert.equal((await call('status')).receipt,receipt.receipt);
   await api('/disconnect',{},owner);

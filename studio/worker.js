@@ -132,6 +132,8 @@ export default {
       return reply(await api(path,request,env,notify));
     } catch(e) {
       if(e instanceof Problem) return reply({error:e.message},e.status);
+      if(e instanceof z.ZodError && e.issues.some(i=>i.path[0]==='publicSource'))
+        return reply({error:'Submitting now makes your Python public on GitHub. Reload Studio to review and confirm. AI clients must get explicit approval before sending publicSource:true.'},400);
       if(e instanceof SyntaxError || e instanceof z.ZodError)
         return reply({error:'Check your input. Use a short name, song and idea, and at most 65,536 characters of Python.'},400);
       return reply({error:'Studio unavailable. Try again shortly.'},503);
