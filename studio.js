@@ -7,6 +7,10 @@ const form = sending.querySelector('form'), link = $('ed-link');
 const STORE = 'cube.studio.live.v1';
 const same = (a,b) => ['name','trigger','code','goal'].every(k=>a[k]===b[k]);
 const clean = s => s.trim().replace(/\s+/g,' ');
+function externalLink(text,url) {
+  return Object.assign(document.createElement('a'),{textContent:text,href:url,target:'_blank',rel:'noopener noreferrer'});
+}
+const pullLink=pr=>externalLink('GitHub PR #'+pr+' ↗','https://github.com/voidtype/cube-dance/pull/'+pr);
 
 export function connectStudio({snapshot,apply,warm}) {
   let session, editing, conflict, timer, busy=false, retry=0, feedback, manual, pending;
@@ -54,9 +58,15 @@ export function connectStudio({snapshot,apply,warm}) {
       copiedUntil>Date.now() ? 'Copied! Paste into your AI chat (⌘V or Ctrl+V) and press Send.' :
       !s.paired ? 'Paste the message into your AI chat and press Send. Keep Studio open.' :
       'Keep chatting. New versions play even after you go back to the cube.';
+    const saved=s && active(s) ? s : manual;
+    const submitted=saved?.receipt && same(current(),saved.base) && !conflict;
+    $('ed-submit').textContent=submitted ? 'View receipt' : 'Submit visual ↗';
+    if (submitted && !message) {
+      link.replaceChildren(saved.pr ? pullLink(saved.pr) : 'Saved #'+saved.receipt+' · PR pending');
+      return;
+    }
     link.textContent=message ?? (s ? (!active(s) ? 'Other draft linked' :
       conflict ? 'Choose a version' : !same(current(),s.base) ? 'Syncing…' :
-      s.receipt ? 'Sent #'+s.receipt+' · v'+s.revision :
       s.paired ? 'Version '+s.revision : 'Waiting for AI…') : '');
   }
   function unwatch() {
@@ -100,7 +110,7 @@ export function connectStudio({snapshot,apply,warm}) {
   }
   function accept(s,row) {
     if ((!s.paired && row.paired) || row.draft) copiedUntil=0;
-    Object.assign(s,{paired:row.paired,expires:row.expires,receipt:row.receipt});
+    Object.assign(s,{paired:row.paired,expires:row.expires,receipt:row.receipt,pr:row.pr});
     if (!s.room && row.room) {s.room=row.room;watch();}
     if (row.paired) delete s.code;
     if (row.draft) {
@@ -260,8 +270,54 @@ export function connectStudio({snapshot,apply,warm}) {
       pairing.close();
     } catch(err){pairNote.textContent=err.message;}
   };
+  // Track the immutable receipt, even if an agent edits the draft while GitHub works.
+  let tracking;
+  function showReceipt(target,row) {
+    form.hidden=true;
+    $('send-title').textContent='Saved to the library';
+    const receipt=row.receipt, started=Date.now();
+    const watch=tracking={};
+    const library=externalLink('Library #'+receipt+' ↗',endpoint+'/library/#'+receipt);
+    const status=document.createElement('p');
+    const links=document.createElement('div');
+    links.className='review-links';
+    links.append(library);
+    sendNote.replaceChildren(row.title+(row.credit?' by '+row.credit:''),status,links);
+    async function refresh() {
+      if (watch!==tracking) return;
+      if (row.pr) {
+        status.textContent='Your pull request is ready for review. Only the receipt is public.';
+        links.prepend(pullLink(row.pr));
+        if (target.receipt===receipt) {
+          target.pr=row.pr;
+          if (target===session) persist();
+          display();
+        }
+        return;
+      }
+      const elapsed=Date.now()-started;
+      status.textContent=elapsed<20000 ? 'Waiting for GitHub to create your pull request…' :
+        'GitHub review is still pending. Your file is saved. Check the library later without resubmitting.';
+      if (elapsed>300000 || target.expires*1000<=Date.now()) return;
+      setTimeout(async()=>{
+        if (watch!==tracking) return;
+        try {row=await request('/review',{receipt},target.owner);}
+        catch { /* A status check cannot undo a successful submission. */ }
+        refresh();
+      },elapsed<20000 ? 1800 : 15000);
+    }
+    refresh();
+  }
   $('ed-submit').onclick=()=>{
     pending=current();
+    const target=active(session) ? session : manual;
+    if (target?.receipt && same(pending,target.base)) {
+      showReceipt(target,{receipt:target.receipt,pr:target.pr,title:pending.name});
+      sending.showModal();
+      return;
+    }
+    tracking=null;
+    $('send-title').textContent='Submit visual';
     form.hidden=false;
     sendNote.textContent='';
     $('send-summary').textContent=[pending.name,pending.trigger].filter(Boolean).join(' · ');
@@ -277,17 +333,18 @@ export function connectStudio({snapshot,apply,warm}) {
     if (!same(current(),pending) || conflict) {sendNote.textContent='The draft changed. Close this window and review the new version first.';return;}
     if (s && !same(pending,s.base)) {sendNote.textContent='Wait for your changes to sync, then try again.';queue(0);return;}
     button.disabled=true;
+    const submitted=pending;
+    sendNote.textContent='Saving to the event library…';
     try {
       // Manual submissions never upload the private idea or AI question.
-      if (!s && (!manual || !same(manual.base,pending) || manual.expires*1000<=Date.now()))
-        manual={...await request('/manual',{...pending,goal:''}),base:pending};
+      if (!s && (!manual || !same(manual.base,submitted) || manual.expires*1000<=Date.now()))
+        manual={...await request('/manual',{...submitted,goal:''}),base:submitted};
       const target=s || manual;
       const row=await request('/submit',{revision:target.revision,credit},target.owner);
-      if (target.revision===row.revision) target.receipt=row.receipt;
+      if (target.revision===row.revision) Object.assign(target,{receipt:row.receipt,pr:row.pr});
       if (s) persist();
-      form.hidden=true;
-      sendNote.textContent='Received #'+row.receipt+' · '+row.title+' by '+row.credit+'. You can close this window.';
-      display('Sent #'+row.receipt);
+      if (pending===submitted) showReceipt(target,row);
+      display();
     } catch(err) {sendNote.textContent=err.message;queue(0);}
     finally {button.disabled=false;}
   };
@@ -315,7 +372,7 @@ export function connectStudio({snapshot,apply,warm}) {
     changed() {
       feedback=null;
       if (session && active(session)) {display();queue(350);}
-      else display(manual?.receipt && same(current(),manual.base) ? 'Sent #'+manual.receipt : '');
+      else display();
     },
     preview(error='') {
       if (session && active(session)) {
