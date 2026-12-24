@@ -1,0 +1,376 @@
+"""End-to-end tests for the pure-Python Pioneer dbserver metadata & waveform client."""
+
+from __future__ import annotations
+
+import socket
+import struct
+import threading
+import time
+
+import pytest
+
+from cube_dance import dj_link
+from cube_dance.dj_link_db import (
+    ANLZ_FILE_EXT,
+    ANLZ_TAG_COLOR_DETAIL,
+    ANLZ_TAG_COLOR_PREVIEW,
+    ITEM_ALBUM,
+    ITEM_ARTIST,
+    ITEM_DURATION,
+    ITEM_GENRE,
+    ITEM_KEY,
+    ITEM_LABEL,
+    ITEM_TEMPO,
+    ITEM_TITLE,
+    ITEM_YEAR,
+    LEADING_BLUE_DETAIL_JUNK_BYTES,
+    LEADING_COLOR_JUNK_BYTES,
+    MENU_DATA,
+    MENU_TRACK_INFO,
+    MSG_ANLZ_TAG,
+    MSG_ANLZ_TAG_REQ,
+    MSG_MENU_AVAILABLE,
+    MSG_MENU_FOOTER,
+    MSG_MENU_HEADER,
+    MSG_MENU_ITEM,
+    MSG_REKORDBOX_METADATA_REQ,
+    MSG_RENDER_MENU_REQ,
+    MSG_SETUP_REQ,
+    MSG_TEARDOWN_REQ,
+    MSG_UNAVAILABLE,
+    MSG_WAVE_DETAIL,
+    MSG_WAVE_DETAIL_REQ,
+    MSG_WAVE_PREVIEW,
+    MSG_WAVE_PREVIEW_REQ,
+    PORTMAPPER_QUERY,
+    TX_SETUP,
+    DbServerClient,
+    MetadataCache,
+    WaveformData,
+    binary_field,
+    build_rmst,
+    encode_field,
+    encode_message,
+    int4,
+    query_dbserver_port,
+    read_field,
+    read_message,
+    render_waveform_detail,
+    render_waveform_preview,
+    string_field,
+)
+from cube_dance.dj_link_udp import (
+    FLAG_MASTER,
+    FLAG_ON_AIR,
+    FLAG_PLAYING,
+    PACKET_CDJ_STATUS,
+    PACKET_PRECISE_POSITION,
+    PITCH_NEUTRAL,
+    PLAY_STATE_1_PLAYING,
+    PORT_BEAT,
+    PORT_DISCOVERY,
+    PORT_STATUS,
+    PROLINK_MAGIC,
+    build_keepalive_packet,
+)
+from cube_dance.render.now_playing import draw_panel
+
+
+def _sample_color_preview_bytes(segments: int = 400) -> bytes:
+    buf = bytearray()
+    for i in range(segments):
+        r = 28 if i % 3 == 0 else 8
+        g = 24 if i % 3 == 1 else 10
+        b = 30 if i % 3 == 2 else 14
+        buf.extend((0, 0, 2, r, g, b))
+    return bytes(buf)
+
+
+def _sample_color_detail_bytes(frames: int = 600) -> bytes:
+    buf = bytearray()
+    for i in range(frames):
+        r = 7 if i % 3 == 0 else 2
+        b = 7 if i % 3 == 1 else 2
+        g = 7 if i % 3 == 2 else 2
+        h = 10 + (i % 20)
+        word = (r << 13) | (b << 10) | (g << 7) | (h << 2)
+        buf.extend(struct.pack(">H", word))
+    return bytes(buf)
+
+
+def _sample_blue_preview_bytes(segments: int = 400) -> bytes:
+    return bytes([((10 + (i % 20)) & 0x1F) for i in range(segments) for _ in (0,)]).__class__(
+        b for i in range(segments) for b in ((10 + (i % 20)) & 0x1F, i % 8)
+    )
+
+
+def _sample_blue_detail_bytes(frames: int = 600) -> bytes:
+    return bytes(((i % 8) << 5) | (8 + (i % 22)) for i in range(frames))
+
+
+def _menu_item(tx: int, item_type: int, num: int = 0, label: str = "") -> bytes:
+    return encode_message(
+        tx,
+        MSG_MENU_ITEM,
+        int4(0),
+        int4(num),
+        int4(0),
+        string_field(label),
+        int4(0),
+        string_field(""),
+        int4(item_type),
+        int4(0),
+        int4(0),
+        int4(0),
+        int4(0),
+        int4(0),
+    )
+
+
+class _MockPioneerServer:
+    """Minimal TCP portmapper + Pioneer dbserver on ephemeral localhost ports."""
+
+    def __init__(self, *, support_color: bool = True) -> None:
+        self.support_color = support_color
+        self._stop = threading.Event()
+        self.db_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.db_sock.bind(("127.0.0.1", 0))
+        self.db_sock.listen(5)
+        self.db_sock.settimeout(0.1)
+        self.db_port = self.db_sock.getsockname()[1]
+
+        self.pm_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.pm_sock.bind(("127.0.0.1", 0))
+        self.pm_sock.listen(5)
+        self.pm_sock.settimeout(0.1)
+        self.pm_port = self.pm_sock.getsockname()[1]
+
+        self._pm_thread = threading.Thread(target=self._serve_pm, daemon=True)
+        self._db_thread = threading.Thread(target=self._serve_db, daemon=True)
+        self._pm_thread.start()
+        self._db_thread.start()
+
+    def close(self) -> None:
+        self._stop.set()
+        self._pm_thread.join(timeout=1.0)
+        self._db_thread.join(timeout=1.0)
+        self.pm_sock.close()
+        self.db_sock.close()
+
+    def __enter__(self) -> _MockPioneerServer:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def _serve_pm(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.pm_sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn:
+                conn.settimeout(1.0)
+                q = conn.recv(64)
+                if q == PORTMAPPER_QUERY:
+                    conn.sendall(struct.pack(">H", self.db_port))
+
+    def _serve_db(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.db_sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            threading.Thread(target=self._handle_db_conn, args=(conn,), daemon=True).start()
+
+    def _handle_db_conn(self, conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(2.0)
+            try:
+                greet = read_field(conn)
+                assert greet.value == 1
+                conn.sendall(encode_field(int4(1)))
+                while not self._stop.is_set():
+                    msg = read_message(conn)
+                    if msg.msg_type == MSG_SETUP_REQ:
+                        conn.sendall(encode_message(msg.tx_id, MSG_MENU_AVAILABLE, int4(0), int4(0)))
+                    elif msg.msg_type == MSG_REKORDBOX_METADATA_REQ:
+                        conn.sendall(encode_message(msg.tx_id, MSG_MENU_AVAILABLE, int4(0), int4(9)))
+                    elif msg.msg_type == MSG_RENDER_MENU_REQ:
+                        conn.sendall(encode_message(msg.tx_id, MSG_MENU_HEADER))
+                        for raw in (
+                            _menu_item(msg.tx_id, ITEM_TITLE, 101, "Solaris"),
+                            _menu_item(msg.tx_id, ITEM_ARTIST, 12, "Voidtype"),
+                            _menu_item(msg.tx_id, ITEM_ALBUM, 3, "Cube Nights"),
+                            _menu_item(msg.tx_id, ITEM_GENRE, 4, "Drum & Bass"),
+                            _menu_item(msg.tx_id, ITEM_KEY, 5, "Fm"),
+                            _menu_item(msg.tx_id, ITEM_LABEL, 6, "Dustlight"),
+                            _menu_item(msg.tx_id, ITEM_DURATION, 240, ""),
+                            _menu_item(msg.tx_id, ITEM_TEMPO, 17400, ""),
+                            _menu_item(msg.tx_id, ITEM_YEAR, 2026, ""),
+                        ):
+                            conn.sendall(raw)
+                        conn.sendall(encode_message(msg.tx_id, MSG_MENU_FOOTER))
+                    elif msg.msg_type == MSG_ANLZ_TAG_REQ:
+                        if not self.support_color:
+                            conn.sendall(encode_message(msg.tx_id, MSG_UNAVAILABLE))
+                            continue
+                        tag = msg.args[2].value
+                        if tag == ANLZ_TAG_COLOR_PREVIEW:
+                            blob = bytes(LEADING_COLOR_JUNK_BYTES) + _sample_color_preview_bytes()
+                            conn.sendall(encode_message(msg.tx_id, MSG_ANLZ_TAG, int4(0), int4(0), int4(len(blob)), binary_field(blob)))
+                        elif tag == ANLZ_TAG_COLOR_DETAIL:
+                            blob = bytes(LEADING_COLOR_JUNK_BYTES) + _sample_color_detail_bytes()
+                            conn.sendall(encode_message(msg.tx_id, MSG_ANLZ_TAG, int4(0), int4(0), int4(len(blob)), binary_field(blob)))
+                        else:
+                            conn.sendall(encode_message(msg.tx_id, MSG_UNAVAILABLE))
+                    elif msg.msg_type == MSG_WAVE_PREVIEW_REQ:
+                        blob = _sample_blue_preview_bytes()
+                        conn.sendall(encode_message(msg.tx_id, MSG_WAVE_PREVIEW, int4(0), int4(0), int4(len(blob)), binary_field(blob)))
+                    elif msg.msg_type == MSG_WAVE_DETAIL_REQ:
+                        blob = bytes(LEADING_BLUE_DETAIL_JUNK_BYTES) + _sample_blue_detail_bytes()
+                        conn.sendall(encode_message(msg.tx_id, MSG_WAVE_DETAIL, int4(0), int4(0), int4(len(blob)), binary_field(blob)))
+                    elif msg.msg_type == MSG_TEARDOWN_REQ:
+                        break
+            except (EOFError, OSError):
+                return
+
+
+def test_wire_encoding_matches_beat_link_exactly():
+    setup_hex = encode_message(TX_SETUP, MSG_SETUP_REQ, int4(7)).hex()
+    assert setup_hex == "11872349ae11fffffffe1000000f01140000000c0600000000000000000000001100000007"
+
+    rmst = build_rmst(7, MENU_TRACK_INFO, 3, 1)
+    meta_hex = encode_message(1, MSG_REKORDBOX_METADATA_REQ, rmst, int4(101)).hex()
+    assert meta_hex == "11872349ae11000000011020020f02140000000c06060000000000000000000011070303011100000065"
+
+    rmst_data = build_rmst(7, MENU_DATA, 3, 1)
+    cwprev_hex = encode_message(4, MSG_ANLZ_TAG_REQ, rmst_data, int4(101), int4(ANLZ_TAG_COLOR_PREVIEW), int4(ANLZ_FILE_EXT)).hex()
+    assert cwprev_hex == "11872349ae1100000004102c040f04140000000c0606060600000000000000001107080301110000006511345657501100545845"
+
+    assert encode_field(string_field("Hi")).hex() == "2600000003004800690000"
+
+
+@pytest.mark.parametrize("support_color", [True, False])
+def test_dbserver_client_metadata_and_waveforms(support_color):
+    with _MockPioneerServer(support_color=support_color) as srv:
+        port = query_dbserver_port("127.0.0.1", portmapper_port=srv.pm_port)
+        assert port == srv.db_port
+
+        with DbServerClient("127.0.0.1", port, requesting_player=7) as client:
+            meta = client.fetch_metadata(slot=3, track_type=1, rekordbox_id=101)
+            assert meta is not None
+            assert meta.title == "Solaris"
+            assert meta.artist == "Voidtype"
+            assert meta.album == "Cube Nights"
+            assert meta.genre == "Drum & Bass"
+            assert meta.key == "Fm"
+            assert meta.label == "Dustlight"
+            assert meta.duration == 240
+            assert meta.tempo == pytest.approx(174.0)
+            assert meta.year == 2026
+
+            prev = client.fetch_waveform_preview(slot=3, track_type=1, rekordbox_id=101)
+            det = client.fetch_waveform_detail(slot=3, track_type=1, rekordbox_id=101)
+            assert prev is not None and prev.is_color is support_color
+            assert det is not None and det.is_color is support_color
+
+            img_prev = render_waveform_preview(prev, dj_link.WAVE_SIZE, elapsed_s=60.0, duration_s=240.0)
+            img_det = render_waveform_detail(det, dj_link.WAVE_SIZE, elapsed_s=1.5)
+            assert img_prev is not None and img_prev.size == dj_link.WAVE_SIZE and img_prev.mode == "RGBA"
+            assert img_det is not None and img_det.size == dj_link.WAVE_SIZE and img_det.mode == "RGBA"
+            # Playhead line is pure white at x = w//2 on detail view
+            assert img_det.getpixel((dj_link.WAVE_SIZE[0] // 2, 10)) == (255, 255, 255, 255)
+
+
+def test_direct_link_monitor_enriches_decks_with_metadata_and_waveforms():
+    with _MockPioneerServer(support_color=True) as srv:
+        mon = dj_link.DirectLinkMonitor(
+            bind_address="127.0.0.1",
+            announce=False,
+            ports=(0, 0, 0),
+            portmapper_port=srv.pm_port,
+            fetch_metadata=True,
+        )
+        try:
+            p_disc = mon._rx.bound_ports[PORT_DISCOVERY]
+            p_beat = mon._rx.bound_ports[PORT_BEAT]
+            p_stat = mon._rx.bound_ports[PORT_STATUS]
+
+            # Build a realistic status + precise position packet for player 3
+            status = bytearray(204)
+            status[0:10] = PROLINK_MAGIC
+            status[10] = PACKET_CDJ_STATUS
+            status[11:21] = b"CDJ-3000\x00\x00"
+            status[33] = 3
+            status[40] = 3  # source player
+            status[41] = 3  # USB slot
+            status[42] = 1  # rekordbox
+            struct.pack_into(">I", status, 44, 101)
+            status[123] = PLAY_STATE_1_PLAYING
+            status[137] = FLAG_PLAYING | FLAG_ON_AIR | FLAG_MASTER
+            struct.pack_into(">I", status, 140, PITCH_NEUTRAL)
+            struct.pack_into(">H", status, 146, 17400)
+            struct.pack_into(">I", status, 160, 44)
+            status[166] = 2
+
+            pos = bytearray(60)
+            pos[0:10] = PROLINK_MAGIC
+            pos[10] = PACKET_PRECISE_POSITION
+            pos[11:21] = b"CDJ-3000\x00\x00"
+            pos[33] = 3
+            struct.pack_into(">I", pos, 36, 240)
+            struct.pack_into(">I", pos, 40, 60000)
+            struct.pack_into(">I", pos, 56, 1740)
+
+            tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                tx.sendto(build_keepalive_packet(3, "127.0.0.1", device_name="CDJ-3000"), ("127.0.0.1", p_disc))
+                tx.sendto(bytes(status), ("127.0.0.1", p_stat))
+                tx.sendto(bytes(pos), ("127.0.0.1", p_beat))
+            finally:
+                tx.close()
+
+            deadline = time.monotonic() + 3.0
+            snap = mon.current()
+            while time.monotonic() < deadline and (
+                not snap.decks or snap.decks[0].title == "Unknown track" or snap.decks[0].waveform is None
+            ):
+                time.sleep(0.05)
+                snap = mon.current()
+
+            assert len(snap.decks) == 1
+            deck = snap.decks[0]
+            assert deck.title == "Solaris"
+            assert deck.artist == "Voidtype"
+            assert deck.info is not None and deck.info.genre == "Drum & Bass" and deck.info.key == "Fm"
+            assert deck.waveform is not None and deck.waveform.size == dj_link.WAVE_SIZE
+            assert draw_panel(snap).mode == "RGBA"
+
+            # Zooming deck 3 flips to rendered detail waveform
+            zoomed_snap = mon.current(frozenset({3}))
+            assert zoomed_snap.decks[0].waveform is not None
+            assert zoomed_snap.decks[0].waveform.getpixel((dj_link.WAVE_SIZE[0] // 2, 10)) == (255, 255, 255, 255)
+        finally:
+            mon.close()
+
+
+def test_metadata_cache_handles_refused_port_without_blocking():
+    # Grab an unused port so connection is immediately refused
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    dead_port = s.getsockname()[1]
+    s.close()
+
+    cache = MetadataCache(retry_after=30.0, timeout=0.2, portmapper_port=dead_port)
+    try:
+        assert cache.get("127.0.0.1", slot=3, track_type=1, rekordbox_id=101) is None
+        time.sleep(0.35)
+        # Negative cache prevents repeated blocking attempts
+        assert cache.get("127.0.0.1", slot=3, track_type=1, rekordbox_id=101) is None
+    finally:
+        cache.close()

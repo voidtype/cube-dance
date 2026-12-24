@@ -278,25 +278,97 @@ class LinkMonitor:
 class DirectLinkMonitor:
     """Zero-poll direct Pro DJ Link UDP monitor (no Beat Link Trigger or HTTP hop)."""
 
-    def __init__(self, *, bind_address: str = "", announce: bool = False):
-        from .dj_link_udp import DirectLinkReceiver
+    _meta = None
+    _zoomed: frozenset[int] = frozenset()
+    _wave_cache: dict[int, tuple[tuple, Image.Image | None]] | None = None
 
-        self._rx = DirectLinkReceiver(bind_address=bind_address, announce=announce)
+    def __init__(
+        self,
+        *,
+        bind_address: str = "",
+        announce: bool = False,
+        ports: tuple[int, int, int] | None = None,
+        portmapper_port: int | None = None,
+        fetch_metadata: bool = True,
+    ):
+        from .dj_link_db import PORTMAPPER_PORT, MetadataCache
+        from .dj_link_udp import PORTS, DirectLinkReceiver
+
+        self._rx = DirectLinkReceiver(
+            bind_address=bind_address,
+            announce=announce,
+            ports=PORTS if ports is None else ports,
+        )
         self._rx.start()
+        self._meta = (
+            MetadataCache(
+                requesting_player=self._rx.virtual_player,
+                portmapper_port=PORTMAPPER_PORT if portmapper_port is None else portmapper_port,
+            )
+            if fetch_metadata
+            else None
+        )
         self._cached = Snapshot(status="Connecting to Pro DJ Link")
         self._until = 0.
+        self._zoomed = frozenset()
+        self._wave_cache: dict[int, tuple[tuple, Image.Image | None]] = {}
 
     def current(self, zoomed=frozenset()) -> Snapshot:
         # The viewer redraws the panel for each new object, so don't make one per frame.
         now = time.monotonic()
+        if zoomed != self._zoomed:
+            self._zoomed = zoomed
+            self._until = 0.
         if now >= self._until:
             self._until = now + 1 / 30
-            latest = self._read()
+            latest = self._read(zoomed)
             if latest != self._cached:
                 self._cached = latest
         return self._cached
 
-    def _read(self) -> Snapshot:
+    def _render_deck_wave(self, deck: Deck, bundle, detail: bool) -> Image.Image | None:
+        from .dj_link_db import render_waveform_detail, render_waveform_preview
+
+        if bundle is None:
+            return None
+        if self._wave_cache is None:
+            self._wave_cache = {}
+        duration_s = (
+            (deck.elapsed + deck.remaining)
+            if (deck.elapsed is not None and deck.remaining is not None)
+            else (float(bundle.meta.duration) if bundle.meta and bundle.meta.duration else None)
+        )
+        if detail:
+            if bundle.detail is None:
+                image = Image.new("RGBA", WAVE_SIZE, "#09101e")
+                ImageDraw.Draw(image).text((12, 20), "Detail unavailable  /  Click for overview")
+                return image
+            frame_bucket = int(round((deck.elapsed or 0.0) * 30.0))
+            cache_key = (id(bundle.detail), True, frame_bucket)
+            cached = self._wave_cache.get(deck.number)
+            if cached and cached[0] == cache_key:
+                return cached[1]
+            img = render_waveform_detail(bundle.detail, WAVE_SIZE, elapsed_s=deck.elapsed)
+            self._wave_cache[deck.number] = (cache_key, img)
+            return img
+        if bundle.preview is None:
+            return None
+        cursor_bucket = (
+            int(round((deck.elapsed / duration_s) * (WAVE_SIZE[0] - 1)))
+            if (deck.elapsed is not None and duration_s and duration_s > 0)
+            else -1
+        )
+        cache_key = (id(bundle.preview), False, cursor_bucket)
+        cached = self._wave_cache.get(deck.number)
+        if cached and cached[0] == cache_key:
+            return cached[1]
+        img = render_waveform_preview(
+            bundle.preview, WAVE_SIZE, elapsed_s=deck.elapsed, duration_s=duration_s
+        )
+        self._wave_cache[deck.number] = (cache_key, img)
+        return img
+
+    def _read(self, zoomed=frozenset()) -> Snapshot:
         snap = self._rx.snapshot()
         if snap.errors:  # any missing port hides part of the deck state
             ports = ", ".join(str(p) for p in sorted(snap.errors))
@@ -305,9 +377,45 @@ class DirectLinkMonitor:
             return Snapshot(status="Waiting for Pro DJ Link UDP packets (50000-50002)")
         if snap.stale:
             return Snapshot(status="Pro DJ Link UDP feed stalled")
-        return parse_params(snap.to_blt_params())
+
+        params = snap.to_blt_params()
+        bundles: dict[int, object] = {}
+        if self._meta is not None:
+            players_map = params.get("players", {})
+            for num, pstate in snap.players.items():
+                if pstate.rekordbox_id <= 0 or pstate.track_source_slot <= 0:
+                    continue
+                src_player = snap.players.get(pstate.track_source_player)
+                src_ip = (src_player.address if src_player and src_player.address else pstate.address)
+                bundle = self._meta.get(src_ip, pstate.track_source_slot, pstate.track_type, pstate.rekordbox_id)
+                if bundle is None:
+                    continue
+                bundles[num] = bundle
+                entry = players_map.get(str(num))
+                if bundle.meta is not None and isinstance(entry, dict):
+                    existing_track = entry.get("track") if isinstance(entry.get("track"), dict) else {}
+                    merged = {
+                        **existing_track,
+                        **bundle.meta.to_blt_track(
+                            rekordbox_id=pstate.rekordbox_id,
+                            slot=existing_track.get("slot", ""),
+                            track_type=existing_track.get("type", ""),
+                        ),
+                    }
+                    entry["track"] = merged
+
+        parsed = parse_params(params)
+        if not bundles:
+            return parsed
+        decks = tuple(
+            replace(d, waveform=self._render_deck_wave(d, bundles.get(d.number), d.number in zoomed))
+            for d in parsed.decks
+        )
+        return replace(parsed, decks=decks)
 
     def close(self) -> None:
+        if self._meta is not None:
+            self._meta.close()
         self._rx.close()
 
 
