@@ -10,11 +10,38 @@ the L/R features are unchanged.
 
 from __future__ import annotations
 
+import re
 import threading
+import time
 
 import numpy as np
 
 from .device import DeviceStream
+
+
+FIRST_BLOCK = 1.5  # seconds an input may take to deliver sound before the next is tried
+
+
+def matching_inputs(sd, name: str) -> list[int]:
+    """The same input under each audio system (Windows lists every device several times).
+
+    Empty when sounddevice can pick for itself. Names covering different devices
+    raise its usual "Multiple input devices" error rather than guess.
+    """
+    try:
+        sd.query_devices(name, "input")
+        return []
+    except ValueError:
+        apis = sd.query_hostapis()
+        pattern = re.compile(".*".join(map(re.escape, name.lower().split())))
+        found = [(i, d) for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0
+                 and pattern.search(f"{d['name']}, {apis[d['hostapi']]['name']}".lower())]
+        names = {}
+        for _, d in found:
+            names.setdefault(d["hostapi"], set()).add(d["name"])
+        if any(len(n) > 1 for n in names.values()):
+            raise
+        return [i for i, _ in found]
 
 
 def list_input_devices() -> list[str]:
@@ -23,13 +50,38 @@ def list_input_devices() -> list[str]:
         import sounddevice as sd
 
         out = []
+        apis = sd.query_hostapis()
         for i, d in enumerate(sd.query_devices()):
             if d.get("max_input_channels", 0) > 0:
-                out.append(f"[{i}] {d['name']}  ({d['max_input_channels']} ch, "
+                api = f", {apis[d['hostapi']]['name']}" if len(apis) > 1 else ""
+                out.append(f"[{i}] {d['name']}{api}  ({d['max_input_channels']} ch, "
                            f"{int(d.get('default_samplerate', 0))} Hz)")
         return out
     except Exception as exc:  # noqa: BLE001 - no backend / no devices
         return [f"(could not query input devices: {exc})"]
+
+
+class _Resampler:
+    """Streaming linear resampler, continuous across blocks. Plenty for light analysis."""
+
+    def __init__(self, source: int, target: int) -> None:
+        self.step = source / target
+        self.at = 1.  # position of the next output frame; 0 is the previous block's last
+        self.last = None
+
+    def __call__(self, block) -> np.ndarray:
+        x = np.asarray(block, np.float32)
+        if not len(x):
+            return x
+        x = np.concatenate((x[:1] if self.last is None else self.last, x))
+        self.last = x[-1:].copy()
+        end = len(x) - 1
+        count = max(0, int(np.ceil((end - self.at) / self.step)))
+        at = self.at + np.arange(count) * self.step
+        self.at += count * self.step - end
+        i = at.astype(int)
+        f = (at - i)[:, None].astype(np.float32)
+        return x[i] * (1 - f) + x[i + 1] * f
 
 
 class LiveAudioInput:
@@ -67,6 +119,9 @@ class LiveAudioInput:
         try:
             import sounddevice as sd
 
+            if isinstance(device, str):
+                matches = matching_inputs(sd, device)
+                device = matches[0] if matches else device
             info = sd.query_devices(device, "input") if device is not None else sd.query_devices(kind="input")
             sr = int(info.get("default_samplerate") or 0)
             return sr if sr > 0 else 44100
@@ -108,9 +163,40 @@ class LiveAudioInput:
             self._write(indata, captured=True)
 
         device = self._input_device(sd)
+        matches = matching_inputs(sd, device) if isinstance(device, str) else []
+        if not matches:
+            self._open_one(sd, callback, device, self.sr)
+            return
+        # One audio system can refuse a device, or open it and stay silent, while
+        # another works. Keep the first that delivers sound.
+        problems = []
+        for index in matches:
+            info = sd.query_devices(index)
+            rate = int(info["default_samplerate"]) or self.sr
+            resample = _Resampler(rate, self.sr) if rate != self.sr else None
+
+            def convert(indata, frames, time_info, status, resample=resample) -> None:
+                callback(resample(indata) if resample else indata, frames, time_info, status)
+
+            try:
+                self._open_one(sd, convert, index, rate)
+                end = time.monotonic() + FIRST_BLOCK
+                while time.monotonic() < end and not self._device.stopping:
+                    if self.active:
+                        return
+                    time.sleep(.01)
+                if self._device.stopping:
+                    return
+                raise OSError("no sound arrived")
+            except Exception as exc:  # noqa: BLE001 - try the next audio system
+                self._device.release()
+                problems.append(f"{sd.query_hostapis(info['hostapi'])['name']}: {exc}")
+        raise OSError("; ".join(problems))
+
+    def _open_one(self, sd, callback, device, rate) -> None:
         for ch in dict.fromkeys((self._req, 1)):
             try:
-                self._device.open(sd.InputStream, callback, samplerate=self.sr, channels=ch,
+                self._device.open(sd.InputStream, callback, samplerate=rate, channels=ch,
                                   dtype="float32", device=device, latency="low")
                 return
             except Exception:

@@ -59,6 +59,14 @@ class DeviceStream:
             self._release()
             raise
 
+    @property
+    def stopping(self):
+        return self._stop.is_set()
+
+    def release(self):
+        """Free a stream that opened but never delivered, before trying another."""
+        self._release()
+
     def _release(self, error=None):
         with self._lock:
             stream, self.stream = self.stream, None

@@ -122,9 +122,13 @@ def _input_test(device, gain: float, channels: int = 2) -> int:
 
     live = LiveAudioInput(device=device, gain=gain, request_channels=channels)
     print(f"Live input {device!r} @ {live.sr} Hz — capturing ~4s, play some audio…")
-    threading.Timer(12.0, lambda: (print("\n[timeout] exiting"), sys.stdout.flush(), os._exit(0))).start()
+    guard = threading.Timer(15.0, lambda: (print("\n[timeout] exiting"), sys.stdout.flush(), os._exit(1)))
+    guard.daemon = True  # only for a hung driver; never delay a normal exit
+    guard.start()
     live.start()
-    time.sleep(0.6)  # let the device open
+    end = time.monotonic() + 6  # several audio systems may be tried in turn
+    while not live.active and time.monotonic() < end:
+        time.sleep(0.05)
     if not live.active and live.error:
         print(f"  could not open input: {live.error}")
     peak = 0.0
@@ -147,6 +151,11 @@ def _input_test(device, gain: float, channels: int = 2) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows consoles and pipes often use cp1252, which lacks symbols such as
+    # "●" and "→". Print "?" there rather than crash.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
     # Unknown args (e.g. moderngl-window's --window/--vsync) pass through.
