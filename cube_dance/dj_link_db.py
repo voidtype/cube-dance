@@ -405,6 +405,14 @@ def render_waveform_preview(
 
     baseline = h - 3
     usable_h = max(4, h - 6)
+    # Colour values go well past 31, so scale to the tallest point in this track, as
+    # Beat Link does. A fixed scale would draw most of a loud track at full height.
+    if wf.is_color:
+        used = n_seg * stride
+        tallest = max(max(raw[c:used:stride]) for c in (3, 4, 5))
+    else:
+        tallest = max(b & 0x1F for b in raw[0:n_seg * stride:stride])
+    tallest = max(1, tallest)
 
     for x in range(w):
         seg = min(n_seg - 1, int(x * n_seg / w))
@@ -416,8 +424,8 @@ def render_waveform_preview(
             if peak <= 0:
                 continue
             rgb = (r * 255 // peak, g * 255 // peak, b * 255 // peak)
-            back_px = max(1, int(round((peak / 31.0) * usable_h)))
-            front_px = max(1, int(round((b / 31.0) * usable_h)))
+            back_px = max(1, int(round((peak / tallest) * usable_h)))
+            front_px = max(1, int(round((b / tallest) * usable_h)))
             draw.line((x, baseline - back_px, x, baseline), fill=_scale_color(rgb, 0.72 * dim))
             if b > 0:
                 draw.line((x, baseline - front_px, x, baseline), fill=_scale_color(rgb, dim))
@@ -427,7 +435,7 @@ def render_waveform_preview(
                 continue
             intensity = raw[off + 1] & 0x07
             rgb = _BLUE_PREVIEW_COLORS[intensity]
-            bar_px = max(1, int(round((height / 31.0) * usable_h)))
+            bar_px = max(1, int(round((height / tallest) * usable_h)))
             draw.line((x, baseline - bar_px, x, baseline), fill=_scale_color(rgb, dim))
 
     if cursor_x is not None:

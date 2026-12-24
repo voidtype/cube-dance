@@ -465,3 +465,20 @@ def test_forgetting_a_track_fetches_the_new_title():
             assert second.meta.title == "Solaris" and second is not first
         finally:
             cache.close()
+
+
+@pytest.mark.parametrize("color", [True, False])
+@pytest.mark.parametrize("loudest", [10, 31, 127])
+def test_overview_is_scaled_to_the_loudest_part_of_the_track(color, loudest):
+    if not color and loudest > 31:
+        pytest.skip("mono heights have five bits")
+    levels = [loudest // 2] * 204 + [loudest] * 204
+    row = (lambda v: (0, 0, 0, v, 0, 0)) if color else (lambda v: (v, 0))
+    wave = WaveformData(bytes(b for v in levels for b in row(v)), color, False)
+    image = render_waveform_preview(wave, dj_link.WAVE_SIZE)
+
+    def height(x):
+        return sum(image.getpixel((x, y))[:3] != (9, 16, 30) for y in range(dj_link.WAVE_SIZE[1]))
+
+    assert height(300) == 51  # the loud half fills the panel
+    assert height(100) == pytest.approx(height(300) * (loudest // 2) / loudest, abs=2)
