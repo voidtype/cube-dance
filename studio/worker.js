@@ -12,7 +12,7 @@ async function library(db, key, secret, body) {
     throw new Problem(403,'Check your event passphrase.');
   }
   if (body.receipt) {
-    const row = await db.prepare('SELECT title,source,song FROM submissions WHERE receipt=?')
+    const row = await db.prepare('SELECT title,source,song,pr FROM submissions LEFT JOIN review_queue USING(receipt) WHERE receipt=?')
       .bind(z.number().int().positive().parse(body.receipt)).first();
     if (!row) throw new Problem(404,'Submission not found.');
     return row;
@@ -74,6 +74,7 @@ async function api(path, request, env, notify) {
     case '/write': return owner.write(update.parse(data));
     case '/preview': return owner.feedback(preview.parse(data));
     case '/submit': return owner.submit(submit.parse(data));
+    case '/review': return owner.review(z.number().int().positive().parse(data.receipt));
     case '/disconnect': return owner.disconnect();
     default: throw new Problem(404,'Not found.');
   }
@@ -122,7 +123,11 @@ export default {
         if(!(await env.LIMIT.limit({key:path+ip})).success)
           return reply({error:'Too many requests. Wait a minute and try again.'},429);
       }
-      const notify=room=>ctx.waitUntil(env.UPDATES.getByName(room).changed().catch(()=>{}));
+      const wake=room=>env.UPDATES.getByName(room).changed().catch(()=>{});
+      const notify=(room,receipt)=>{
+        ctx.waitUntil(wake(room));
+        if (receipt) ctx.waitUntil(deliverReview(env,receipt).then(pr=>pr && wake(room)));
+      };
       if(path==='/mcp') return await mcp(request,env.DB,notify);
       return reply(await api(path,request,env,notify));
     } catch(e) {

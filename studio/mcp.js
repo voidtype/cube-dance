@@ -30,7 +30,7 @@ export async function mcp(request, db, notify) {
     access, s=>s.read(),true);
   register('update_visual','Send a complete replacement draft to the paired tab at the revision you read. Preserve name, goal and trigger unless asked to change them. No Markdown fences. Read again for feedback.',
     access.extend(update.shape), (s,a)=>s.write(a));
-  register('submit_visual','Only when the artist asks, send this exact revision and their chosen display name or alias to the library visible to everyone with the event passphrase. Returns a receipt. Does not schedule playback.',
+  register('submit_visual','Only when the artist asks, send this exact revision and their chosen display name or alias to the library visible to everyone with the event passphrase. Returns a library receipt. Read read_studio for pr. Null means pending. Link https://github.com/voidtype/cube-dance/pull/{pr} only after confirmation. Does not schedule playback.',
     access.extend(submit.shape), (s,a)=>s.submit(a));
   const transport = new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
   await server.connect(transport);

@@ -45,6 +45,14 @@ async function openFile(item) {
     if (id!==generation) return;
     $('h2').textContent=file.title;
     $('#details').textContent=[item.credit,file.song || 'Any song',new Date(item.created*1000).toLocaleString()].join(' · ');
+    if (file.pr) {
+      const link=document.createElement('a');
+      link.href='https://github.com/voidtype/cube-dance/pull/'+file.pr;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.textContent='GitHub PR #'+file.pr+' ↗';
+      $('#details').append(' · ',link);
+    } else $('#details').append(' · GitHub PR pending. Refresh to check again.');
     $('pre').textContent=file.source;
     article.hidden=false;
     $('pre').scrollTop=$('pre').scrollLeft=0;

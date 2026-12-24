@@ -78,11 +78,12 @@ export function studio(db, role, key, notify=()=>{}) {
           WHERE ${match}${ready} AND (pin IS NOT NULL OR expires<unixepoch()+${WEEK-60}) RETURNING id`,key).first();
         if (contact) notify(contact.id);
       }
-      const row = await sql(`SELECT id, revision, expires, agent IS NOT NULL AND coalesce(checks.confirmed,pin IS NULL) AS paired, preview,
+      const row = await sql(`SELECT id, sessions.revision, expires, agent IS NOT NULL AND coalesce(checks.confirmed,pin IS NULL) AS paired, preview,
         checks.packet, checks.confirmed,
-        CASE WHEN revision!=? THEN draft END AS draft,
-        (SELECT receipt FROM submissions WHERE session_id=sessions.id AND revision=sessions.revision) AS receipt
-        FROM sessions LEFT JOIN connection_checks checks ON checks.session_id=sessions.id WHERE ${match}`,since,key).first();
+        CASE WHEN sessions.revision!=? THEN draft END AS draft, sub.receipt, q.pr
+        FROM sessions LEFT JOIN connection_checks checks ON checks.session_id=sessions.id
+        LEFT JOIN submissions sub ON sub.session_id=sessions.id AND sub.revision=sessions.revision
+        LEFT JOIN review_queue q ON q.receipt=sub.receipt WHERE ${match}`,since,key).first();
       if (!row) throw expired();
       const {id,packet,confirmed,...data}=row;
       if (role==='agent' && confirmed===0) {
@@ -115,13 +116,21 @@ export function studio(db, role, key, notify=()=>{}) {
         ON CONFLICT(session_id,revision) DO NOTHING RETURNING session_id,receipt,revision,credit,title`,credit,key,revision).first();
       if (row) {
         const {session_id,...receipt}=row;
-        notify(session_id);
-        return receipt;
+        notify(session_id,receipt.receipt);
+        return {...receipt,pr:null};
       }
       const current = await this.read();
       if (current.revision !== revision) return changed();
       if (!current.receipt) throw new Problem(400,'Give the program a name and add Python code first.');
-      return sql('SELECT receipt,revision,credit,title FROM submissions WHERE receipt=?',current.receipt).first();
+      return this.review(current.receipt);
+    },
+    async review(receipt) {
+      // The artist may already be editing a later revision.
+      const row=await sql(`SELECT receipt,revision,credit,title,pr FROM submissions
+        LEFT JOIN review_queue USING(receipt)
+        WHERE receipt=? AND session_id=(SELECT id FROM sessions WHERE ${match}${ready})`,receipt,key).first();
+      if (!row) throw new Problem(404,'Submission not found for this session.');
+      return row;
     },
     async disconnect() {
       const row=await sql('DELETE FROM sessions WHERE owner=? RETURNING id',key).first();

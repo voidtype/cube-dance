@@ -40,15 +40,18 @@ export async function openReview(row,token,send=fetch) {
   return pr.number;
 }
 
-// A scheduled drain runs independently of the receipt. A lease handles
-// overlapping invocations. Re-check GitHub after a timeout before creating anything.
-export async function deliverReview(env) {
+// Fast path claims only this submission. Cron recovers missed work and retries
+// failures. Both paths take the same lease, and openReview checks GitHub on retry.
+export async function deliverReview(env,receipt=null) {
   if (!env.GITHUB_APP) return;
   const db=env.DB;
-  const row=await db.prepare(`UPDATE review_queue SET retry_at=unixepoch()+900
+  const row=await db.prepare(`UPDATE review_queue SET retry_at=unixepoch()+120
     WHERE receipt=(SELECT receipt FROM review_queue WHERE pr IS NULL AND retry_at<=unixepoch()
-                   ORDER BY retry_at,receipt LIMIT 1) RETURNING receipt`).first();
+                   AND (?1 IS NULL OR receipt=?1)
+                   ORDER BY retry_at,receipt LIMIT 1) RETURNING receipt`).bind(receipt).first();
   if (!row) return;
   const pr=await openReview(row,await installationToken(env.GITHUB_APP));
+  if (!Number.isSafeInteger(pr) || pr<1) throw Error('Missing GitHub PR number.');
   await db.prepare('UPDATE review_queue SET pr=? WHERE receipt=?').bind(pr,row.receipt).run();
+  return pr;
 }

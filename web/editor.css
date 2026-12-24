@@ -66,6 +66,12 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 #ed-share {flex-wrap:wrap}
 #ed-link {flex:1;min-width:5em;color:var(--teal);font-size:12px}
 #editor #ed-submit,.studio-dialog .primary {font-weight:700;background:var(--teal);color:#08131a}
+#send-dialog [role=status]{overflow-wrap:anywhere}
+#send-dialog .review-links{display:flex;gap:10px;flex-wrap:wrap}
+#send-dialog .review-links a{font-weight:600;color:var(--teal);padding:9px 12px;
+  border:1px solid #86e3d866;border-radius:8px;text-decoration:none}
+#send-dialog .review-links a:hover{border-color:var(--teal)}
+#send-dialog .review-links a[href^="https://github.com/"]{color:#08131a;background:var(--teal)}
 #ed-conflict {color:var(--gold)}
 .studio-dialog {
   width:min(440px,94vw);max-height:92dvh;margin:auto;padding:24px;

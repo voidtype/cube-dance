@@ -13,6 +13,7 @@ label input{margin-top:8px}
 button{cursor:pointer;background:#181f2e}
 .primary{font-weight:650;color:#07111b;background:#86e3d8;white-space:nowrap}
 button:hover,button[aria-current]{border-color:#86e3d8}
+a{color:#86e3d8}
 p,small{color:#b8c4de}
 .split{display:grid;grid-template-columns:minmax(210px,30%) minmax(0,1fr);gap:18px;margin-top:22px}
 nav,pre{overflow:auto;max-height:65vh}

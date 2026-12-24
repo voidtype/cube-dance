@@ -50,16 +50,26 @@ test('one draft, two clients, versioned edits and immutable receipts',async t=>{
   await call('submit_visual',{key,revision:2,credit:'DJ'},true);
   const sent=await call('submit_visual',{key,revision:3,credit:'Artist'});
   assert.ok(sent.receipt>0);
+  assert.equal(sent.pr,null);
   assert.deepEqual(await api('/submit',{revision:3,credit:'Other'},owner),sent);
   assert.equal((await api('/read',{since:3},owner)).receipt,sent.receipt);
   await api('/write',{revision:3,draft},owner);
+  assert.equal((await api('/read',{since:4},owner)).receipt,null);
+  assert.deepEqual(await api('/review',{receipt:sent.receipt},owner),sent);
+  await api('/review',{receipt:sent.receipt},key,404);
+  const unrelated=await api('/manual',draft);
+  await api('/review',{receipt:sent.receipt},unrelated.owner,404);
+  await api('/disconnect',{},unrelated.owner);
   await api('/disconnect',{},owner);
+  await api('/review',{receipt:sent.receipt},owner,404);
   await call('read_studio',{key},true);
   await api('/api/library',{},owner,403);
   await api('/api/library',{receipt:sent.receipt},key,403);
   const list=await api('/api/library',{},admin);
   assert.equal(list.items.find(row=>row.receipt===sent.receipt).credit,'Artist');
-  assert.equal((await api('/api/library',{receipt:sent.receipt},admin)).source,change.code);
+  const file=await api('/api/library',{receipt:sent.receipt},admin);
+  assert.equal(file.source,change.code);
+  assert.equal(file.pr,null);
 });
 
 test('direct submit, size and origin checks',async()=>{
