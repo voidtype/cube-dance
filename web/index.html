@@ -23,7 +23,7 @@
   }
 }
 </script>
-<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225d">
+<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225e">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.mjs">
 <style>
   :root{ --gold:#ffce8a; --moon:#9ec5ff; --ink:#e9edf6; --dim:#8a93a9; --faint:#525c73; --teal:#86e3d8; --panel:rgba(10,12,20,.82);
@@ -39,6 +39,15 @@
   #intro .prompt{max-width:min(92vw,410px);padding:16px}
   #intro #prog,#intro #delay{font:500 14px/1.5 var(--display);margin:14px 0 0;color:var(--moon)}
   #intro #delay{color:#c0c5d4}
+  #intro .prompt{overflow:auto;max-height:96dvh}
+  #intro.failed{cursor:default;background:#070a12;z-index:100}
+  #intro #diagnostics{text-align:left;margin:18px auto 0;max-width:100%;font:500 13px/1.4 var(--display)}
+  #diagnostics textarea{display:block;width:100%;height:clamp(106px,25dvh,220px);margin:7px 0;padding:10px;
+    background:#030612;color:#d3ddf2;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;
+    font:12px/1.5 ui-monospace,monospace;border:1px solid #ffffff30;border-radius:8px;resize:vertical}
+  #diagnostics #copy-report{border-radius:8px;background:#17253a;color:var(--moon);cursor:pointer;
+    border:1px solid #9ec5ff60;padding:9px 14px;font:600 14px var(--display)}
+  #diagnostics #copy-result{display:block;color:var(--moon);margin-top:6px}
   #intro #retry{margin-top:20px;background:var(--gold);color:#111421;font:600 15px var(--display);
     border:0;padding:12px 24px;border-radius:24px;cursor:pointer}
   #intro.failed .loadtext{animation:none;color:var(--gold);letter-spacing:.12em}
@@ -292,10 +301,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261225d">
-  <link rel="stylesheet" href="./activities.css?v=20261225d">
-  <link rel="stylesheet" href="./times.css?v=20261225d">
-  <link rel="stylesheet" href="./routes.css?v=20261225d">
+  <link rel="stylesheet" href="./editor.css?v=20261225e">
+  <link rel="stylesheet" href="./activities.css?v=20261225e">
+  <link rel="stylesheet" href="./times.css?v=20261225e">
+  <link rel="stylesheet" href="./routes.css?v=20261225e">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -515,6 +524,12 @@
       <div class="boot-info">
         <p id="prog" role="status">Connecting to the 3D scene…</p>
         <p id="delay" hidden>Still working. The first visit can take longer on a slow connection. You can wait or try again.</p>
+        <div id="diagnostics" hidden>
+          <label for="boot-log">Send this report to the organiser</label>
+          <textarea id="boot-log" readonly spellcheck="false"></textarea>
+          <button id="copy-report" type="button">Copy report</button>
+          <span id="copy-result" role="status"></span>
+        </div>
         <button id="retry" hidden>Try again</button>
         <noscript>Enable JavaScript to open Cube Dance.</noscript>
       </div>
@@ -541,25 +556,82 @@
     (function () {
       const intro=document.getElementById('intro'), retry=document.getElementById('retry');
       const delay=document.getElementById('delay'), progress=document.getElementById('prog');
+      const diagnostics=document.getElementById('diagnostics'), log=document.getElementById('boot-log');
+      const result=document.getElementById('copy-result'), entry=new URL(document.getElementById('cube-module').href);
+      const errors=[], started=performance.now(), original=console.error;
+      let stage;
+      function clean(value) {
+        // Include source locations, never URL parameters, invite keys or request bodies.
+        return String(value)
+          .replace(/(https?:\/\/[^\s?#)]+)[?#][^\s)]*?(?=:\d+:\d+(?:\s|\)|$)|\s|\)|$)/gi,'$1')
+          .replace(/\bBearer\s+[^\s,]+/gi,'Bearer [private]')
+          .replace(/(["']?(?:key|token|owner|password|passphrase|authorization)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,}]+)/gi,'$1[private]')
+          .replace(/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/gi,'[private]')
+          .slice(0,1800);
+      }
+      function report() {
+        log.value=[
+          'Cube Dance · '+entry.searchParams.get('v')+' · '+location.pathname,
+          new Date().toISOString()+' · '+Math.round((performance.now()-started)/1000)+'s',
+          clean(navigator.userAgent),
+          'Stage: '+(stage || progress.textContent),
+          ...(errors.length ? errors : ['Waiting for this step. No errors recorded yet.'])
+        ].join('\n');
+        log.scrollTop=0;
+      }
+      function record(...args) {
+        const text=args.map(arg=>arg instanceof Error ? arg.stack || arg.message :
+          typeof arg==='object' ? '[object]' : arg).join(' ');
+        errors.unshift(clean(text));
+        errors.length=Math.min(errors.length,8);
+        if (!diagnostics.hidden) report();
+      }
+      function uncaught(e){record(e.error || e.reason || e.message || 'Unknown startup error');}
+      console.error=function(...args){original.apply(console,args);record(...args);};
+      window.addEventListener('error',uncaught);
+      window.addEventListener('unhandledrejection',uncaught);
       retry.onclick=e=>{e.stopPropagation();location.reload();};
-      const slow=setTimeout(()=>{delay.hidden=retry.hidden=false;},15000);
-      function fail(error) {
+      document.getElementById('copy-report').onclick=async()=>{
+        try {
+          await navigator.clipboard.writeText(log.value);
+          result.textContent='Copied. Paste it into your message.';
+        } catch {
+          log.focus(); log.select();
+          result.textContent='Report selected. Use Copy or press Ctrl+C or ⌘C.';
+        }
+      };
+      const slow=setTimeout(()=>{
+        delay.hidden=retry.hidden=diagnostics.hidden=false;
+        report();
+      },15000);
+      const observe=new MutationObserver(()=>{if(!diagnostics.hidden)report();});
+      observe.observe(progress,{childList:true});
+      function finish() {
         clearTimeout(slow);
+        observe.disconnect();
+        console.error=original;
+        window.removeEventListener('error',uncaught);
+        window.removeEventListener('unhandledrejection',uncaught);
+      }
+      function fail(error) {
         console.error(error);
+        finish();
+        stage=progress.textContent;
         intro.className='booting failed';
         intro.querySelector('.loadtext').textContent='Couldn’t start';
-        retry.hidden=false;
+        retry.hidden=diagnostics.hidden=false;
         delay.hidden=true;
         const message=String(error && error.message || error);
         if (/webgl/i.test(message)) {
-          progress.textContent='This browser couldn’t start 3D graphics. Open the link in Safari or Chrome with hardware acceleration enabled.';
+          progress.textContent='Couldn’t start 3D graphics. This site needs WebGL 2. In Chrome, check WebGL2 on chrome://gpu or try a different browser.';
         } else if (!window.WebAssembly || !window.HTMLScriptElement.supports?.('importmap')) {
           progress.textContent='Open this link in an up-to-date browser such as Safari, Chrome or Firefox.';
         } else {
-          progress.textContent=progress.textContent.replace(/…$/, '')+' failed. Check your connection or open this link in your regular browser.';
+          progress.textContent=stage.replace(/…$/, '')+' failed. Check your connection or open this link in your regular browser.';
         }
+        report();
       }
-      import(document.getElementById('cube-module').href).then(()=>clearTimeout(slow),fail);
+      import(entry.href).then(finish,fail);
     })();
   </script>
 </body>

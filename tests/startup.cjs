@@ -5,7 +5,10 @@ const desktop=process.argv.includes('--desktop');
 const root=new URL(process.argv[2] || 'http://127.0.0.1:8162/');
 
 async function test() {
-  const browser=await chromium.launch({channel:'chrome',headless:!process.env.DISPLAY});
+  // GitHub's Linux VM has no GPU. Use software WebGL only inside this
+  // disposable browser and test platform-default failure separately below.
+  const browser=await chromium.launch({channel:'chrome',headless:!process.env.DISPLAY,
+    args:process.env.CI ? ['--use-angle=swiftshader'] : []});
   console.log(process.platform,'Chrome',browser.version());
   try {
     const page=await browser.newPage(desktop?{}:{isMobile:true,hasTouch:true,viewport:{width:390,height:844}});
@@ -42,12 +45,23 @@ async function test() {
   } finally {await browser.close();}
   const disabled=await chromium.launch({channel:'chrome',args:['--disable-webgl','--disable-gpu']});
   try {
-    const page=await disabled.newPage();
+    const page=await disabled.newPage({permissions:['clipboard-read','clipboard-write']});
     await page.route(/\.mp3/,r=>r.abort());
-    await page.goto(new URL('play/',root).href,{waitUntil:'commit'});
+    await page.route('**/routes.json*',async route=>{
+      await page.evaluate(()=>console.error('Test console marker','key=secret-sample','https://example.org/app?private=secret-sample'));
+      await route.continue();
+    });
+    await page.goto(new URL('play/?private=secret-sample',root).href,{waitUntil:'commit'});
     await page.waitForSelector('#intro.failed #retry');
     assert.match(await page.innerText('#prog'),/3D graphics/);
-    console.log('PASS graphics failure with retry');
+    const report=await page.inputValue('#boot-log');
+    assert.match(report,/Test console marker/);
+    assert.match(report,/WebGL/i);
+    assert.doesNotMatch(report,/secret-sample/);
+    await page.click('#copy-report');
+    await page.waitForFunction(()=>document.querySelector('#copy-result').textContent.startsWith('Copied'));
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),report);
+    console.log('PASS WebGL failure, retry and redacted clipboard report');
   } finally {await disabled.close();}
 }
 test().catch(error=>{console.error(error);process.exitCode=1;});
