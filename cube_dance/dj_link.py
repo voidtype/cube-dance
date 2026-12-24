@@ -321,7 +321,8 @@ class DirectLinkMonitor:
             self._zoomed = zoomed
             self._until = 0.
         if now >= self._until:
-            self._until = now + 1 / 30
+            # Scrolling detail moves every frame. The rest is fine at 30 a second.
+            self._until = now + (1 / 120 if zoomed else 1 / 30)
             latest = self._read(zoomed)
             if latest != self._cached:
                 self._cached = latest
@@ -344,7 +345,7 @@ class DirectLinkMonitor:
                 image = Image.new("RGBA", WAVE_SIZE, "#09101e")
                 ImageDraw.Draw(image).text((12, 20), "Detail unavailable  /  Click for overview")
                 return image
-            frame_bucket = int(round((deck.elapsed or 0.0) * 30.0))
+            frame_bucket = int(round((deck.elapsed or 0.0) * 150.0))
             cache_key = (bundle.detail, True, frame_bucket)
             cached = self._wave_cache.get(deck.number)
             if cached and cached[0] == cache_key:

@@ -32,6 +32,8 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
+from .play_clock import PlayClock
+
 PROLINK_MAGIC = b"Qspt1WmJOL"
 PORT_DISCOVERY = 50000
 PORT_BEAT = 50001
@@ -504,6 +506,8 @@ class PlayerState:
     status_at: float = 0.0
     beat_at: float = 0.0
     position_at: float = 0.0
+    clock: PlayClock | None = None  # smooth playhead while playing
+    anchor_beat: int = 0  # beat of the bar at beat_at
 
     @property
     def is_track_loaded(self) -> bool:
@@ -558,17 +562,26 @@ class PlayerState:
             return 0.0
         if self.status_fresh(t, stale_timeout) and self.is_playing is False:
             return 0.0
-        elapsed = max(0.0, t - self.beat_at)
-        # Beat.getNextBeat() reports normal-speed (0% pitch) ms; scale by pitch_multiplier.
-        if 0 < self.next_beat_ms < NEXT_BEAT_UNKNOWN and self.pitch_multiplier > 0.0:
-            period_s = (self.next_beat_ms / 1000.0) / self.pitch_multiplier
-        elif self.tempo and self.tempo > 0.0:
-            period_s = 60.0 / self.tempo
-        else:
-            return 0.0
+        period_s = self._beat_period()
         if period_s <= 0.0:
             return 0.0
-        return (elapsed / period_s) % 1.0
+        return (max(0.0, t - self.beat_at) / period_s) % 1.0
+
+    def live_beat_within_bar(self, now: float, stale_timeout: float = 2.0) -> int:
+        """Count beats on the local clock, so late packets can't move the dots about."""
+        period_s = self._beat_period()
+        stopped = self.status_fresh(now, stale_timeout) and self.is_playing is False
+        if stopped or not self.beat_fresh(now, stale_timeout) or period_s <= 0 or not 1 <= self.anchor_beat <= 4:
+            return self.beat_within_bar
+        return (self.anchor_beat - 1 + int(max(0.0, now - self.beat_at) / period_s)) % 4 + 1
+
+    def _beat_period(self) -> float:
+        # Beat.getNextBeat() reports normal-speed (0% pitch) ms; scale by pitch_multiplier.
+        if 0 < self.next_beat_ms < NEXT_BEAT_UNKNOWN and self.pitch_multiplier > 0.0:
+            return (self.next_beat_ms / 1000.0) / self.pitch_multiplier
+        if self.tempo and self.tempo > 0.0:
+            return 60.0 / self.tempo
+        return 0.0
 
     def live_time_ms(self, now: float | None = None, stale_timeout: float = 2.0) -> int | None:
         """Return extrapolated track playhead in ms while position telemetry is fresh."""
@@ -580,9 +593,7 @@ class PlayerState:
         status_ok = self.status_fresh(t, stale_timeout)
         if not status_ok or self.is_playing is not True:
             return max(0, self.position_ms)
-        elapsed_ms = max(0.0, t - self.position_at) * 1000.0 * self.pitch_multiplier
-        direction = -1.0 if self.is_playing_backwards else 1.0
-        ms = int(round(self.position_ms + direction * elapsed_ms))
+        ms = int(round(self.clock.at(t) if self.clock else self.position_ms))
         if self.track_length_ms > 0:
             ms = min(ms, self.track_length_ms)
         return max(0, ms)
@@ -604,6 +615,7 @@ class PlayerState:
         b_fresh = self.beat_fresh(t, stale_timeout)
         p_fresh = self.position_fresh(t, stale_timeout)
         any_telemetry = s_fresh or b_fresh or p_fresh
+        beat = self.live_beat_within_bar(t, stale_timeout)
 
         slot_name = format_source_slot(self.track_source_slot) if s_fresh else None
         is_playing = self.is_playing if s_fresh else None
@@ -616,7 +628,7 @@ class PlayerState:
             "address": self.address,
             "kind": device_kind(self.number),
             "beat-within-bar": (
-                self.beat_within_bar if (s_fresh or b_fresh) and 1 <= self.beat_within_bar <= 4 else None
+                beat if (s_fresh or b_fresh) and 1 <= beat <= 4 else None
             ),
             "track-bpm": self.track_bpm if any_telemetry else None,
             "tempo": self.tempo if any_telemetry else None,
@@ -785,6 +797,15 @@ class LinkStateStore:
             elif isinstance(packet, BeatPacket):
                 pitch_pct = pitch_to_percentage(packet.pitch_raw)
                 pitch_mult = pitch_to_multiplier(packet.pitch_raw)
+                # Beats share the positions' delays. Use the lateness just measured, and
+                # if this one leads a clump, keep the current beat clock running instead.
+                beat_at, anchor = t, packet.beat_within_bar
+                if cur.clock is not None:
+                    if t - cur.clock.last_at < 0.06:
+                        beat_at = t - cur.clock.late
+                    elif t - cur.beat_at < 1.5:
+                        beat_at, anchor = cur.beat_at, cur.anchor_beat
+                kept = beat_at == cur.beat_at
                 nxt = replace(
                     cur,
                     name=name,
@@ -795,12 +816,18 @@ class LinkStateStore:
                     track_bpm=packet.track_bpm if packet.track_bpm is not None else cur.track_bpm,
                     tempo=packet.effective_bpm if packet.effective_bpm is not None else cur.tempo,
                     beat_within_bar=packet.beat_within_bar or cur.beat_within_bar,
-                    next_beat_ms=packet.next_beat_ms,
+                    next_beat_ms=cur.next_beat_ms if kept else packet.next_beat_ms,
                     last_seen=t,
-                    beat_at=t,
+                    beat_at=beat_at,
+                    anchor_beat=anchor,
                 )
             elif isinstance(packet, PrecisePositionPacket):
                 pitch_mult = 1.0 + packet.pitch_pct / 100.0
+                clock = None
+                if cur.is_playing is True and cur.status_fresh(t, self.stale_timeout):
+                    rate = 1000.0 * pitch_mult * (-1 if cur.is_playing_backwards else 1)
+                    clock = (cur.clock.report(t, packet.playhead_ms, rate) if cur.clock
+                             else PlayClock.start(t, packet.playhead_ms, rate))
                 nxt = replace(
                     cur,
                     name=name,
@@ -812,6 +839,7 @@ class LinkStateStore:
                     tempo=packet.effective_bpm if packet.effective_bpm is not None else cur.tempo,
                     last_seen=t,
                     position_at=t,
+                    clock=clock,
                 )
             else:  # CdjStatusPacket
                 if packet.is_on_air:
@@ -823,6 +851,11 @@ class LinkStateStore:
                 if packet.rekordbox_id != cur.rekordbox_id and packet.rekordbox_id != 0:
                     pos_ms = None
                     pos_at = 0.0
+                clock = cur.clock if packet.is_playing and pos_ms is not None else None
+                if packet.is_playing and pos_ms is not None and clock is None:
+                    # Playback has just started from a standstill.
+                    back = packet.play_state_3 == PLAY_STATE_3_REVERSE
+                    clock = PlayClock.start(t, pos_ms, 1000.0 * pitch_mult * (-1 if back else 1))
                 nxt = replace(
                     cur,
                     name=name,
@@ -850,6 +883,7 @@ class LinkStateStore:
                     firmware_version=packet.firmware_version or cur.firmware_version,
                     position_ms=pos_ms,
                     position_at=pos_at,
+                    clock=clock,
                     last_seen=t,
                     status_at=t,
                 )
