@@ -62,7 +62,7 @@ export function parseDay(value) {
   });
 }
 
-export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause) {
+export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause=()=>{}) {
   const button = document.querySelector('#btn-times');
   const dialog = document.createElement('dialog');
   dialog.id = 'times';
@@ -178,6 +178,7 @@ export function installTimes({face,map,url}, bridge, canvas, camera, ray, pause)
     dialog.showModal();
     if (!session) field.focus();
   };
+  if (!face) return; // Canvas mode uses the toolbar only.
   let down;
   canvas.addEventListener('pointerdown',e => { down = [e.clientX,e.clientY]; });
   canvas.addEventListener('click',e => {

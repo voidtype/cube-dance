@@ -44,7 +44,8 @@ function ticket(raffle, drop) {
   const form=el.querySelector('form'),button=form.querySelector('button'),status=el.querySelector('[role=status]');
   const {entrant,phrase,song}=form.elements;
   const crank=el.querySelector('#crank');
-  crank.onclick=async()=>{
+  if (!raffle) crank.hidden=true;
+  else crank.onclick=async()=>{
     crank.disabled=button.disabled=true;
     try{await raffle.spin();}
     finally{crank.disabled=button.disabled=false;}
@@ -86,12 +87,19 @@ function ticket(raffle, drop) {
     }finally{crank.disabled=button.disabled=false;}
     form.hidden=true;
     status.textContent='You’re in the midnight draw with “'+choice+'”.';
-    if(el.open)await drop(raffle,name,choice);
+    if(el.open && drop)await drop(raffle,name,choice);
   };
   return el;
 }
 
 export function installActivities({rig,sc,canvas,camera,controls,scale,walking,arrive,pause,resume,studio}) {
+  if (!rig) {
+    const el=ticket();
+    const dismiss=()=>el.close();
+    el.querySelector('.dismiss').onclick=dismiss;
+    document.querySelector('#btn-raffle').onclick=()=>el.showModal();
+    return {dismiss};
+  }
   const raffle=buildRaffle(rig,sc),teacher=buildTeacher(rig,sc);
   const hint=document.createElement('button');
   hint.id='activity-hint';hint.hidden=true;hint.setAttribute('aria-live','polite');

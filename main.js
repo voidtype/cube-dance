@@ -15,7 +15,7 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.4/full/';
 const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const [
-  {buildPanels,buildBooth,buildClearing,cabinetMaterial}, {pulse,bindType,landingMix},
+  {buildPanels,buildBooth,buildClearing,cabinetMaterial,createNotice}, {pulse,bindType,landingMix},
   {createMixer}, {isolatedPlayer}, {createEditor}, {installTimes}, {installActivities,starter},
   {initialRoute,installRoutes}, {makeWalker}
 ]=await Promise.all(['stage','f1','mixer','isolated','editor','times','activities','routes','walk']
@@ -32,13 +32,26 @@ const setProg = m => { prog.textContent = m; };
 
 // ---------------------------------------------------------------- Three.js
 setProg('Starting 3D graphics…');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+let renderer, canvasMode=false;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) {
+    renderer.dispose();
+    throw new Error('WebGL 2 cannot render the floating-point lighting buffer.');
+  }
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  // The shared shaders already output display values.
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+} catch (error) {
+  console.error('WebGL startup failed',error);
+  setProg('Starting the Canvas preview…');
+  const {createCanvasRenderer}=await import('./canvas.js'+ASSET_V);
+  renderer=createCanvasRenderer();
+  canvasMode=true;
+  document.body.classList.add('canvas-mode');
+}
 renderer.setSize(innerWidth, innerHeight);
-// The shared shaders already output display values. Avoid a second transfer
-// curve in the final bloom pass, which washes the night sky out to grey.
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-renderer.toneMapping = THREE.NoToneMapping;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -68,40 +81,43 @@ function frameCube() {
   controls.update();
 }
 
-const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
-  type: THREE.HalfFloatType, samples: MOBILE ? 0 : 2
-});
-const composer = new EffectComposer(renderer, target);
-composer.setSize(innerWidth, innerHeight);
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .76, .38, .72);
-// A pure blue or red emitter also blooms. Luminance alone misses both.
-// Keep both passes in the same display-referred space as the shared panel shader.
-bloom.materialHighPassFilter.fragmentShader = `
-  uniform sampler2D tDiffuse;
-  uniform float luminosityThreshold;
-  varying vec2 vUv;
-  void main(){
-    vec4 source = texture2D(tDiffuse,vUv);
-    vec3 c = source.rgb;
-    float peak = max(c.r,max(c.g,c.b));
-    // A broad white wash has much more energy than a short coloured chase.
-    // Keep it from filling the negative space inside the corner crosses.
-    float neutral = min(c.r,min(c.g,c.b))/max(.001,peak);
-    float gain = mix(1.,.29,smoothstep(.42,.94,neutral));
-    float highlight = smoothstep(luminosityThreshold,luminosityThreshold+.38,peak);
-    // Only the opaque stump writes a reduced alpha. Additive lights can exceed one.
-    // Keep that optical scatter separate from the colour of the paint.
-    if (source.a < .99) highlight = 1.30 * source.a;
-    gl_FragColor = vec4(min(c,vec3(1.9))*gain*highlight,1.);
-  }`;
-composer.addPass(bloom);
+let composer, bloom={strength:.76};
+if (!canvasMode) {
+  const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+    type: THREE.HalfFloatType, samples: MOBILE ? 0 : 2
+  });
+  composer = new EffectComposer(renderer, target);
+  composer.setSize(innerWidth, innerHeight);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .76, .38, .72);
+  // A pure blue or red emitter also blooms. Luminance alone misses both.
+  // Keep both passes in the same display-referred space as the shared panel shader.
+  bloom.materialHighPassFilter.fragmentShader = `
+    uniform sampler2D tDiffuse;
+    uniform float luminosityThreshold;
+    varying vec2 vUv;
+    void main(){
+      vec4 source = texture2D(tDiffuse,vUv);
+      vec3 c = source.rgb;
+      float peak = max(c.r,max(c.g,c.b));
+      // A broad white wash has much more energy than a short coloured chase.
+      // Keep it from filling the negative space inside the corner crosses.
+      float neutral = min(c.r,min(c.g,c.b))/max(.001,peak);
+      float gain = mix(1.,.29,smoothstep(.42,.94,neutral));
+      float highlight = smoothstep(luminosityThreshold,luminosityThreshold+.38,peak);
+      // Only the opaque stump writes a reduced alpha. Additive lights can exceed one.
+      // Keep that optical scatter separate from the colour of the paint.
+      if (source.a < .99) highlight = 1.30 * source.a;
+      gl_FragColor = vec4(min(c,vec3(1.9))*gain*highlight,1.);
+    }`;
+  composer.addPass(bloom);
+}
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   if (inBooth) setDeskView(deskView);
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight);
   if (controls.autoRotate) frameCube();
   applyMobile();
   if(f1ui)sizeF1();
@@ -269,9 +285,19 @@ async function bootPython() {
   window.__py = pyodide; window.__bridge = BRIDGE;   // debug handles
   // geometry
   const sc = JSON.parse(BRIDGE.scene_json());
-  sc.shaders = JSON.parse(BRIDGE.shaders());
   N = BRIDGE.n;
   site=sc;
+  _rmax = sc.radius * POS_SCALE * 1.12;
+  frameCube();
+  if (canvasMode) {
+    controls.enablePan=false;
+    controls.minDistance=_rmax*1.1;
+    renderer.attach(BRIDGE,POS_SCALE);
+    activities=installActivities({});
+    if (sc.board) installTimes(createNotice(),BRIDGE);
+    return;
+  }
+  sc.shaders = JSON.parse(BRIDGE.shaders());
   const hp=BRIDGE.heights(), hv=hp.getBuffer('f32');
   walker=makeWalker(rig,camera,POS_SCALE,sc,new Float32Array(hv.data));
   hv.release();hp.destroy();
@@ -279,8 +305,6 @@ async function bootPython() {
   const deck = sc.boxes.find(b => b.kind === 'deck');
   const table = sc.boxes.find(b => b.name === 'DJ table');
   if (!table || !deck) $('#btn-dj').hidden = true;
-  _rmax = sc.radius * POS_SCALE * 1.12;
-  frameCube();
   updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
   updateClearing = buildClearing(rig, BRIDGE, sc, POS_SCALE, camera);
   // Move the visitor before showing the overlay. Closing it, including via
@@ -589,7 +613,7 @@ function layoutEditor() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
-  composer.setSize(w, h);
+  composer?.setSize(w, h);
   frameCube();
 }
 addEventListener('resize', () => {
@@ -657,10 +681,12 @@ const eye = new THREE.Vector3();
 let deskView=0;
 const views=[...document.querySelectorAll('#desk-views button')];
 function setDeskView(index){
+  if(canvasMode)index=4;
   deskView=index;
   landing=0;
   views.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
   document.body.classList.toggle('mix-panel',index===4);
+  if(canvasMode)return;
   const table=site.boxes.find(b=>b.name==='DJ table');
   const close=index>=1 && index<=3;
   const offset=index===1?site.booth.centres[0]:index===3?site.booth.centres[1]:0;
@@ -707,7 +733,7 @@ function view(mode,capture=true) {
   walking=mode==='walk'; inBooth=mode==='booth';
   controls.enabled=!walking&&!inBooth;
   spin(mode==='orbit');
-  walker.show(walking);
+  walker?.show(walking);
   drag=null;
   if(walking&&capture)holdMouse(); else if(looking())document.exitPointerLock();
   document.body.classList.toggle('booth',inBooth);
@@ -763,7 +789,7 @@ function installToolbar() {
   const stick=$('#stick');
   let steering=null;
   function release() {
-    walker.stop();
+    walker?.stop();
     drag=null;
     steering=null;
     stick.firstChild.style.transform='';
@@ -772,19 +798,20 @@ function installToolbar() {
   // macOS can suppress letter keyup while Command is held. After an interruption
   // only a fresh press may start moving, even if the OS keeps repeating a key.
   addEventListener('keydown',e=>{
-    if($('#links').open || $('#times')?.open || activities?.busy)return;
+    if(document.querySelector('dialog[open]') || activities?.busy)return;
     if(inBooth && (e.code==='Escape'||(e.code==='KeyE'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey))){
       e.preventDefault();jumpToDecks();return;
     }
     if(e.altKey||e.ctrlKey||e.metaKey||editing(e)) return release();
     if(STATE!=='playing'||$('#editor').classList.contains('show'))return;
-    if(e.code==='KeyF' && !e.repeat && activities?.visit()){e.preventDefault();return;}
+    if(!canvasMode && e.code==='KeyF' && !e.repeat && activities?.visit()){e.preventDefault();return;}
     if(e.code==='KeyT' && !e.repeat && !$('#btn-times').hidden){
       e.preventDefault();
       $('#btn-times').click();
       return;
     }
     if(e.code==='KeyE' && !e.repeat && !$('#btn-dj').hidden){jumpToDecks();return;}
+    if(canvasMode)return;
     if(e.code==='Escape' && walking)view('outside');
     if(e.code==='Space' && !inBooth && (walking || !e.target.closest?.('button'))){
       e.preventDefault();
@@ -802,12 +829,12 @@ function installToolbar() {
   },true);
   addEventListener('keyup',e=>{
     if(e.key==='Meta'||e.key==='Control'||e.key==='Alt')return release();
-    walker.keys.delete(e.code);
+    walker?.keys.delete(e.code);
   },true);
   for(const type of ['keydown','keyup','pointerdown','pointermove']) {
     addEventListener(type,e=>{
       if(walking && e.shiftKey)walker.keys.add('Shift');
-      else walker.keys.delete('Shift');
+      else walker?.keys.delete('Shift');
     },true);
   }
   for(const type of ['blur','pagehide','contextmenu','pointercancel'])addEventListener(type,release);
@@ -826,7 +853,7 @@ function installToolbar() {
     walker.look(e.movementX*.0023,e.movementY*.0023);
   });
   canvas.addEventListener('pointerdown',e=>{
-    if((!inBooth&&!walking)||looking())return;
+    if(canvasMode||(!inBooth&&!walking)||looking())return;
     try { canvas.setPointerCapture(e.pointerId); } catch(_) {}
     if(inBooth && booth?.press(e,camera))return;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};
@@ -1031,7 +1058,7 @@ function frame() {
   const dt=Math.min(.06,(now-lastFrame)/1000);
   demo?.((now-lastFrame)/1000);
   lastFrame=now;
-  activities?.update();
+  activities?.update?.();
   if(activities?.busy) activities.focus();
   else if(walking) walker.update(dt,t);
   else if(!inBooth && !document.body.classList.contains('editing')) controls.update(dt);
@@ -1078,13 +1105,16 @@ function frame() {
       lastLights=now;
       renderLights();
     }
-    const [left, right] = updatePanels();
-    bounce.value.copy(left).lerp(right,.5);
-    updateClearing(t, left, right);
+    if (updatePanels) {
+      const [left, right] = updatePanels();
+      bounce.value.copy(left).lerp(right,.5);
+      updateClearing(t, left, right);
+    }
     stepMs = performance.now() - t1;
   }
   const t2 = performance.now();
-  composer.render();
+  if (canvasMode) renderer.render(camera,gain.value,width.value,bloom.strength);
+  else composer.render();
   const renderMs = performance.now() - t2;
   frames++; if (now - lastFps > 500) { fps = Math.round(frames * 1000 / (now - lastFps)); frames = 0; lastFps = now;
     window.__perf = { fps, stepMs: +stepMs.toFixed(1), renderMs: +renderMs.toFixed(1) };
@@ -1188,8 +1218,8 @@ function applyRoute(key){
 function enterPlaying(){
   setState('playing');
   if(!initialRoute)applyRoute('play');
-  installRoutes({apply:applyRoute,current:currentRoute,pause(){
-    walker.stop();drag=null;
+  installRoutes({canvasMode,apply:applyRoute,current:currentRoute,pause(){
+    walker?.stop();drag=null;
     if(looking())document.exitPointerLock();
   }});
 }

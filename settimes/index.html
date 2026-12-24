@@ -24,7 +24,7 @@
   }
 }
 </script>
-<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225e">
+<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225f">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.mjs">
 <style>
   :root{ --gold:#ffce8a; --moon:#9ec5ff; --ink:#e9edf6; --dim:#8a93a9; --faint:#525c73; --teal:#86e3d8; --panel:rgba(10,12,20,.82);
@@ -42,7 +42,7 @@
   #intro #delay{color:#c0c5d4}
   #intro .prompt{overflow:auto;max-height:96dvh}
   #intro.failed{cursor:default;background:#070a12;z-index:100}
-  #intro #diagnostics{text-align:left;margin:18px auto 0;max-width:100%;font:500 13px/1.4 var(--display)}
+  #diagnostics{text-align:left;margin:18px auto 0;max-width:100%;font:500 13px/1.4 var(--display)}
   #diagnostics textarea{display:block;width:100%;height:clamp(106px,25dvh,220px);margin:7px 0;padding:10px;
     background:#030612;color:#d3ddf2;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;
     font:12px/1.5 ui-monospace,monospace;border:1px solid #ffffff30;border-radius:8px;resize:vertical}
@@ -110,6 +110,27 @@
     border:1px solid rgba(255,255,255,.14);border-radius:9px;color:var(--ink);padding:8px 12px;font:600 12px/1 inherit}
   #toolbar button:hover{border-color:var(--gold);color:var(--gold)}
   #toolbar button.active{color:var(--gold);border-color:rgba(255,206,138,.5)}
+
+  body.canvas-mode #toolbar :is(#btn-stump,#btn-walk),body.canvas-mode.booth #desk-views{display:none}
+  body.canvas-mode.booth.mix-panel #mixer{bottom:max(12px,env(safe-area-inset-bottom))}
+  body.canvas-mode:is(.editing,:not(.s-playing)) #toolbar{display:flex!important;z-index:41}
+  body.canvas-mode:is(.editing,:not(.s-playing)) #toolbar button:not(#canvas-info){display:none}
+  body.canvas-mode.editing #toolbar{top:66px}
+  body.canvas-mode.mobile.editing #toolbar{top:8px;right:6px;left:auto}
+  #toolbar #canvas-info{color:var(--gold);background:#291f15f5;border-color:#ffce8a80;
+    font:600 13px/1 var(--display);padding:7px 10px;white-space:nowrap}
+  #toolbar #canvas-info:hover,#toolbar #canvas-info:focus-visible{border-color:var(--gold);background:#423021}
+  #canvas-info span{display:inline-block;text-align:center;border:1.5px solid;border-radius:50%;margin-right:6px;
+    width:16px;height:16px;font:700 13px/14px Georgia,serif}
+  #canvas-help{width:min(430px,92vw);max-height:90dvh;background:#101520;color:var(--ink);
+    padding:24px;border:1px solid #ffce8a70;border-radius:16px;font:500 15px/1.5 var(--display)}
+  #canvas-help::backdrop{background:#030611be}
+  #canvas-help h2{font:500 28px/1.2 Georgia,serif;color:var(--gold);margin:0}
+  #canvas-help p{color:#d3ddf2;margin:13px 0}
+  #canvas-help summary{cursor:pointer;color:var(--gold);padding:8px 0}
+  #canvas-help form{text-align:right;margin-top:10px}
+  #canvas-help form button{background:var(--gold);color:#101520;border:0;cursor:pointer;
+    font:600 14px var(--display);border-radius:8px;padding:10px 20px}
 
   /* simulated Traktor F1 */
   #f1{position:fixed;right:14px;top:0;transform-origin:top right;z-index:24;display:none;
@@ -302,10 +323,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261225e">
-  <link rel="stylesheet" href="./activities.css?v=20261225e">
-  <link rel="stylesheet" href="./times.css?v=20261225e">
-  <link rel="stylesheet" href="./routes.css?v=20261225e">
+  <link rel="stylesheet" href="./editor.css?v=20261225f">
+  <link rel="stylesheet" href="./activities.css?v=20261225f">
+  <link rel="stylesheet" href="./times.css?v=20261225f">
+  <link rel="stylesheet" href="./routes.css?v=20261225f">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -352,7 +373,16 @@
     </div>
     <div class="deck" id="deck-B"></div>
   </section>
+  <dialog id="canvas-help" aria-labelledby="canvas-title">
+    <h2 id="canvas-title">Canvas mode</h2>
+    <p>Your browser couldn’t start the full WebGL 2 scene, so you’re seeing a lighter preview of the same live LEDs.</p>
+    <p>Drag to rotate the cube. Studio, the F1 and the mixer still work. The forest walk and 3D DJ booth are unavailable, and the lights may look different.</p>
+    <p>For the full scene, check graphics acceleration in your browser settings and reload. In Chrome, check WebGL2 at <code>chrome://gpu</code>.</p>
+    <details><summary>View startup report</summary></details>
+    <form method="dialog"><button autofocus>Got it</button></form>
+  </dialog>
   <div id="toolbar">
+    <button id="canvas-info" hidden aria-haspopup="dialog" aria-controls="canvas-help" title="WebGL 2 unavailable · Learn about Canvas mode"><span aria-hidden="true">i</span>Canvas mode</button>
     <button id="btn-walk" title="Walk around with WASD and your mouse">Walk</button>
     <button id="btn-orbit" aria-pressed="true">Pause orbit</button>
     <button id="btn-stump">Stumpy</button>
@@ -624,7 +654,7 @@
         delay.hidden=true;
         const message=String(error && error.message || error);
         if (/webgl/i.test(message)) {
-          progress.textContent='Couldn’t start 3D graphics. This site needs WebGL 2. In Chrome, check WebGL2 on chrome://gpu or try a different browser.';
+          progress.textContent='Couldn’t start the graphics preview. Check your browser’s graphics settings or try a different browser.';
         } else if (!window.WebAssembly || !window.HTMLScriptElement.supports?.('importmap')) {
           progress.textContent='Open this link in an up-to-date browser such as Safari, Chrome or Firefox.';
         } else {
@@ -632,7 +662,17 @@
         }
         report();
       }
-      import(entry.href).then(finish,fail);
+      import(entry.href).then(()=>{
+        finish();
+        if (document.body.classList.contains('canvas-mode')) {
+          stage='Starting 3D graphics · switched to Canvas';
+          report();
+          const info=document.getElementById('canvas-info'), help=document.getElementById('canvas-help');
+          help.querySelector('details').append(diagnostics);
+          diagnostics.hidden=info.hidden=false;
+          info.onclick=()=>help.showModal();
+        }
+      },fail);
     })();
   </script>
 </body>

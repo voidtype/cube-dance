@@ -117,6 +117,16 @@ export function buildBooth(rig, bridge, sc, mixer) {
 const asset = name => new URL((/\/(play|web)\/$/.test(new URL('.', import.meta.url).pathname)
   ? '../assets/' : './assets/') + name, import.meta.url).href;
 
+export function createNotice() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1800;
+  canvas.height = 1080;
+  const map = new THREE.CanvasTexture(canvas);
+  map.flipY = false;
+  map.anisotropy = 4;
+  return {map, url:asset('set-times.json')};
+}
+
 function foliage() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
@@ -206,12 +216,7 @@ export function buildClearing(rig, bridge, sc, scale, camera) {
   add(array(bridge.ground()), base, sc.shaders.ground);
   if (sc.board) {
     add(array(bridge.board_mesh()), {...base,tint:3}, sc.shaders.solid);
-    const canvas = document.createElement('canvas');
-    canvas.width = 1800;
-    canvas.height = 1080;
-    const map = new THREE.CanvasTexture(canvas);
-    map.flipY = false;
-    map.anisotropy = 4;
+    const {map,url} = createNotice();
     const face = new THREE.Mesh(geometry(array(bridge.notice), {position:3,uv:2}),
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
@@ -224,7 +229,7 @@ export function buildClearing(rig, bridge, sc, scale, camera) {
         fragmentShader: sc.shaders.air + sc.shaders.set_times
       }));
     rig.add(face);
-    sc.notice = {face, map, url:asset('set-times.json')};
+    sc.notice = {face, map, url};
   }
   add(array(bridge.trees()), {...base,tint:3}, sc.shaders.solid);
   add(array(bridge.leaves), {position:3,uv:2,shade:1}, sc.shaders.leaf);
