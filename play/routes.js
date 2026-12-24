@@ -22,10 +22,13 @@ export function installRoutes({apply,current,pause}) {
     history[replace?'replaceState':'pushState'](null,'',url(key));
   }
   function navigate(key){
-    apply(key);
-    update(key);
+    // Old invitation links open the same Studio without a separate brief.
+    const destination=key==='workshop'?'studio':key;
+    apply(destination);
+    update(destination,key==='workshop');
   }
   for(const [key,name] of Object.entries(names)){
+    if(key==='workshop')continue;
     const row=document.createElement('div');
     const link=document.createElement('a');
     link.textContent=name;

@@ -10,7 +10,7 @@ const clean = s => s.trim().replace(/\s+/g,' ');
 
 export function connectStudio({snapshot,apply,warm}) {
   let session, editing, conflict, timer, busy=false, retry=0, feedback, manual, pending;
-  let socket, reconnect, backoff=1000, again=false, restorePreview=false, creating=false;
+  let socket, reconnect, backoff=1000, again=false, creating=false;
   let copiedUntil=0;
   const instruction=$('ed-instruction');
   const current = () => {
@@ -109,11 +109,9 @@ export function connectStudio({snapshot,apply,warm}) {
       }
       s.base=row.draft; s.revision=row.revision;
       if (!same(current(),s.base) || s.paired) {
-        restorePreview=false; feedback=null; apply(s.base);
+        feedback=null; apply(s.base);
       }
     }
-    if (restorePreview && s.paired && s.revision>1 && same(current(),s.base)) apply(s.base);
-    restorePreview=false;
     persist(); display();
   }
   async function sync() {
@@ -126,11 +124,20 @@ export function connectStudio({snapshot,apply,warm}) {
         const row=await request('/write',{revision:s.revision,draft},s.owner);
         if (s!==session) return;
         Object.assign(s,{base:draft,revision:row.revision,expires:row.expires,receipt:null});
-        restorePreview=false;
+        again=true; // a connection check may have arrived during this write
         persist(); display();
       } else {
         const row=await request('/read',{since:s.revision},s.owner);
         if (!active(s)) return;
+        // A real browser round trip, even when WebSockets fall back to polling.
+        // Never acknowledge a different draft, unresolved conflict or stale packet.
+        if (row.packet && !row.connected && !document.hidden && same(current(),s.base)) {
+          display('Checking AI connection…');
+          await request('/ack',{packet:row.packet},s.owner);
+          if (!active(s)) return;
+          row.connected=row.paired=true;
+          copiedUntil=0;
+        }
         accept(s,row);
       }
       if (active(s) && feedback && same(feedback.draft,s.base)) {
@@ -158,7 +165,6 @@ export function connectStudio({snapshot,apply,warm}) {
   function resolve(useAI) {
     const row=conflict;
     conflict=null;
-    restorePreview=false;
     if (useAI) {feedback=null; apply(row.draft);}
     session.base=row.draft; session.revision=row.revision;
     persist(); display(); queue(0);
@@ -215,7 +221,7 @@ export function connectStudio({snapshot,apply,warm}) {
     warm();
     try {
       if (!session) {
-        const row=await request('/invite',{key,draft:base});
+        const row=await request('/invite',{key,draft:base,check:true});
         session={...row,key,base,draftKey};
         persist();
       }
@@ -239,7 +245,7 @@ export function connectStudio({snapshot,apply,warm}) {
   $('pair-copy').onclick=async()=>{
     const message=[
       'Use my Cube Dance Studio MCP server at '+endpoint+'/mcp.',
-      'Call pair_studio with code '+session.code+' once. Keep the key private. Use read_studio to see my idea.',
+      'Call pair_studio with code '+session.code+' once. Keep the key private. Before programming, call read_studio until it returns connected:true and my draft. If still waiting after ten seconds, stop and help me reconnect.',
       'Use update_visual for each revision. Studio previews automatically. Read the result and fix any errors.',
       'Only call submit_visual when I explicitly ask, with my chosen credit and revision.'
     ].join('\n');
@@ -303,8 +309,7 @@ export function connectStudio({snapshot,apply,warm}) {
     open(key) {
       editing=key; conflict=feedback=null;
       unwatch();
-      restorePreview=active(session);
-      if (restorePreview) {warm();watch();}
+      if (active(session)) {warm();watch();}
       display();queue(0);
     },
     changed() {

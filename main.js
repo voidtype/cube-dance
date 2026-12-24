@@ -15,6 +15,7 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.4/full/';
 const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
+const { pulse, bindType, landingMix } = await import('./f1.js' + ASSET_V);
 const { createMixer } = await import('./mixer.js' + ASSET_V);
 const { isolatedPlayer } = await import('./isolated.js' + ASSET_V);
 const player = isolatedPlayer(PYODIDE);
@@ -294,7 +295,7 @@ async function bootPython() {
     rig, sc, canvas:renderer.domElement, camera, controls, scale:POS_SCALE,
     walking:()=>walking, arrive, pause:()=>walker.show(false),
     resume:()=>{if(walking)walker.show(true);},
-    studio:(seed,copy)=>{view('outside');openEditor(seed);if (copy) editor.copy();}
+    studio:()=>openEditor(undefined,true)
   });
   if (sc.notice) installTimes(sc.notice, BRIDGE, renderer.domElement, camera, new THREE.Raycaster(), () => {
     const {x,y,z,centre,yaw,width}=sc.board;
@@ -347,6 +348,9 @@ function bindPad(el,deck,row) {
   function press() {
     if (owner != null) return;
     owner = deck();
+    pulse(f1ui.pads[4*row+owner]);
+    if (colourPage) f1ui.type.used();
+    else if (owner===focus) pulse($('#pads').children[row]);
     remote=onStudio(colourPage ? focus : owner);
     if (remote) player.control('press',colourPage?owner:0,row,colourPage);
     else BRIDGE.press(owner,row);
@@ -365,6 +369,7 @@ function bindPad(el,deck,row) {
     if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)press();}
   });
   el.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')release();});
+  return {press,release};
 }
 function refreshSwatches(schema) {
   const tray=$('#swatches');
@@ -410,7 +415,7 @@ function buildControls(schema) {
     const b=document.createElement('button');
     b.textContent=(i+1)+' '+name;b.title='Select deck '+(i+1)+', '+name;
     b.setAttribute('aria-pressed',i===focus);
-    b.onclick=()=>selectDeck(i);
+    b.onclick=()=>pressSelector(i);
     nav.appendChild(b);
   });
   showLevel(schema.volumes[focus]);
@@ -444,13 +449,18 @@ function selectDeck(i) {
   buildControls(schema);
   $('#preset').value=onStudio(focus)?'@studio':cur.name;
 }
+function pressSelector(deck) {
+  selectDeck(deck);
+  pulse(f1ui.selectors[deck]);
+  pulse($('#program-decks').children[deck]);
+}
 function setPage(on) {
   BRIDGE.page(on);
   player.control('page',on);
   colourPage=on;
   $('#pads').hidden=on;
-  f1ui.page.textContent=on?'COLOUR  /  back to play':'PLAY  /  choose colours';
-  f1ui.page.setAttribute('aria-pressed',on);
+  f1ui.btn.TYPE.classList.toggle('painting',on);
+  f1ui.hint.textContent=on?'Top row selects · lower rows paint':'Tap TYPE for mono · hold & drag for colour';
   renderLights();
 }
 function renderLights() {
@@ -605,6 +615,7 @@ const editor = createEditor({
   },
   warm:()=>player.warm(N*3,site.left.length*3),
   stopPreview: stopStudio,
+  previewActive:()=>!!player.schema,
   changeTool(tool) {
     if (tool==='decks') mixer.open();
     sizeF1();
@@ -621,16 +632,27 @@ const editor = createEditor({
     return {ok:true, name, muted:sc.volumes[sc.deck] <= .005};
   }
 });
+function soloVisual(deck) {
+  player.control('cancel');
+  studioDeck=deck;
+  for (let i=0;i<4;i++) setFader(i,Number(i===deck));
+  selectDeck(deck);
+  updateStudioDeck();
+}
 function openEditor(seed,studio=false) {
   if (walking || inBooth || document.body.matches('.at-stump,.at-fire')) view('outside');
-  if (!player.schema && !editor.linked()) studioDeck=focus;
-  studioLevel();
-  editor.open({
+  // Snapshot the chosen preset before changing focus. A user can edit deck
+  // three, for example, without accidentally opening deck one's source.
+  const draft={
     base:cur.name, draftKey:studio?'studio:starter':cur.draftKey,
     seeded:!!seed, fresh:seed?.fresh, guided:studio || (seed && !seed.fresh),
     name:studio?'My visual':seed?.name || uniqueName(cur.name), source:studio?starter:seed?.source ?? cur.source ?? '',
     trigger:seed?.trigger || '', goal:seed?.goal || ''
-  });
+  };
+  const movePreset=!studio && !seed && focus!==0 && BUILTIN.includes(cur.name);
+  soloVisual(0);
+  if (movePreset) loadPreset(draft.base);
+  editor.open(draft);
 }
 let inBooth = false, walking = false, drag, walker, site, lastFrame = 0;
 const eye = new THREE.Vector3();
@@ -843,17 +865,12 @@ function installToolbar() {
   });
   $('#btn-f1').addEventListener('click', () => {
     if(MOBILE&&document.body.classList.contains('f1-view'))return applyRoute('play');
-    if(colourPage)setPage(false);
+    f1ui.type.cancel();
     const f = $('#f1'), b = $('#btn-f1'), show = !f.classList.contains('show');
     f.classList.toggle('show', show); b.classList.toggle('active', show);
   });
   $('#btn-edit').onclick=()=>openEditor(undefined,true);
-  $('#ed-deck').onchange=e=>{
-    player.control('cancel');
-    studioDeck=+e.target.value;
-    selectDeck(studioDeck);
-    updateStudioDeck();
-  };
+  $('#ed-deck').onchange=e=>soloVisual(+e.target.value);
   $('#ed-level').oninput=e=>setFader(studioDeck,+e.target.value);
   $('#ed-focus').onclick=()=>selectDeck(studioDeck);
   $('#ed-unload').onclick=()=>{
@@ -917,11 +934,12 @@ function buildF1() {
   const lab = (text, x, y, w) => { const d = node('lab', x, y); d.style.width = fpx(w); d.textContent = text; return d; };
   f1ui = { inds: [], klab: [], faders: [], pads: [], btn: {}, btnOn: {}, trigs: [] };
 
-  f1ui.page=node('f1-btn',16,14,328,43);
-  f1ui.page.onclick=()=>setPage(!colourPage);
+  f1ui.heading=lab('KONTROL F1',10,21,340);
+  f1ui.heading.classList.add('heading');
+  f1ui.hint=lab('',10,48,340);
   f1ui.selectors=[];
   $('#deck-volume').oninput=e=>setFader(focus,+e.target.value);
-  const cancel=()=>{BRIDGE.cancel();player.control('cancel');};
+  const cancel=()=>{f1ui.type.cancel();BRIDGE.cancel();player.control('cancel');};
   addEventListener('blur',cancel);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});
   F1L.knobsX.forEach((cx, i) => {
@@ -952,7 +970,7 @@ function buildF1() {
     addEventListener('pointermove', mv); addEventListener('pointerup', up); });
   for (const [name, [x0, y0, x1, y1]] of Object.entries(F1L.buttons)) {
     const b = node('f1-btn', x0, y0, x1 - x0, y1 - y0); b.textContent = name; f1ui.btn[name] = b; f1ui.btnOn[name] = false;
-    b.addEventListener('click', () => {
+    function toggle() {
       if (name === 'BROWSE') {
         const values=onStudio(focus)?player.schema.knobs.map(k=>k.initial):toObj(BRIDGE.reset_knobs());
         values.forEach((v,i)=>changeKnob(i,v)); return;
@@ -963,18 +981,24 @@ function buildF1() {
       if (name!=='SYNC' && name!=='CAPTURE') player.control('flag',flags[name],on);
       b.setAttribute('aria-pressed',on);
       renderLights();
-    });
+    }
+    if (name==='TYPE') {
+      f1ui.type=bindType(b,setPage,toggle,el=>{
+        const pad=f1ui.trigs[f1ui.pads.indexOf(el)];
+        pad.press();pad.release();
+      });
+    } else b.onclick=()=>{pulse(b);toggle();};
   }
   const [px0, py0, px1, py1] = F1L.pads, g = 8, pw = ((px1 - px0) - 3 * g) / 4, ph = ((py1 - py0) - 3 * g) / 4;
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
     const el = node('f1-pad', px0 + c * (pw + g), py0 + r * (ph + g), pw, ph);
     f1ui.pads.push(el);
-    bindPad(el,()=>c,r);
+    f1ui.trigs.push(bindPad(el,()=>c,r));
   }
   const [sx0, sy0, sx1, sy1] = F1L.stop, sw = ((sx1 - sx0) - 3 * g) / 4;
   for(let c=0;c<4;c++){
     const el=node('f1-stop',sx0+c*(sw+g),sy0,sw,sy1-sy0);
-    el.onclick=()=>selectDeck(c);
+    el.onclick=()=>pressSelector(c);
     f1ui.selectors.push(el);
   }
   setPage(false);
@@ -985,7 +1009,11 @@ function updateF1(schema){
     const k=schema.knobs[i];
     f1ui.inds[i].parentElement.style.opacity=k?1:.3;
     f1ui.klab[i].textContent=k?.label||'';
-    f1ui.faders[i].label.textContent=name;
+    const label=f1ui.faders[i].label;
+    label.textContent=name;
+    label.title=name;
+    label.style.fontSize=name.length>8?'10px':'';
+    label.style.textOverflow='ellipsis';
     f1ui.selectors[i].textContent='Deck '+(i+1);
     f1ui.selectors[i].setAttribute('aria-pressed',focus===i);
     setKnob(i,k?.value||0);
@@ -996,12 +1024,14 @@ function updateF1(schema){
   f1ui.disp.textContent=onStudio(focus)?'AI':String(Math.max(0,allEffects().indexOf(schema.name))%100).padStart(2,'0');
   renderLights();
 }
+let demo=null;
 let lastLights=0, programTime=0, audioClock=null;
 // ---------------------------------------------------------------- frame loop
 let t0 = performance.now(), frames = 0, fps = 0, lastFps = t0;
 function frame() {
   const now = performance.now(), t = (now - t0) / 1000;
   const dt=Math.min(.06,(now-lastFrame)/1000);
+  demo?.((now-lastFrame)/1000);
   lastFrame=now;
   activities?.update();
   if(activities?.busy) activities.focus();
@@ -1099,7 +1129,6 @@ function currentRoute(){
   if($('#links').open)return 'links';
   if($('#times')?.open)return 'settimes';
   if($('#raffle').open||document.body.classList.contains('dropping'))return 'raffle';
-  if($('#teach').open)return 'workshop';
   if($('#editor').classList.contains('show'))return 'studio';
   if(inBooth)return deckRoutes[deskView];
   if(walking)return 'walk';
@@ -1133,7 +1162,7 @@ function applyRoute(key){
   }
   view('orbit');
   if(key==='studio')openEditor(undefined,true);
-  const button={settimes:'times',raffle:'raffle',workshop:'teach',links:'links'}[key];
+  const button={settimes:'times',raffle:'raffle',links:'links'}[key];
   if(button)$('#btn-'+button).click();
 }
 function enterPlaying(){
@@ -1157,7 +1186,15 @@ function installStory() {
     if (STATE !== 'listening') return;
     sh.classList.toggle('show', story.scrollTop < innerHeight * 0.4);
   }, { passive: true });
-  $('#play-btn').addEventListener('click', enterPlaying);
+  $('#play-btn').addEventListener('click', ()=>{
+    enterPlaying();
+    f1ui.heading.textContent='KONTROL F1  ·  AUTO MIX';
+    f1ui.hint.textContent='Touch a control to take over';
+    demo=landingMix({
+      fader:setFader,select:pressSelector,pads:f1ui.trigs,
+      done(){demo=null;f1ui.heading.textContent='KONTROL F1';setPage(false);}
+    });
+  },{once:true});
 }
 
 // ---------------------------------------------------------------- boot

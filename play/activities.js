@@ -29,27 +29,6 @@ function panel(kind, title, html) {
   return dialog;
 }
 
-function teach(studio) {
-  const el=panel('teach', "I’ll teach you to program the cube", `
-    <ol>
-      <li>Describe what the lights should do, or leave it blank for ideas.</li>
-      <li>Choose <b>Copy for AI</b>. Paste the message once into your AI chat and press <b>Send</b>.</li>
-      <li>Watch the cube change as you chat. Try “make the waves slower”. When you love it, ask your AI to submit it under your DJ name.</li>
-    </ol>
-    <label>Song or vibe<input id="idea-trigger" maxlength="120" placeholder="Deep liquid DnB"></label>
-    <label>What should the lights do?<textarea id="idea-goal" maxlength="1400" rows="2" placeholder="Let blue ripples roll up the corners on every kick."></textarea></label>
-    <div class="actions"><button id="idea-copy">Copy for AI</button><button id="idea-open">Open studio →</button></div>
-    <p role="status">Use a chat that can send web requests. Keep the message private. It lets your AI read, edit and submit this draft.</p>`);
-  const trigger=el.querySelector('input'),goal=el.querySelector('textarea');
-  function open(copy) {
-    el.close();
-    studio({source:starter, name:'My visual', trigger:trigger.value.trim(),goal:goal.value.trim()},copy);
-  }
-  el.querySelector('#idea-copy').onclick=()=>open(true);
-  el.querySelector('#idea-open').onclick=()=>open(false);
-  return el;
-}
-
 function ticket(raffle, drop) {
   const el=panel('raffle','Midnight song raffle',`
     <p>One ticket per person. If we draw yours, <strong>your song plays at midnight.</strong></p>
@@ -139,12 +118,15 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,a
     ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera);
     if(ray.intersectObject(raffle.crank,true).length)raffle.el.querySelector('#crank').click();
   });
-  teacher.el=teach((seed,copy)=>{restore();studio(seed,copy);});
   const available=()=>document.body.matches('.s-playing:not(.booth,.editing,.visiting)')&&!document.querySelector('dialog[open]');
   function visit(stand=walking() && near) {
     if(!stand || !available())return false;
-    if(stand===raffle)arrive(stand.point,stand.target.rotation.y+.35,1.05,1.72);
-    else arrive(stand.point,stand.target.rotation.y,2.16,2.75);
+    if(stand===teacher){
+      hint.hidden=true;
+      studio();
+      return true;
+    }
+    arrive(stand.point,stand.target.rotation.y+.35,1.05,1.72);
     current=stand;
     saved={position:camera.position.clone(),rotation:camera.quaternion.clone(),fov:camera.fov,
       auto:controls.autoRotate,enabled:controls.enabled};
@@ -157,16 +139,14 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,a
     return true;
   }
   function focus(){
-    const isBox=current===raffle;
-    const yaw=teacher.target.rotation.y;
-    const angle=raffle.target.rotation.y+(dropping ? .08 : .55);
+    const yaw=raffle.target.rotation.y+(dropping ? .08 : .55);
     const distance=dropping ? .92 : 1.57;
-    const delta=isBox?[distance*Math.sin(angle),.5,distance*Math.cos(angle)]:[3.85*Math.sin(yaw),.05,3.85*Math.cos(yaw)];
+    const delta=[distance*Math.sin(yaw),.5,distance*Math.cos(yaw)];
     const aim=current.point.clone().multiplyScalar(scale);
 
     const narrow=innerWidth<840;
     const sheet=narrow&&!dropping?current.el.offsetHeight:0;
-    const fit=Math.max(1,(isBox ? .53 : .79)/camera.aspect, .95*innerHeight/(innerHeight-sheet));
+    const fit=Math.max(1,.53/camera.aspect, .95*innerHeight/(innerHeight-sheet));
     // Keep the physical viewpoint clear of foliage even on narrow phones.
     camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(26*Math.PI/180)*fit));
     camera.position.copy(aim).add(new THREE.Vector3(...delta).multiplyScalar(scale));
@@ -183,12 +163,9 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,a
     document.body.classList.remove('visiting');
     resume();
   }
-  for(const stand of stands) {
-    stand.el.querySelector('.dismiss').onclick=()=>stand.el.close();
-    stand.el.onclose=()=>{if(current===stand && !stand.el.open)restore();};
-    stand.button=document.querySelector('#btn-'+stand.el.id);
-    stand.button.onclick=()=>visit(stand);
-  }
+  raffle.el.querySelector('.dismiss').onclick=()=>raffle.el.close();
+  raffle.el.onclose=()=>{if(current===raffle && !raffle.el.open)restore();};
+  document.querySelector('#btn-raffle').onclick=()=>visit(raffle);
   hint.onclick=()=>visit();
   canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];});
   canvas.addEventListener('click',e=>{
@@ -209,7 +186,7 @@ export function installActivities({rig,sc,canvas,camera,controls,scale,walking,a
     if(near!==next){
       near=next;
       hint.hidden=!near;
-      if(near)hint.textContent='F  ·  '+near.button.textContent;
+      if(near)hint.textContent='F  ·  '+(near===teacher?'Studio':'Midnight raffle');
     }
   }
   function dismiss(){

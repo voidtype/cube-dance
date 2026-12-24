@@ -56,7 +56,7 @@
   #program-decks,#swatches{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:10px}
   #program-decks button{background:#292a35;color:#cacdd5;border:0;border-radius:6px;overflow:hidden;
     white-space:nowrap;text-overflow:ellipsis;cursor:pointer;padding:8px 2px;font:600 11px var(--sans)}
-  #program-decks button[aria-pressed=true],#f1 .f1-stop[aria-pressed=true],#f1>button:first-child[aria-pressed=true]{background:var(--gold);color:#121117}
+  #program-decks button[aria-pressed=true],#f1 .f1-stop[aria-pressed=true]{background:var(--gold);color:#121117}
   #panel #swatches label{display:grid;width:auto;min-width:0;text-align:center;font-size:10px;cursor:pointer;overflow:hidden}
   #swatches input{width:100%;height:28px;background:none;border:0;padding:0;cursor:pointer}
   #lens{margin-top:12px;color:var(--dim);font-size:11px}
@@ -87,6 +87,7 @@
   #err{color:#ff9b9b;font:11px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-height:120px;overflow:auto;margin-top:8px;display:none}
 
   #hud{position:fixed;right:14px;top:12px;z-index:20;text-align:right;color:var(--dim);font:11px/1.5 ui-monospace,monospace}
+  body:has(>#f1.show) #hud{display:none}
   #hud b{color:var(--moon);font-weight:600}
   #hud .fps{color:var(--gold)}
 
@@ -109,6 +110,8 @@
     background:linear-gradient(#1a1c22,#121419);border:1px solid #2c2f37;border-radius:18px;box-shadow:0 30px 90px -20px #000}
   #f1.show{display:block}
   #f1 .lab{position:absolute;color:#828896;font:600 12px/1 var(--sans);letter-spacing:.03em;text-align:center;pointer-events:none;text-transform:uppercase;overflow:hidden;white-space:nowrap}
+  #f1 .heading{color:var(--gold);font-size:16px;letter-spacing:.14em}
+  #f1 .painting{background:var(--gold)!important;color:#141416!important}
   .f1-knob{position:absolute;border-radius:50%;background:radial-gradient(circle at 40% 32%,#42464f,#191b20);border:1px solid #2c2f37;cursor:ns-resize}
   .f1-knob .ind{position:absolute;left:calc(50% - 1px);top:7%;width:2px;height:44%;background:var(--gold);transform-origin:bottom center;border-radius:1px}
   .f1-fader{position:absolute;background:#0a0b0e;border:1px solid #2a2d34;border-radius:3px;cursor:ns-resize}
@@ -160,7 +163,6 @@
     text-shadow:0 2px 50px rgba(3,5,11,.9);opacity:0;transform:translateY(26px) scale(.985);
     transition:opacity .65s ease,transform .65s ease}
   #story .line.in h2{opacity:1;transform:none}
-  #story .line h2 .soon{color:var(--gold);font-weight:500;font-size:.58em;opacity:.92;letter-spacing:0}
   #play-btn{cursor:pointer;border:0;border-radius:999px;padding:18px 44px;display:inline-flex;align-items:center;gap:11px;
     font:600 18px/1 var(--display);letter-spacing:.01em;color:#05060a;background:var(--gold);box-shadow:0 16px 54px -12px rgba(255,206,138,.6);
     opacity:0;transform:translateY(26px);transition:opacity .65s ease,transform .65s ease}
@@ -294,10 +296,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261225a">
-  <link rel="stylesheet" href="./activities.css?v=20261225a">
-  <link rel="stylesheet" href="./times.css?v=20261225a">
-  <link rel="stylesheet" href="./routes.css?v=20261225a">
+  <link rel="stylesheet" href="./editor.css?v=20261225b">
+  <link rel="stylesheet" href="./activities.css?v=20261225b">
+  <link rel="stylesheet" href="./times.css?v=20261225b">
+  <link rel="stylesheet" href="./routes.css?v=20261225b">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -351,7 +353,6 @@
     <button id="btn-times" title="Open Set Times (T)" hidden>Set times</button>
     <button id="btn-raffle">Midnight raffle</button>
     <button id="btn-edit" title="Open Studio to create or edit a visual">Studio</button>
-    <button id="btn-teach">Make a visual</button>
     <button id="btn-links" title="Open or copy a link to any view">Links</button>
     <button id="btn-dj" aria-pressed="false" title="Jump to the decks (E) and mix two tracks">DJ decks</button>
     <button id="btn-controls" class="active">⚙ Controls</button>
@@ -418,7 +419,7 @@
     <div id="ed-err" role="alert"></div>
     <div id="ed-controller">
       <button id="ed-focus">Focus deck 1</button>
-      <small>Drag knobs up or down. Faders mix visuals. Bottom buttons choose which deck the knobs control.</small>
+      <small>Drag knobs up or down. Faders mix visuals. Bottom buttons select a deck. Tap TYPE for mono or hold it and drag to a colour.</small>
     </div>
     <div id="ed-dock"></div>
     <div class="ed-row" id="ed-file">
@@ -426,7 +427,7 @@
       <button id="ed-download" title="Download the current file">Download .py</button>
     </div>
     <details id="ed-brief">
-      <summary>Idea &amp; song preference</summary>
+      <summary>Idea &amp; song preference (optional)</summary>
       <label>Visual idea <input id="ed-goal" maxlength="1800" placeholder="Seafoam racing up the posts on each kick"></label>
       <label>Song or vibe <input id="ed-trigger" maxlength="160" placeholder="Track title, artist or mood"></label>
       <small>Your preference travels in a Python comment. It won’t trigger playback automatically.</small>
@@ -527,12 +528,12 @@
     <section class="line"><h2>Custom-written software</h2></section>
     <section class="line"><h2>Cube- and sound-aware<br>from the ground up</h2></section>
     <section class="line"><h2>Fully programmable</h2></section>
-    <section class="line"><h2>Vibe-codable <span class="soon">(soon)</span></h2></section>
+    <section class="line"><h2>Vibe-codable</h2></section>
     <section class="line"><h2>Now it&rsquo;s your chance to play</h2></section>
     <section class="cta"><button id="play-btn">Play <span>&rsaquo;</span></button></section>
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261225a"></script>
+  <script type="module" src="./main.js?v=20261225b"></script>
 </body>
 </html>

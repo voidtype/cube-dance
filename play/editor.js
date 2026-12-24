@@ -19,7 +19,7 @@ function pythonOnly(text) {
   return blocks.length === 1 ? blocks[0][1] : text;
 }
 
-export function createEditor({ run, download, layout, preview:playIsolated, warm, stopPreview, changeTool }) {
+export function createEditor({ run, download, layout, preview:playIsolated, warm, stopPreview, previewActive, changeTool }) {
   const panel = document.getElementById('editor');
   const el = id => document.getElementById('ed-' + id);
   const code = el('code'), status = el('status'), error = el('err');
@@ -109,6 +109,7 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     status.textContent = drafts.includes(draft) ? 'Draft restored.' : '';
     changed();
     studio.open(key);
+    if (isolated || studio.connected()) isolate();
   }
   function open({ base, name, source, goal, trigger, seeded, fresh, draftKey, guided }) {
     if (panel.classList.contains('show')) remember();
@@ -120,6 +121,7 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     const keep = key && !fresh && ((resume && resume.key===key) || (!seeded && guided) || key===id);
     if (!keep) show((!fresh && drafts.find(d => d.key === (resume?.key || id))) || resume ||
       { key:id, name, goal, trigger, code:source, isolated:!!guided });
+    if (keep && isolated && !previewActive()) isolate();
     panel.classList.add('show');
     document.body.classList.add('editing');
     choose('python');

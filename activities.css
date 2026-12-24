@@ -1,7 +1,7 @@
-body.booth :is(#btn-teach,#btn-raffle),
+body.booth #btn-raffle,
 body.visiting :is(#toolbar,#f1,#panel,#hud,#walk-hint,#jump,#stick,#sound,#mixer,#activity-hint){display:none!important}
 body.dropping canvas{pointer-events:none}
-#toolbar #btn-teach{color:#92e5ce}
+#toolbar #btn-edit{color:#92e5ce}
 #toolbar #btn-raffle{color:#ffd29f}
 #activity-hint{position:fixed;bottom:17%;left:50%;transform:translateX(-50%);border:1px solid #ffce8a;
   background:#16131df0;color:#ffce8a;padding:10px 18px;border-radius:24px;z-index:26;cursor:pointer;font:600 15px var(--display)}
@@ -12,13 +12,9 @@ body.dropping canvas{pointer-events:none}
   color:var(--print);background:repeating-linear-gradient(175deg,#46142e05 0 1px,transparent 1px 5px),var(--paper);
   padding:32px;font:500 15px/1.43 var(--display)}
 .activity::backdrop{background:linear-gradient(90deg,transparent 30%,#0304137a)}
-#teach{--paper:#c3ecdb;--print:#1f2434;--accent:#24575b;width:min(456px,46vw)}
 .activity .kicker{letter-spacing:.16em;font-size:11px;text-transform:uppercase;color:var(--accent);font-weight:700}
 .activity h2{font:700 clamp(28px,3vw,37px)/1.03 Georgia,serif;margin:16px 0;letter-spacing:-.035em;text-wrap:balance}
-.activity p,.activity ol{margin:14px 0}
-.activity ol{padding-left:18px}
-.activity li{margin-bottom:6px;padding-left:5px}
-.activity li::marker{font-weight:bold;color:var(--accent)}
+.activity p{margin:14px 0}
 .activity form{margin-top:23px;padding-top:5px;border-top:2px dashed #72443388}
 .activity label{display:block;font-size:13px;font-weight:700;margin:12px 0}
 .activity :is(input,textarea){display:block;width:100%;background:#fff6;color:inherit;
@@ -28,17 +24,14 @@ body.dropping canvas{pointer-events:none}
 .activity input[name=entrant]{font:italic 25px/1.2 "Bradley Hand","Segoe Print",cursive;color:#243882}
 .activity :is(.fine,[role=status]){font-size:13px;color:var(--accent);margin:14px 0 0}
 .activity [role=status]:empty{display:none}
-.activity .actions{display:flex;gap:8px;flex-wrap:wrap}
 .activity button{flex:1;cursor:pointer;padding:11px 12px;border:1px solid var(--print);background:var(--print);
   color:var(--paper);font:700 14px var(--display);border-radius:4px}
 .activity button:hover{background:var(--accent);color:white}
 .activity .dismiss{position:absolute;right:15px;top:15px;background:none;color:inherit;border:0;padding:2px 9px;font-size:22px}
 .activity button:disabled{opacity:.6;cursor:default}
 .activity button[type=submit]{margin-top:18px;width:100%}
-.activity #idea-open{background:transparent;color:var(--print)}
-.activity #idea-open:hover{background:#ffffff60}
 @media(max-width:839px){
-  .activity,#teach{inset:auto 0 0;margin:auto;width:min(96vw,460px);max-height:73dvh;padding:24px}
+  .activity{inset:auto 0 0;margin:auto;width:min(96vw,460px);max-height:73dvh;padding:24px}
   .activity::backdrop{background:linear-gradient(0deg,#02021177,transparent)}
   #toolbar{gap:4px}
   #toolbar button{padding:6px 8px;font-size:12px}
