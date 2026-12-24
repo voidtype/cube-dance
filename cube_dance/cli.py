@@ -58,8 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     link = p.add_mutually_exclusive_group()
     link.add_argument("--dj-link", type=_port, nargs="?", const=DEFAULT_PORT, metavar="PORT",
                       help=f"Display Pioneer decks from the local Beat Link Trigger overlay (default port {DEFAULT_PORT}).")
+    link.add_argument("--dj-link-udp", action="store_true",
+                      help="Display Pioneer decks directly over Pro DJ Link UDP 50000-50002 (no Beat Link Trigger).")
     link.add_argument("--dj-link-demo", action="store_true",
                       help="Preview the deck display with simulated tracks and waveforms.")
+    p.add_argument("--dj-link-announce", action="store_true",
+                   help="With --dj-link-udp, broadcast a passive virtual-CDJ keep-alive (needed for real CDJs).")
+    p.add_argument("--dj-link-bind", default="", metavar="IP",
+                   help="With --dj-link-udp, restrict reception to the /24 subnet of this local adapter IP.")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
     p.add_argument("--input-mono", action="store_true", help="Capture input 1 only and use it for both channels.")
     p.add_argument("--input-gain", type=float, default=1.0, help="Live input gain multiplier (default 1.0).")
@@ -277,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
         visual_choice=ns.visual, preset=ns.preset, show=ns.show, show_minutes=ns.show_minutes,
         record_auto=ns.record, record_fps=ns.record_fps, record_dir=ns.record_dir,
         dj_link_port=ns.dj_link, dj_link_demo=ns.dj_link_demo,
+        dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
     )
     return 0
 

@@ -20,7 +20,7 @@ from .audio.mix import DeckMix, MixSource
 from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
-from .dj_link import LinkMonitor, demo_snapshot
+from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
@@ -81,6 +81,9 @@ class CubeWindow(mglw.WindowConfig):
     record_dir: str = "recordings"
     dj_link_port: int | None = None
     dj_link_demo: bool = False
+    dj_link_udp: bool = False
+    dj_link_announce: bool = False
+    dj_link_bind: str = ""
     initial_zoom: frozenset[int] = frozenset()
 
     def __init__(self, **kwargs) -> None:
@@ -194,7 +197,14 @@ class CubeWindow(mglw.WindowConfig):
         self.show_help = True
         self._title_accum = 0.0
         self._hud_accum = 0.0
-        self.link = LinkMonitor(self.dj_link_port) if self.dj_link_port else None
+        if self.dj_link_udp:
+            self.link = DirectLinkMonitor(
+                bind_address=self.dj_link_bind, announce=self.dj_link_announce
+            )
+        elif self.dj_link_port:
+            self.link = LinkMonitor(self.dj_link_port)
+        else:
+            self.link = None
         self.link_hud = HudOverlay(self.ctx) if self.link or self.dj_link_demo else None
         self._link_refresh = 0.0
         self._link_snapshot = None
@@ -659,6 +669,9 @@ def run(
     record_dir: str = "recordings",
     dj_link_port: int | None = None,
     dj_link_demo: bool = False,
+    dj_link_udp: bool = False,
+    dj_link_announce: bool = False,
+    dj_link_bind: str = "",
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -674,6 +687,9 @@ def run(
     CubeWindow.record_dir = record_dir
     CubeWindow.dj_link_port = dj_link_port
     CubeWindow.dj_link_demo = dj_link_demo
+    CubeWindow.dj_link_udp = dj_link_udp
+    CubeWindow.dj_link_announce = dj_link_announce
+    CubeWindow.dj_link_bind = dj_link_bind
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS

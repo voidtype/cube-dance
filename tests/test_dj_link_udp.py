@@ -15,6 +15,7 @@ from cube_dance.dj_link_udp import (
     FLAG_ON_AIR,
     FLAG_PLAYING,
     FLAG_SYNCED,
+    NEXT_BEAT_UNKNOWN,
     PACKET_BEAT,
     PACKET_CDJ_STATUS,
     PACKET_PRECISE_POSITION,
@@ -37,6 +38,9 @@ from cube_dance.dj_link_udp import (
     parse_packet,
     parse_precise_position,
 )
+from cube_dance import dj_link
+from cube_dance.cli import build_parser
+from cube_dance.render.now_playing import draw_panel
 
 
 def _make_beat_packet(
@@ -54,7 +58,7 @@ def _make_beat_packet(
     pkt[11 : 11 + len(encoded)] = encoded
     pkt[33] = player
     struct.pack_into(">I", pkt, 36, next_beat_ms)
-    struct.pack_into(">I", pkt, 44, next_beat_ms * 4)
+    struct.pack_into(">I", pkt, 44, NEXT_BEAT_UNKNOWN if next_beat_ms == NEXT_BEAT_UNKNOWN else next_beat_ms * 4)
     struct.pack_into(">I", pkt, 84, pitch_raw)
     struct.pack_into(">H", pkt, 90, bpm_x100)
     pkt[92] = beat_in_bar
@@ -239,6 +243,98 @@ def test_store_handover_extrapolation_and_blt_params():
     # Stale after > 2 s, expired after > 10 s
     assert store.snapshot(now=103.5).stale is True
     assert store.snapshot(now=112.0).players == {}
+
+
+def test_lost_status_expires_even_when_announcements_continue():
+    """Review item #1: announcements alone must not keep play state or playhead alive."""
+    store = LinkStateStore(device_timeout=10.0, stale_timeout=2.0)
+    store.apply(
+        parse_packet(PORT_STATUS, _make_status_packet(player=3, bpm_x100=12000, flags=FLAG_PLAYING | FLAG_ON_AIR, beat_number=10)),
+        addr="192.168.1.10",
+        now=10.0,
+    )
+    store.apply(
+        parse_packet(PORT_BEAT, _make_precise_position_packet(player=3, track_length_s=300, playhead_ms=5000, bpm_x10=1200)),
+        addr="192.168.1.10",
+        now=10.0,
+    )
+    # Keep sending only 0x06 announcements for 60 s after status & position stop.
+    for sec in range(11, 71):
+        store.apply(
+            parse_packet(PORT_DISCOVERY, build_keepalive_packet(3, "192.168.1.10", device_name="LUMI-SIM-3")),
+            addr="192.168.1.10",
+            now=float(sec),
+        )
+    snap = store.snapshot(now=70.0)
+    assert snap.stale is True
+    p3 = snap.players[3]
+    assert p3.live_time_ms(now=70.0) is None
+    params = snap.to_blt_params(now=70.0)
+    assert params["players"]["3"]["is-playing"] is None
+    assert params["players"]["3"]["is-on-air"] is None
+    assert "time-played" not in params["players"]["3"]
+
+
+def test_listen_only_beats_without_status_and_pitch_scaled_next_beat():
+    """Review items #2 & #6: beats-only mode works without status; next_beat_ms scales by pitch."""
+    store = LinkStateStore(device_timeout=10.0, stale_timeout=2.0)
+    # 120 BPM normal-speed next_beat_ms=500 at +25% pitch -> effective 150 BPM -> 400 ms beat period.
+    pitch_125 = int(round(PITCH_NEUTRAL * 1.25))
+    store.apply(
+        parse_packet(PORT_BEAT, _make_beat_packet(player=1, name="CDJ-3000", bpm_x100=12000, pitch_raw=pitch_125, next_beat_ms=500, beat_in_bar=2)),
+        addr="192.168.1.21",
+        now=50.0,
+    )
+    snap = store.snapshot(now=50.2)
+    assert snap.stale is False
+    assert snap.active_player == 1
+    p1 = snap.players[1]
+    assert p1.is_playing is None
+    # 200 ms elapsed out of 400 ms pitch-adjusted period -> phase 0.50 (not 0.40)
+    assert p1.live_beat_phase(now=50.2) == pytest.approx(0.5, abs=1e-3)
+
+    # Unknown next_beat_ms sentinel (0xFFFFFFFF) falls back cleanly to 60/tempo
+    pkt_unknown = parse_beat(_make_beat_packet(player=1, name="CDJ-3000", bpm_x100=12000, pitch_raw=PITCH_NEUTRAL, next_beat_ms=NEXT_BEAT_UNKNOWN))
+    assert pkt_unknown is not None and pkt_unknown.next_beat_ms == 0
+
+    # parse_params + draw_panel render a listen-only BEAT deck cleanly
+    blt_snap = dj_link.parse_params(snap.to_blt_params(now=50.2))
+    assert len(blt_snap.decks) == 1
+    assert blt_snap.decks[0].state == "BEAT"
+    assert blt_snap.decks[0].bpm == pytest.approx(150.0, abs=0.05)
+    assert draw_panel(blt_snap).mode == "RGBA"
+
+
+def test_bind_subnet_filter_announce_target_and_exclusive_port_clash():
+    """Review items #3, #4, #5: exclusive bind clash, non-loopback subnet filter, dynamic broadcast."""
+    rx_net = DirectLinkReceiver(bind_address="192.168.1.66", announce=True)
+    assert rx_net._socket_bind_host() == ""  # never bind unicast IP (would drop broadcasts on POSIX)
+    assert rx_net._accept_source_ip("192.168.1.21") is True
+    assert rx_net._accept_source_ip("10.42.0.9") is False
+    assert rx_net._resolve_announce_target() == ("192.168.1.66", "192.168.1.255")
+
+    # Second receiver binding the same ports must record bind errors instead of silently sharing
+    with DirectLinkReceiver(bind_address="127.0.0.1", ports=(0, 0, 0)) as first:
+        ports = (
+            first.bound_ports[PORT_DISCOVERY],
+            first.bound_ports[PORT_BEAT],
+            first.bound_ports[PORT_STATUS],
+        )
+        with DirectLinkReceiver(bind_address="127.0.0.1", ports=ports) as second:
+            assert len(second.errors) == 3
+
+
+def test_cli_dj_link_udp_flags():
+    parser = build_parser()
+    ns = parser.parse_args(["--live", "--dj-link-udp", "--dj-link-announce", "--dj-link-bind", "192.168.1.66"])
+    assert ns.dj_link_udp is True
+    assert ns.dj_link_announce is True
+    assert ns.dj_link_bind == "192.168.1.66"
+    assert ns.dj_link is None
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--dj-link", "--dj-link-udp"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--dj-link-demo", "--dj-link-udp"])
 
 
 def test_unknown_on_air_without_mixer_evidence_and_opt_in_announce():

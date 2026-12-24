@@ -121,6 +121,9 @@ def parse_params(data: dict) -> Snapshot:
             state = "PAUSED"
         elif track or player.get("is-track-loaded") is True:
             state = "LOADED"
+        elif player.get("is-playing") is None and _number(player.get("tempo")):
+            # Listen-only UDP mode: beat packets arrive before any unicast status packet.
+            state = "BEAT"
         else:
             continue
 
@@ -270,6 +273,30 @@ class LinkMonitor:
         self._refresh.set()
         self._worker.join(timeout=0.5)
         self._images.join(timeout=0.5)
+
+
+class DirectLinkMonitor:
+    """Zero-poll direct Pro DJ Link UDP monitor (no Beat Link Trigger or HTTP hop)."""
+
+    def __init__(self, *, bind_address: str = "", announce: bool = False):
+        from .dj_link_udp import DirectLinkReceiver
+
+        self._rx = DirectLinkReceiver(bind_address=bind_address, announce=announce)
+        self._rx.start()
+
+    def current(self, zoomed=frozenset()) -> Snapshot:
+        snap = self._rx.snapshot()
+        if snap.errors and not self._rx.bound_ports:
+            ports = ", ".join(str(p) for p in sorted(snap.errors))
+            return Snapshot(status=f"UDP ports unavailable ({ports}); close Beat Link Trigger or use --dj-link")
+        if snap.packet_count == 0:
+            return Snapshot(status="Waiting for Pro DJ Link UDP packets (50000-50002)")
+        if snap.stale:
+            return Snapshot(status="Pro DJ Link UDP feed stalled")
+        return parse_params(snap.to_blt_params())
+
+    def close(self) -> None:
+        self._rx.close()
 
 
 def demo_snapshot(seconds: float, zoomed=frozenset()) -> Snapshot:
