@@ -1,0 +1,297 @@
+"""Read-only Pioneer deck display via Beat Link Trigger's local overlay server."""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import threading
+import time
+from dataclasses import dataclass, replace
+from http.client import HTTPConnection, HTTPException
+
+from PIL import Image, ImageDraw
+
+DEFAULT_PORT = 17081
+WAVE_SIZE = (408, 56)
+
+
+@dataclass(frozen=True)
+class TrackInfo:
+    genre: str
+    key: str
+    album: str
+    label: str
+    date: str
+    mood: str
+    phrase: str
+    next_phrase: str
+    next_ms: int | None
+
+
+@dataclass(frozen=True)
+class Deck:
+    number: int
+    title: str
+    artist: str
+    state: str
+    on_air: bool | None
+    bpm: float | None
+    elapsed: float | None
+    remaining: float | None
+    waveform: Image.Image | None = None
+    master: bool = False
+    beat: int | None = None
+    source: tuple = ()
+    info: TrackInfo | None = None
+
+    def wave_key(self, detail: bool):
+        return self.number, self.source, self.title, self.artist, detail
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    decks: tuple[Deck, ...] = ()
+    status: str = ""
+    simulated: bool = False
+
+
+def _number(value) -> float | None:
+    if type(value) in (float, int) and 0 <= value < 1e9:
+        return float(value)
+    return None
+
+
+def _seconds(value) -> float | None:
+    ms = _number(value.get("raw-milliseconds")) if isinstance(value, dict) else None
+    return ms / 1000 if ms is not None else None
+
+
+def _text(value) -> str:
+    return " ".join(value[:256].split()) if isinstance(value, str) else ""
+
+
+def _track_info(track: dict, elapsed: float | None) -> TrackInfo | None:
+    genre, key, album, label, mood = (_text(track.get(k)) for k in
+                                     ("genre", "key", "album", "label", "mood"))
+    year = track.get("year")
+    date = str(year) if type(year) is int and 1000 <= year <= 9999 else _text(track.get("date"))
+    current = upcoming = ""
+    next_ms = None
+    phrases = track.get("phrases")
+    if elapsed is not None and isinstance(phrases, list):
+        # Use original track position, so a seek or loop also moves the labels.
+        position = round(elapsed * 1000)
+        for entry in phrases:
+            if not isinstance(entry, dict):
+                continue
+            ms, name = entry.get("ms"), _text(entry.get("label"))
+            if type(ms) is not int or ms < 0 or not name:
+                continue
+            if ms > position:
+                upcoming, next_ms = name, ms
+                break
+            current = name
+    if any((genre, key, album, label, date, mood, current, upcoming)):
+        return TrackInfo(genre, key, album, label, date, mood, current, upcoming, next_ms)
+    return None
+
+
+def parse_params(data: dict) -> Snapshot:
+    """Keep playback and channel routing independent, even during a crossfade."""
+    if not isinstance(data, dict) or not isinstance(data.get("players", {}), dict):
+        raise ValueError("Invalid BLT parameters")
+    decks = []
+    simulated = False
+    for key, player in data.get("players", {}).items():
+        if key not in {str(i) for i in range(1, 16)} or not isinstance(player, dict):
+            continue
+        lumi = _text(player.get("name")).startswith("LUMI-SIM-")
+        simulated |= lumi or player.get("address") == "127.0.0.1"
+        if player.get("is-track-loaded") is False:
+            continue
+        track = player.get("track")
+        if not isinstance(track, dict):
+            track = {}
+        if player.get("is-playing") is True:
+            state = "PLAYING"
+        elif player.get("is-cued") is True:
+            state = "CUED"
+        elif player.get("is-paused") is True:
+            state = "PAUSED"
+        elif track or player.get("is-track-loaded") is True:
+            state = "LOADED"
+        else:
+            continue
+
+        air = player.get("is-on-air")
+        # Without a mixer, BLT can report false for every deck. Don't infer
+        # routing from playback, sync or the tempo master.
+        on_air = None
+        if air is True or (air is False and (lumi or data.get("mixers"))):
+            on_air = air
+        elapsed = _seconds(player.get("time-played"))
+        remaining = _seconds(player.get("time-remaining"))
+        duration = _number(track.get("duration"))
+        if remaining is None and elapsed is not None and duration:
+            remaining = max(0, duration - elapsed)
+        beat = player.get("beat-within-bar")
+        source = (_text(player.get("address")), _number(player.get("track-source-player")),
+                  _text(player.get("source-slot")) or _text(track.get("slot")), _number(track.get("id")))
+        decks.append(Deck(int(key), _text(track.get("title")) or "Unknown track",
+                          _text(track.get("artist")), state, on_air,
+                          _number(player.get("tempo")) or None, elapsed, remaining,
+                          master=player.get("is-tempo-master") is True,
+                          beat=beat if type(beat) is int and 1 <= beat <= 4 else None, source=source,
+                          info=_track_info(track, elapsed)))
+    decks.sort(key=lambda d: d.number)
+    return Snapshot(tuple(decks), "" if decks else "Waiting for a loaded track", simulated)
+
+
+def _get(port: int, path: str) -> bytes:
+    conn = HTTPConnection("127.0.0.1", port, timeout=0.35)
+    try:
+        conn.request("GET", path)
+        response = conn.getresponse()
+        if response.status != 200:
+            raise HTTPException(str(response.status))
+        data = response.read(1_048_577)
+        if len(data) > 1_048_576:
+            raise ValueError("Oversized overlay response")
+        return data
+    finally:
+        conn.close()
+
+
+def _waveform(port: int, number: int, *, detail=False) -> Image.Image | None:
+    w, h = WAVE_SIZE
+    route = "wave-detail" if detail else "wave-preview"
+    scale = "&scale=1" if detail else ""
+    raw = _get(port, f"/{route}/{number}?width={w}&height={h}{scale}")
+    with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
+        if image.width > 2048 or image.height > 512:
+            return None
+        rgba = image.convert("RGBA")
+        if rgba.getbbox() is None:  # BLT sends a transparent placeholder
+            return None
+        return rgba.resize(WAVE_SIZE, Image.Resampling.LANCZOS)
+
+
+def _read_status(port: int) -> Snapshot:
+    try:
+        return parse_params(json.loads(_get(port, "/params.json")))
+    except (HTTPException, OSError, ValueError, RecursionError):
+        return Snapshot(status=f"Waiting for Beat Link Trigger on port {port}")
+
+
+def _read_wave(port: int, number: int, detail: bool = False) -> Image.Image | None:
+    try:
+        image = _waveform(port, number, detail=detail)
+    except (HTTPException, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        image = None
+    if image is None and detail:
+        image = Image.new("RGBA", WAVE_SIZE, "#09101e")
+        ImageDraw.Draw(image).text((12, 20), "Detail unavailable  /  Click for overview")
+    return image
+
+
+def read_overlay(port: int) -> Snapshot:
+    snapshot = _read_status(port)
+    return replace(snapshot, decks=tuple(
+        replace(d, waveform=_read_wave(port, d.number)) for d in snapshot.decks
+    ))
+
+
+class LinkMonitor:
+    """Publish complete snapshots without blocking the render loop on HTTP."""
+
+    def __init__(self, port: int):
+        self.port = port
+        self._stop = threading.Event()
+        self._latest = (time.monotonic(), Snapshot(status="Connecting to Beat Link Trigger"))
+        self._waves = {}
+        self._zoomed = frozenset()
+        self._displayed = None
+        self._refresh = threading.Event()
+        self._worker = threading.Thread(target=self._poll, name="dj-link", daemon=True)
+        self._images = threading.Thread(target=self._previews, name="dj-link-waves", daemon=True)
+        self._worker.start()
+        self._images.start()
+
+    def _previews(self) -> None:
+        # A slow PNG request must never delay a beat or on-air update.
+        next_preview = 0
+        while not self._stop.is_set():
+            self._refresh.clear()
+            zoomed = self._zoomed
+            decks = self._latest[1].decks
+            now = time.monotonic()
+            waves = {}
+            for d in decks:
+                detail = d.number in zoomed
+                key = d.wave_key(detail)
+                if not detail and key in self._waves and now < next_preview:
+                    waves[key] = self._waves[key]
+                else:
+                    waves[key] = _read_wave(self.port, d.number, detail)
+            self._waves = waves
+            if now >= next_preview:
+                next_preview = now + .25
+            self._refresh.wait(1 / 30 if zoomed else .25)
+
+    def _poll(self) -> None:
+        while not self._stop.is_set():
+            started = time.monotonic()
+            status = _read_status(self.port)
+            self._latest = (started, status)
+            if self._stop.wait(1 / 30 if status.decks else 1.0):
+                break
+
+    def current(self, zoomed=frozenset()) -> Snapshot:
+        if zoomed != self._zoomed:
+            self._zoomed = zoomed
+            self._refresh.set()
+        stamp, snapshot = self._latest
+        if time.monotonic() - stamp > 2:
+            return Snapshot(status="Beat Link Trigger feed stalled")
+        # Publish new detail frames immediately, independently of status polls.
+        waves = self._waves
+        cached = self._displayed
+        if cached and cached[0] is snapshot and cached[1] is waves and cached[2] == zoomed:
+            return cached[3]
+        panel = replace(snapshot, decks=tuple(
+            replace(d, waveform=waves.get(d.wave_key(d.number in zoomed))) for d in snapshot.decks
+        ))
+        self._displayed = snapshot, waves, zoomed, panel
+        return panel
+
+    def close(self) -> None:
+        self._stop.set()
+        self._refresh.set()
+        self._worker.join(timeout=0.5)
+        self._images.join(timeout=0.5)
+
+
+def demo_snapshot(seconds: float, zoomed=frozenset()) -> Snapshot:
+    """Two fictional decks with a repeating transition, independent of audio."""
+    decks = []
+    for i, (title, artist) in enumerate([("Night Swim", "Glass Avenue"), ("First Light", "West Ridge")]):
+        phase = (seconds + 16 * i) % 32
+        playing = phase < 24
+        air = phase < 18
+        elapsed = (100 if i == 0 else 35) + min(phase, 24)
+        w, h = WAVE_SIZE
+        wave = Image.new("RGBA", WAVE_SIZE)
+        draw = ImageDraw.Draw(wave)
+        zoom = i + 1 in zoomed
+        cursor = w // 2 if zoom else int(w * elapsed / 240)
+        for x in range(w):
+            p = round(elapsed * 150) + x - cursor if zoom else x
+            level = 0.58 + 0.27 * math.sin(p * 0.05 + i) + 0.15 * math.cos(p * 0.11)
+            amp = int((h / 2 - 2) * level * (0.76 + 0.24 * math.cos(p * 1.6)))
+            color = "#59778b" if x < cursor else "#5fdace" if air else "#a4a3eb"
+            draw.line((x, h // 2 - amp, x, h // 2 + amp), fill=color)
+        draw.line((cursor, 0, cursor, h), fill="white", width=2)
+        decks.append(Deck(i + 1, title, artist, "PLAYING" if playing else "CUED",
+                          air, 128.0, elapsed, 240 - elapsed, wave))
+    return Snapshot(tuple(decks), simulated=True)

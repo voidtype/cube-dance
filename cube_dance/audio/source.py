@@ -14,6 +14,7 @@ import threading
 import numpy as np
 
 from .analysis import SpectrumAnalyzer
+from .device import DeviceStream
 from .events import EventDetector
 from .file import AudioFile
 from .processor import AgcParams, FeatureProcessor
@@ -35,12 +36,13 @@ class AudioSource:
         self.processor = FeatureProcessor(self.analyzer, agc)
         self.events = EventDetector(audio.sr, win=self.analyzer.win)
         self.playing = False
-        self._pos = 0.0  # virtual-clock position (seconds)
-        self._frame = 0  # live-clock frame counter
+        self._pos = 0.0  # seconds, advanced by the callback or silent clock, never both
         self._live = False  # output stream is live (file playback)
         self._is_live = bool(getattr(audio, "is_live", False))  # source is a live input
-        self._opening = False
-        self._stream = None
+        self._analyzed_frame = 0
+        self._disconnects = 0
+        self.error = None
+        self._device = DeviceStream(self._open_stream, self._lost)
         self._lock = threading.Lock()
 
     # --- Position / state ----------------------------------------------------
@@ -50,10 +52,6 @@ class AudioSource:
 
     @property
     def position(self) -> float:
-        if self._live:
-            with self._lock:
-                secs = self._frame / self.audio.sr
-            return secs % self.duration if self.loop and self.duration else min(secs, self.duration)
         return self._pos
 
     @property
@@ -64,9 +62,23 @@ class AudioSource:
 
     def features(self, dt: float):
         """Stream-analyse the window at the current position -> dynamic Features."""
-        window = self.audio.window_at(self.position, self.analyzer.win)
+        if self._is_live and hasattr(self.audio, "latest_window"):
+            # Rendering can race ahead of capture or miss several callbacks.
+            # Measure onset spacing from the samples consumed by this frame.
+            end, window = self.audio.latest_window(self.analyzer.win)
+            if self._disconnects != getattr(self.audio, "disconnects", 0):
+                # Never infer a tempo from onsets on opposite sides of an outage.
+                self._disconnects = self.audio.disconnects
+                self.events = EventDetector(self.audio.sr, win=self.analyzer.win)
+            dt = (end - self._analyzed_frame) / self.audio.sr
+            self._analyzed_frame = end
+        else:
+            window = self.audio.window_at(self.position, self.analyzer.win)
         feats = self.processor.process(window, dt)
-        feats.events, feats.beat = self.events.process(window, dt)
+        if self._is_live and dt == 0:
+            feats.events, feats.beat = [], self.events.beat_phase()
+        else:
+            feats.events, feats.beat = self.events.process(window, dt)
         w = np.asarray(window, dtype=np.float32)  # short stereo waveform for oscilloscope visuals
         if w.ndim == 1:
             w = w[:, None]
@@ -86,99 +98,71 @@ class AudioSource:
             self.audio.start()  # open the live input stream (no output monitoring)
             return
         if not self.mute:
-            self._spawn_open()
+            self._device.start()
 
-    def _spawn_open(self) -> None:
-        if self._is_live or self._opening or self._live or self._stream is not None:
-            return
-        self._opening = True
-        threading.Thread(target=self._open_stream, daemon=True).start()
+    def _lost(self, error: str) -> None:
+        with self._lock:
+            self.error = error
+            self._live = False
 
-    def _open_stream(self) -> None:  # pragma: no cover - needs an audio device
-        try:
-            import sounddevice as sd
+    def _open_stream(self) -> None:
+        import sounddevice as sd
 
-            data = self.audio.samples
-            channels = data.shape[1]
-            n = len(data)
-            with self._lock:
-                self._frame = int(self._pos * self.audio.sr)
+        self._device.open(sd.OutputStream, self._play_block, output=True,
+                          samplerate=self.audio.sr, channels=self.audio.channels, dtype="float32")
 
-            def callback(outdata, frames, time_info, status) -> None:
-                with self._lock:
-                    start = self._frame
-                end = start + frames
-                if end <= n:
-                    outdata[:] = data[start:end]
-                    with self._lock:
-                        self._frame = end
-                    return
-                first = n - start
-                outdata[:first] = data[start:]
-                if self.loop:
-                    rem = frames - first
-                    outdata[first:] = data[:rem]
-                    with self._lock:
-                        self._frame = rem
-                else:
-                    outdata[first:] = 0.0
-                    with self._lock:
-                        self._frame = n
-                    raise sd.CallbackStop
-
-            stream = sd.OutputStream(
-                samplerate=self.audio.sr, channels=channels, dtype="float32", callback=callback
-            )
-            stream.start()
-            with self._lock:
-                self._stream = stream
-                self._live = True
-                self._opening = False
-            if not self.playing:  # user paused during the open
-                try:
-                    stream.stop()
-                except Exception:  # noqa: BLE001
-                    pass
-        except Exception:  # noqa: BLE001 - no device / error -> stay on virtual clock
-            with self._lock:
-                self._opening = False
-                self._live = False
-                self._stream = None
+    def _play_block(self, outdata, frames, time_info, status) -> None:
+        # First callback takes over at the *current* silent position, even if
+        # opening the device took seconds. Pause and seek never touch PortAudio.
+        data, sr = self.audio.samples, self.audio.sr
+        with self._lock:
+            self._live, self.error = True, None
+            if not self.playing or not len(data):
+                outdata.fill(0)
+                return
+            start = min(len(data), round(self._pos * sr))
+            written = 0
+            while written < frames:
+                n = min(frames - written, len(data) - start)
+                outdata[written:written+n] = data[start:start+n]
+                written += n
+                start += n
+                if start == len(data):
+                    if not self.loop:
+                        outdata[written:] = 0
+                        self.playing = False
+                        break
+                    start = 0
+            self._pos = start / sr
 
     def update(self, dt: float) -> None:
-        """Advance the virtual clock (no-op once the device stream is live)."""
-        if self._is_live:  # live input: wall-clock elapsed only, never finishes
+        """Advance only the silent clock while waiting for a device callback."""
+        dt = max(dt, 0.0)
+        if self._is_live:
             if self.playing:
-                self._pos += max(dt, 0.0)
+                self._pos += dt
+                if getattr(self.audio, "error", None) and hasattr(self.audio, "advance_silence"):
+                    self.audio.advance_silence(dt)
             return
-        if self.playing and not self._live:
-            self._pos += max(dt, 0.0)
-            if self._pos >= self.duration:
-                if self.loop and self.duration:
-                    self._pos %= self.duration
-                else:
-                    self._pos = self.duration
-                    self.playing = False
+        with self._lock:
+            if self.playing and not self._live:
+                self._pos += dt
+                if self._pos >= self.duration:
+                    if self.loop and self.duration:
+                        self._pos %= self.duration
+                    else:
+                        self._pos = self.duration
+                        self.playing = False
 
     def play(self) -> None:
         if self.finished:
             self.seek(0.0)
         self.playing = True
-        if self._stream is not None:
-            try:  # pragma: no cover - device
-                self._stream.start()
-            except Exception:  # noqa: BLE001
-                pass
-        elif not self.mute and not self._live:
-            self._spawn_open()
+        if not self._is_live and not self.mute:
+            self._device.start()
 
     def pause(self) -> None:
         self.playing = False
-        if self._stream is not None:
-            try:  # pragma: no cover - device
-                self._stream.stop()
-            except Exception:  # noqa: BLE001
-                pass
 
     def toggle(self) -> None:
         self.pause() if self.playing else self.play()
@@ -190,22 +174,13 @@ class AudioSource:
         if self._is_live:
             return  # a live feed cannot be repositioned
         t = min(max(t, 0.0), self.duration)
-        self._pos = t
-        if self._live:
-            with self._lock:
-                self._frame = int(t * self.audio.sr)
+        with self._lock:
+            self._pos = t
 
     def close(self) -> None:
+        self.playing = False
         if self._is_live:
-            try:  # pragma: no cover - device
-                self.audio.close()
-            except Exception:  # noqa: BLE001
-                pass
-        if self._stream is not None:  # pragma: no cover - device
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:  # noqa: BLE001
-                pass
-            self._stream = None
+            self.audio.close()
+        else:
+            self._device.close()
         self._live = False

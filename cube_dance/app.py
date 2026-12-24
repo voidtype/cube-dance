@@ -20,11 +20,13 @@ from .audio.mix import DeckMix, MixSource
 from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
+from .dj_link import LinkMonitor, demo_snapshot
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
 from .render.camera import FlyCamera, OrbitCamera
 from .render.hud import HudOverlay
+from .render.now_playing import draw_panel, waveform_at
 from .render.scene import CubeScene
 from .render.virtual_f1 import VirtualF1
 from .visuals import Features, PlaceholderVisual, VuMeter
@@ -77,6 +79,9 @@ class CubeWindow(mglw.WindowConfig):
     record_auto: bool = False
     record_fps: int = 30
     record_dir: str = "recordings"
+    dj_link_port: int | None = None
+    dj_link_demo: bool = False
+    initial_zoom: frozenset[int] = frozenset()
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -164,7 +169,8 @@ class CubeWindow(mglw.WindowConfig):
         radius = self.cfg.half * math.sqrt(3.0)
         fit = radius / math.sin(math.radians(fovy / 2.0)) * 1.15
         self.orbit = OrbitCamera(
-            distance=fit, fovy_deg=fovy, min_distance=self.cfg.half, max_distance=self.cfg.side_m * 8.0
+            distance=fit, fovy_deg=fovy, azimuth_deg=25, elevation_deg=2,
+            min_distance=self.cfg.half, max_distance=self.cfg.side_m * 8.0
         )
         self.fly = FlyCamera(fovy_deg=fovy)
         self.fly.set_from_orbit(self.orbit)
@@ -188,6 +194,12 @@ class CubeWindow(mglw.WindowConfig):
         self.show_help = True
         self._title_accum = 0.0
         self._hud_accum = 0.0
+        self.link = LinkMonitor(self.dj_link_port) if self.dj_link_port else None
+        self.link_hud = HudOverlay(self.ctx) if self.link or self.dj_link_demo else None
+        self._link_refresh = 0.0
+        self._link_snapshot = None
+        self._zoomed = self.initial_zoom
+        self._wave_pressed = False
 
         self._refresh_hud()
         print(f"Cube Dance — visual: {self.visual_name}")
@@ -224,7 +236,16 @@ class CubeWindow(mglw.WindowConfig):
             state = "Muted" if self.audio.mute else "Stereo" if mix.active else "Opening output"
             return f"{state} mix   K pause/resume   J restart   · {tag}"
         if getattr(self.audio, "_is_live", False):
+            feed = self.audio.audio
+            if feed.error:
+                return f"● RETRYING INPUT   {feed.error[:74]}"
+            if not feed.active:
+                return f"● OPENING AUDIO   · {tag}"
+            if feed.overflows:
+                tag = f"{feed.overflows} input overflows · {tag}"
             return f"● LIVE   {_fmt_time(self.audio.position)}   · {tag}"
+        if self.audio.error:
+            return f"RETRYING OUTPUT   {self.audio.error[:72]}"
         state = "PLAYING" if self.audio.playing else "PAUSED"
         return (
             f"K play/pause  J restart   "
@@ -434,6 +455,17 @@ class CubeWindow(mglw.WindowConfig):
 
         if self.show_help or self.recorder.is_recording:
             self.hud.render(w, h)
+        if self.link_hud is not None:
+            if self.link or self._zoomed or render_time >= self._link_refresh:
+                self._link_refresh = render_time + 0.1
+                if self.link:
+                    snapshot = self.link.current(self._zoomed)
+                else:
+                    snapshot = demo_snapshot(render_time, self._zoomed)
+                if snapshot is not self._link_snapshot:
+                    self.link_hud.set_image(draw_panel(snapshot))
+                    self._link_snapshot = snapshot
+            self.link_hud.render(w, h, bottom=True)
 
         if self.mix_panel and not self.show_controls:
             self.mix_panel.render(render_time, w, h)
@@ -529,6 +561,8 @@ class CubeWindow(mglw.WindowConfig):
             self._keys_down.discard(key)
 
     def on_close(self) -> None:
+        if self.link is not None:
+            self.link.close()
         if self.recorder.is_recording:
             path = self.recorder.stop()
             if path:
@@ -538,6 +572,14 @@ class CubeWindow(mglw.WindowConfig):
         self.midi.close()
 
     def on_mouse_press_event(self, x: int, y: int, button: int) -> None:
+        if button == self._left and self.link_hud and self._link_snapshot and not self.wnd.mouse_exclusivity:
+            point = self.link_hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+            deck = waveform_at(self._link_snapshot, *point) if point else None
+            if deck is not None:
+                self._zoomed = self._zoomed ^ {deck}
+                self._link_refresh = 0
+                self._wave_pressed = True
+                return
         if (getattr(self, "mix_panel", None) and not self.show_controls and button == self._left
                 and not self.wnd.mouse_exclusivity):
             point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
@@ -551,6 +593,9 @@ class CubeWindow(mglw.WindowConfig):
         self._buttons.add(button)
 
     def on_mouse_release_event(self, x: int, y: int, button: int) -> None:
+        if self._wave_pressed and button == self._left:
+            self._wave_pressed = False
+            return
         if getattr(self, "_mix_pressed", False) and button == self._left:
             self._mix_pressed = False
             self.mix_panel.release()
@@ -569,6 +614,8 @@ class CubeWindow(mglw.WindowConfig):
 
     def on_mouse_drag_event(self, x: int, y: int, dx: int, dy: int) -> None:
         self._mouse = (x, y)
+        if self._wave_pressed:
+            return
         if self._mix_pressed:
             w, h = self.wnd.buffer_size
             left, _, scale = self.mix_panel.hud._placement(w, h, 12, True)
@@ -610,6 +657,8 @@ def run(
     record_auto: bool = False,
     record_fps: int = 30,
     record_dir: str = "recordings",
+    dj_link_port: int | None = None,
+    dj_link_demo: bool = False,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -623,6 +672,8 @@ def run(
     CubeWindow.record_auto = record_auto
     CubeWindow.record_fps = record_fps
     CubeWindow.record_dir = record_dir
+    CubeWindow.dj_link_port = dj_link_port
+    CubeWindow.dj_link_demo = dj_link_demo
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS

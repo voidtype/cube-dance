@@ -7,6 +7,47 @@ import numpy as np
 from cube_dance.audio import AudioSource, LiveAudioInput
 
 
+def test_live_onsets_follow_samples_across_render_stalls():
+    live = LiveAudioInput(sr=48000)
+    source = AudioSource(live)
+    live._write(np.ones((480, 1), np.float32))
+    source.features(.2)
+    assert source.events.t == .01
+    assert not source.features(.1).events
+    assert source.events.t == .01
+    live._write(np.zeros((960, 1), np.float32))
+    source.features(.001)
+    assert source.events.t == .03
+
+
+def test_mono_device_opens_one_channel_and_counts_overflows(monkeypatch):
+    import sounddevice
+    from types import SimpleNamespace
+    from cube_dance import cli
+
+    opened = {}
+    def stream(**kwargs):
+        opened.update(kwargs)
+        def start():
+            kwargs["callback"](np.full((32, 1), .25, np.float32), 32, None,
+                               SimpleNamespace(input_overflow=True))
+        return SimpleNamespace(start=start, stop=lambda: None, close=lambda: None)
+
+    monkeypatch.setattr(sounddevice, "InputStream", stream)
+    monkeypatch.setattr(LiveAudioInput, "_query_default_sr", staticmethod(lambda dev: 48000))
+    def run(**kwargs):
+        live = kwargs["audio_file"]
+        live._open()
+        assert live.active and live.overflows == 1
+        assert opened["channels"] == 1 and opened["device"] == "Volt 1"
+        assert opened["latency"] == "low"
+        np.testing.assert_array_equal(live.window_at(0, 32), np.full((32, 2), .25))
+        live.close()
+
+    monkeypatch.setattr("cube_dance.app.run", run)
+    assert cli.main(["--live", "--input-device", "Volt 1", "--input-mono", "--dj-link"]) == 0
+
+
 def _ramp(n, ch=2):
     r = np.arange(1, n + 1, dtype=np.float32)[:, None]
     return np.repeat(r, ch, axis=1)

@@ -5,6 +5,15 @@ from __future__ import annotations
 import argparse
 import sys
 
+from .dj_link import DEFAULT_PORT
+
+
+def _port(value: str) -> int:
+    port = int(value)
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
+    return port
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -33,9 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
         dest="corner_leds_per_m",
         help="Corner LEDs per metre (default 120; must exceed edge density).",
     )
-    p.add_argument("--no-floor", action="store_true", help="Hide the clay ground.")
+    p.add_argument("--no-floor", action="store_true", help="Hide the sloping ground.")
     p.add_argument("--no-speakers", action="store_true", help="Hide the speaker scenery.")
-    p.add_argument("--no-bushes", action="store_true", help="Hide the surrounding bushes.")
+    p.add_argument("--no-bushes", action="store_true", help="Hide the gum trees and scrub.")
     p.add_argument("--no-truss", action="store_true", help="Hide the aluminium truss structure.")
     p.add_argument(
         "--audio", type=str, default=None,
@@ -46,7 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Open two DJ players. Supply two audio files or omit both for a demo.")
     p.add_argument("--demo", action="store_true", help="Use a synthetic demo beat (no file needed).")
     p.add_argument("--live", action="store_true", help="Drive the visuals from a live audio input (line/mic).")
+    link = p.add_mutually_exclusive_group()
+    link.add_argument("--dj-link", type=_port, nargs="?", const=DEFAULT_PORT, metavar="PORT",
+                      help=f"Display Pioneer decks from the local Beat Link Trigger overlay (default port {DEFAULT_PORT}).")
+    link.add_argument("--dj-link-demo", action="store_true",
+                      help="Preview the deck display with simulated tracks and waveforms.")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
+    p.add_argument("--input-mono", action="store_true", help="Capture input 1 only and use it for both channels.")
     p.add_argument("--input-gain", type=float, default=1.0, help="Live input gain multiplier (default 1.0).")
     p.add_argument("--list-audio-inputs", action="store_true", help="List available audio input devices and exit.")
     p.add_argument("--input-test", action="store_true", help="Open the live input and print the captured level for a few seconds, then exit.")
@@ -94,7 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _input_test(device, gain: float) -> int:
+def _input_test(device, gain: float, channels: int = 2) -> int:
     """Open the live input, print the captured level for a few seconds, then exit."""
     import os
     import sys
@@ -105,7 +120,7 @@ def _input_test(device, gain: float) -> int:
 
     from .audio import LiveAudioInput
 
-    live = LiveAudioInput(device=device, gain=gain)
+    live = LiveAudioInput(device=device, gain=gain, request_channels=channels)
     print(f"Live input {device!r} @ {live.sr} Hz — capturing ~4s, play some audio…")
     threading.Timer(12.0, lambda: (print("\n[timeout] exiting"), sys.stdout.flush(), os._exit(0))).start()
     live.start()
@@ -121,12 +136,14 @@ def _input_test(device, gain: float) -> int:
         bar = "#" * int(min(1.0, rms * 4.0) * 40)
         print(f"  |{bar:<40}| rms={rms:.3f} peak={peak:.3f}   ", end="\r", flush=True)
     print()
-    print(f"  active={live.active} peak={peak:.3f}")
+    print(f"  active={live.active} peak={peak:.3f} overflows={live.overflows}")
     if peak < 1e-4:
-        print("  -> NO SIGNAL on this device. Set the macOS Sound *Output* to it (so apps")
-        print("     play into it) and double-check --input-device.")
+        print("  -> NO SIGNAL. Check the mixer send, input gain, permissions and --input-device.")
+    elif peak >= .999:
+        print("  -> Possible clipping. Reduce the interface gain or mixer send level.")
+    ok = live.active and peak >= 1e-4 and not live.overflows
     live.close()
-    return 0
+    return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -201,8 +218,9 @@ def main(argv: list[str] | None = None) -> int:
     if dev is not None and dev.lstrip("-").isdigit():
         dev = int(dev)
 
+    channels = 1 if ns.input_mono else 2
     if ns.input_test:
-        return _input_test(dev, ns.input_gain)
+        return _input_test(dev, ns.input_gain, channels)
 
     audio_file = None
     loop = False
@@ -218,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     elif ns.live:
         from .audio import LiveAudioInput
 
-        audio_file = LiveAudioInput(device=dev, gain=ns.input_gain)
+        audio_file = LiveAudioInput(device=dev, gain=ns.input_gain, request_channels=channels)
     elif ns.demo or (ns.program and not ns.audio):
         from .audio.demo import make_demo
 
@@ -249,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
         config_overrides=overrides, extra_args=extra, audio_file=audio_file, mute=ns.mute, loop=loop,
         visual_choice=ns.visual, preset=ns.preset, show=ns.show, show_minutes=ns.show_minutes,
         record_auto=ns.record, record_fps=ns.record_fps, record_dir=ns.record_dir,
+        dj_link_port=ns.dj_link, dj_link_demo=ns.dj_link_demo,
     )
     return 0
 

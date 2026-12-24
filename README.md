@@ -48,6 +48,57 @@ leaves live inputs and external DJ hardware alone.
 In the [browser](https://voidtype.github.io/cube-dance/play/), press **E** to
 enter or leave the booth. Load a file on either side or use the bundled tracks.
 
+## Pioneer PRO DJ LINK display
+
+On the configured development Mac, connect the player to the Mac's Ethernet network,
+load a rekordbox-analyzed track, and double-click [Start Cube Live](tools/prolink_lab/Start%20Cube%20Live.command).
+It runs the receiver and listens on the default mono input. Click a deck waveform
+to toggle scrolling detail independently. Missing track metadata and waveforms
+stay unavailable until the equipment supplies them. See [hardware setup](tools/prolink_lab/README.md)
+for input selection, simulator limitations and troubleshooting.
+
+Below the waveform, Cube displays available genre, key, release, date and
+rekordbox mood. **PHRASE** follows the playhead. **NEXT @0:44** means the next
+phrase starts 44 seconds into the recording. A dash indicates a missing field.
+Mood and phrase names are supplied labels. Cube makes no energy or drop predictions.
+
+Preview the desktop panel with two simulated players and a repeating crossfade.
+
+```bash
+uv run cube-dance --demo --dj-link-demo
+```
+
+For a network test on the configured development Mac, see the
+[two-player Lumi VM setup](tools/prolink_lab/README.md). It sends PRO DJ LINK
+packets to a Beat Link Trigger receiver on the host.
+
+For a separate Beat Link Trigger installation, connect to the players' PRO DJ LINK network.
+Run [Beat Link Trigger](https://github.com/Deep-Symmetry/beat-link-trigger/releases)
+on the same computer, go online, then open **Network → OBS Overlay Web Server**
+and check **Run**. Leave the port at 17081 or supply your port after
+`--dj-link`. OBS itself is optional.
+
+```bash
+uv run cube-dance --live --dj-link
+```
+
+The bottom-left panel shows each loaded player's title, artist, effective BPM,
+playback state, elapsed and remaining time, and full-track waveform when
+available. **H** hides the navigation help while leaving the panel visible.
+The panel is excluded from MP4 recordings. **SIMULATED** marks the built-in
+demo and Beat Link Trigger's offline sample players.
+
+**PLAYING** describes the transport. **ON AIR** means the mixer reports that
+the channel is open. Both decks can be on air during a mix. **AIR ?** means
+the routing is unknown. Reliable status requires a compatible, configured
+mixer and matching player/channel numbers. A cued track can be on an open
+channel without producing sound.
+
+The viewer polls the [local overlay server](https://blt-guide.deepsymmetry.org/beat-link-trigger/8.0.0/ObsOverlay.html)
+in the background. Check [the player data](http://127.0.0.1:17081/params.json)
+if tracks are missing. The display retries automatically after a disconnect.
+Lighting still follows the selected audio source and existing visual controls.
+
 ## Status: Phase 6 — live audio input
 
 Drive the whole show off **real-time sound** (the DJ's output / a line-in / a mic) instead of
@@ -58,9 +109,22 @@ window-at-the-playhead contract.
 uv run cube-dance --list-audio-inputs                 # see your input devices
 uv run cube-dance --live                               # default input
 uv run cube-dance --live --input-device "Volt"         # pick a device (name or index)
+uv run cube-dance --input-test --input-device "Volt 1" --input-mono  # check line input 1
+uv run cube-dance --live --input-device "Volt 1" --input-mono --dj-link
 uv run cube-dance --live --input-gain 1.5              # boost a quiet line
 ```
 
+- For a live rig, send a copy of the post-fader mix to the interface and keep the PA
+  independent of Cube. `--input-mono` feeds input 1 to both analysis channels. The
+  input test reports peak and overflow count. Live onset timing follows captured
+  sample counts. PRO DJ LINK supplies the optional deck display independently.
+- If a device disappears, the HUD shows **RETRYING INPUT** or **RETRYING OUTPUT**.
+  Reconnect it without restarting Cube. A named input waits for that selection.
+  A numbered input is matched by name and audio backend if its index changes.
+  Live analysis clears old samples and beat confidence on disconnect. File and
+  demo playback keep time silently until the default output starts again. If
+  the system switches to another working default, it stays there until that
+  stream stops or you restart Cube.
 - Captures into a rolling ring buffer on a background thread (non-blocking; degrades to
   silence if no device). Presented as **stereo** (mono inputs are duplicated) so the L/R
   features work. The HUD shows a **LIVE** indicator and elapsed time — no transport (you

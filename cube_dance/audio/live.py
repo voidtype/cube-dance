@@ -14,6 +14,8 @@ import threading
 
 import numpy as np
 
+from .device import DeviceStream
+
 
 def list_input_devices() -> list[str]:
     """Human-readable lines for the available input devices (best effort)."""
@@ -49,8 +51,12 @@ class LiveAudioInput:
         self.cap = max(1, int(self.sr * buffer_seconds))
         self._buf = np.zeros((self.cap, self.channels), dtype=np.float32)
         self._w = 0
+        self._captured = 0
+        self.overflows = 0
         self._lock = threading.Lock()
-        self._stream = None
+        self._device = DeviceStream(self._open, self._lost)
+        self._identity = None
+        self.disconnects = 0
         self.duration = float(buffer_seconds)  # rolling window length (no real length)
         self.active = False
         self.error: str | None = None
@@ -69,41 +75,63 @@ class LiveAudioInput:
 
     # --- Lifecycle -----------------------------------------------------------
     def start(self) -> None:
-        threading.Thread(target=self._open, daemon=True).start()
+        self._device.start()
 
-    def _open(self) -> None:  # pragma: no cover - needs an audio device
+    def _lost(self, error: str) -> None:
+        with self._lock:
+            if self.active:
+                self.disconnects += 1
+            self.active = False
+            self.error = error
+            self._buf.fill(0)  # never analyse a frozen block after device loss
+
+    def _input_device(self, sd):
+        # PortAudio indices can be reused by a different microphone after replug.
+        if not isinstance(self.device, int):
+            return self.device
+        if self._identity is None:
+            info = sd.query_devices(self.device, "input")
+            self._identity = (info["name"], info["hostapi"])
+            return self.device
+        matches = [i for i, d in enumerate(sd.query_devices())
+                   if d["max_input_channels"] and (d["name"], d["hostapi"]) == self._identity]
+        if len(matches) != 1:
+            raise OSError("Waiting for the selected input device")
+        return matches[0]
+
+    def _open(self) -> None:
         import sounddevice as sd
 
         def callback(indata, frames, time_info, status) -> None:
-            self._write(indata)
+            if status.input_overflow:
+                self.overflows += 1
+            self._write(indata, captured=True)
 
-        for ch in (self._req, 1):  # fall back to mono if stereo open fails
+        device = self._input_device(sd)
+        for ch in dict.fromkeys((self._req, 1)):
             try:
-                stream = sd.InputStream(
-                    samplerate=self.sr, channels=ch, dtype="float32",
-                    device=self.device, callback=callback,
-                )
-                stream.start()
-                self._stream = stream
-                self.active = True
-                self.error = None
+                self._device.open(sd.InputStream, callback, samplerate=self.sr, channels=ch,
+                                  dtype="float32", device=device, latency="low")
                 return
-            except Exception as exc:  # noqa: BLE001
-                self.error = str(exc)
-        self.active = False
+            except Exception:
+                if ch == 1:
+                    raise
 
     def close(self) -> None:
-        if self._stream is not None:  # pragma: no cover - device
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:  # noqa: BLE001
-                pass
-            self._stream = None
+        self._device.close()
         self.active = False
 
     # --- Capture -------------------------------------------------------------
-    def _write(self, indata) -> None:
+    def advance_silence(self, dt: float) -> None:
+        # Keep the visual timeline and a recording moving without inventing
+        # capture samples or feeding stale blocks into the onset detector.
+        with self._lock:
+            if self.error and not self.active:
+                self.capture_time += dt
+                if self._rec is not None:
+                    self._rec.append(np.zeros((round(dt * self.sr), self.channels), np.float32))
+
+    def _write(self, indata, *, captured=False) -> None:
         x = np.asarray(indata, dtype=np.float32)
         if x.ndim == 1:
             x = x[:, None]
@@ -118,6 +146,8 @@ class LiveAudioInput:
         if n == 0:
             return
         with self._lock:
+            if captured:
+                self.active, self.error = True, None
             w = self._w
             self.capture_time += n/self.sr
             end = w + n
@@ -128,14 +158,20 @@ class LiveAudioInput:
                 self._buf[w:] = x[:first]
                 self._buf[: n - first] = x[first:]
             self._w = (w + n) % self.cap
+            self._captured += n
             if self._rec is not None:  # tap the full stream while recording
                 self._rec.append(x.copy())
 
     # --- Windowed access (same contract as AudioFile) ------------------------
     def window_at(self, t: float, win: int) -> np.ndarray:
         """The latest ``(win, channels)`` block of captured audio (``t`` ignored)."""
+        return self.latest_window(win)[1]
+
+    def latest_window(self, win: int) -> tuple[int, np.ndarray]:
+        """Return a window and the matching end frame on the capture clock."""
         out = np.zeros((win, self.channels), dtype=np.float32)
         with self._lock:
+            captured = self._captured
             w = self._w
             take = min(win, self.cap)
             start = (w - take) % self.cap
@@ -147,7 +183,7 @@ class LiveAudioInput:
                 seg[:first] = self._buf[start:]
                 seg[first:] = self._buf[: take - first]
         out[win - take:] = seg  # front-pad if win > cap
-        return out
+        return captured, out
 
     def level_at(self, t: float, win: int = 2048) -> float:
         w = self.window_at(t, win)
