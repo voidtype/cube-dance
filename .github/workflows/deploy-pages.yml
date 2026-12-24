@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'examples/ocean.py'
       - 'cube_dance/**'
       - 'reference/led_cube_mapping.json'
       - 'showcase/assets/**'

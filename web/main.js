@@ -1036,7 +1036,7 @@ function frame() {
   activities?.update();
   if(activities?.busy) activities.focus();
   else if(walking) walker.update(dt,t);
-  else if(!inBooth) controls.update(dt);
+  else if(!inBooth && !document.body.classList.contains('editing')) controls.update(dt);
   else {
     if(landing){
       const f=Math.min(1,(now-landing)/360);
@@ -1101,6 +1101,15 @@ function frame() {
 // ---------------------------------------------------------------- experience flow
 // A direct destination skips the intro. The homepage still starts with the story.
 const SKIP_INTRO = !!initialRoute;
+let example=null;
+async function loadExample() {
+  if (initialRoute!=='studio' || new URLSearchParams(location.search).get('example')!=='ocean') return;
+  // Only this bundled example is addressable. Never run a source URL from a link.
+  const url=new URL('../examples/ocean.py'+ASSET_V,import.meta.url);
+  const file=await fetch(url);
+  if (!file.ok) return;
+  example={name:'Cross swell',source:await file.text(),goal:'Ocean swell with foam on the waterline'};
+}
 
 
 function setState(s) {
@@ -1161,7 +1170,10 @@ function applyRoute(key){
     return setDeskView(deck);
   }
   view('orbit');
-  if(key==='studio')openEditor(undefined,true);
+  if(key==='studio') {
+    if (example) openEditor(example);
+    else openEditor(undefined,true);
+  }
   const button={settimes:'times',raffle:'raffle',links:'links'}[key];
   if(button)$('#btn-'+button).click();
 }
@@ -1201,7 +1213,7 @@ function installStory() {
 (async function () {
   try {
     setState('intro');                              // shows the bare "loading" screen (input blocked)
-    const audioReady = predecodeAudio();            // decode the track in parallel with the engine
+    const audioReady = Promise.all([predecodeAudio(),loadExample().catch(()=>{})]);            // decode the track in parallel with the engine
     await bootPython();
     fillPresetSelect();
     loadPreset('atlas');                            // the reference plugin (maps sound -> pixels)

@@ -64,6 +64,9 @@ def build(out_dir: Path) -> Path:
     (out_dir / "cube_dance.zip").write_bytes(zip_bytes)
     (play_dir / "cube_dance.zip").write_bytes(zip_bytes)
 
+    (out_dir / "examples").mkdir()
+    shutil.copy2(ROOT / "examples" / "ocean.py", out_dir / "examples" / "ocean.py")
+
     # The required app files at the root and duplicated into play/.
     for name in APP_FILES:
         src = HERE / name

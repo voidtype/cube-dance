@@ -11,6 +11,8 @@
 
 **Stuck?** Tell your AI “I’m lost. Show me where to click next.” It needs a tool that can send an HTTPS POST. If your current chat can’t, ask which mode in the same product can and paste the same message there. Only if none can, ask for a complete Python block and use **Python → Paste code → Run**. A temporary connection failure can be retried.
 
+[Open the ocean example in Studio](https://voidtype.github.io/cube-dance/studio/?example=ocean). Watch the white crest where each post cuts through the water. Bass lifts the waterline and treble widens the foam. Try holding **surge** on the F1, then change **swell** to soften the waves.
+
 ## Keep mixing while you edit
 
 Open **Studio** from the toolbar, including while walking or in the booth. Choose **Back to cube** or press Esc to walk away. Your visual stays on its deck and the next AI edit plays automatically. Keep the site open. Switching to another browser tab can suspend rendering until you return.

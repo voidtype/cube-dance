@@ -52,3 +52,7 @@ wrangler secret put GITHUB_APP < "$HOME/Library/Application Support/Cube Dance/S
 ```
 
 Each submission inserts a review queue row in the same database transaction. A scheduled task checks for one pending review every two minutes. It requests a short-lived installation token restricted to the known repo ID, checks for existing PRs including closed ones and writes a receipt under `submissions/`. The public receipt contains a number and a passphrase-gated link. No Python, song, credit, goal or password is included. Review and merge are manual. A failed attempt leaves the file available in the library and the queue retries after fifteen minutes. With no GitHub App secret, receipts queue without contacting GitHub.
+
+## Ocean preview timing
+
+With Chrome installed and Playwright available to Node, run `node tests/studio-ocean.cjs` from the repository root against the local Pages and Worker servers above. Pass the deployed Studio URL as its first argument to check production. It pairs a throwaway session, posts `examples/ocean.py`, checks the browser's successful render and solo levels, and disconnects without submitting. The 30-second target and 45-second ceiling start on the first connection request. This scripted regression excludes the time a chat model spends generating code. To measure a real assistant, start the clock when sending the copied prompt in a fresh chat.
