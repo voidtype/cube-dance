@@ -43,7 +43,7 @@ def trace():
 def check(path):
     model = build_hardware_model()
     mx = DeckMixer(model)
-    mx.load_code(0, path.read_text(), path.name)
+    mx.load_code(0, path.read_text(encoding="utf-8"), path.name)
     timings = []
     maximum = 0.0
     for i, (t, audio) in enumerate(trace()):

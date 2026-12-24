@@ -139,7 +139,7 @@ class CubeWindow(mglw.WindowConfig):
                 )
                 if Path(type(self).preset).is_absolute():
                     path = Path(type(self).preset)
-                    self.visual.load_code(0,path.read_text(),path.stem)
+                    self.visual.load_code(0,path.read_text(encoding="utf-8"),path.stem)
                 self.controls.p = self.visual.preset_index[0]
                 self.controls.p_mod = len(presets.PRESET_ORDER)
                 self.visual_name = "mixer"

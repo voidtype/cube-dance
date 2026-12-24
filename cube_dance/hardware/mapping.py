@@ -389,7 +389,7 @@ def _raw_from_entry(entry: dict, *, structural: bool) -> RawFixture:
 def load_madmapper(json_path: str | Path | None = None) -> list[RawFixture]:
     """Parse every fixture (light-bearing + structural) from the MadMapper JSON."""
     p = Path(json_path) if json_path else DEFAULT_JSON
-    data = json.loads(Path(p).read_text())
+    data = json.loads(Path(p).read_text(encoding="utf-8"))
     raws = [_raw_from_entry(e, structural=False) for e in data.get("fixtures", [])]
     raws += [_raw_from_entry(e, structural=True) for e in data.get("structuralFixtures", [])]
     return raws
@@ -523,7 +523,7 @@ def build_mapping(
     fixtures = tuple(resolve(r, config) for r in raws)
     if config.output.addressing == "chain":
         fixtures = _apply_chains(fixtures, config)
-    summary = json.loads(Path(p).read_text()).get("summary", {})
+    summary = json.loads(Path(p).read_text(encoding="utf-8")).get("summary", {})
     return Mapping(fixtures=fixtures, config=config, json_path=Path(p), source_summary=summary)
 
 

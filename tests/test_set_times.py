@@ -33,7 +33,7 @@ def test_notice_has_no_slots_until_open():
     assert sum(op[0] == "tilt" for op in art(days)) == 3 + 38  # dates and individual cards
     assert "Sample set" not in locked
     assert raster(days).shape == (H, W, 3)
-    assert set(json.loads(FILE.read_text())) == {"salt", "iv", "ciphertext"}
+    assert set(json.loads(FILE.read_text(encoding="utf-8"))) == {"salt", "iv", "ciphertext"}
 
 
 def test_native_unlock(tmp_path):

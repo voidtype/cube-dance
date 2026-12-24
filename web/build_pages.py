@@ -78,7 +78,7 @@ def build(out_dir: Path) -> Path:
     # GitHub Pages resolves /settimes/ and friends to real files on direct
     # visits and reloads. Share the /play/ bundle rather than copying the engine.
     page = (HERE / "index.html").read_text(encoding="utf-8")
-    for slug, title in json.loads((HERE / "routes.json").read_text()).items():
+    for slug, title in json.loads((HERE / "routes.json").read_text(encoding="utf-8")).items():
         if slug == "play":
             continue
         folder = out_dir / slug

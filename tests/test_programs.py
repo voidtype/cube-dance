@@ -37,7 +37,7 @@ def test_geometry_helpers_cover_real_map_without_using_wire_order():
 
 def test_rgb_is_not_evolved_or_scaled_by_engine():
     bridge = Bridge()
-    sc = bridge.load_code((ROOT / "examples/bands.py").read_text())
+    sc = bridge.load_code((ROOT / "examples/bands.py").read_text(encoding="utf-8"))
     assert sc["ok"] and not sc["knobs"] and not sc["triggers"]
     bridge.feat[1:4] = [0.13, 0.81, 0.0]
     bridge.step(11)
@@ -49,7 +49,7 @@ def test_rgb_is_not_evolved_or_scaled_by_engine():
 
 
 def test_knobs_pad_events_and_independent_state():
-    source = (ROOT / "examples/tide.py").read_text()
+    source = (ROOT / "examples/tide.py").read_text(encoding="utf-8")
     bridge = Bridge()
     for i in range(2):
         bridge.select(i)

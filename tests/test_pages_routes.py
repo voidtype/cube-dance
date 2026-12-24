@@ -11,10 +11,10 @@ def test_direct_links(tmp_path):
     root = Path(__file__).resolve().parents[1]
     site = tmp_path / "cube-dance"
     subprocess.run([sys.executable, str(root / "web/build_pages.py"), "--out", str(site)], check=True)
-    routes = json.loads((site / "play/routes.json").read_text())
+    routes = json.loads((site / "play/routes.json").read_text(encoding="utf-8"))
     assert {"settimes", "workshop", "studio", "decks", "raffle", "links"} <= routes.keys()
     for slug in routes:
-        page = (site / slug / "index.html").read_text()
+        page = (site / slug / "index.html").read_text(encoding="utf-8")
         base = re.search(r'<base href="([^"]+)"', page)
         address = urljoin(f"/cube-dance/{slug}/", base[1] if base else "")
         assert address == "/cube-dance/play/"

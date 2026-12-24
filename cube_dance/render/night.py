@@ -8,7 +8,7 @@ import numpy as np
 from ..sky import star_field
 from ..woodland import build_woodland, foliage_mask
 
-AIR = Path(__file__).with_name("air.glsl").read_text()
+AIR = Path(__file__).with_name("air.glsl").read_text(encoding="utf-8")
 
 SKY_VERTEX = """
 #version 330
@@ -52,12 +52,12 @@ void main() {
 }
 """
 
-LEAF_FRAGMENT = "#version 330\n" + AIR + Path(__file__).with_name("leaf.glsl").read_text()
+LEAF_FRAGMENT = "#version 330\n" + AIR + Path(__file__).with_name("leaf.glsl").read_text(encoding="utf-8")
 
 
 STAR_VERTEX = (
     "#version 330\n"
-    + Path(__file__).with_name("starlight.glsl").read_text()
+    + Path(__file__).with_name("starlight.glsl").read_text(encoding="utf-8")
     + """
 uniform mat4 u_view, u_proj;
 in vec3 direction;
@@ -83,7 +83,7 @@ class Night:
         if len(stars):
             prog = ctx.program(
                 vertex_shader=STAR_VERTEX,
-                fragment_shader="#version 330\n" + Path(__file__).with_name("stars.glsl").read_text(),
+                fragment_shader="#version 330\n" + Path(__file__).with_name("stars.glsl").read_text(encoding="utf-8"),
             )
             self.stars = ctx.vertex_array(
                 prog, [(ctx.buffer(stars.tobytes()), "3f 2f", "direction", "photometry")]

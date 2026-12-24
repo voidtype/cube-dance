@@ -15,7 +15,7 @@ from cube_dance.stage import load_stage
 
 
 def _variant(tmp_path, *edits):
-    text = DEFAULT_CONFIG.read_text()
+    text = DEFAULT_CONFIG.read_text(encoding="utf-8")
     for old, new in edits:
         assert old in text, old
         text = text.replace(old, new)

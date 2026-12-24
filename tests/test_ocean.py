@@ -9,7 +9,7 @@ from web.bridge import Bridge
 
 def test_swells_track_the_posts_and_the_audio():
     bridge = Bridge()
-    source = (Path(__file__).resolve().parents[1] / "examples/ocean.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "examples/ocean.py").read_text(encoding="utf-8")
     assert bridge.load_code(source)["ok"]
     cube = Cube(bridge.model)
     y = cube.xyz01[:, 1]

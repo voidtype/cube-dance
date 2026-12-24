@@ -22,7 +22,7 @@ def unlock(password, path=FILE):
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     salt, iv, encrypted = [base64.b64decode(data[k]) for k in ("salt", "iv", "ciphertext")]
     key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000, 32)
     try:

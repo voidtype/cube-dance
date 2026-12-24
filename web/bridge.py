@@ -83,7 +83,7 @@ class Bridge:
         from pathlib import Path
 
         folder = Path("cube_dance/render")
-        return json.dumps({p.stem: p.read_text() for p in folder.glob("*.glsl")})
+        return json.dumps({p.stem: p.read_text(encoding="utf-8") for p in folder.glob("*.glsl")})
 
     def gear(self):
         stage = load_stage(self.model.cfg)

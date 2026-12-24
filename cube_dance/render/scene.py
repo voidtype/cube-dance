@@ -112,7 +112,7 @@ void main() {
 }
 """
 
-SOLID_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("solid.glsl").read_text()
+SOLID_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("solid.glsl").read_text(encoding="utf-8")
 
 WOOD_VERTEX_SHADER = """
 #version 330
@@ -135,7 +135,7 @@ void main() {
 }
 """
 
-WOOD_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("wood.glsl").read_text()
+WOOD_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("wood.glsl").read_text(encoding="utf-8")
 
 # Stumpy: the solid look, with a picture on it.
 STUMP_VERTEX_SHADER = """
@@ -162,7 +162,7 @@ void main() {
 }
 """
 
-STUMP_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("stump.glsl").read_text()
+STUMP_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("stump.glsl").read_text(encoding="utf-8")
 
 BEAM_VERTEX = """
 #version 330
@@ -195,7 +195,7 @@ void main() {
 }
 """
 
-GROUND_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("ground.glsl").read_text()
+GROUND_FRAGMENT_SHADER = "#version 330\n" + AIR + Path(__file__).with_name("ground.glsl").read_text(encoding="utf-8")
 
 # Clad panels, matched to a close-up photo of a real lit corner panel and a video of one
 # running red, green, blue and white: 5 mm dots that burn out toward white, an 11 mm
@@ -224,7 +224,7 @@ void main() {
 }
 """
 
-PANEL_FRAGMENT_SHADER = "#version 330\n" + Path(__file__).with_name("panel.glsl").read_text()
+PANEL_FRAGMENT_SHADER = "#version 330\n" + Path(__file__).with_name("panel.glsl").read_text(encoding="utf-8")
 
 
 METAL_VERTEX_SHADER = """
@@ -344,7 +344,7 @@ class CubeScene:
                 void main(){
                     v_pos=in_pos; v_uv=in_uv;
                     gl_Position=u_proj*u_view*vec4(in_pos,1.);
-                }""", fragment_shader="#version 330\n" + AIR + Path(__file__).with_name("set_times.glsl").read_text())
+                }""", fragment_shader="#version 330\n" + AIR + Path(__file__).with_name("set_times.glsl").read_text(encoding="utf-8"))
             self.board = ctx.vertex_array(prog, [(ctx.buffer(surface.tobytes()), "3f 2f", "in_pos", "in_uv")])
             self.board_tex = self._picture(raster(self.cfg.lineup))
         self.beams = None
@@ -352,7 +352,7 @@ class CubeScene:
             fixtures, beams = lights(stage)
             solids = np.vstack([solids,fixtures])
             prog = ctx.program(vertex_shader=BEAM_VERTEX, fragment_shader="#version 330\n" +
-                               Path(__file__).with_name("beam.glsl").read_text())
+                               Path(__file__).with_name("beam.glsl").read_text(encoding="utf-8"))
             self.beams = ctx.vertex_array(prog, [(ctx.buffer(beams.tobytes()), "3f 3f 1f", "in_pos","in_rgb","in_t")])
             prog["u_noise"].value = 3
         self.log_vao = None

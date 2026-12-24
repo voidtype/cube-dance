@@ -1,5 +1,6 @@
 """Windows lists one microphone under several audio systems, and some of them fail."""
 import io
+from pathlib import Path
 import sys
 
 import numpy as np
@@ -94,3 +95,9 @@ def test_symbols_do_not_crash_a_cp1252_console(monkeypatch):
     assert cli.main(["--list-audio-inputs"]) == 0
     sys.stdout.flush()
     assert b"? ?" in raw.getvalue()
+
+
+def test_programs_load_as_utf8_whatever_the_system_encoding():
+    root = Path(cli.__file__).parent
+    bare = [str(p) for p in root.rglob("*.py") if ".read_text()" in p.read_text(encoding="utf-8")]
+    assert not bare

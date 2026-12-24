@@ -92,7 +92,7 @@ def test_layout_rolls_over_universe_boundary(tmp_path):
     whole = ArtnetLayout(build_mapping(inv, cfg))
     assert whole.universes == (1,) and whole.straddling == ()
 
-    cfg.write_text(cfg.read_text() + "[output]\nsplit_pixels = true\n")
+    cfg.write_text(cfg.read_text(encoding="utf-8") + "[output]\nsplit_pixels = true\n")
     layout = ArtnetLayout(build_mapping(inv, cfg))
     # px0 R at channel 511 -> R,G in uni0 (ch 511,512), B in uni1 (ch 1).
     assert layout.universes == (0, 1)
