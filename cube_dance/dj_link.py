@@ -12,6 +12,8 @@ from http.client import HTTPConnection, HTTPException
 
 from PIL import Image, ImageDraw
 
+from .lookahead import TrackLookahead, WaveformEnvelope  # here, as a first import mid-show drops frames
+
 DEFAULT_PORT = 17081
 WAVE_SIZE = (408, 56)
 
@@ -393,11 +395,9 @@ class DirectLinkMonitor:
             now = time.monotonic()
             loaded = {}
             for num, pstate in snap.players.items():
-                # Ask only the player that holds the track. Ids mean nothing on another.
-                source = snap.players.get(pstate.track_source_player)
-                if pstate.rekordbox_id > 0 and pstate.track_source_slot > 0 and source and source.address:
-                    loaded[num] = (source.address, pstate.track_source_slot,
-                                   pstate.track_type or 1, pstate.rekordbox_id)
+                key = self._track_key(snap, pstate)
+                if key is not None:
+                    loaded[num] = key
             previous, self._loaded = self._loaded, loaded
             for num, key in loaded.items():
                 if previous.get(num) != key and key not in previous.values():
@@ -433,30 +433,42 @@ class DirectLinkMonitor:
         )
         return replace(parsed, decks=decks)
 
-    def active_deck_bundle(self):
-        """Return ``(deck, bundle, revision)`` for the active on-air/playing deck, or ``None``."""
+    @staticmethod
+    def _track_key(snap, pstate):
+        # Ask only the player that holds the track. Ids mean nothing on another.
+        source = snap.players.get(pstate.track_source_player)
+        if pstate.rekordbox_id > 0 and pstate.track_source_slot > 0 and source and source.address:
+            return (source.address, pstate.track_source_slot, pstate.track_type or 1, pstate.rekordbox_id)
+        return None
+
+    def on_air_deck(self, prefer: int | None = None):
+        """``(deck, bundle)`` for a deck that is playing and on air, else ``None``.
+
+        Stays with ``prefer`` while it qualifies, so two decks in a mix don't take turns.
+        """
         snap = self._rx.snapshot()
-        active_num = snap.active_player
-        if active_num is None:
+        now = time.monotonic()
+        if not snap.on_air_known:
             return None
-        deck = next((d for d in self._cached.decks if d.number == active_num), None)
-        if deck is None:
+        live = [n for n, p in sorted(snap.players.items())
+                if p.is_playing and p.is_on_air and p.status_fresh(now, snap.stale_timeout)]
+        if not live:
             return None
-        pstate = snap.players.get(active_num)
-        rev = getattr(pstate, "transport_revision", 0) if pstate is not None else 0
-        return deck, self._bundles.get(active_num), rev
+        num = prefer if prefer in live else live[0]
+        if self._track_key(snap, snap.players[num]) != self._loaded.get(num):
+            return None  # the display hasn't caught up with a new track
+        deck = next((d for d in self._cached.decks if d.number == num), None)
+        return None if deck is None else (deck, self._bundles.get(num))
 
     def active_lookahead(self):
         """Return a lazy ``TrackLookahead`` for the active playing deck (zero work until queried)."""
-        from .lookahead import TrackLookahead, WaveformEnvelope
-
         snap = self._rx.snapshot()
         active_num = snap.active_player
-        if active_num is None:
-            return None
         pstate = snap.players.get(active_num)
-        if pstate is None:
+        if pstate is None or not pstate.is_playing or (snap.on_air_known and not pstate.is_on_air):
             return None
+        if self._track_key(snap, pstate) != self._loaded.get(active_num):
+            return None  # the waveform we hold is still the previous track's
         bundle = self._bundles.get(active_num)
         wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
         if wf is None:
@@ -469,16 +481,19 @@ class DirectLinkMonitor:
             if pstate.track_length_ms > 0
             else (float(bundle.meta.duration) if getattr(bundle, "meta", None) and bundle.meta.duration else None)
         )
+        if not wf.is_detail and not dur_s:
+            return None  # an overview has no times without the track's length
         env_cache = self._env_cache
+        cache_key = (wf, None if wf.is_detail else dur_s)
 
         def _provide():
-            cached = env_cache.get(wf)
+            cached = env_cache.get(cache_key)
             if cached is None:
                 cached = WaveformEnvelope.from_waveform(wf, duration_s=dur_s)
                 if cached is not None:
                     if len(env_cache) > 16:
                         env_cache.clear()
-                    env_cache[wf] = cached
+                    env_cache[cache_key] = cached
             return cached
 
         return TrackLookahead(_provide, playhead_s=playhead_s, bpm=pstate.tempo)

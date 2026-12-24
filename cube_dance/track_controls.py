@@ -51,6 +51,8 @@ _TRAILING_NOISE_RE = re.compile(
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 DEFAULT_SHAPE_BINS = 32
+SAME_SHAPE = 0.93  # waveforms this alike can vouch for a track whose text doesn't match
+_COMMON_ARTIST_WORDS = {"the", "dj", "mc", "and"}
 
 _GENRE_ALIASES = {
     "dnb": "drum and bass",
@@ -60,8 +62,8 @@ _GENRE_ALIASES = {
     "drumnbass": "drum and bass",
     "drum bass": "drum and bass",
     "ukg": "uk garage",
-    "psy": "psytrance",
-    "psy trance": "psytrance",
+    "psy": "psy trance",
+    "psytrance": "psy trance",
     "hiphop": "hip hop",
     "r b": "r and b",
     "rnb": "r and b",
@@ -77,6 +79,8 @@ def normalize_genre(genre: str) -> str:
         return _GENRE_ALIASES[s]
     # Expand shorthand aliases inside multi-word subgenres (e.g. "liquid dnb" -> "liquid drum and bass")
     for alias, full in _GENRE_ALIASES.items():
+        if full in s:
+            continue
         s = re.sub(rf"\b{re.escape(alias)}\b", full, s)
     return " ".join(s.split())
 
@@ -93,15 +97,12 @@ def score_genre_match(query_genre: str, candidate_genre: str) -> float:
         return 0.0
     if qg == cg:
         return 1.0
-    # Subgenre containing bound parent genre (e.g. "liquid drum and bass" matches "drum and bass")
-    if cg in qg:
-        return 0.88
-    if qg in cg:
-        return 0.78
-    qt, ct = set(qg.split()), set(cg.split())
-    if ct and ct <= qt:
-        return 0.86
-    return _text_similarity(qg, cg)
+    # A subgenre falls back to its parent, by whole words so "trap" isn't "rap". Never the
+    # other way: a "bass" track isn't drum and bass. The closest parent wins.
+    if set(cg.split()) <= set(qg.split()):
+        return 0.8 + 0.1 * len(cg) / len(qg)
+    close = SequenceMatcher(None, qg, cg).ratio()
+    return close if close >= 0.9 else 0.0  # typos only: "deep house" isn't "tech house"
 
 
 def _strip_accents(text: str) -> str:
@@ -293,6 +294,16 @@ def score_track_match(query: TrackSignature, candidate: TrackSignature) -> float
             # One side lacks an artist tag (common with WAVs / unlabelled USB tracks)
             text_score = 0.92 * title_sim
 
+    # Showing another song's look is worse than showing none. "Part 1" and "Part 2" read
+    # alike, so different titles or artists need the waveform to agree.
+    lengths_agree = not (query.duration_s and candidate.duration_s) or (
+        abs(query.duration_s / candidate.duration_s - 1.0) <= 0.05)
+    same_shape = shape_sim >= SAME_SHAPE and lengths_agree
+    same_artist = not (qa and ca) or artist_sim >= 0.8 or bool(
+        (set(qa.split()) & set(ca.split())) - _COMMON_ARTIST_WORDS)
+    if qt and ct and not same_shape and (qt != ct or not same_artist):
+        return min(text_score, 0.6)
+
     # Soft BPM compatibility (DJ pitch fader ±8%, plus half/double-time tolerance)
     bpm_factor = 1.0
     if query.bpm and candidate.bpm and query.bpm > 20 and candidate.bpm > 20:
@@ -308,7 +319,7 @@ def score_track_match(query: TrackSignature, candidate: TrackSignature) -> float
         combined = max(text_score, 0.55 * text_score + 0.45 * shape_sim)
     elif shape_sim > 0.0:
         # Pure waveform-shape match (e.g. completely untagged file or renamed copy)
-        combined = shape_sim * 0.90
+        combined = shape_sim * 0.90 if same_shape else 0.0
     else:
         combined = text_score
 
@@ -540,7 +551,7 @@ class TrackControlStore:
         ctrls = binding.controls
         n_decks = getattr(mixer, "n_decks", 4)
         for i, preset in enumerate(ctrls.presets[:n_decks]):
-            if preset and i < n_decks:
+            if preset and preset != mixer.preset_name[i]:  # don't restart a look already showing
                 try:
                     mixer.set_deck_preset(i, preset)
                 except Exception:

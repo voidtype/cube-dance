@@ -94,6 +94,15 @@ uv run cube-dance --live --dj-link-udp                       # listen only
 uv run cube-dance --live --dj-link-udp --dj-link-announce    # real CDJs
 ```
 
+Add `--track-controls looks.json` to save a look per track. Press `B` while a track plays on
+air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its
+genre. A song's own look wins over its genre's. They come back when that track, or
+another edit of it, next plays on air. This needs a mixer that reports which decks are on air.
+
+Programs can look ahead in the on-air track with `f.is_quiet()`, `f.is_riser()`, `f.is_drop(4)`
+and `f.drop_in(16)`, which gives the seconds until the next drop or `None`. Without a LINK
+waveform they return `False` or `None`.
+
 Real CDJs send their play state only to devices that announce themselves, so use
 `--dj-link-announce` with them. On a computer with several networks, add
 `--dj-link-bind` with this computer's address on the CDJ network.

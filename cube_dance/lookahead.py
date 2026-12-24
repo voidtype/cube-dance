@@ -15,6 +15,7 @@ Design goals:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Callable
 
@@ -213,10 +214,14 @@ class WaveformEnvelope:
             return None
         step = max(0.05, step_s)
         horizon = min(self.duration_s, t_s + max_ahead_s)
-        cursor = max(0.0, t_s)
+        # Search fixed track positions, so the answer doesn't wobble as the playhead moves.
+        k = math.ceil(max(0.0, t_s) / step - 1e-6)
+        cursor = k * step
         best_cursor: float | None = None
         best_score = 0.0
         while cursor <= horizon:
+            if best_cursor is not None and cursor - best_cursor > 2.0:
+                break  # the next drop, not the biggest
             pre_start = max(0.0, cursor - pre_s)
             post_end = min(self.duration_s, cursor + post_s)
             if (cursor - pre_start) >= 0.5 and (post_end - cursor) >= 0.5:
@@ -242,8 +247,20 @@ class WaveformEnvelope:
                     if score > best_score:
                         best_score = score
                         best_cursor = cursor
-            cursor += step
-        return None if best_cursor is None else max(0.0, best_cursor - t_s)
+            k += 1
+            cursor = k * step
+        if best_cursor is None:
+            return None
+
+        def jump(at: float) -> float:
+            a, b = max(0.0, at - pre_s), min(self.duration_s, at + post_s)
+            return (self.mean_energy(at, b) - self.mean_energy(a, at)
+                    + 0.5 * (self.mean_bass(at, b) - self.mean_bass(a, at)))
+
+        centre = round(best_cursor * 50)
+        reach = int(step * 50)
+        onset = max(range(max(0, centre - reach), centre + reach + 1), key=lambda i: jump(i / 50)) / 50
+        return None if onset - t_s > max_ahead_s else max(0.0, onset - t_s)
 
     def is_drop(
         self,

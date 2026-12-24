@@ -259,6 +259,115 @@ def test_capture_and_apply_live_track_controls_and_cli(tmp_path):
     assert ns.track_controls == str(tmp_path / "bindings.json")
 
 
+@pytest.mark.parametrize("onset", [90.0, 90.1, 90.37])
+def test_drop_time_holds_still_as_the_playhead_moves(onset):
+    t = np.arange(200 * 150) / 150
+    env = WaveformEnvelope.from_arrays(np.where((t > 60) & (t < onset), .2, .9), rate_hz=150)
+    found = [now + env.drop_in(now, 16) for now in np.arange(76, onset, .037)]
+    assert max(found) - min(found) <= .001
+    assert found[0] == pytest.approx(onset, abs=.03)
+
+
+def test_drop_in_gives_the_next_drop_not_the_biggest():
+    t = np.arange(60 * 150) / 150
+    e = np.select([t < 10, t < 16, t < 26], [.4, .8, .05], .9)
+    assert WaveformEnvelope.from_arrays(e, rate_hz=150).drop_in(5, 40) == pytest.approx(5, abs=.05)
+
+
+@pytest.mark.parametrize("a, b", [
+    (("Part 1", "Luke"), ("Part 2", "Luke")),
+    (("Deep Blue", "Luke"), ("Deep Red", "Luke")),
+    (("Sunrise", "Luke"), ("Sunset", "Luke")),
+    (("Strobe", "Luke"), ("Strobe (Someone Remix)", "Luke")),
+    (("Hold Me Close", "Luke"), ("Hold Me Close", "Other Person")),
+    (("Hold Me Close", "The Birds"), ("Hold Me Close", "The Fish")),
+])
+def test_other_songs_do_not_match(a, b):
+    store = TrackControlStore()
+    store.bind(TrackSignature(*a, bpm=174.), TrackControls())
+    assert store.match(*b, bpm=174.) is None
+    assert store.match(*a, bpm=174.) is not None
+
+
+def _monitor(**changes):
+    """Deck 3 with a loaded waveform, on a monitor whose network is faked."""
+    import time
+    from types import SimpleNamespace
+
+    from cube_dance.dj_link import Deck, DirectLinkMonitor, Snapshot
+    from cube_dance.dj_link_udp import LinkSnapshot, PlayerState
+
+    now = time.monotonic()
+    fields = dict(number=3, address="10.0.0.3", is_playing=True, is_on_air=True, track_source_player=3,
+                  track_source_slot=3, track_type=1, rekordbox_id=7, last_seen=now, status_at=now)
+    m = DirectLinkMonitor.__new__(DirectLinkMonitor)
+    m._meta = None
+    m._env_cache = {}
+    m._loaded = {3: ("10.0.0.3", 3, 1, 7)}
+    m._bundles = {3: SimpleNamespace(detail=WaveformData(b"\xff\xff" * 3000, True, True), preview=None, meta=None)}
+    m._cached = Snapshot(decks=(Deck(
+        number=3, title="Night Swim", artist="Luke", state="PLAYING", on_air=True, bpm=174.,
+        elapsed=2., remaining=18.),))
+
+    def show(on_air_known=True, others=(), **over):
+        deck = PlayerState(**{**fields, **changes, **over})
+        players = {3: deck, **{p.number: p for p in others}}
+        snap = LinkSnapshot(players=players, master=None, active_player=3, packet_count=1,
+                            last_packet_at=now, stale=False, errors={}, on_air_known=on_air_known)
+        m._rx = SimpleNamespace(snapshot=lambda: snap)
+        return m
+
+    return show, PlayerState, fields
+
+
+def test_headphone_preview_and_stopped_decks_change_nothing():
+    show, _, _ = _monitor()
+    assert show().on_air_deck() and show().active_lookahead()
+    for over in ({"is_on_air": False}, {"is_playing": False}):
+        assert show(**over).on_air_deck() is None
+        assert show(**over).active_lookahead() is None
+    assert show(status_at=0.).on_air_deck() is None
+    # Without a mixer nothing says what is on air: no recall, but lookahead still works.
+    assert show(on_air_known=False, is_on_air=False).on_air_deck() is None
+    assert show(on_air_known=False, is_on_air=False).active_lookahead()
+
+
+@pytest.mark.parametrize("swap", [{"rekordbox_id": 8}, {"track_source_slot": 2}, {"address": "10.0.0.9"}, {"track_type": 2}])
+def test_new_track_never_uses_the_previous_waveform(swap):
+    show, _, _ = _monitor()
+    assert show(**swap).active_lookahead() is None
+    assert show(**swap).on_air_deck() is None
+
+
+def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
+    from types import SimpleNamespace
+
+    from cube_dance.app import CubeWindow
+
+    show, PlayerState, fields = _monitor()
+    model = build_hardware_model()
+    app = SimpleNamespace(visual=DeckMixer(model), controls=ControlState(), track_controls=TrackControlStore(),
+                          _last_recalled_track=None, _reset_pickup=lambda: None,
+                          f1=SimpleNamespace(mark_dirty=lambda: None), link=show())
+    app._on_air_track = lambda: CubeWindow._on_air_track(app)
+    recall = lambda: CubeWindow._maybe_recall_track_controls(app)
+    app.controls.faders[0] = .7
+    CubeWindow._bind_active_track_controls(app)
+    app.controls.faders[0] = .2
+    recall()
+    assert app.controls.faders[0] == .2  # saving isn't a recall
+    app.link = show(others=[PlayerState(**{**fields, "number": 1})])
+    recall()
+    assert app.controls.faders[0] == .2  # deck 1 joining the mix doesn't take over
+    app.link = show(is_on_air=False)
+    recall()
+    assert app.controls.faders[0] == .2
+    app.link = show()
+    recall()
+    assert app.controls.faders[0] == .7
+    app.controls.faders[0] = .3
+    recall()
+    assert app.controls.faders[0] == .3  # once per play
 def test_genre_fallback_bindings_and_song_precedence(tmp_path):
     path = tmp_path / "controls.json"
     store = TrackControlStore(path)
@@ -288,3 +397,35 @@ def test_genre_fallback_bindings_and_song_precedence(tmp_path):
 
     # Unrelated genre returns None
     assert reloaded.match(title="Waltz", artist="Chopin", genre="Classical", bpm=90.0) is None
+
+
+@pytest.mark.parametrize("track, bound, same", [
+    ("Trap", "Rap", False), ("Deep House", "Tech House", False), ("Bass", "Drum & Bass", False),
+    ("Warehouse", "House", False), ("Hard Techno", "Hard Trance", False),
+    ("Liquid D&B", "DnB", True), ("Psytrance", "Trance", True), ("Psy-Trance", "psy", True),
+])
+def test_genre_matches_whole_words_only(track, bound, same):
+    store = TrackControlStore()
+    store.bind_genre(bound, TrackControls())
+    assert (store.match(genre=track) is not None) is same
+
+
+def test_missing_genre_saves_nothing_and_a_song_beats_its_genre(capsys):
+    from types import SimpleNamespace
+
+    from cube_dance.app import CubeWindow
+
+    info = SimpleNamespace(genre="")
+    deck = SimpleNamespace(number=3, source="USB", title="Night Swim", artist="Luke", bpm=174.,
+                           elapsed=1., remaining=9., info=info)
+    app = SimpleNamespace(visual=DeckMixer(build_hardware_model()), controls=ControlState(),
+                          track_controls=TrackControlStore(), _last_recalled_track=None,
+                          link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None)))
+    app._on_air_track = lambda: CubeWindow._on_air_track(app)
+    CubeWindow._bind_active_track_controls(app, as_genre=True)
+    assert not app.track_controls.has_any() and "no genre" in capsys.readouterr().out
+    info.genre = "Jungle"
+    CubeWindow._bind_active_track_controls(app, as_genre=True)
+    CubeWindow._bind_active_track_controls(app)
+    match = lambda title: app.track_controls.match(title, "Luke", genre="Jungle")[0].kind
+    assert (match("Night Swim"), match("Another Tune")) == ("track", "genre")

@@ -665,69 +665,73 @@ class CubeWindow(mglw.WindowConfig):
             self.orbit.zoom(y_offset)
 
 
-    def _maybe_recall_track_controls(self) -> None:
-        if not isinstance(self.visual, DeckMixer) or not self.track_controls.has_any():
-            return
-        if self.link is None or not hasattr(self.link, "active_deck_bundle"):
-            return
-        info = self.link.active_deck_bundle()
+    def _on_air_track(self):
+        """The on-air deck as ``(track id, details for the control store)``, or ``None``."""
+        if not isinstance(self.visual, DeckMixer) or not hasattr(self.link, "on_air_deck"):
+            return None
+        last = self._last_recalled_track
+        info = self.link.on_air_deck(prefer=last[0] if last else None)
         if info is None:
+            return None
+        deck, bundle = info
+        wf = (getattr(bundle, "detail", None) or getattr(bundle, "preview", None)) if bundle is not None else None
+        known = deck.elapsed is not None and deck.remaining is not None
+        details = dict(
+            title="" if deck.title == "Unknown track" else deck.title,
+            artist=deck.artist,
+            genre=deck.info.genre if deck.info is not None else "",
+            bpm=deck.bpm,
+            duration_s=deck.elapsed + deck.remaining if known else None,
+            waveform=wf,
+        )
+        return (deck.number, deck.source, deck.title, deck.artist, details["genre"]), details
+
+    def _maybe_recall_track_controls(self) -> None:
+        if not self.track_controls.has_any():
             return
-        deck, bundle, _rev = info
-        genre = deck.info.genre if deck.info is not None else ""
-        track_id = (deck.number, deck.source, deck.title, deck.artist, genre)
+        track = self._on_air_track()
+        if track is None:
+            self._last_recalled_track = None  # the same track may come back on air later
+            return
+        track_id, details = track
         if track_id == self._last_recalled_track:
             return
         self._last_recalled_track = track_id
-        wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
-        dur = (deck.elapsed + deck.remaining) if (deck.elapsed is not None and deck.remaining is not None) else None
-        found = self.track_controls.match(
-            title="" if deck.title == "Unknown track" else deck.title,
-            artist=deck.artist,
-            genre=genre,
-            bpm=deck.bpm,
-            duration_s=dur,
-            waveform=wf,
-        )
+        found = self.track_controls.match(**details)
         if found is None:
             return
         binding, score = found
         self.track_controls.apply_to_live(binding, self.visual, self.controls)
         self._reset_pickup()
         self.f1.mark_dirty()
-        label = binding.genre if binding.kind == "genre" else (binding.signature.title or binding.key)
+        label = binding.genre or binding.signature.title or binding.key
         print(f"[track] recalled {binding.kind} controls for {label!r} (score={score:.2f})")
 
     def _bind_active_track_controls(self, *, as_genre: bool = False) -> None:
-        if not isinstance(self.visual, DeckMixer) or self.link is None or not hasattr(self.link, "active_deck_bundle"):
+        track = self._on_air_track()
+        if track is None:
+            print("[track] nothing saved: no deck is playing on air")
             return
-        info = self.link.active_deck_bundle()
-        if info is None:
-            print("[track] no active Pro DJ Link deck to bind")
+        track_id, details = track
+        genre = details.pop("genre")
+        if as_genre and not genre:
+            print("[track] nothing saved: this track has no genre")
             return
-        deck, bundle, _rev = info
-        genre = deck.info.genre if deck.info is not None else ""
-        if as_genre:
-            if not genre:
-                print("[track] active deck has no genre metadata to bind")
-                return
-            binding = self.track_controls.capture_live_genre(genre, self.visual, self.controls)
-            self._last_recalled_track = (deck.number, deck.source, deck.title, deck.artist, genre)
-            print(f"[track] bound genre controls to {binding.genre!r}")
+        if not as_genre and not details["title"] and details["waveform"] is None:
+            print("[track] nothing saved: this track has no title or waveform yet")
             return
-        wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
-        dur = (deck.elapsed + deck.remaining) if (deck.elapsed is not None and deck.remaining is not None) else None
-        binding = self.track_controls.capture_live(
-            title="" if deck.title == "Unknown track" else deck.title,
-            artist=deck.artist,
-            mixer=self.visual,
-            control_state=self.controls,
-            bpm=deck.bpm,
-            duration_s=dur,
-            waveform=wf,
-        )
-        self._last_recalled_track = (deck.number, deck.source, deck.title, deck.artist, genre)
-        print(f"[track] bound controls to {binding.key!r}")
+        try:
+            if as_genre:
+                binding = self.track_controls.capture_live_genre(genre, self.visual, self.controls)
+            else:
+                binding = self.track_controls.capture_live(
+                    mixer=self.visual, control_state=self.controls, **details)
+        except OSError as exc:  # never stop the show over a full or missing disk
+            print(f"[track] kept for this run, but couldn't save the file: {exc}")
+            return
+        self._last_recalled_track = track_id
+        kept = "" if self.track_controls.path else " for this run (start with --track-controls FILE to keep them)"
+        print(f"[track] saved controls for {binding.genre or binding.key!r}{kept}")
 
 
 def run(
