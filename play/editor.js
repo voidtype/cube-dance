@@ -1,4 +1,5 @@
 // Live agent revisions run only in the isolated player.
+const {installPythonEditor}=await import('./python-editor.js'+new URL(import.meta.url).search);
 const {isHelpMessage} = await import('./ai-help.js'+new URL(import.meta.url).search);
 const {connectStudio} = await import('./studio.js'+new URL(import.meta.url).search);
 const STORE = 'cubePythonDrafts.v1';
@@ -18,15 +19,33 @@ function pythonOnly(text) {
   return blocks.length === 1 ? blocks[0][1] : text;
 }
 
-export function createEditor({ run, download, layout, preview:playIsolated, warm, stopPreview }) {
+export function createEditor({ run, download, layout, preview:playIsolated, warm, stopPreview, changeTool }) {
   const panel = document.getElementById('editor');
   const el = id => document.getElementById('ed-' + id);
   const code = el('code'), status = el('status'), error = el('err');
+  const paint=installPythonEditor(code);
+  const dock=el('dock');
+  const tools={decks:document.getElementById('mixer'),f1:document.getElementById('f1')};
+  // Reparent the actual controls so audio, cue points and held pads have a
+  // single owner even when the operator switches between Studio and the stage.
+  function choose(tool) {
+    if (dock.firstElementChild) document.body.append(dock.firstElementChild);
+    dock.style.height='';
+    panel.dataset.tool=tool;
+    el('tools').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===tool));
+    if (tools[tool]) dock.append(tools[tool]);
+    panel.scrollTop=0;
+    if (panel.classList.contains('show')) layout();
+    changeTool(tool);
+    paint();
+  }
+  for (const button of el('tools').querySelectorAll('button')) button.onclick=()=>choose(button.dataset.tool);
   const fields = ['name', 'goal', 'trigger', 'change', 'code'];
   const snapshot = () => Object.fromEntries(fields.map(id => [id, el(id).value]));
   const studio = connectStudio({snapshot, warm, apply(draft) {
     for (const id of ['name','trigger','goal','code']) el(id).value = draft[id];
     code.scrollTop = code.scrollLeft = 0;
+    paint();
     previous = null;
     error.textContent = '';
     isolated = true;
@@ -74,6 +93,7 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     if (match) el('trigger').value = match[1];
     code.value = match ? source.slice(0, match.index) + '\n' : source;
     code.scrollTop = code.scrollLeft = 0;
+    paint();
   }
   function show(draft) {
     stopPreview();
@@ -90,38 +110,35 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     changed();
     studio.open(key);
   }
-  function open({ base, name, source, goal, trigger, deck, seeded, fresh, draftKey, guided }) {
+  function open({ base, name, source, goal, trigger, seeded, fresh, draftKey, guided }) {
     if (panel.classList.contains('show')) remember();
-    el('base').textContent = '· Deck ' + (deck + 1);
     const id = seeded ? JSON.stringify(['idea',name,goal,trigger]) : draftKey || 'program:' + base;
     // Reopening a blank workshop or visiting Studio returns to the active
     // visual. Never silently replace an explicitly supplied new idea or file.
     const resume = !fresh && ((initial && !seeded) || (guided && !goal && !trigger)) && studio.resume();
     initial = false;
-    show((!fresh && drafts.find(d => d.key === (resume?.key || id))) || resume ||
-      { key:id, name, goal, trigger, code:source });
-    el('source').open=!(guided || resume || studio.connected());
+    const keep = key && !fresh && ((resume && resume.key===key) || (!seeded && guided) || key===id);
+    if (!keep) show((!fresh && drafts.find(d => d.key === (resume?.key || id))) || resume ||
+      { key:id, name, goal, trigger, code:source, isolated:!!guided });
     panel.classList.add('show');
     document.body.classList.add('editing');
-    layout();
-    panel.scrollTop = 0;
-    if (!el('source').open) el('copy').focus({preventScroll:true});
-    else if (matchMedia('(pointer:fine)').matches) code.focus({preventScroll:true});
-    else el('close').focus({preventScroll:true});
+    choose('python');
+    if (!guided && matchMedia('(pointer:fine)').matches) code.focus({preventScroll:true});
+    else el('copy').focus({preventScroll:true});
   }
   function close() {
-    stopPreview();
-    studio.close();
+    // Hiding the workspace never disconnects the live draft or stops its deck.
     remember();
     panel.classList.remove('show');
     document.body.classList.remove('editing');
+    choose('python');
     layout();
     document.getElementById('btn-edit').focus({preventScroll:true});
   }
   function fail(message) {
     error.textContent = message;
     error.scrollTop = error.scrollHeight;
-    el('copy').scrollIntoView({block:'nearest'});
+    if (panel.classList.contains('show') && panel.dataset.tool==='python') error.scrollIntoView({block:'nearest'});
     status.textContent = 'Choose Copy for AI to get help with this error.';
     changed();
     remember();
@@ -129,14 +146,14 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
   function isolate() {
     status.textContent='Starting isolated preview…';
     const source=code.value;
-    playIsolated(source, message=>{
+    playIsolated(source, (message,playing)=>{
       if (source!==code.value) return;
       studio.preview(message);
       if (message) {
         if (previous) runs=previous;
         previous=null;
         fail(message);
-        status.textContent='Isolated preview stopped. Ask your assistant to fix this version.';
+        status.textContent=playing?'This edit failed. The last working visual is still playing.':'Isolated preview stopped. Ask your assistant to fix this version.';
         historyMenu();
         return;
       }
@@ -194,10 +211,9 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     historyMenu();
   }
   panel.addEventListener('input', e => {
-    if (e.target === el('resume')) return;
+    if (!fields.some(id=>el(id)===e.target)) return;
     if (e.target !== el('change')) studio.changed();
     if (e.target === code) {
-      stopPreview();
       error.textContent = '';
       status.textContent = 'Draft changed. Run to update the cube.';
     }
@@ -230,7 +246,6 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
       show(draft);
     }
   };
-  el('source').ontoggle = () => {if (panel.classList.contains('show')) layout();};
   el('close').onclick = close;
   el('run').onclick = () => preview(false);
   el('save').onclick = () => preview(true);
@@ -263,5 +278,5 @@ export function createEditor({ run, download, layout, preview:playIsolated, warm
     status.textContent = 'Paste the reply’s code here with ⌘V or Ctrl+V. On a phone, hold and tap Paste.';
   };
   el('copy').onclick = studio.copy;
-  return { open, runtimeError, copy:studio.copy };
+  return { open, runtimeError, copy:studio.copy, linked:studio.connected };
 }

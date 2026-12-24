@@ -1,5 +1,5 @@
 /* Keep the actual live renderer visible while editing. */
-body.editing :is(#panel,#toolbar,#hud,#f1){display:none!important}
+body.editing>:is(#panel,#toolbar,#hud,#f1){display:none!important}
 body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw}
 #editor{
   display:none;position:fixed;inset:0 0 0 auto;width:clamp(408px,34vw,560px);max-width:60vw;
@@ -9,27 +9,27 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 }
 #editor.show{display:flex}
 @media(min-width:761px) {
-  #editor:has(#ed-source[open]){width:clamp(440px,46vw,840px)}
+  #editor[data-tool=python]{width:clamp(440px,46vw,840px)}
 }
-#ed-source textarea{width:100%;height:clamp(180px,34dvh,640px)}
-#editor :is(.ed-row,.ed-head,label){display:flex;gap:8px;align-items:center}
-#editor strong{flex:1;font:500 21px/1.2 Georgia,serif}
+
+#editor :is(.ed-row,.ed-head,label):not(:where(#ed-dock *)){display:flex;gap:8px;align-items:center}
+#editor strong:not(:where(#ed-dock *)){flex:1;font:500 21px/1.2 Georgia,serif}
 #ed-base,#editor a{color:var(--gold)}
 #editor a{margin-left:auto}
-#editor :is(input,textarea,button){
+#editor :is(input,textarea,button):not(:where(#ed-dock *)){
   padding:8px 10px;border-radius:7px;border:1px solid #ffffff26;color:inherit;background:#060911;font:inherit;
 }
-#editor :is(input,textarea){min-width:0;flex:1;user-select:text}
+#editor :is(input,textarea):not(:where(#ed-dock *)){min-width:0;flex:1;user-select:text}
 #editor :is(input,textarea,button):focus-visible{outline:2px solid var(--teal);outline-offset:1px}
-#editor button{cursor:pointer;background:#181f2e;white-space:nowrap}
+#editor button:not(:where(#ed-dock *)){cursor:pointer;background:#181f2e;white-space:nowrap}
 #editor button:disabled{opacity:.45;cursor:default}
-#editor button:hover:enabled{border-color:var(--teal)}
+#editor button:not(:where(#ed-dock *)):hover:enabled{border-color:var(--teal)}
 #editor #ed-run{background:var(--gold);color:#05060a;border-color:transparent;font-weight:700;padding-inline:20px}
 #editor #ed-copy{color:var(--teal);border-color:#86e3d86b;background:#86e3d811}
-#editor #ed-close{background:none;border:0}
+#editor #ed-close{color:var(--teal);background:none;border:0}
 #editor summary{cursor:pointer;color:var(--moon)}
-#editor label{margin:6px 0}
-#editor small{color:#a8b1c6;font-size:12px}
+#editor label:not(:where(#ed-dock *)){margin:6px 0}
+#editor small:not(:where(#ed-dock *)){color:#a8b1c6;font-size:12px}
 #editor textarea{
   resize:none;font:13px/1.55 ui-monospace,monospace;tab-size:4;color:#cfe3ff;
   min-height:150px;padding:12px;caret-color:var(--gold);overscroll-behavior:contain;
@@ -43,11 +43,11 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 }
 @media(max-width:900px), (max-height:680px) {
   #editor{gap:6px;padding:9px;font-size:12px}
-  #editor :is(.ed-row,.ed-head,label){gap:5px}
-  #editor strong{font-size:17px}
-  #editor :is(button,input),#editor #ed-run{padding:7px}
+  #editor :is(.ed-row,.ed-head,label):not(:where(#ed-dock *)){gap:5px}
+  #editor strong:not(:where(#ed-dock *)){font-size:17px}
+  #editor :is(button,input):not(:where(#ed-dock *)),#editor #ed-run{padding:7px}
   #editor textarea{min-height:120px;padding:7px}
-  #editor small{font-size:11px}
+  #editor small:not(:where(#ed-dock *)){font-size:11px}
 }
 @media(max-width:360px) {
   #editor .ed-row{flex-wrap:wrap}
@@ -57,9 +57,9 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 #editor .ed-help{background:#10212a;border:1px solid #86e3d837;border-radius:12px;padding:12px}
 #editor .ed-help small{display:block;margin-top:8px}
 #editor #ed-status:empty{display:none}
-#ed-source[open]{flex:1;display:flex;flex-direction:column;gap:8px;min-height:290px}
+#ed-source{flex:1;display:flex;flex-direction:column;gap:8px;min-height:290px}
 #ed-source .ed-row{flex-wrap:wrap}
-#ed-source summary,.studio-dialog summary{color:var(--teal);cursor:pointer}
+.studio-dialog summary{color:var(--teal);cursor:pointer}
 #pair-wait{margin-top:14px}
 #editor .ed-help label{display:block;margin:0 0 6px;color:var(--teal);font-weight:600}
 #editor #ed-copy{background:var(--teal);color:#08131a;font-weight:700}
@@ -91,3 +91,64 @@ body.editing #sound{left:14px;top:14px;bottom:auto;transform:none;max-width:40vw
 #pair-url,#pair-manual{font:13px/1.5 ui-monospace,monospace}
 
 #editor #ed-library{margin:0;white-space:nowrap}
+
+/* Studio uses the stage's mixer and F1 directly. Keep the deck and transport
+   controls independent of the editor's form styles. */
+#editor #ed-tools{display:grid;grid-template-columns:repeat(3,1fr);padding:3px;border:1px solid #ffffff18;background:#060a12;border-radius:10px}
+#editor #ed-tools button{background:transparent;border:1px solid transparent;color:#b4bdd0}
+#editor #ed-tools [aria-pressed=true]{color:var(--teal);background:#153136;border-color:#89dacc42}
+#editor #ed-routing label{margin:0;color:#bcc8d6;font-size:12px}
+#ed-routing select{background:#161e2b;border:1px solid #ffffff30;border-radius:6px;color:var(--gold);font:inherit;padding:6px}
+#editor #ed-level{flex:1;accent-color:var(--teal);padding:0;cursor:pointer}
+#ed-volume{font-size:12px;font-variant-numeric:tabular-nums;color:var(--gold);min-width:3.2em}
+#ed-controller{display:flex;align-items:center;gap:10px}
+#ed-dock{position:relative;flex:none}
+#ed-dock:empty,#editor:not([data-tool=f1]) #ed-controller,
+#editor:not([data-tool=python]) :is(#ed-brief,#ed-file,#ed-source,.ed-help){display:none}
+#editor #ed-dock #f1{display:block!important;position:absolute;right:auto;left:50%;margin-left:-180px;transform-origin:top center}
+#editor #ed-dock #mixer{position:relative;display:grid;transform:none;left:auto;bottom:auto;grid-template-columns:minmax(0,1fr);width:100%;max-height:none;gap:12px;padding:12px}
+#ed-dock #mixer .bus{grid-area:auto;flex-direction:row;flex-wrap:wrap;border:solid #ffffff24;border-width:1px 0;padding:9px 0}
+#ed-dock #mixer .bus .row{flex:1;min-width:120px}
+#ed-dock #mixer .vinyl{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}
+#ed-dock #mixer .vinyl .scratch{grid-column:1/-1;min-height:24px}
+#ed-dock #mixer .vinyl span{display:none}
+#ed-dock #mixer .row,#ed-dock #mixer header{flex-wrap:wrap}
+#ed-dock #mixer .row label{min-width:88px}
+#ed-dock #mixer .row label input{min-width:50px}
+#ed-dock #mixer header strong{min-width:70px}
+#ed-dock #mixer header .load{color:var(--accent)}
+#edit-preset{font:inherit;border:1px solid #ffffff24;border-radius:6px;background:#121822;color:var(--teal);cursor:pointer;padding:6px 8px}
+#editor[data-tool=f1] #ed-status:empty{display:none}
+#editor #ed-source{flex:1 0 294px}
+#editor #ed-status{font-size:12px}
+#editor #ed-buffer{position:relative;flex:1;min-height:190px;border-radius:10px;background:#070b13;border:1px solid #ffffff25;overflow:hidden}
+#editor #ed-buffer:focus-within{border-color:#86e3d888}
+#ed-buffer pre,#editor #ed-buffer textarea{
+  position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;border:0;border-radius:0;box-sizing:border-box;
+  white-space:pre;word-break:normal;overflow-wrap:normal;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-ligatures:none;tab-size:4;padding:12px 12px 12px 52px;background:none;color:#d7e4fa;
+}
+#editor #ed-buffer textarea{outline:none;overflow:auto;caret-color:#ffe59a;resize:none}
+#ed-buffer pre{pointer-events:none;overflow:hidden;user-select:none;visibility:hidden}
+#ed-buffer.painted pre{visibility:visible}
+#editor #ed-buffer.painted textarea{color:transparent;-webkit-text-fill-color:transparent}
+#ed-buffer textarea::selection{background:#58bdbc55}
+#ed-buffer #ed-lines{border-right:1px solid #ffffff12;color:#62758b;width:44px;text-align:right;padding:12px 8px}
+.py-comment{color:#869baa}
+.py-string{color:#9fdfb6}
+.py-number{color:#ffb276}
+.py-keyword{color:#db9eff}
+.py-function{color:#6acfff}
+.py-constant{color:#ffdd83}
+@media(forced-colors:active){
+  #editor #ed-buffer.painted textarea{color:CanvasText;-webkit-text-fill-color:CanvasText}
+  #ed-buffer.painted pre{visibility:hidden}
+}
+@media(max-width:760px){
+  #editor .ed-head{flex-wrap:wrap}
+  #editor #ed-resume{max-width:28%}
+  #editor .ed-head strong{font-size:16px}
+  #editor #ed-routing{flex-wrap:nowrap}
+  #editor #ed-routing label{font-size:11px}
+  #editor #ed-level{flex-basis:0}
+}

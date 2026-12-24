@@ -184,7 +184,7 @@
   body.mobile.walking #jump{display:block;position:fixed;right:24px;bottom:106px;z-index:26;border-radius:50%;
     width:74px;height:74px;touch-action:manipulation;background:#101723aa;color:white;border:1px solid #ffffff60}
   body.mobile #hud,body.mobile:not(.f1-view) #f1,body.mobile #btn-controls,body.mobile:not(.f1-view) #btn-f1,
-  body:is(.walking,.booth,.at-stump) :is(#panel,#f1,#hud,#btn-controls,#btn-f1,#btn-edit),
+  body:is(.walking,.booth,.at-stump) :is(#panel,#f1,#hud,#btn-controls,#btn-f1),
   body.walking #btn-stump,body.booth #sound{display:none!important}
   body.walking #walk-hint{display:block;position:fixed;top:66px;left:50%;transform:translateX(-50%);z-index:16;
     width:max-content;max-width:calc(100vw - 28px);padding:10px 18px;border-radius:12px;background:#0b1019c9;
@@ -293,10 +293,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261224z">
-  <link rel="stylesheet" href="./activities.css?v=20261224z">
-  <link rel="stylesheet" href="./times.css?v=20261224z">
-  <link rel="stylesheet" href="./routes.css?v=20261224z">
+  <link rel="stylesheet" href="./editor.css?v=20261225a">
+  <link rel="stylesheet" href="./activities.css?v=20261225a">
+  <link rel="stylesheet" href="./times.css?v=20261225a">
+  <link rel="stylesheet" href="./routes.css?v=20261225a">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -349,12 +349,12 @@
     <button id="btn-stump">Stumpy</button>
     <button id="btn-times" title="Open Set Times (T)" hidden>Set times</button>
     <button id="btn-raffle">Midnight raffle</button>
+    <button id="btn-edit" title="Open Studio to create or edit a visual">Studio</button>
     <button id="btn-teach">Make a visual</button>
     <button id="btn-links" title="Open or copy a link to any view">Links</button>
     <button id="btn-dj" aria-pressed="false" title="Jump to the decks (E) and mix two tracks">DJ decks</button>
     <button id="btn-controls" class="active">⚙ Controls</button>
     <button id="btn-f1">🎛 F1</button>
-    <button id="btn-edit">&lt;/&gt; Edit Python</button>
   </div>
   <dialog id="links" aria-labelledby="links-title">
     <button class="dismiss" aria-label="Close links">×</button>
@@ -373,11 +373,26 @@
   <div id="f1"></div>
 
   <!-- Python studio · the live renderer occupies the space next to it -->
-  <aside id="editor" aria-label="Python editor">
+  <aside id="editor" aria-label="Studio" data-tool="python">
     <div class="ed-head">
       <strong>Studio <span id="ed-base"></span></strong>
       <select id="ed-resume" aria-label="Earlier runs and other drafts" hidden></select>
-      <button id="ed-close" aria-label="Close editor" title="Close (Esc)">✕</button>
+      <button id="ed-close" aria-label="Close editor" title="Keep playing and return to the cube (Esc)">Back to cube ↗</button>
+    </div>
+    <nav id="ed-tools" aria-label="Studio tools">
+      <button data-tool="python" aria-pressed="true">Python</button>
+      <button data-tool="decks" aria-pressed="false">DJ decks</button>
+      <button data-tool="f1" aria-pressed="false">F1 controller</button>
+    </nav>
+    <div class="ed-row" id="ed-routing">
+      <label>Visual output
+        <select id="ed-deck" aria-label="Studio visual deck">
+          <option value="0">Deck 1</option><option value="1">Deck 2</option>
+          <option value="2">Deck 3</option><option value="3">Deck 4</option>
+        </select>
+      </label>
+      <input id="ed-level" type="range" aria-label="Visual deck level" min="0" max="1" step=".01" value="1">
+      <output id="ed-volume" for="ed-level">100%</output>
     </div>
     <div class="ed-help">
       <label for="ed-change" id="ed-instruction" role="status">Copy once, paste into your AI chat and press Send.</label>
@@ -400,7 +415,12 @@
     </div>
     <div id="ed-status" role="status"></div>
     <div id="ed-err" role="alert"></div>
-    <div class="ed-row">
+    <div id="ed-controller">
+      <button id="ed-focus">Focus deck 1</button>
+      <small>Drag knobs up or down. Faders mix visuals. Bottom buttons choose which deck the knobs control.</small>
+    </div>
+    <div id="ed-dock"></div>
+    <div class="ed-row" id="ed-file">
       <input id="ed-name" maxlength="100" aria-label="Program name" placeholder="Program name">
       <button id="ed-download" title="Download the current file">Download .py</button>
     </div>
@@ -410,18 +430,22 @@
       <label>Song or vibe <input id="ed-trigger" maxlength="160" placeholder="Track title, artist or mood"></label>
       <small>Your preference travels in a Python comment. It won’t trigger playback automatically.</small>
     </details>
-    <details id="ed-source">
-      <summary>Python editor</summary>
+    <section id="ed-source" aria-label="Python editor">
       <div class="ed-row">
         <button id="ed-run" title="Run on this deck (⌘ or Ctrl + Enter)">▶ Run</button>
+        <button id="ed-unload" hidden title="Return this channel to its previous preset until the next update">Unload</button>
         <button id="ed-paste">Paste code</button>
         <button id="ed-save" title="Run and save a new copy in this browser">Save as new</button>
         <button id="ed-restore" disabled title="Bring back the last successful version without running it">Restore last run</button>
         <a href="https://github.com/voidtype/cube-dance/blob/main/docs/programs.md" target="_blank" rel="noopener">Guide ↗</a>
       </div>
       <small>AI edits preview in isolation. Only run unpaired Python you trust.</small>
-      <textarea id="ed-code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
-    </details>
+      <div id="ed-buffer">
+        <pre id="ed-lines" aria-hidden="true"></pre>
+        <pre id="ed-colours" aria-hidden="true"></pre>
+        <textarea id="ed-code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
+      </div>
+    </section>
   </aside>
 
   <dialog class="studio-dialog" id="pair-dialog" aria-labelledby="pair-title">
@@ -429,7 +453,7 @@
     <b class="kicker">CUBE DANCE &nbsp; / &nbsp; STUDIO</b>
     <h2 id="pair-title">AI connection</h2>
     <p>Use <b>Copy for AI</b> in Studio. Paste once where you normally chat, then press Send. If you’re stuck, ask “Can you show me where to click?”</p>
-    <p>If your chat can’t send web requests, ask it which mode can. Only if none can, ask for one Python block, open <b>Python editor → Paste code</b> and press <b>Run</b>.</p>
+    <p>If your chat can’t send web requests, ask it which mode can. Only if none can, ask for one Python block, open <b>Python → Paste code</b> and press <b>Run</b>.</p>
     <div id="pair-intro">
       <details>
         <summary>Optional MCP connector</summary>
@@ -471,7 +495,7 @@
     <div id="meta"><span class="name" id="curname">—</span><span class="tag" id="curtag"></span></div>
     <div id="program-decks" aria-label="Visual decks"></div>
     <div class="row"><label for="deck-volume">Level</label><input id="deck-volume" type="range" min="0" max="1" step=".01"></div>
-    <div class="row"><label for="preset">Program</label><select id="preset"></select></div>
+    <div class="row"><label for="preset">Program</label><select id="preset"></select><button id="edit-preset" title="Edit the selected program in Studio">Edit</button></div>
     <div id="knobs"></div>
     <div id="swatches"></div>
     <div id="pads"></div>
@@ -508,6 +532,6 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261224z"></script>
+  <script type="module" src="./main.js?v=20261225a"></script>
 </body>
 </html>

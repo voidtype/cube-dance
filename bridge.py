@@ -66,6 +66,7 @@ class Bridge:
         self.mixer.volumes[0] = 1.0
         self.surface = self.mixer.surface
         self.out = self.model.colors
+        self.studio_rgb = np.zeros_like(self.out)
         self.feat = np.zeros(_F, np.float32)
 
     @property
@@ -293,7 +294,7 @@ class Bridge:
         return self.mixer.knob_vals(self.surface.focus)
 
     # --- the frame --------------------------------------------------------
-    def step(self, t: float, confidence=0.0) -> None:
+    def step(self, t: float, confidence=0.0, studio_deck=-1) -> None:
         b = self.feat
         evs = [_Ev("kick", float(b[8]) or 1.0)] if b[7] > 0.5 else []
         feats = Features(
@@ -318,7 +319,8 @@ class Bridge:
                 axis=1,
             ),
         )
-        self.mixer.update(self.model, float(t), feats)
+        external = (studio_deck, self.studio_rgb) if studio_deck >= 0 else None
+        self.mixer.update(self.model, float(t), feats, external=external)
         self.panel_means[:] = self.panels.average(self.out)
 
 

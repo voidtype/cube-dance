@@ -3,12 +3,18 @@ const version = new URL(import.meta.url).search;
 const {buildRaffle} = await import('./raffle-model.js'+version);
 const {buildTeacher} = await import('./teacher.js'+version);
 const endpoint = 'https://stumpy-midnight-2026.pollack-evan.workers.dev/entry';
-export const starter = `API = 1
-SWATCHES = {"ember": "#ff5524", "ice": "#58dcff"}
+export const starter = `from cube_dance.program import Knob, Pad
+
+API = 1
+SWATCHES = {"ice": "#58dcff", "ember": "#ff5524"}
+KNOBS = {"glow": Knob(0.6)}
+PADS = {"flare": Pad("hold", "ember")}
 
 def render(f, rgb):
-    rgb[:] = (f.audio.bass * f.colour["ember"]
-              + f.audio.treble * f.colour["ice"])
+    ice = f.colour["ice"]
+    rgb[:] = ice * f.knob["glow"] * (0.15 + f.audio.bass)
+    if f.pad["flare"].held:
+        rgb[f.cube.corners] = f.colour["ember"]
 `;
 
 function panel(kind, title, html) {
