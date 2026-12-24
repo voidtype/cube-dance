@@ -281,6 +281,8 @@ class DirectLinkMonitor:
     _meta = None
     _zoomed: frozenset[int] = frozenset()
     _wave_cache: dict[int, tuple[tuple, Image.Image | None]] | None = None
+    _bundles: dict[int, object] = {}
+    _env_cache: dict[object, object] = {}
 
     def __init__(
         self,
@@ -313,6 +315,8 @@ class DirectLinkMonitor:
         self._zoomed = frozenset()
         self._wave_cache = {}
         self._loaded: dict[int, tuple] = {}
+        self._bundles: dict[int, object] = {}
+        self._env_cache: dict[object, object] = {}
 
     def current(self, zoomed=frozenset()) -> Snapshot:
         # The viewer redraws the panel for each new object, so don't make one per frame.
@@ -419,6 +423,7 @@ class DirectLinkMonitor:
                     }
                     entry["track"] = merged
 
+        self._bundles = dict(bundles)
         parsed = parse_params(params)
         if not bundles:
             return parsed
@@ -427,6 +432,56 @@ class DirectLinkMonitor:
             for d in parsed.decks
         )
         return replace(parsed, decks=decks)
+
+    def active_deck_bundle(self):
+        """Return ``(deck, bundle, revision)`` for the active on-air/playing deck, or ``None``."""
+        snap = self._rx.snapshot()
+        active_num = snap.active_player
+        if active_num is None:
+            return None
+        deck = next((d for d in self._cached.decks if d.number == active_num), None)
+        if deck is None:
+            return None
+        pstate = snap.players.get(active_num)
+        rev = getattr(pstate, "transport_revision", 0) if pstate is not None else 0
+        return deck, self._bundles.get(active_num), rev
+
+    def active_lookahead(self):
+        """Return a lazy ``TrackLookahead`` for the active playing deck (zero work until queried)."""
+        from .lookahead import TrackLookahead, WaveformEnvelope
+
+        snap = self._rx.snapshot()
+        active_num = snap.active_player
+        if active_num is None:
+            return None
+        pstate = snap.players.get(active_num)
+        if pstate is None:
+            return None
+        bundle = self._bundles.get(active_num)
+        wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
+        if wf is None:
+            return None
+        now = time.monotonic()
+        ms = pstate.live_time_ms(now)
+        playhead_s = (ms / 1000.0) if ms is not None else None
+        dur_s = (
+            (pstate.track_length_ms / 1000.0)
+            if pstate.track_length_ms > 0
+            else (float(bundle.meta.duration) if getattr(bundle, "meta", None) and bundle.meta.duration else None)
+        )
+        env_cache = self._env_cache
+
+        def _provide():
+            cached = env_cache.get(wf)
+            if cached is None:
+                cached = WaveformEnvelope.from_waveform(wf, duration_s=dur_s)
+                if cached is not None:
+                    if len(env_cache) > 16:
+                        env_cache.clear()
+                    env_cache[wf] = cached
+            return cached
+
+        return TrackLookahead(_provide, playhead_s=playhead_s, bpm=pstate.tempo)
 
     def close(self) -> None:
         if self._meta is not None:

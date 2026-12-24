@@ -21,6 +21,7 @@ from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
 from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
+from .track_controls import TrackControlStore
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
@@ -84,6 +85,7 @@ class CubeWindow(mglw.WindowConfig):
     dj_link_udp: bool = False
     dj_link_announce: bool = False
     dj_link_bind: str = ""
+    track_controls_path: str | None = None
     initial_zoom: frozenset[int] = frozenset()
 
     def __init__(self, **kwargs) -> None:
@@ -210,6 +212,10 @@ class CubeWindow(mglw.WindowConfig):
         self._link_snapshot = None
         self._zoomed = self.initial_zoom
         self._wave_pressed = False
+        self.track_controls = (
+            TrackControlStore(self.track_controls_path) if self.track_controls_path else TrackControlStore()
+        )
+        self._last_recalled_track = None
 
         self._refresh_hud()
         print(f"Cube Dance — visual: {self.visual_name}")
@@ -401,6 +407,8 @@ class CubeWindow(mglw.WindowConfig):
             self.control_map.apply(self.controls, self.vparams)
             self.audio.update(frame_time)
             features = self.audio.features(frame_time)
+            if self.link is not None and hasattr(self.link, "active_lookahead"):
+                features.lookahead = self.link.active_lookahead()
             t = getattr(self.audio.audio, "capture_time", self.audio.position)
             self._apply_perf_controls(features, frame_time)
         else:
@@ -475,6 +483,7 @@ class CubeWindow(mglw.WindowConfig):
                 if snapshot is not self._link_snapshot:
                     self.link_hud.set_image(draw_panel(snapshot))
                     self._link_snapshot = snapshot
+                    self._maybe_recall_track_controls()
             self.link_hud.render(w, h, bottom=True)
 
         if self.mix_panel and not self.show_controls:
@@ -558,6 +567,8 @@ class CubeWindow(mglw.WindowConfig):
                 self._toggle_controls()
             elif key == keys.N and self.audio is not None:
                 self._bump_focus_preset()
+            elif key == keys.B and self.link is not None:
+                self._bind_active_track_controls()
             elif key == keys.K and self.audio is not None:
                 self.audio.toggle()
                 self._refresh_hud()
@@ -654,6 +665,59 @@ class CubeWindow(mglw.WindowConfig):
             self.orbit.zoom(y_offset)
 
 
+    def _maybe_recall_track_controls(self) -> None:
+        if not isinstance(self.visual, DeckMixer) or not self.track_controls.bindings:
+            return
+        if self.link is None or not hasattr(self.link, "active_deck_bundle"):
+            return
+        info = self.link.active_deck_bundle()
+        if info is None:
+            return
+        deck, bundle, _rev = info
+        track_id = (deck.number, deck.source, deck.title, deck.artist)
+        if track_id == self._last_recalled_track:
+            return
+        self._last_recalled_track = track_id
+        wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
+        dur = (deck.elapsed + deck.remaining) if (deck.elapsed is not None and deck.remaining is not None) else None
+        found = self.track_controls.match(
+            title="" if deck.title == "Unknown track" else deck.title,
+            artist=deck.artist,
+            bpm=deck.bpm,
+            duration_s=dur,
+            waveform=wf,
+        )
+        if found is None:
+            return
+        binding, score = found
+        self.track_controls.apply_to_live(binding, self.visual, self.controls)
+        self._reset_pickup()
+        self.f1.mark_dirty()
+        print(f"[track] recalled controls for {binding.signature.title or binding.key!r} (score={score:.2f})")
+
+    def _bind_active_track_controls(self) -> None:
+        if not isinstance(self.visual, DeckMixer) or self.link is None or not hasattr(self.link, "active_deck_bundle"):
+            return
+        info = self.link.active_deck_bundle()
+        if info is None:
+            print("[track] no active Pro DJ Link deck to bind")
+            return
+        deck, bundle, _rev = info
+        wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
+        dur = (deck.elapsed + deck.remaining) if (deck.elapsed is not None and deck.remaining is not None) else None
+        binding = self.track_controls.capture_live(
+            title="" if deck.title == "Unknown track" else deck.title,
+            artist=deck.artist,
+            mixer=self.visual,
+            control_state=self.controls,
+            bpm=deck.bpm,
+            duration_s=dur,
+            waveform=wf,
+        )
+        self._last_recalled_track = (deck.number, deck.source, deck.title, deck.artist)
+        print(f"[track] bound controls to {binding.key!r}")
+
+
 def run(
     config_overrides: dict | None = None,
     extra_args: list[str] | None = None,
@@ -672,6 +736,7 @@ def run(
     dj_link_udp: bool = False,
     dj_link_announce: bool = False,
     dj_link_bind: str = "",
+    track_controls_path: str | None = None,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -690,6 +755,7 @@ def run(
     CubeWindow.dj_link_udp = dj_link_udp
     CubeWindow.dj_link_announce = dj_link_announce
     CubeWindow.dj_link_bind = dj_link_bind
+    CubeWindow.track_controls_path = track_controls_path
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS

@@ -151,6 +151,26 @@ class Frame:
             raise KeyError(pad)
         self.lights[pad] = colour(rgb) * max(0.0, min(1.0, brightness))
 
+    def is_quiet(self, ahead_s: float = 0.0, window_s: float = 4.0, *, threshold: float = 0.35) -> bool:
+        """Lazy lookahead: True when upcoming track waveform is a quiet section/breakdown."""
+        lk = getattr(self.audio, "lookahead", None)
+        return bool(lk.is_quiet(ahead_s=ahead_s, window_s=window_s, threshold=threshold)) if lk is not None else False
+
+    def is_riser(self, ahead_s: float = 0.0, window_s: float = 6.0, *, min_rise: float = 0.14) -> bool:
+        """Lazy lookahead: True when upcoming track waveform is building/rising."""
+        lk = getattr(self.audio, "lookahead", None)
+        return bool(lk.is_riser(ahead_s=ahead_s, window_s=window_s, min_rise=min_rise)) if lk is not None else False
+
+    def is_drop(self, ahead_s: float = 4.0, *, pre_s: float = 4.0, post_s: float = 4.0) -> bool:
+        """Lazy lookahead: True when a bass/energy drop lands within ``ahead_s`` seconds."""
+        lk = getattr(self.audio, "lookahead", None)
+        return bool(lk.is_drop(ahead_s=ahead_s, pre_s=pre_s, post_s=post_s)) if lk is not None else False
+
+    def drop_in(self, max_ahead_s: float = 16.0, *, pre_s: float = 4.0, post_s: float = 4.0) -> float | None:
+        """Lazy lookahead: seconds until the next drop within ``max_ahead_s``, or ``None``."""
+        lk = getattr(self.audio, "lookahead", None)
+        return lk.drop_in(max_ahead_s=max_ahead_s, pre_s=pre_s, post_s=post_s) if lk is not None else None
+
 
 def _spec(ns, key, cls):
     values = dict(ns.get(key, {}))

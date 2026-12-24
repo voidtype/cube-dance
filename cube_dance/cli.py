@@ -66,6 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="With --dj-link-udp, broadcast a passive virtual-CDJ keep-alive (needed for real CDJs).")
     p.add_argument("--dj-link-bind", default="", metavar="IP",
                    help="With --dj-link-udp, restrict reception to the /24 subnet of this local adapter IP.")
+    p.add_argument("--track-controls", default=None, metavar="PATH",
+                   help="JSON file storing per-track lighting controls (auto-recalled on LINK track change; press B to bind).")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
     p.add_argument("--input-mono", action="store_true", help="Capture input 1 only and use it for both channels.")
     p.add_argument("--input-gain", type=float, default=1.0, help="Live input gain multiplier (default 1.0).")
@@ -284,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
         record_auto=ns.record, record_fps=ns.record_fps, record_dir=ns.record_dir,
         dj_link_port=ns.dj_link, dj_link_demo=ns.dj_link_demo,
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
+        track_controls_path=ns.track_controls,
     )
     return 0
 

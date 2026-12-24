@@ -33,6 +33,7 @@ class Features:
     beat_confidence: float = 0.0
     event_kinds: tuple = ("kick","snare","hat","perc")
     mono: bool = False
+    lookahead: Optional[object] = None  # optional lazy TrackLookahead from Pro DJ Link
 
 
 
