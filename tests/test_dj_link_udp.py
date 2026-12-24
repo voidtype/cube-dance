@@ -216,6 +216,9 @@ def test_store_handover_extrapolation_and_blt_params():
     assert params["master"]["number"] == 3
     assert params["players"]["3"]["is-playing"] is True
     assert params["players"]["3"]["is-on-air"] is True
+    assert params["players"]["3"]["source-slot"] == "USB Slot"
+    assert params["players"]["3"]["track"]["id"] == 101
+    assert params["players"]["3"]["track"]["slot"] == "USB Slot"
     assert params["players"]["3"]["tempo"] == pytest.approx(120.0)
     assert params["players"]["3"]["time-played"]["raw-milliseconds"] == 10250
     assert params["players"]["3"]["time-remaining"]["raw-milliseconds"] == 189750
@@ -236,6 +239,38 @@ def test_store_handover_extrapolation_and_blt_params():
     # Stale after > 2 s, expired after > 10 s
     assert store.snapshot(now=103.5).stale is True
     assert store.snapshot(now=112.0).players == {}
+
+
+def test_unknown_on_air_without_mixer_evidence_and_opt_in_announce():
+    # Default receiver is listen-only (announce=False)
+    rx = DirectLinkReceiver(ports=(0, 0, 0))
+    assert rx.announce is False
+
+    store = LinkStateStore(device_timeout=10.0, stale_timeout=2.0)
+    # Two playing decks with NO mixer on the LAN and NO on-air flags set -> is-on-air is None (unknown)
+    store.apply(
+        parse_packet(
+            PORT_STATUS,
+            _make_status_packet(player=1, name="CDJ-2000NXS2", bpm_x100=12800, flags=FLAG_PLAYING | FLAG_MASTER, rekordbox_id=55),
+        ),
+        addr="192.168.1.21",
+        now=10.0,
+    )
+    params = store.snapshot(now=10.1).to_blt_params(now=10.1)
+    assert params["players"]["1"]["is-playing"] is True
+    assert params["players"]["1"]["is-on-air"] is None
+    assert params["players"]["1"]["source-slot"] == "USB Slot"
+    assert params["players"]["1"]["track"]["id"] == 55
+
+    # Once a DJM mixer (player #33) announces on the network, on-air becomes known (False when bit is clear)
+    store.apply(
+        parse_packet(PORT_DISCOVERY, build_keepalive_packet(33, "192.168.1.33", device_name="DJM-900NXS2")),
+        addr="192.168.1.33",
+        now=10.2,
+    )
+    params_with_mixer = store.snapshot(now=10.3).to_blt_params(now=10.3)
+    assert params_with_mixer["players"]["1"]["is-on-air"] is False
+    assert "33" in params_with_mixer["mixers"]
 
 
 def test_direct_udp_receiver_loopback_end_to_end():

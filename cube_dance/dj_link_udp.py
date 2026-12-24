@@ -10,9 +10,10 @@ Pure Python standard library (`socket`, `select`, `struct`, `threading`) so Cube
 completely standalone inside ``uv`` on Windows, macOS, and Linux without Java, Beat Link
 Trigger, or a localhost HTTP polling loop.
 
+Network announcements are opt-in (``announce=False`` by default, strictly listen-only).
 When ``announce=True`` (for real Pioneer CDJs that unicast port 50002 status packets only
-to announced peers), the receiver also broadcasts a passive 54-byte virtual-CDJ keep-alive
-on UDP 50000 every 1.5 s using an unused player number (default 7).
+to announced peers), the receiver broadcasts a 54-byte virtual-CDJ keep-alive on UDP 50000
+every 1.5 s using an unused player number (default 7).
 
 Integration seam for ``dj_link.py``:
 - ``receiver.params()`` returns a Beat Link Trigger ``/params.json``-compatible dict
@@ -46,6 +47,7 @@ PACKET_KEEPALIVE = 0x06
 PACKET_CDJ_STATUS = 0x0A
 PACKET_PRECISE_POSITION = 0x0B
 PACKET_BEAT = 0x28
+PACKET_MIXER_STATUS = 0x29
 
 PITCH_NEUTRAL = 0x100000  # 1,048,576 -> 0.00% pitch (1.0x multiplier)
 BPM_UNKNOWN = 0xFFFF
@@ -82,6 +84,21 @@ PLAY_STATE_3_VINYL_PLAY = 0x0A
 PLAY_STATE_3_CUED_PLAY = 0x0C
 
 VIRTUAL_PLAYER_CANDIDATES = (7, 6, 5, 8, 9, 10, 11, 12, 13, 14, 15)
+
+SOURCE_SLOTS = {
+    0: "No Track",
+    1: "CD Slot",
+    2: "SD Slot",
+    3: "USB Slot",
+    4: "rekordbox",
+}
+
+TRACK_TYPES = {
+    0: "No Track",
+    1: "rekordbox",
+    2: "Unanalyzed",
+    5: "CD Digital Audio",
+}
 
 
 # --- Wire helpers ------------------------------------------------------------
@@ -140,6 +157,14 @@ def device_kind(number: int) -> str:
     if number < 0x20 or number > 0x28:
         return "collections"
     return "mixers"
+
+
+def format_source_slot(slot: int) -> str:
+    return SOURCE_SLOTS.get(slot, "Unknown Slot")
+
+
+def format_track_type(track_type: int) -> str:
+    return TRACK_TYPES.get(track_type, "Unknown")
 
 
 # --- Parsed packet dataclasses -----------------------------------------------
@@ -203,7 +228,26 @@ class CdjStatusPacket:
     beat_within_bar: int
 
 
-ParsedPacket = AnnouncementPacket | BeatPacket | PrecisePositionPacket | CdjStatusPacket
+@dataclass(frozen=True)
+class MixerStatusPacket:
+    device_number: int
+    device_name: str
+    flags: int
+    is_tempo_master: bool
+    is_synced: bool
+    pitch_raw: int
+    track_bpm: float | None
+    effective_bpm: float | None
+    beat_within_bar: int
+
+
+ParsedPacket = (
+    AnnouncementPacket
+    | BeatPacket
+    | PrecisePositionPacket
+    | CdjStatusPacket
+    | MixerStatusPacket
+)
 
 
 def parse_announcement(data: bytes) -> AnnouncementPacket | None:
@@ -321,6 +365,30 @@ def parse_cdj_status(data: bytes) -> CdjStatusPacket | None:
     )
 
 
+def parse_mixer_status(data: bytes) -> MixerStatusPacket | None:
+    if len(data) < 56 or not data.startswith(PROLINK_MAGIC) or data[10] != PACKET_MIXER_STATUS:
+        return None
+    device_number = data[33]
+    device_name = _decode_ascii(data[11:31])
+    flags = data[39]
+    pitch_raw = struct.unpack_from(">I", data, 40)[0]
+    bpm_x100 = struct.unpack_from(">H", data, 46)[0]
+    beat_within_bar = data[55]
+    track_bpm = None if bpm_x100 == BPM_UNKNOWN else bpm_x100 / 100.0
+    effective_bpm = None if track_bpm is None else track_bpm * pitch_to_multiplier(pitch_raw)
+    return MixerStatusPacket(
+        device_number=device_number,
+        device_name=device_name,
+        flags=flags,
+        is_tempo_master=bool(flags & FLAG_MASTER),
+        is_synced=bool(flags & FLAG_SYNCED),
+        pitch_raw=pitch_raw,
+        track_bpm=track_bpm,
+        effective_bpm=effective_bpm,
+        beat_within_bar=beat_within_bar,
+    )
+
+
 def parse_packet(port: int, data: bytes) -> ParsedPacket | None:
     if not data.startswith(PROLINK_MAGIC) or len(data) < 11:
         return None
@@ -334,7 +402,12 @@ def parse_packet(port: int, data: bytes) -> ParsedPacket | None:
             return parse_precise_position(data)
         return None
     if port == PORT_STATUS:
-        return parse_cdj_status(data)
+        ptype = data[10]
+        if ptype == PACKET_CDJ_STATUS:
+            return parse_cdj_status(data)
+        if ptype == PACKET_MIXER_STATUS:
+            return parse_mixer_status(data)
+        return None
     return None
 
 
@@ -471,9 +544,19 @@ class PlayerState:
             ms = min(ms, self.track_length_ms)
         return max(0, ms)
 
-    def to_blt_dict(self, now: float | None = None) -> dict[str, Any]:
-        """Serialize to a Beat Link Trigger ``/params.json``-compatible player dictionary."""
+    def to_blt_dict(
+        self,
+        now: float | None = None,
+        *,
+        on_air_known: bool = True,
+    ) -> dict[str, Any]:
+        """Serialize to a Beat Link Trigger ``/params.json``-compatible player dictionary.
+
+        When ``on_air_known`` is ``False`` (no mixer evidence or on-air flag seen on the
+        link), ``is-on-air`` is emitted as ``None`` rather than ``False``.
+        """
         t = time.monotonic() if now is None else now
+        slot_name = format_source_slot(self.track_source_slot)
         out: dict[str, Any] = {
             "number": self.number,
             "name": self.name,
@@ -495,12 +578,13 @@ class PlayerState:
             "rekordbox-id": self.rekordbox_id,
             "track-number": self.track_number,
             "track-source-player": self.track_source_player,
+            "source-slot": slot_name,
             "is-at-end": self.is_at_end,
             "is-bpm-only-synced": self.is_bpm_only_synced,
             "is-busy": False,
             "is-cued": self.is_cued,
             "is-looping": self.is_looping,
-            "is-on-air": self.is_on_air,
+            "is-on-air": self.is_on_air if on_air_known else None,
             "is-paused": self.is_paused,
             "is-playing": self.is_playing,
             "is-playing-backwards": self.is_playing_backwards,
@@ -511,6 +595,17 @@ class PlayerState:
             "is-track-loaded": self.is_track_loaded,
             "age-seconds": max(0.0, t - self.last_seen) if self.last_seen > 0 else None,
         }
+        if self.is_track_loaded:
+            track: dict[str, Any] = {
+                "id": self.rekordbox_id,
+                "slot": slot_name,
+                "type": format_track_type(self.track_type),
+            }
+            if self.track_length_ms > 0:
+                track["duration"] = self.track_length_ms // 1000
+            if self.track_bpm is not None:
+                track["starting-tempo"] = self.track_bpm
+            out["track"] = track
         played_ms = self.live_time_ms(t)
         if played_ms is not None:
             out["time-played"] = format_time_ms(played_ms)
@@ -529,12 +624,26 @@ class LinkSnapshot:
     last_packet_at: float
     stale: bool
     errors: dict[int, str]
+    mixers: dict[int, PlayerState] = None  # type: ignore[assignment]
+    on_air_known: bool = False
+
+    def __post_init__(self) -> None:
+        if self.mixers is None:
+            object.__setattr__(self, "mixers", {})
 
     def to_blt_params(self, now: float | None = None) -> dict[str, Any]:
         """Return a Beat Link Trigger ``/params.json``-compatible top-level dictionary."""
         t = time.monotonic() if now is None else now
-        players_map = {str(num): st.to_blt_dict(t) for num, st in sorted(self.players.items())}
+        players_map = {
+            str(num): st.to_blt_dict(t, on_air_known=self.on_air_known)
+            for num, st in sorted(self.players.items())
+        }
         result: dict[str, Any] = {"players": players_map}
+        if self.mixers:
+            result["mixers"] = {
+                str(num): st.to_blt_dict(t, on_air_known=True)
+                for num, st in sorted(self.mixers.items())
+            }
         if self.master is not None and str(self.master) in players_map:
             result["master"] = players_map[str(self.master)]
         return result
@@ -550,6 +659,8 @@ class LinkStateStore:
         self.stale_timeout = float(stale_timeout)
         self._lock = threading.Lock()
         self._players: dict[int, PlayerState] = {}
+        self._mixers: dict[int, PlayerState] = {}
+        self._on_air_seen_at: float = 0.0
         self._packet_count = 0
         self._last_packet_at = 0.0
 
@@ -564,6 +675,38 @@ class LinkStateStore:
         with self._lock:
             self._packet_count += 1
             self._last_packet_at = t
+            if isinstance(packet, MixerStatusPacket) or device_kind(num) == "mixers":
+                cur_m = self._mixers.get(num) or PlayerState(number=num)
+                name = packet.device_name or cur_m.name
+                address = addr or cur_m.address
+                if isinstance(packet, AnnouncementPacket):
+                    nxt_m = replace(
+                        cur_m,
+                        name=name,
+                        address=packet.ip if packet.ip and packet.ip != "0.0.0.0" else address,
+                        last_seen=t,
+                    )
+                elif isinstance(packet, MixerStatusPacket):
+                    nxt_m = replace(
+                        cur_m,
+                        name=name,
+                        address=address,
+                        track_bpm=packet.track_bpm if packet.track_bpm is not None else cur_m.track_bpm,
+                        tempo=packet.effective_bpm if packet.effective_bpm is not None else cur_m.tempo,
+                        pitch_raw=packet.pitch_raw,
+                        pitch_pct=pitch_to_percentage(packet.pitch_raw),
+                        pitch_multiplier=pitch_to_multiplier(packet.pitch_raw),
+                        is_tempo_master=packet.is_tempo_master,
+                        is_synced=packet.is_synced,
+                        beat_within_bar=packet.beat_within_bar or cur_m.beat_within_bar,
+                        last_seen=t,
+                        status_at=t,
+                    )
+                else:
+                    nxt_m = replace(cur_m, name=name, address=address, last_seen=t)
+                self._mixers[num] = nxt_m
+                return nxt_m
+
             cur = self._players.get(num) or PlayerState(number=num)
             name = packet.device_name or cur.name
             address = addr or cur.address
@@ -607,6 +750,8 @@ class LinkStateStore:
                     position_at=t,
                 )
             else:  # CdjStatusPacket
+                if packet.is_on_air:
+                    self._on_air_seen_at = t
                 pitch_pct = pitch_to_percentage(packet.pitch_raw)
                 pitch_mult = pitch_to_multiplier(packet.pitch_raw)
                 # Keep position fresh if a status arrives while playing; reset if track changed.
@@ -651,11 +796,10 @@ class LinkStateStore:
     def prune(self, now: float | None = None) -> None:
         t = time.monotonic() if now is None else now
         with self._lock:
-            expired = [
-                n for n, st in self._players.items() if (t - st.last_seen) > self.device_timeout
-            ]
-            for n in expired:
-                del self._players[n]
+            for table in (self._players, self._mixers):
+                expired = [n for n, st in table.items() if (t - st.last_seen) > self.device_timeout]
+                for n in expired:
+                    del table[n]
 
     def snapshot(
         self,
@@ -669,15 +813,23 @@ class LinkStateStore:
                 for n, st in self._players.items()
                 if (t - st.last_seen) <= self.device_timeout
             }
+            live_mixers = {
+                n: st
+                for n, st in self._mixers.items()
+                if (t - st.last_seen) <= self.device_timeout
+            }
+            on_air_known = bool(live_mixers) or (
+                self._on_air_seen_at > 0.0 and (t - self._on_air_seen_at) <= self.device_timeout
+            )
             packet_count = self._packet_count
             last_packet_at = self._last_packet_at
 
         master = next((n for n, st in sorted(live.items()) if st.is_tempo_master), None)
         active = (
-            next((n for n, st in sorted(live.items()) if st.is_on_air and st.is_playing), None)
+            next((n for n, st in sorted(live.items()) if on_air_known and st.is_on_air and st.is_playing), None)
             or (master if (master is not None and live[master].is_playing) else None)
             or next((n for n, st in sorted(live.items()) if st.is_playing), None)
-            or next((n for n, st in sorted(live.items()) if st.is_on_air), None)
+            or next((n for n, st in sorted(live.items()) if on_air_known and st.is_on_air), None)
             or master
         )
         stale = (packet_count == 0) or ((t - last_packet_at) > self.stale_timeout)
@@ -689,6 +841,8 @@ class LinkStateStore:
             last_packet_at=last_packet_at,
             stale=stale,
             errors=dict(errors or {}),
+            mixers=live_mixers,
+            on_air_known=on_air_known,
         )
 
 
@@ -715,7 +869,7 @@ class DirectLinkReceiver:
         *,
         bind_address: str = "",
         ports: tuple[int, int, int] = PORTS,
-        announce: bool = True,
+        announce: bool = False,
         virtual_player: int = 7,
         device_name: str = "cube-dance",
         broadcast_address: str = "255.255.255.255",
@@ -919,7 +1073,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Standalone direct Pro DJ Link UDP listener (ports 50000-50002).",
     )
     parser.add_argument("--bind", default="", help="Local IPv4 adapter to bind (default: all).")
-    parser.add_argument("--no-announce", action="store_true", help="Listen only; do not broadcast virtual CDJ keep-alive.")
+    parser.add_argument("--announce", action="store_true", help="Opt in to broadcasting virtual CDJ keep-alive packets (for real CDJs).")
     parser.add_argument("--player", type=int, default=7, help="Virtual CDJ player number when announcing (default 7).")
     parser.add_argument("--seconds", type=float, default=0.0, help="Stop after N seconds (0 = run until Ctrl+C).")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Print BLT-compatible params JSON snapshots.")
@@ -927,12 +1081,12 @@ def main(argv: list[str] | None = None) -> int:
 
     with DirectLinkReceiver(
         bind_address=ns.bind,
-        announce=not ns.no_announce,
+        announce=ns.announce,
         virtual_player=ns.player,
     ) as rx:
         if rx.errors:
             print(f"Port bind errors: {rx.errors}", file=sys.stderr, flush=True)
-        print(f"Listening directly on UDP {sorted(rx.bound_ports.values())} (announce={not ns.no_announce})", flush=True)
+        print(f"Listening directly on UDP {sorted(rx.bound_ports.values())} (announce={ns.announce})", flush=True)
         end = (time.monotonic() + ns.seconds) if ns.seconds > 0 else None
         try:
             while end is None or time.monotonic() < end:
@@ -944,7 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
                     parts = []
                     for num, p in sorted(snap.players.items()):
                         bpm = f"{p.tempo:.2f}" if p.tempo is not None else "--"
-                        air = "ON-AIR" if p.is_on_air else "off"
+                        air = ("ON-AIR" if p.is_on_air else "off") if snap.on_air_known else "air=?"
                         play = "PLAY" if p.is_playing else "STOP"
                         parts.append(f"P{num}({p.name}) {bpm} BPM {play} {air} beat={p.beat_number}")
                     print(" | ".join(parts), flush=True)
