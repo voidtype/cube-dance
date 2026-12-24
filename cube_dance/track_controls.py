@@ -52,6 +52,57 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 DEFAULT_SHAPE_BINS = 32
 
+_GENRE_ALIASES = {
+    "dnb": "drum and bass",
+    "d b": "drum and bass",
+    "d and b": "drum and bass",
+    "drum n bass": "drum and bass",
+    "drumnbass": "drum and bass",
+    "drum bass": "drum and bass",
+    "ukg": "uk garage",
+    "psy": "psytrance",
+    "psy trance": "psytrance",
+    "hiphop": "hip hop",
+    "r b": "r and b",
+    "rnb": "r and b",
+}
+
+
+def normalize_genre(genre: str) -> str:
+    """Canonicalise a genre tag (case/punctuation/common DJ shorthand tolerant)."""
+    s = normalize_field(genre, strip_version_tags=False)
+    if not s:
+        return ""
+    if s in _GENRE_ALIASES:
+        return _GENRE_ALIASES[s]
+    # Expand shorthand aliases inside multi-word subgenres (e.g. "liquid dnb" -> "liquid drum and bass")
+    for alias, full in _GENRE_ALIASES.items():
+        s = re.sub(rf"\b{re.escape(alias)}\b", full, s)
+    return " ".join(s.split())
+
+
+def score_genre_match(query_genre: str, candidate_genre: str) -> float:
+    """Compute tolerant match score in ``[0, 1]`` between two genre tags.
+
+    Handles exact matches (``1.0``), shorthand aliases (``DnB`` <-> ``Drum & Bass``),
+    and subgenre -> parent genre fallback (``Liquid Drum & Bass`` -> ``Drum & Bass``).
+    """
+    qg = normalize_genre(query_genre)
+    cg = normalize_genre(candidate_genre)
+    if not qg or not cg:
+        return 0.0
+    if qg == cg:
+        return 1.0
+    # Subgenre containing bound parent genre (e.g. "liquid drum and bass" matches "drum and bass")
+    if cg in qg:
+        return 0.88
+    if qg in cg:
+        return 0.78
+    qt, ct = set(qg.split()), set(cg.split())
+    if ct and ct <= qt:
+        return 0.86
+    return _text_similarity(qg, cg)
+
 
 def _strip_accents(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
@@ -215,6 +266,8 @@ class TrackBinding:
     key: str
     signature: TrackSignature
     controls: TrackControls
+    kind: str = "track"  # "track" (specific song) or "genre"
+    genre: str = ""
 
 
 def score_track_match(query: TrackSignature, candidate: TrackSignature) -> float:
@@ -268,12 +321,20 @@ class TrackControlStore:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._bindings: dict[str, TrackBinding] = {}
+        self._genres: dict[str, TrackBinding] = {}
         if self.path is not None and self.path.is_file():
             self.load()
 
     @property
     def bindings(self) -> tuple[TrackBinding, ...]:
         return tuple(self._bindings.values())
+
+    @property
+    def genre_bindings(self) -> tuple[TrackBinding, ...]:
+        return tuple(self._genres.values())
+
+    def has_any(self) -> bool:
+        return bool(self._bindings or self._genres)
 
     def load(self) -> None:
         if self.path is None or not self.path.is_file():
@@ -283,7 +344,7 @@ class TrackControlStore:
         loaded: dict[str, TrackBinding] = {}
         if isinstance(entries, dict):
             for key, item in entries.items():
-                if not isinstance(item, dict):
+                if not isinstance(item, dict) or key in ("version", "genres"):
                     continue
                 sig_d = item.get("signature", {})
                 sig = TrackSignature(
@@ -294,8 +355,24 @@ class TrackControlStore:
                     shape=tuple(float(x) for x in sig_d.get("shape", ())),
                 )
                 ctrls = TrackControls.from_json_dict(item.get("controls", {}))
-                loaded[str(key)] = TrackBinding(key=str(key), signature=sig, controls=ctrls)
+                loaded[str(key)] = TrackBinding(key=str(key), signature=sig, controls=ctrls, kind="track")
         self._bindings = loaded
+        genre_entries = raw.get("genres", {}) if isinstance(raw, dict) else {}
+        loaded_genres: dict[str, TrackBinding] = {}
+        if isinstance(genre_entries, dict):
+            for key, item in genre_entries.items():
+                if not isinstance(item, dict):
+                    continue
+                g_name = str(item.get("genre", key))
+                ctrls = TrackControls.from_json_dict(item.get("controls", {}))
+                loaded_genres[str(key)] = TrackBinding(
+                    key=str(key),
+                    signature=TrackSignature(title=g_name),
+                    controls=ctrls,
+                    kind="genre",
+                    genre=g_name,
+                )
+        self._genres = loaded_genres
 
     def save(self) -> None:
         if self.path is None:
@@ -316,6 +393,13 @@ class TrackControlStore:
                 }
                 for key, b in sorted(self._bindings.items())
             },
+            "genres": {
+                key: {
+                    "genre": b.genre,
+                    "controls": b.controls.to_json_dict(),
+                }
+                for key, b in sorted(self._genres.items())
+            },
         }
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
@@ -325,43 +409,95 @@ class TrackControlStore:
         """Attach ``controls`` to ``signature`` and persist if a backing file is configured."""
         nt, na = signature.canonical()
         binding_key = key or (f"{na}::{nt}" if na else nt) or f"track-{len(self._bindings) + 1}"
-        binding = TrackBinding(key=binding_key, signature=signature, controls=controls)
+        binding = TrackBinding(key=binding_key, signature=signature, controls=controls, kind="track")
         self._bindings[binding_key] = binding
         self.save()
         return binding
 
-    def remove(self, key: str) -> bool:
-        if key not in self._bindings:
-            return False
-        del self._bindings[key]
+    def bind_genre(self, genre: str, controls: TrackControls, *, key: str | None = None) -> TrackBinding:
+        """Attach ``controls`` to a genre (e.g. ``'Drum & Bass'``) as a fallback when no song matches."""
+        norm = normalize_genre(genre)
+        if not norm:
+            raise ValueError("Genre name must be non-empty")
+        binding_key = key or f"genre::{norm}"
+        binding = TrackBinding(
+            key=binding_key,
+            signature=TrackSignature(title=genre.strip()),
+            controls=controls,
+            kind="genre",
+            genre=genre.strip(),
+        )
+        self._genres[binding_key] = binding
         self.save()
-        return True
+        return binding
+
+    def remove(self, key: str) -> bool:
+        if key in self._bindings:
+            del self._bindings[key]
+            self.save()
+            return True
+        if key in self._genres:
+            del self._genres[key]
+            self.save()
+            return True
+        return False
 
     def match(
         self,
         title: str = "",
         artist: str = "",
         *,
+        genre: str = "",
         bpm: float | None = None,
         duration_s: float | None = None,
         waveform=None,
         threshold: float = 0.72,
+        genre_threshold: float = 0.78,
     ) -> tuple[TrackBinding, float] | None:
-        """Find the best matching binding above ``threshold``, returning ``(binding, score)``."""
-        if not self._bindings:
+        """Find the best matching song binding, falling back to genre bindings if no song matches."""
+        if not self._bindings and not self._genres:
             return None
-        shape = waveform_shape_signature(waveform, duration_s=duration_s) if waveform is not None else ()
-        query = TrackSignature(title=title, artist=artist, bpm=bpm, duration_s=duration_s, shape=shape)
-        best: TrackBinding | None = None
-        best_score = 0.0
-        for binding in self._bindings.values():
-            s = score_track_match(query, binding.signature)
-            if s > best_score:
-                best_score = s
-                best = binding
-        if best is None or best_score < threshold:
-            return None
-        return best, best_score
+        if self._bindings:
+            shape = waveform_shape_signature(waveform, duration_s=duration_s) if waveform is not None else ()
+            query = TrackSignature(title=title, artist=artist, bpm=bpm, duration_s=duration_s, shape=shape)
+            best: TrackBinding | None = None
+            best_score = 0.0
+            for binding in self._bindings.values():
+                s = score_track_match(query, binding.signature)
+                if s > best_score:
+                    best_score = s
+                    best = binding
+            if best is not None and best_score >= threshold:
+                return best, best_score
+
+        if genre and self._genres:
+            best_g: TrackBinding | None = None
+            best_g_score = 0.0
+            for binding in self._genres.values():
+                s = score_genre_match(genre, binding.genre)
+                if s > best_g_score:
+                    best_g_score = s
+                    best_g = binding
+            if best_g is not None and best_g_score >= genre_threshold:
+                return best_g, best_g_score
+        return None
+
+    def capture_live_genre(self, genre: str, mixer, control_state, *, notes: str = "") -> TrackBinding:
+        """Snapshot the active ``DeckMixer`` and ``ControlState`` and bind them to a genre."""
+        n_decks = getattr(mixer, "n_decks", 4)
+        presets = tuple(str(mixer.preset_name[i]) for i in range(n_decks))
+        faders = tuple(float(control_state.faders[i]) for i in range(min(len(control_state.faders), n_decks)))
+        deck_knobs = {str(i): tuple(float(v) for v in mixer.knob_vals(i)) for i in range(n_decks)}
+        buttons = {k: bool(v) for k, v in control_state.buttons.items() if k != "BROWSE"}
+        ctrls = TrackControls(
+            presets=presets,
+            faders=faders,
+            deck_knobs=deck_knobs,
+            buttons=buttons,
+            focus_deck=int(control_state.focus_deck) % max(1, n_decks),
+            notes=notes,
+        )
+        return self.bind_genre(genre, ctrls)
 
     # --- Live mixer / F1 capture & recall helpers ----------------------------
 

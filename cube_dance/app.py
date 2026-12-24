@@ -568,7 +568,7 @@ class CubeWindow(mglw.WindowConfig):
             elif key == keys.N and self.audio is not None:
                 self._bump_focus_preset()
             elif key == keys.B and self.link is not None:
-                self._bind_active_track_controls()
+                self._bind_active_track_controls(as_genre=self._shift)
             elif key == keys.K and self.audio is not None:
                 self.audio.toggle()
                 self._refresh_hud()
@@ -666,7 +666,7 @@ class CubeWindow(mglw.WindowConfig):
 
 
     def _maybe_recall_track_controls(self) -> None:
-        if not isinstance(self.visual, DeckMixer) or not self.track_controls.bindings:
+        if not isinstance(self.visual, DeckMixer) or not self.track_controls.has_any():
             return
         if self.link is None or not hasattr(self.link, "active_deck_bundle"):
             return
@@ -674,7 +674,8 @@ class CubeWindow(mglw.WindowConfig):
         if info is None:
             return
         deck, bundle, _rev = info
-        track_id = (deck.number, deck.source, deck.title, deck.artist)
+        genre = deck.info.genre if deck.info is not None else ""
+        track_id = (deck.number, deck.source, deck.title, deck.artist, genre)
         if track_id == self._last_recalled_track:
             return
         self._last_recalled_track = track_id
@@ -683,6 +684,7 @@ class CubeWindow(mglw.WindowConfig):
         found = self.track_controls.match(
             title="" if deck.title == "Unknown track" else deck.title,
             artist=deck.artist,
+            genre=genre,
             bpm=deck.bpm,
             duration_s=dur,
             waveform=wf,
@@ -693,9 +695,10 @@ class CubeWindow(mglw.WindowConfig):
         self.track_controls.apply_to_live(binding, self.visual, self.controls)
         self._reset_pickup()
         self.f1.mark_dirty()
-        print(f"[track] recalled controls for {binding.signature.title or binding.key!r} (score={score:.2f})")
+        label = binding.genre if binding.kind == "genre" else (binding.signature.title or binding.key)
+        print(f"[track] recalled {binding.kind} controls for {label!r} (score={score:.2f})")
 
-    def _bind_active_track_controls(self) -> None:
+    def _bind_active_track_controls(self, *, as_genre: bool = False) -> None:
         if not isinstance(self.visual, DeckMixer) or self.link is None or not hasattr(self.link, "active_deck_bundle"):
             return
         info = self.link.active_deck_bundle()
@@ -703,6 +706,15 @@ class CubeWindow(mglw.WindowConfig):
             print("[track] no active Pro DJ Link deck to bind")
             return
         deck, bundle, _rev = info
+        genre = deck.info.genre if deck.info is not None else ""
+        if as_genre:
+            if not genre:
+                print("[track] active deck has no genre metadata to bind")
+                return
+            binding = self.track_controls.capture_live_genre(genre, self.visual, self.controls)
+            self._last_recalled_track = (deck.number, deck.source, deck.title, deck.artist, genre)
+            print(f"[track] bound genre controls to {binding.genre!r}")
+            return
         wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
         dur = (deck.elapsed + deck.remaining) if (deck.elapsed is not None and deck.remaining is not None) else None
         binding = self.track_controls.capture_live(
@@ -714,7 +726,7 @@ class CubeWindow(mglw.WindowConfig):
             duration_s=dur,
             waveform=wf,
         )
-        self._last_recalled_track = (deck.number, deck.source, deck.title, deck.artist)
+        self._last_recalled_track = (deck.number, deck.source, deck.title, deck.artist, genre)
         print(f"[track] bound controls to {binding.key!r}")
 
 

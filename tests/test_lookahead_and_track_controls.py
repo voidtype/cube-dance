@@ -257,3 +257,34 @@ def test_capture_and_apply_live_track_controls_and_cli(tmp_path):
     # CLI flag parses cleanly
     ns = build_parser().parse_args(["--live", "--dj-link-udp", "--track-controls", str(tmp_path / "bindings.json")])
     assert ns.track_controls == str(tmp_path / "bindings.json")
+
+
+def test_genre_fallback_bindings_and_song_precedence(tmp_path):
+    path = tmp_path / "controls.json"
+    store = TrackControlStore(path)
+    dnb_ctrls = TrackControls(presets=("strobe", "inferno", "matrix", "deep"), faders=(0.95, 0.2, 0.0, 0.0))
+    house_ctrls = TrackControls(presets=("aurora", "clouds", "deep", "atlas"), faders=(0.8, 0.0, 0.0, 0.0))
+    song_ctrls = TrackControls(presets=("plasma", "snake", "deep", "atlas"), faders=(0.85, 0.5, 0.0, 0.0))
+
+    store.bind_genre("Drum & Bass", dnb_ctrls)
+    store.bind_genre("House", house_ctrls)
+    store.bind(TrackSignature(title="Solaris", artist="Voidtype", bpm=174.0), song_ctrls)
+
+    reloaded = TrackControlStore(path)
+    # Unbound DnB track matches genre shorthand & subgenre tolerantly
+    hit_dnb = reloaded.match(title="Brand New Dubplate", artist="Unknown", genre="Liquid DnB", bpm=174.0)
+    assert hit_dnb is not None and hit_dnb[0].kind == "genre" and hit_dnb[0].controls.presets[0] == "strobe"
+
+    hit_dnb2 = reloaded.match(title="Roller", artist="DJ X", genre="D&B", bpm=172.0)
+    assert hit_dnb2 is not None and hit_dnb2[0].kind == "genre" and hit_dnb2[0].controls.presets[0] == "strobe"
+
+    # Subgenre "Tech House" falls back to "House"
+    hit_house = reloaded.match(title="Groove Tool", artist="DJ Y", genre="Tech House", bpm=126.0)
+    assert hit_house is not None and hit_house[0].kind == "genre" and hit_house[0].controls.presets[0] == "aurora"
+
+    # Specific song binding ALWAYS beats the genre fallback
+    hit_song = reloaded.match(title="Solaris (VIP Mix).wav", artist="Voidtype", genre="Drum & Bass", bpm=174.0)
+    assert hit_song is not None and hit_song[0].kind == "track" and hit_song[0].controls.presets[0] == "plasma"
+
+    # Unrelated genre returns None
+    assert reloaded.match(title="Waltz", artist="Chopin", genre="Classical", bpm=90.0) is None
