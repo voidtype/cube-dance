@@ -14,17 +14,14 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.4/full/';
 // so a fresh deploy never serves a stale mix of main.js + engine to a cached browser.
 const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
-const { buildPanels, buildBooth, buildClearing, cabinetMaterial } = await import('./stage.js' + ASSET_V);
-const { pulse, bindType, landingMix } = await import('./f1.js' + ASSET_V);
-const { createMixer } = await import('./mixer.js' + ASSET_V);
-const { isolatedPlayer } = await import('./isolated.js' + ASSET_V);
-const player = isolatedPlayer(PYODIDE);
-const { createEditor } = await import('./editor.js' + ASSET_V);
-const { installTimes } = await import('./times.js' + ASSET_V);
-const { installActivities, starter } = await import('./activities.js' + ASSET_V);
+const [
+  {buildPanels,buildBooth,buildClearing,cabinetMaterial}, {pulse,bindType,landingMix},
+  {createMixer}, {isolatedPlayer}, {createEditor}, {installTimes}, {installActivities,starter},
+  {initialRoute,installRoutes}, {makeWalker}
+]=await Promise.all(['stage','f1','mixer','isolated','editor','times','activities','routes','walk']
+  .map(name=>import('./'+name+'.js'+ASSET_V)));
+const player=isolatedPlayer(PYODIDE);
 let activities;
-const {initialRoute,installRoutes}=await import('./routes.js'+ASSET_V);
-const { makeWalker } = await import('./walk.js' + ASSET_V);
 const gain = {value:1}, width = {value:1};
 const bounce = {value:new THREE.Color()};
 let updatePanels, updateClearing, N = 0;
@@ -253,15 +250,15 @@ let STATE = 'boot';   // boot -> intro -> listening -> playing  (drives the land
 const toObj = p => { const o = p.toJs({ dict_converter: Object.fromEntries }); p.destroy(); return o; };
 
 async function bootPython() {
-  setProg('loading Pyodide (CPython + numpy, WASM)…');
+  setProg('Loading the Python runtime…');
   const { loadPyodide } = await import(PYODIDE + 'pyodide.mjs');
   pyodide = await loadPyodide({ indexURL: PYODIDE });
-  setProg('loading numpy + scipy…');
+  setProg('Loading the maths libraries…');
   await pyodide.loadPackage(['numpy', 'scipy']);
-  setProg('fetching the live cube_dance engine…');
+  setProg('Downloading the cube engine…');
   const zip = await (await fetch('./cube_dance.zip' + ASSET_V)).arrayBuffer();
   await pyodide.unpackArchive(zip, 'zip');           // -> /home/pyodide/cube_dance (on sys.path)
-  setProg('starting the engine…');
+  setProg('Building the stage and lights…');
   const src = await (await fetch('./bridge.py' + ASSET_V)).text();
   pyodide.FS.writeFile('bridge.py', src);
   const mod = pyodide.pyimport('bridge');
@@ -1106,7 +1103,7 @@ async function loadExample() {
   if (initialRoute!=='studio' || new URLSearchParams(location.search).get('example')!=='ocean') return;
   // Only this bundled example is addressable. Never run a source URL from a link.
   const url=new URL('../examples/ocean.py'+ASSET_V,import.meta.url);
-  const file=await fetch(url);
+  const file=await fetch(url,{signal:AbortSignal.timeout(12000)});
   if (!file.ok) return;
   example={name:'Cross swell',source:await file.text(),goal:'Ocean swell with foam on the waterline'};
 }
@@ -1120,16 +1117,26 @@ function setState(s) {
   if (s === 'playing') window.scrollTo(0, 0);       // land on the cube, not mid-scroll
 }
 
-async function predecodeAudio() {
-  ensureAudio();
-  await mixer.decks[0].load();
-}
 async function beginAudio() {
-  if(actx.state==='suspended')await actx.resume();
-  if(!mixer.decks[0].ready() && !mixer.decks[1].ready() && !await mixer.decks[0].load()){
-    $('#sound').textContent='Load audio at the decks'; return;
-  }
-  mixer.toggleMaster();
+  const sound=$('#sound');
+  if (sound.disabled) return;
+  sound.disabled=true;
+  try {
+    if(actx.state==='suspended')await actx.resume();
+    if (!mixer.decks.some(d=>d.ready())) {
+      sound.textContent='Loading audio…';
+      if (!await mixer.decks[0].load()) {
+        sound.textContent='Load audio at the decks';
+        sound.classList.add('show');
+        return;
+      }
+      if (mixer.playing()) return;
+    }
+    mixer.toggleMaster();
+  } catch {
+    sound.textContent='Tap to retry sound';
+    sound.classList.add('show');
+  } finally {sound.disabled=false;}
 }
 
 // The address describes a destination, never a visitor's private form or draft.
@@ -1209,40 +1216,38 @@ function installStory() {
   },{once:true});
 }
 
-// ---------------------------------------------------------------- boot
-(async function () {
-  try {
-    setState('intro');                              // shows the bare "loading" screen (input blocked)
-    const audioReady = Promise.all([predecodeAudio(),loadExample().catch(()=>{})]);            // decode the track in parallel with the engine
-    await bootPython();
-    fillPresetSelect();
-    loadPreset('atlas');                            // the reference plugin (maps sound -> pixels)
-    installDnD();
-    installToolbar();
-    buildF1();
-    requestAnimationFrame(frame);                   // the cube comes alive (calm, silent) behind "loading"
-    await audioReady;                               // ...and wait for the track, so the click is INSTANT
-
-    if (SKIP_INTRO) {                               // /play/ -> straight into the tool
-      $('#intro').classList.add('gone');            // no landing overlay in direct mode
-      enterPlaying();
-      const snd = $('#sound'); snd.classList.add('show');
-      snd.addEventListener('click', beginAudio);
-    } else {                                        // homepage -> the landing experience
-      const intro = $('#intro');
-      installStory();
-      intro.classList.remove('booting');            // "loading" -> "Click to begin"; only now is input live
-      intro.addEventListener('click', () => {
-        if (STATE !== 'intro') return;
-        beginAudio();                               // sound starts instantly (pre-decoded buffer)
-        intro.classList.add('gone');
-        setState('listening');                      // -> just the cube + a scroll hint
-        $('#scrollhint').classList.add('show');
-      }, { once: true });
-    }
-  } catch (e) {
-    const lt = document.querySelector('#intro .loadtext'); if (lt) lt.textContent = 'failed to load';
-    setProg('boot failed:\n' + (e && e.message ? e.message : e));
-    console.error(e);
+// Keep optional audio out of the startup path. Direct links fetch a track
+// only on a sound or deck action, saving a full decode on mobile.
+async function boot() {
+  setState('intro');
+  setProg('Setting up audio controls…');
+  ensureAudio();
+  if (!SKIP_INTRO) mixer.decks[0].load();
+  await Promise.all([bootPython(),loadExample().catch(()=>{})]);
+  setProg('Preparing the controls…');
+  fillPresetSelect();
+  loadPreset('atlas');
+  installDnD();
+  installToolbar();
+  buildF1();
+  const intro=$('#intro'), sound=$('#sound');
+  sound.addEventListener('click',beginAudio);
+  if (SKIP_INTRO) {
+    enterPlaying();
+    intro.classList.add('gone');
+    sound.classList.add('show');
+  } else {
+    installStory();
+    intro.classList.remove('booting');
+    intro.addEventListener('click', () => {
+      if (STATE!=='intro') return;
+      beginAudio();
+      intro.classList.add('gone');
+      setState('listening');
+      $('#scrollhint').classList.add('show');
+    },{once:true});
   }
-})();
+  requestAnimationFrame(frame);
+}
+// Propagate startup failures, including top-level imports, to the page loader.
+await boot();

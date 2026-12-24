@@ -226,14 +226,22 @@ function makeDeck(id, ctx, output, change, audio) {
     if(resume)start();
     update();
   }
-  async function load(file) {
+  // A click while the landing track is preloading shares its request.
+  // Dropping a user file still supersedes any outstanding demo download.
+  let preload;
+  function load(file) {
+    if (file) return decode(file);
+    if (!preload) preload=decode().finally(()=>{preload=null;});
+    return preload;
+  }
+  async function decode(file) {
     const token=++request;
     deck.loading=true;
     status.textContent='Loading…';
     const options=file?[[file.name.replace(/\.[^.]+$/,''),null]]:demos[id==='A'?0:1];
     for(const [name,url] of options) {
       try {
-        const data=file || await fetch(url);
+        const data=file || await fetch(url,{priority:'low',signal:AbortSignal.timeout(30000)});
         if(!file && !data.ok)continue;
         const decoded=await ctx.decodeAudioData(await data.arrayBuffer());
         if(token!==request)return false;

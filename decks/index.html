@@ -15,7 +15,7 @@
 <meta name="theme-color" content="#05060a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <script type="importmap">
 {
   "imports": {
@@ -24,6 +24,8 @@
   }
 }
 </script>
+<link rel="modulepreload" id="cube-module" href="./main.js?v=20261225d">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.mjs">
 <style>
   :root{ --gold:#ffce8a; --moon:#9ec5ff; --ink:#e9edf6; --dim:#8a93a9; --faint:#525c73; --teal:#86e3d8; --panel:rgba(10,12,20,.82);
     --display:"Space Grotesk",-apple-system,"Helvetica Neue",system-ui,sans-serif; }
@@ -35,18 +37,13 @@
   #drop-hint{position:fixed;inset:0;z-index:30;pointer-events:none;border:2px dashed transparent;transition:.2s}
   body.drag #drop-hint{border-color:var(--gold);background:rgba(255,206,138,.06)}
 
-  /* loading / start gate */
-  #gate{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    text-align:center;background:radial-gradient(120% 90% at 50% 40%,#0a0d18,#05060a 70%);transition:opacity .6s,visibility .6s}
-  #gate.gone{opacity:0;visibility:hidden}
-  #gate h1{font:500 30px/1.1 "Hoefler Text",Georgia,serif;margin:0 0 6px;
-    background:linear-gradient(180deg,#fff,#9fb2d6);-webkit-background-clip:text;background-clip:text;color:transparent}
-  #gate .sub{color:var(--dim);max-width:42ch;margin:0 0 26px}
-  #prog{font:12px/1.6 "SF Mono",ui-monospace,Menlo,monospace;color:var(--moon);min-height:1.6em;white-space:pre}
-  #startbtn{margin-top:22px;display:none;cursor:pointer;border:0;border-radius:999px;padding:14px 28px;
-    font:600 14px/1 inherit;color:#05060a;background:var(--gold)}
-  #startbtn.ready{display:inline-block}
-  #gate .tip{margin-top:30px;color:#525c73;font-size:12px}
+  #intro .prompt{max-width:min(92vw,410px);padding:16px}
+  #intro #prog,#intro #delay{font:500 14px/1.5 var(--display);margin:14px 0 0;color:var(--moon)}
+  #intro #delay{color:#c0c5d4}
+  #intro #retry{margin-top:20px;background:var(--gold);color:#111421;font:600 15px var(--display);
+    border:0;padding:12px 24px;border-radius:24px;cursor:pointer}
+  #intro.failed .loadtext{animation:none;color:var(--gold);letter-spacing:.12em}
+  #intro.failed .loadtext::after,#intro:not(.booting) .boot-info{display:none}
 
   /* controller panel */
   #panel{position:fixed;left:14px;bottom:14px;z-index:20;width:300px;max-width:calc(100vw - 28px);
@@ -134,7 +131,7 @@
   body:not(.s-playing) #panel,
   body:not(.s-playing) #f1{display:none !important}
 
-  /* INTRO — a bare "loading" screen, then a single directive to click */
+  /* Intro and startup recovery */
   #intro{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;cursor:progress;
     background:radial-gradient(125% 95% at 50% 45%,rgba(8,11,22,.10),rgba(5,6,10,.5) 78%);transition:opacity 1s ease,visibility 1s}
   #intro:not(.booting){cursor:pointer}
@@ -296,10 +293,10 @@
   }
   @media(max-height:540px){#mixer{max-height:46vh;overflow:auto}}
 </style>
-  <link rel="stylesheet" href="./editor.css?v=20261225c">
-  <link rel="stylesheet" href="./activities.css?v=20261225c">
-  <link rel="stylesheet" href="./times.css?v=20261225c">
-  <link rel="stylesheet" href="./routes.css?v=20261225c">
+  <link rel="stylesheet" href="./editor.css?v=20261225d">
+  <link rel="stylesheet" href="./activities.css?v=20261225d">
+  <link rel="stylesheet" href="./times.css?v=20261225d">
+  <link rel="stylesheet" href="./routes.css?v=20261225d">
 </head>
 <body>
   <div id="drop-hint"></div>
@@ -516,8 +513,13 @@
     <div class="prompt">
       <span class="loadtext">loading</span>
       <span class="readytext">Click to begin <em>· sound on</em></span>
+      <div class="boot-info">
+        <p id="prog" role="status">Connecting to the 3D scene…</p>
+        <p id="delay" hidden>Still working. The first visit can take longer on a slow connection. You can wait or try again.</p>
+        <button id="retry" hidden>Try again</button>
+        <noscript>Enable JavaScript to open Cube Dance.</noscript>
+      </div>
     </div>
-    <span id="prog" hidden></span>      <!-- boot-detail sink (kept out of view) -->
   </div>
 
   <!-- STORY: scroll narrative, layered over the live cube -->
@@ -534,6 +536,32 @@
   </main>
   <div id="scrollhint">scroll<span class="ar"></span></div>
 
-  <script type="module" src="./main.js?v=20261225c"></script>
+  <script>
+    // This must run independently of Three, Python and the module graph.
+    // A failed import or unavailable GPU can otherwise strand the loading screen.
+    (function () {
+      const intro=document.getElementById('intro'), retry=document.getElementById('retry');
+      const delay=document.getElementById('delay'), progress=document.getElementById('prog');
+      retry.onclick=e=>{e.stopPropagation();location.reload();};
+      const slow=setTimeout(()=>{delay.hidden=retry.hidden=false;},15000);
+      function fail(error) {
+        clearTimeout(slow);
+        console.error(error);
+        intro.className='booting failed';
+        intro.querySelector('.loadtext').textContent='Couldn’t start';
+        retry.hidden=false;
+        delay.hidden=true;
+        const message=String(error && error.message || error);
+        if (/webgl/i.test(message)) {
+          progress.textContent='This browser couldn’t start 3D graphics. Open the link in Safari or Chrome with hardware acceleration enabled.';
+        } else if (!window.WebAssembly || !window.HTMLScriptElement.supports?.('importmap')) {
+          progress.textContent='Open this link in an up-to-date browser such as Safari, Chrome or Firefox.';
+        } else {
+          progress.textContent=progress.textContent.replace(/…$/, '')+' failed. Check your connection or open this link in your regular browser.';
+        }
+      }
+      import(document.getElementById('cube-module').href).then(()=>clearTimeout(slow),fail);
+    })();
+  </script>
 </body>
 </html>
