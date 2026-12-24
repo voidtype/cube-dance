@@ -1,0 +1,17 @@
+name: Check live startup on Linux Chrome
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the browser test driver
+        run: npm install --prefix "$RUNNER_TEMP/driver" --no-save --ignore-scripts playwright@1.56.1
+      - name: Check the published homepage and Studio
+        run: NODE_PATH="$RUNNER_TEMP/driver/node_modules" node tests/startup.cjs https://voidtype.github.io/cube-dance/ --desktop
