@@ -7,6 +7,7 @@ import threading
 import time
 from collections import deque
 from functools import lru_cache
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -129,7 +130,8 @@ class DeckMix:
         self._recent = np.zeros((8192, 2), "f4")
         self._record = None
         self._stream = None
-        self._closed = False
+        self._beat = 0.
+        self._stop = threading.Event()
 
     @classmethod
     def load(cls, paths):
@@ -239,36 +241,68 @@ class DeckMix:
         return np.concatenate(blocks) if blocks else None
 
     def start(self):
-        def callback(out, frames, timing, status):
-            if status.output_underflow:
-                self.overflows += 1
-            self.render(out)
+        threading.Thread(target=self._keep_output, daemon=True).start()
 
-        def open_device():
+    def _callback(self, out, frames, timing, status):
+        self._beat = time.monotonic()
+        if status.output_underflow:
+            self.overflows += 1
+        self.render(out)
+
+    def _keep_output(self):
+        """Hold the default output open, and open it again if the device goes away.
+
+        A vanished device rarely reports an error: its callbacks just stop. While
+        ``error`` is set, MixSource runs the clock so the lights carry on.
+        """
+        import sounddevice as sd
+
+        while not self._stop.is_set():
+            stream, shared = None, False
             try:
-                import sounddevice as sd
-
                 stream = sd.OutputStream(samplerate=self.sr, channels=2, blocksize=512,
-                                         dtype="float32", latency="low", callback=callback)
+                                         dtype="float32", latency="low", callback=self._callback)
+                self._beat = time.monotonic() + 2  # allow for a slow first callback
                 stream.start()
                 with self._lock:
-                    if not self._closed:
-                        self._stream, self.active = stream, True
-                        return
-                stream.close()
+                    if self._stop.is_set():  # closed while opening
+                        raise OSError("closed")
+                    self._stream, self.active, self.error = stream, True, None
+                    shared = True
+                while not self._stop.wait(.25):
+                    if not stream.active or time.monotonic() - self._beat > 1:
+                        raise OSError("output device lost, reconnecting")
+                return  # close() owns the stream now
+            except Exception as exc:
+                with self._lock:
+                    published, self._stream, self.active = self._stream, None, False
+                    if shared and published is None:
+                        return  # close() already has it
+                if stream is not None:  # abort can fail after an unplug; still free it
+                    with suppress(Exception):
+                        stream.abort()
+                    with suppress(Exception):
+                        stream.close()
+                self.error = str(exc) or type(exc).__name__
+            if self._stop.wait(1):
+                return
+            try:  # PortAudio lists devices once, so a replugged one needs a fresh start
+                if getattr(sd, "_initialized", 1):
+                    sd._terminate()
+                sd._initialize()
             except Exception as exc:
                 self.error = str(exc)
 
-        threading.Thread(target=open_device, daemon=True).start()
-
     def close(self):
         with self._lock:
-            self._closed = True
+            self._stop.set()
             stream, self._stream = self._stream, None
             self.active = False
         if stream is not None:
-            stream.stop()
-            stream.close()
+            with suppress(Exception):  # it may already be unplugged
+                stream.stop()
+            with suppress(Exception):
+                stream.close()
 
 
 class MixSource(AudioSource):
@@ -282,7 +316,7 @@ class MixSource(AudioSource):
             self.audio.start()
 
     def update(self, dt):
-        if self.mute:
+        if self.mute or self.audio.error:
             frames = max(0., dt) * self.audio.sr + self._fraction
             self._fraction = frames % 1
             remaining = int(frames)

@@ -48,7 +48,17 @@ class MidiInput:
     def _port(names):
         return next((n for n in names if "f1" in n.lower().split() or "kontrol f1" in n.lower()), None)
 
-    def _run(self):  # pragma: no cover - actual ports
+    @staticmethod
+    def _close(port):
+        # Closing an unplugged controller can fail too. That must not end the
+        # thread, or replugging would never be noticed.
+        try:
+            if port:
+                port.close()
+        except (OSError, RuntimeError, ValueError):
+            pass
+
+    def _run(self):
         import mido
 
         while not self._stop.is_set():
@@ -88,7 +98,7 @@ class MidiInput:
                             for msg in feedback(self._cells, sent, self.cc_pads):
                                 outgoing.send(msg)
                         except (OSError, RuntimeError, ValueError):
-                            outgoing.close()
+                            self._close(outgoing)
                             outgoing = None
                             self.output_active = False
             except (OSError, RuntimeError, ImportError, ValueError):
@@ -96,8 +106,7 @@ class MidiInput:
             finally:
                 self.active = self.output_active = False
                 for port in (incoming, outgoing):
-                    if port:
-                        port.close()
+                    self._close(port)
                 for n in self._down:
                     self.state.release_pad(n % 4, n // 4)
                 self._down.clear()

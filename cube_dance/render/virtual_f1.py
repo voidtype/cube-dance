@@ -333,6 +333,8 @@ class VirtualF1:
     def render(self, win_w: int, win_h: int, state: ControlState,
                deck_labels=None, focus: int = 0, knob_labels=None, pad_colors=None,
                knob_targets=None, knob_engaged=None) -> None:
+        if win_w <= 0 or win_h <= 0:
+            return  # Windows reports 0 x 0 while the window is minimised
         self.set_screen(win_w, win_h)
         if self._tex is None or self._dirty:
             img = self._image(state, deck_labels, focus, knob_labels, pad_colors,
