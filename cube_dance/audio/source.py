@@ -41,6 +41,8 @@ class AudioSource:
         self._live = False  # output stream is live (file playback)
         self._is_live = bool(getattr(audio, "is_live", False))  # source is a live input
         self._analyzed_frame = 0
+        self.accept_deck_updates = False
+        self._forecast = None
         self._disconnects = 0
         self.error = None
         self._device = DeviceStream(self._open_stream, self._lost)
@@ -68,19 +70,37 @@ class AudioSource:
 
     def features(self, dt: float):
         """Stream-analyse the window at the current position -> dynamic Features."""
+        return self.visual_frame(dt)[1]
+
+    def visual_frame(self, dt: float, *, forecast=None):
+        """Return the audio timestamp and features of the very same window.
+
+        An optional LINK forecast is sampled *after* the audio analysis. It
+        cannot supply time, phase, events or audio samples.
+        """
         frame_dt = dt
         if self._is_live and hasattr(self.audio, "latest_window"):
             # Rendering can race ahead of capture or miss several callbacks.
             # Measure onset spacing from the samples consumed by this frame.
-            end, window = self.audio.latest_window(self.analyzer.win)
-            if self._disconnects != getattr(self.audio, "disconnects", 0):
+            if hasattr(self.audio, "timed_window"):
+                end, window, stamp, disconnects = self.audio.timed_window(self.analyzer.win)
+            else:  # the post-fader mix uses its rendered sample count
+                end, window = self.audio.latest_window(self.analyzer.win)
+                stamp, disconnects = end / self.audio.sr, getattr(self.audio, "disconnects", 0)
+            if self._disconnects != disconnects:
                 # Never infer a tempo from onsets on opposite sides of an outage.
-                self._disconnects = self.audio.disconnects
+                self._disconnects = disconnects
+                self._silent_for = float("inf")
+                self._forecast = None
                 self.events = EventDetector(self.audio.sr, win=self.analyzer.win)
+                # A quieter replacement device must not inherit the last
+                # input's peak levels. Retain the operator's gain settings.
+                self.processor = FeatureProcessor(self.analyzer, self.processor.p)
             dt = (end - self._analyzed_frame) / self.audio.sr
             self._analyzed_frame = end
         else:
-            window = self.audio.window_at(self.position, self.analyzer.win)
+            stamp = self.position
+            window = self.audio.window_at(stamp, self.analyzer.win)
         feats = self.processor.process(window, dt)
         # A lost input repeats its last samples (dt 0), which isn't new sound.
         heard = feats.level > 0.25 and dt > 0
@@ -98,7 +118,16 @@ class AudioSource:
         feats.beat_confidence = self.events.confidence
         feats.mono = getattr(self.audio, "input_channels", getattr(self.audio, "channels", 2)) == 1
         feats.wave = w[::step, :2][:192]
-        return feats
+        # A second draw of the same captured block must not move a cue or
+        # generate another hit, even if a burst of deck packets just arrived.
+        enabled = self.playing and self.sound_live and feats.level > 0
+        self.accept_deck_updates = enabled and dt > 0
+        if forecast is None or not enabled:
+            self._forecast = None
+        elif self.accept_deck_updates:
+            self._forecast = forecast()
+        feats.lookahead = self._forecast
+        return stamp, feats
 
     # --- Lifecycle / transport ----------------------------------------------
     def start(self) -> None:

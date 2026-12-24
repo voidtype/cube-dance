@@ -255,9 +255,18 @@ class LiveAudioInput:
 
     def latest_window(self, win: int) -> tuple[int, np.ndarray]:
         """Return a window and the matching end frame on the capture clock."""
+        captured, window, _, _ = self.timed_window(win)
+        return captured, window
+
+    def timed_window(self, win: int) -> tuple[int, np.ndarray, float, int]:
+        """Latch PCM, sample count, visual time and device generation together.
+
+        The visual clock includes silence recorded while disconnected. Only real
+        samples count towards the detector's onset spacing.
+        """
         out = np.zeros((win, self.channels), dtype=np.float32)
         with self._lock:
-            captured = self._captured
+            captured, stamp, disconnects = self._captured, self.capture_time, self.disconnects
             w = self._w
             take = min(win, self.cap)
             start = (w - take) % self.cap
@@ -269,7 +278,7 @@ class LiveAudioInput:
                 seg[:first] = self._buf[start:]
                 seg[first:] = self._buf[: take - first]
         out[win - take:] = seg  # front-pad if win > cap
-        return captured, out
+        return captured, out, stamp, disconnects
 
     def level_at(self, t: float, win: int = 2048) -> float:
         w = self.window_at(t, win)

@@ -22,6 +22,12 @@ Open **Studio** from the toolbar, including while walking or in the booth. Choos
 - **F1 controller** mixes four lighting decks. Opening Studio solos visual deck 1 at full level. **Visual output** moves the solo to another deck. Mix other visuals back in with the faders. Your audio mix stays intact. The bottom buttons focus the knobs without moving the Studio layer. Tap **TYPE** for mono. Hold **TYPE** to select a swatch on the top row and paint it with the lower rows. With a mouse, drag from **TYPE** to a pad and release, then repeat to pick a colour. In the starter visual, try **Run**, adjust **glow**, then hold **flare**.
 - **Unload** reveals the previous preset until another version arrives. To end the connection, choose **AI connected → Disconnect**.
 
+## Timing a visual to live sound
+
+In the desktop app, use `f.t` for time and `f.audio.events` for hits. The clock, beat phase and onsets follow audio samples. The deck display can keep scrolling independently when the input is silent or disconnected.
+
+With direct PRO DJ LINK, `f.is_riser()`, `f.is_quiet()`, `f.is_drop(4.0)` and `f.drop_in()` are waveform forecasts. For example, `is_drop(4.0)` can be true **four seconds before** a predicted drop. Use it to prepare a colour or effect. Trigger the accent on a fresh kick or bass attack in the live mix. Keep reacting to live sound when the prediction is missing or wrong. The helpers return `False` or `None` when no forecast is available.
+
 ## Your first Python file
 
 A program is one Python file with two essentials.

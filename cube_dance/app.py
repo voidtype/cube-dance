@@ -406,11 +406,9 @@ class CubeWindow(mglw.WindowConfig):
         if self.audio is not None:
             self.control_map.apply(self.controls, self.vparams)
             self.audio.update(frame_time)
-            features = self.audio.features(frame_time)
-            # The live sound is always the master. Without it, the decks don't get a say.
-            if hasattr(self.link, "active_lookahead") and self.audio.sound_live:
-                features.lookahead = self.link.active_lookahead()
-            t = getattr(self.audio.audio, "capture_time", self.audio.position)
+            t, features = self.audio.visual_frame(
+                frame_time, forecast=getattr(self.link, "active_lookahead", None)
+            )
             self._apply_perf_controls(features, frame_time)
         else:
             if not self.paused:
@@ -484,6 +482,9 @@ class CubeWindow(mglw.WindowConfig):
                 if snapshot is not self._link_snapshot:
                     self.link_hud.set_image(draw_panel(snapshot))
                     self._link_snapshot = snapshot
+                # LINK can change between audio callbacks. Reconsider the
+                # latest on-air deck when the next audio block is analysed.
+                if self.audio is not None and self.audio.accept_deck_updates:
                     self._maybe_recall_track_controls()
             self.link_hud.render(w, h, bottom=True)
 
