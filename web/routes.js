@@ -13,7 +13,11 @@ function read(){
 }
 export const initialRoute=read();
 
-export function installRoutes({apply,current,pause}) {
+export function installRoutes({apply,current,pause,canvasMode}) {
+  const aliases={workshop:'studio'};
+  if(canvasMode) Object.assign(aliases,{
+    walk:'play',stumpy:'play',fire:'play',decks:'mix','cdj-a':'mix','cdj-b':'mix','djm-a9':'mix'
+  });
   const menu=document.querySelector('#links'),list=menu.querySelector('nav');
   const status=menu.querySelector('[role=status]'),manual=menu.querySelector('input');
   function update(key,replace=false){
@@ -23,12 +27,12 @@ export function installRoutes({apply,current,pause}) {
   }
   function navigate(key){
     // Old invitation links open the same Studio without a separate brief.
-    const destination=key==='workshop'?'studio':key;
+    const destination=aliases[key]||key;
     apply(destination);
-    update(destination,key==='workshop');
+    update(destination,key!==destination);
   }
   for(const [key,name] of Object.entries(names)){
-    if(key==='workshop')continue;
+    if(aliases[key])continue;
     const row=document.createElement('div');
     const link=document.createElement('a');
     link.textContent=name;

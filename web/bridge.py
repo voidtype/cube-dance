@@ -137,6 +137,20 @@ class Bridge:
 
         return deadwood(load_stage(self.model.cfg).hill).ravel()
 
+    def canvas_json(self) -> str:
+        """Static faces and strip endpoints for Canvas, in physical LED order."""
+        import json
+
+        def strip(start, count):
+            a, b = self.model.positions[[start, start + count - 1]]
+            return [int(start), int(count), a.tolist(), b.tolist()]
+
+        return json.dumps([
+            {**{key: np.asarray(panel[key]).tolist() for key in ("center", "normal", "u", "v")},
+             "strips": [strip(*span) for span in panel["spans"]]}
+            for panel in self.model.panels
+        ])
+
     def scene_json(self) -> str:
         """Panels, stage and speakers for the renderer (metres), as JSON."""
         import json

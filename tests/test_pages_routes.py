@@ -20,6 +20,6 @@ def test_direct_links(tmp_path):
         assert address == "/cube-dance/play/"
         refs = re.findall(r'(?:src|href)="(\./[^"]+)"', page)
         assert any(ref.startswith("./main.js") for ref in refs)
-        for ref in refs + ["bridge.py", "cube_dance.zip", "routes.js"]:
+        for ref in refs + ["bridge.py", "cube_dance.zip", "routes.js", "canvas.js"]:
             path = urlsplit(urljoin(address, ref)).path
             assert (tmp_path / path.lstrip("/")).is_file(), path
