@@ -1041,6 +1041,10 @@ class DirectLinkReceiver:
         """Return a Beat Link Trigger ``/params.json``-compatible dict directly from memory."""
         return self.snapshot(now=now).to_blt_params(now=now)
 
+    def virtual_number(self) -> int:
+        """The player number this app uses on the network."""
+        return self._choose_virtual_player(time.monotonic())
+
     def _choose_virtual_player(self, now: float) -> int:
         snap = self.store.snapshot(now=now)
         used = set(snap.players)

@@ -85,7 +85,9 @@ uv run cube-dance --live --dj-link
 Or read the players directly, without Beat Link Trigger. Close it first, because
 only one program can use the LINK ports. This shows playback, tempo, beats and on-air
 state. Times appear when the player sends its position, as a CDJ-3000 does. Titles and
-waveforms still need Beat Link Trigger.
+waveforms come from the players themselves. This is tested against simulated players
+only, not real CDJs. Players before the CDJ-3000 give titles only when another deck
+on the network has its track loaded from somewhere else. Otherwise use Beat Link Trigger.
 
 ```bash
 uv run cube-dance --live --dj-link-udp                       # listen only

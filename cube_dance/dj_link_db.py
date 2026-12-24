@@ -680,6 +680,25 @@ class DbServerClient:
 
 # --- Background non-blocking metadata & waveform cache -----------------------
 
+# Every other player answers only numbers 1 to 4 (Beat Link's "metadata limited").
+UNLIMITED_PLAYERS = {"CDJ-3000", "XDJ-AZ"}
+
+
+def asking_player(players: dict, source, own_number: int, now: float) -> int | None:
+    """The player number that ``source`` will answer, or None if there is none yet.
+
+    Follows Beat Link's chooseAskingPlayerNumber. A limited player only answers a real
+    player 1 to 4 that isn't itself and hasn't loaded its own track from it.
+    """
+    if source.number > 15 or source.name in UNLIMITED_PLAYERS or 1 <= own_number <= 4:
+        return own_number
+    for number, player in sorted(players.items()):
+        if (1 <= number <= 4 and number != source.number and player.status_fresh(now)
+                and player.track_source_player != source.number):
+            return number
+    return None
+
+
 CacheKey = tuple[str, int, int, int]  # (ip, slot, track_type, rekordbox_id)
 
 
@@ -709,13 +728,25 @@ class MetadataCache:
         self._pending: set[CacheKey] = set()
         self._host_ports: dict[str, tuple[int | None, float]] = {}
         self._failed_keys: dict[CacheKey, float] = {}
-        self._queue: queue.Queue[CacheKey | None] = queue.Queue()
+        self._queue: queue.Queue[tuple[CacheKey, int] | None] = queue.Queue()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._worker, name="dj-link-db", daemon=True)
         self._thread.start()
 
-    def get(self, ip: str, slot: int, track_type: int, rekordbox_id: int) -> TrackBundle | None:
-        """Return cached ``TrackBundle`` immediately, or enqueue a background fetch."""
+    def forget(self, key: CacheKey) -> None:
+        """Fetch this track afresh next time. Another USB stick can reuse the same id."""
+        with self._lock:
+            self._cache.pop(key, None)
+            self._failed_keys.pop(key, None)
+
+    def get(
+        self, ip: str, slot: int, track_type: int, rekordbox_id: int, requesting_player: int | None = 0
+    ) -> TrackBundle | None:
+        """Return cached ``TrackBundle`` immediately, or enqueue a background fetch.
+
+        ``requesting_player`` is the number to ask as. 0 uses the default, and None
+        means no number is usable right now, so only the cache is read.
+        """
         if not ip or slot <= 0 or rekordbox_id <= 0:
             return None
         key: CacheKey = (ip, slot, track_type or 1, rekordbox_id)
@@ -725,7 +756,7 @@ class MetadataCache:
             if hit is not None:
                 self._cache.move_to_end(key)
                 return hit
-            if key in self._pending:
+            if key in self._pending or requesting_player is None:
                 return None
             failed_at = self._failed_keys.get(key)
             if failed_at is not None and (now - failed_at) < self.retry_after:
@@ -734,7 +765,7 @@ class MetadataCache:
             if host_entry is not None and host_entry[0] is None and (now - host_entry[1]) < self.retry_after:
                 return None
             self._pending.add(key)
-        self._queue.put(key)
+        self._queue.put((key, requesting_player or self.requesting_player))
         return None
 
     def close(self) -> None:
@@ -754,13 +785,13 @@ class MetadataCache:
             self._host_ports[ip] = (port, time.monotonic())
         return port
 
-    def _fetch_one(self, key: CacheKey) -> TrackBundle | None:
+    def _fetch_one(self, key: CacheKey, requesting_player: int) -> TrackBundle | None:
         ip, slot, track_type, rekordbox_id = key
         port = self._resolve_port(ip)
         if port is None:
             return None
         try:
-            with DbServerClient(ip, port, requesting_player=self.requesting_player, timeout=self.timeout) as client:
+            with DbServerClient(ip, port, requesting_player=requesting_player, timeout=self.timeout) as client:
                 meta = client.fetch_metadata(slot, track_type, rekordbox_id)
                 preview = client.fetch_waveform_preview(slot, track_type, rekordbox_id)
                 detail = client.fetch_waveform_detail(slot, track_type, rekordbox_id)
@@ -776,12 +807,13 @@ class MetadataCache:
     def _worker(self) -> None:
         while not self._stop.is_set():
             try:
-                key = self._queue.get(timeout=0.25)
+                job = self._queue.get(timeout=0.25)
             except queue.Empty:
                 continue
-            if key is None or self._stop.is_set():
+            if job is None or self._stop.is_set():
                 break
-            bundle = self._fetch_one(key)
+            key, requesting_player = job
+            bundle = self._fetch_one(key, requesting_player)
             now = time.monotonic()
             with self._lock:
                 self._pending.discard(key)

@@ -311,7 +311,8 @@ class DirectLinkMonitor:
         self._cached = Snapshot(status="Connecting to Pro DJ Link")
         self._until = 0.
         self._zoomed = frozenset()
-        self._wave_cache: dict[int, tuple[tuple, Image.Image | None]] = {}
+        self._wave_cache = {}
+        self._loaded: dict[int, tuple] = {}
 
     def current(self, zoomed=frozenset()) -> Snapshot:
         # The viewer redraws the panel for each new object, so don't make one per frame.
@@ -344,7 +345,7 @@ class DirectLinkMonitor:
                 ImageDraw.Draw(image).text((12, 20), "Detail unavailable  /  Click for overview")
                 return image
             frame_bucket = int(round((deck.elapsed or 0.0) * 30.0))
-            cache_key = (id(bundle.detail), True, frame_bucket)
+            cache_key = (bundle.detail, True, frame_bucket)
             cached = self._wave_cache.get(deck.number)
             if cached and cached[0] == cache_key:
                 return cached[1]
@@ -358,7 +359,7 @@ class DirectLinkMonitor:
             if (deck.elapsed is not None and duration_s and duration_s > 0)
             else -1
         )
-        cache_key = (id(bundle.preview), False, cursor_bucket)
+        cache_key = (bundle.preview, False, cursor_bucket)
         cached = self._wave_cache.get(deck.number)
         if cached and cached[0] == cache_key:
             return cached[1]
@@ -381,13 +382,26 @@ class DirectLinkMonitor:
         params = snap.to_blt_params()
         bundles: dict[int, object] = {}
         if self._meta is not None:
+            from .dj_link_db import asking_player
+
             players_map = params.get("players", {})
+            now = time.monotonic()
+            loaded = {}
             for num, pstate in snap.players.items():
-                if pstate.rekordbox_id <= 0 or pstate.track_source_slot <= 0:
-                    continue
-                src_player = snap.players.get(pstate.track_source_player)
-                src_ip = (src_player.address if src_player and src_player.address else pstate.address)
-                bundle = self._meta.get(src_ip, pstate.track_source_slot, pstate.track_type, pstate.rekordbox_id)
+                # Ask only the player that holds the track. Ids mean nothing on another.
+                source = snap.players.get(pstate.track_source_player)
+                if pstate.rekordbox_id > 0 and pstate.track_source_slot > 0 and source and source.address:
+                    loaded[num] = (source.address, pstate.track_source_slot,
+                                   pstate.track_type or 1, pstate.rekordbox_id)
+            previous, self._loaded = self._loaded, loaded
+            for num, key in loaded.items():
+                if previous.get(num) != key and key not in previous.values():
+                    self._meta.forget(key)  # a new load may come from a different stick
+            for num, key in loaded.items():
+                pstate = snap.players[num]
+                source = snap.players[pstate.track_source_player]
+                asking = asking_player(snap.players, source, self._rx.virtual_number(), now)
+                bundle = self._meta.get(*key, requesting_player=asking)
                 if bundle is None:
                     continue
                 bundles[num] = bundle

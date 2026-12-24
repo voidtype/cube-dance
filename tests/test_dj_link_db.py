@@ -47,6 +47,7 @@ from cube_dance.dj_link_db import (
     DbServerClient,
     MetadataCache,
     WaveformData,
+    asking_player,
     binary_field,
     build_rmst,
     encode_field,
@@ -71,6 +72,8 @@ from cube_dance.dj_link_udp import (
     PORT_DISCOVERY,
     PORT_STATUS,
     PROLINK_MAGIC,
+    DirectLinkReceiver,
+    PlayerState,
     build_keepalive_packet,
 )
 from cube_dance.render.now_playing import draw_panel
@@ -374,3 +377,91 @@ def test_metadata_cache_handles_refused_port_without_blocking():
         assert cache.get("127.0.0.1", slot=3, track_type=1, rekordbox_id=101) is None
     finally:
         cache.close()
+
+
+def _player(number, name="CDJ-2000NXS2", source=None, track=101, at=10.0):
+    return PlayerState(number=number, name=name, address=f"10.0.0.{number}", rekordbox_id=track,
+                       track_type=1, track_source_slot=3 if track else 0,
+                       track_source_player=(source or number) if track else 0,
+                       status_at=at, last_seen=at)
+
+
+def test_older_players_are_asked_as_another_real_deck():
+    one, two = _player(1), _player(2)
+    assert asking_player({1: one, 2: two}, one, 7, 10.0) == 2
+    # Deck 2 has loaded its track from deck 1, so deck 1 won't accept its number.
+    assert asking_player({1: one, 2: _player(2, source=1)}, one, 7, 10.0) is None
+    assert asking_player({1: one}, one, 7, 10.0) is None
+    assert asking_player({1: one, 2: two}, one, 7, 60.0) is None  # deck 2 has gone quiet
+    assert asking_player({1: _player(1, "CDJ-3000")}, _player(1, "CDJ-3000"), 7, 10.0) == 7
+
+
+@pytest.fixture
+def monitor(monkeypatch):
+    class Cache:
+        def __init__(self):
+            self.bundles, self.asked, self.forgotten = {}, [], []
+
+        def forget(self, key):
+            self.forgotten.append(key)
+
+        def get(self, *key, requesting_player):
+            self.asked.append((key, requesting_player))
+
+    clock = [10.0]
+    monkeypatch.setattr(dj_link.time, "monotonic", lambda: clock[0])
+    mon = dj_link.DirectLinkMonitor.__new__(dj_link.DirectLinkMonitor)
+    mon._rx = DirectLinkReceiver()
+    mon._rx.store._packet_count, mon._rx.store._last_telemetry_at = 1, 10.0
+    mon._meta, mon._loaded, mon._wave_cache = Cache(), {}, {}
+    return mon
+
+
+def test_a_new_load_is_fetched_again_in_case_the_stick_changed(monitor):
+    decks = monitor._rx.store._players
+    decks[1] = _player(1)
+    key = ("10.0.0.1", 3, 1, 101)
+    monitor._read()
+    monitor._read()
+    assert monitor._meta.forgotten == [key]  # once per load, not per frame
+    decks[2] = _player(2, source=1)
+    monitor._read()
+    assert monitor._meta.forgotten == [key]  # same track, same stick, still loaded
+    del decks[2]
+    decks[1] = _player(1, track=0)
+    monitor._read()
+    decks[1] = _player(1)
+    monitor._read()
+    assert monitor._meta.forgotten == [key, key]
+
+
+def test_a_track_from_an_unknown_player_is_never_looked_up_elsewhere(monitor):
+    decks = monitor._rx.store._players
+    decks[2] = _player(2, source=1)
+    monitor._read()
+    assert not monitor._meta.asked
+    decks[1] = _player(1, track=0)
+    monitor._read()
+    assert monitor._meta.asked == [(("10.0.0.1", 3, 1, 101), None)]
+
+
+def test_forgetting_a_track_fetches_the_new_title():
+    with _MockPioneerServer() as srv:
+        cache = MetadataCache(portmapper_port=srv.pm_port)
+        try:
+            def title():
+                end = time.monotonic() + 3
+                while time.monotonic() < end:
+                    bundle = cache.get("127.0.0.1", 3, 1, 101)
+                    if bundle:
+                        return bundle
+                    time.sleep(.01)
+
+            first = title()
+            assert cache.get("127.0.0.1", 3, 1, 101, requesting_player=None) is first
+            cache.forget(("127.0.0.1", 3, 1, 101))
+            assert cache.get("127.0.0.1", 3, 1, 101, requesting_player=None) is None
+            second = title()
+            assert second.meta.title == "Solaris" and second is not first
+        finally:
+            cache.close()
