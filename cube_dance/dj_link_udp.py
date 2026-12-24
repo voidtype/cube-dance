@@ -959,6 +959,7 @@ class DirectLinkReceiver:
         self._thread: threading.Thread | None = None
         self._mac = uuid.getnode().to_bytes(6, "big")
         self._last_peer_ip: str = ""
+        self._peer_ips: set[str] = set()
         self._local_ip: str = ""
 
     @property
@@ -1135,10 +1136,12 @@ class DirectLinkReceiver:
                     if parsed is None or self._is_self_packet(parsed):
                         continue
                     if src_ip and src_ip != "0.0.0.0":
-                        if src_ip != self._last_peer_ip:
-                            self._last_peer_ip = src_ip
-                            if self.announce:
-                                last_announce = 0.0  # refresh announcement on new peer/interface
+                        # Packets alternate between decks, so only an address never seen
+                        # before may bring the next announcement forward.
+                        self._last_peer_ip = src_ip
+                        if src_ip not in self._peer_ips:
+                            self._peer_ips.add(src_ip)
+                            last_announce = 0.0
                     state = self.store.apply(parsed, addr=src_ip, now=recv_time)
                     if isinstance(parsed, BeatPacket) and self.on_beat is not None:
                         try:

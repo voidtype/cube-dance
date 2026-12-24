@@ -413,3 +413,56 @@ def test_direct_udp_receiver_loopback_end_to_end():
         assert params["master"]["number"] == 3
         assert seen_beats[0][0] == 3
         assert seen_statuses[0] == (3, 37)
+
+
+def test_two_talking_decks_do_not_flood_the_network_with_announcements(monkeypatch):
+    from cube_dance import dj_link_udp
+
+    decks = ["10.0.0.3", "10.0.0.4"]
+    turn = []
+
+    class Wire:
+        def recvfrom(self, size):
+            if len(turn) % 2:
+                turn.append(None)
+                raise BlockingIOError
+            turn.append(None)
+            source = decks[len(turn) // 2 % 2]
+            return _make_beat_packet(int(source[-1])), (source, PORT_BEAT)
+
+    rx = DirectLinkReceiver(announce=True, announce_interval=60)
+    wire = Wire()
+    rx._sockets = {wire: PORT_BEAT}
+    sent = []
+    monkeypatch.setattr(rx, "_send_keepalive", sent.append)
+
+    def ready(*args):
+        if len(turn) >= 200:
+            rx._stop.set()
+        return [wire], [], []
+
+    monkeypatch.setattr(dj_link_udp.select, "select", ready)
+    rx._loop()
+    assert set(rx.store.snapshot().players) == {3, 4}
+    assert 1 <= len(sent) <= 3  # at the start, then once for each new deck
+
+
+def test_viewer_panel_is_steady_between_updates_and_reports_a_partial_port_clash(monkeypatch):
+    from cube_dance import dj_link
+
+    clock = [100.0]
+    monkeypatch.setattr(dj_link.time, "monotonic", lambda: clock[0])
+    monitor = dj_link.DirectLinkMonitor.__new__(dj_link.DirectLinkMonitor)
+    monitor._cached, monitor._until = dj_link.Snapshot(), 0.0
+    monitor._rx = DirectLinkReceiver()
+    monitor._rx.store.apply(parse_packet(PORT_BEAT, _make_beat_packet(3)), now=100.0)
+    first = monitor.current()
+    assert first.decks[0].state == "BEAT"
+    clock[0] += 0.01
+    assert monitor.current() is first
+    clock[0] += 0.1
+    assert monitor.current() is first  # nothing visible changed, so nothing to redraw
+    monitor._rx.bound_ports = {PORT_DISCOVERY: PORT_DISCOVERY}
+    monitor._rx.errors = {PORT_STATUS: "in use"}
+    clock[0] += 0.1
+    assert "50002" in monitor.current().status

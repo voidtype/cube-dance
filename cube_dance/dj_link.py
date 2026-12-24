@@ -283,10 +283,22 @@ class DirectLinkMonitor:
 
         self._rx = DirectLinkReceiver(bind_address=bind_address, announce=announce)
         self._rx.start()
+        self._cached = Snapshot(status="Connecting to Pro DJ Link")
+        self._until = 0.
 
     def current(self, zoomed=frozenset()) -> Snapshot:
+        # The viewer redraws the panel for each new object, so don't make one per frame.
+        now = time.monotonic()
+        if now >= self._until:
+            self._until = now + 1 / 30
+            latest = self._read()
+            if latest != self._cached:
+                self._cached = latest
+        return self._cached
+
+    def _read(self) -> Snapshot:
         snap = self._rx.snapshot()
-        if snap.errors and not self._rx.bound_ports:
+        if snap.errors:  # any missing port hides part of the deck state
             ports = ", ".join(str(p) for p in sorted(snap.errors))
             return Snapshot(status=f"UDP ports unavailable ({ports}); close Beat Link Trigger or use --dj-link")
         if snap.packet_count == 0:
