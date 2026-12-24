@@ -407,7 +407,8 @@ class CubeWindow(mglw.WindowConfig):
             self.control_map.apply(self.controls, self.vparams)
             self.audio.update(frame_time)
             features = self.audio.features(frame_time)
-            if self.link is not None and hasattr(self.link, "active_lookahead"):
+            # The live sound is always the master. Without it, the decks don't get a say.
+            if hasattr(self.link, "active_lookahead") and self.audio.sound_live:
                 features.lookahead = self.link.active_lookahead()
             t = getattr(self.audio.audio, "capture_time", self.audio.position)
             self._apply_perf_controls(features, frame_time)
@@ -687,7 +688,7 @@ class CubeWindow(mglw.WindowConfig):
         return (deck.number, deck.source, deck.title, deck.artist, details["genre"]), details
 
     def _maybe_recall_track_controls(self) -> None:
-        if not self.track_controls.has_any():
+        if not self.track_controls.has_any() or self.audio is None or not self.audio.sound_live:
             return
         track = self._on_air_track()
         if track is None:

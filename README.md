@@ -99,6 +99,10 @@ air to save the current presets, faders and knobs for it, or `Shift+B` to save t
 genre. A song's own look wins over its genre's. They come back when that track, or
 another edit of it, next plays on air. This needs a mixer that reports which decks are on air.
 
+The live sound is always the master. LINK data can arrive late or not at all, so use lookahead
+only to get ready, and fire from the sound itself (`f.audio.bass`, `f.audio.events`). If the
+input goes silent for 2 seconds, lookahead and saved looks stop until sound returns.
+
 Programs can look ahead in the on-air track with `f.is_quiet()`, `f.is_riser()`, `f.is_drop(4)`
 and `f.drop_in(16)`, which gives the seconds until the next drop or `None`. Without a LINK
 waveform they return `False` or `None`.

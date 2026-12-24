@@ -348,7 +348,8 @@ def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
     model = build_hardware_model()
     app = SimpleNamespace(visual=DeckMixer(model), controls=ControlState(), track_controls=TrackControlStore(),
                           _last_recalled_track=None, _reset_pickup=lambda: None,
-                          f1=SimpleNamespace(mark_dirty=lambda: None), link=show())
+                          f1=SimpleNamespace(mark_dirty=lambda: None), link=show(),
+                          audio=SimpleNamespace(sound_live=True))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
     recall = lambda: CubeWindow._maybe_recall_track_controls(app)
     app.controls.faders[0] = .7
@@ -363,6 +364,10 @@ def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
     recall()
     assert app.controls.faders[0] == .2
     app.link = show()
+    app.audio.sound_live = False
+    recall()
+    assert app.controls.faders[0] == .2  # the decks can't take over from a silent input
+    app.audio.sound_live = True
     recall()
     assert app.controls.faders[0] == .7
     app.controls.faders[0] = .3
@@ -429,3 +434,36 @@ def test_missing_genre_saves_nothing_and_a_song_beats_its_genre(capsys):
     CubeWindow._bind_active_track_controls(app)
     match = lambda title: app.track_controls.match(title, "Luke", genre="Jungle")[0].kind
     assert (match("Night Swim"), match("Another Tune")) == ("track", "genre")
+
+
+def test_silent_or_lost_input_switches_deck_help_off_until_sound_returns():
+    from types import SimpleNamespace
+
+    from cube_dance.audio.source import AudioSource
+
+    end, loud = 0, .3
+    rng = np.random.default_rng(1)
+
+    def latest_window(n):
+        return end, (rng.normal(0, loud, (n, 2))).astype(np.float32)
+
+    source = AudioSource(SimpleNamespace(sr=48000, is_live=True, channels=2, duration=0., latest_window=latest_window))
+    assert not source.sound_live  # nothing heard yet
+
+    def run(seconds, volume, arriving=True):
+        nonlocal end, loud
+        loud = volume
+        states = []
+        for _ in range(round(seconds * 60)):
+            end += 800 if arriving else 0
+            source.features(1 / 60)
+            states.append(source.sound_live)
+        return states
+
+    assert all(run(3, .3))
+    assert all(run(4, .1))  # a breakdown is still sound
+    assert all(run(1, 0.))  # so is a one second gap before a drop
+    assert all(run(1, .3))
+    assert not run(3, 0.)[-1]
+    assert run(1, .3)[0]  # back at once
+    assert not run(3, .3, arriving=False)[-1]  # an unplugged input repeating its last samples

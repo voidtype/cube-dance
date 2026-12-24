@@ -36,6 +36,7 @@ class AudioSource:
         self.processor = FeatureProcessor(self.analyzer, agc)
         self.events = EventDetector(audio.sr, win=self.analyzer.win)
         self.playing = False
+        self._silent_for = float("inf")  # seconds since sound was last heard
         self._pos = 0.0  # seconds, advanced by the callback or silent clock, never both
         self._live = False  # output stream is live (file playback)
         self._is_live = bool(getattr(audio, "is_live", False))  # source is a live input
@@ -60,8 +61,14 @@ class AudioSource:
             return False  # a live feed never ends
         return (not self.loop) and self.position >= self.duration - 1e-3
 
+    @property
+    def sound_live(self) -> bool:
+        """Sound was heard in the last 2 s. Deck data may only help while this is true."""
+        return self._silent_for < 2.0
+
     def features(self, dt: float):
         """Stream-analyse the window at the current position -> dynamic Features."""
+        frame_dt = dt
         if self._is_live and hasattr(self.audio, "latest_window"):
             # Rendering can race ahead of capture or miss several callbacks.
             # Measure onset spacing from the samples consumed by this frame.
@@ -75,6 +82,9 @@ class AudioSource:
         else:
             window = self.audio.window_at(self.position, self.analyzer.win)
         feats = self.processor.process(window, dt)
+        # A lost input repeats its last samples (dt 0), which isn't new sound.
+        heard = feats.level > 0.25 and dt > 0
+        self._silent_for = 0.0 if heard else self._silent_for + frame_dt
         if self._is_live and dt == 0:
             feats.events, feats.beat = [], self.events.beat_phase()
         else:
