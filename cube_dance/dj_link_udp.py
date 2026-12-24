@@ -508,6 +508,9 @@ class PlayerState:
     position_at: float = 0.0
     clock: PlayClock | None = None  # smooth playhead while playing
     anchor_beat: int = 0  # beat of the bar at beat_at
+    # Goes up when playback starts, seeks, loops or changes track, and never for late
+    # packets. Anything scheduled ahead under an older number is void.
+    transport_revision: int = 0
 
     @property
     def is_track_loaded(self) -> bool:
@@ -828,6 +831,7 @@ class LinkStateStore:
                     rate = 1000.0 * pitch_mult * (-1 if cur.is_playing_backwards else 1)
                     clock = (cur.clock.report(t, packet.playhead_ms, rate) if cur.clock
                              else PlayClock.start(t, packet.playhead_ms, rate))
+                moved = clock.moves - cur.clock.moves if clock and cur.clock else 0
                 nxt = replace(
                     cur,
                     name=name,
@@ -840,6 +844,7 @@ class LinkStateStore:
                     last_seen=t,
                     position_at=t,
                     clock=clock,
+                    transport_revision=cur.transport_revision + moved,
                 )
             else:  # CdjStatusPacket
                 if packet.is_on_air:
@@ -851,6 +856,9 @@ class LinkStateStore:
                 if packet.rekordbox_id != cur.rekordbox_id and packet.rekordbox_id != 0:
                     pos_ms = None
                     pos_at = 0.0
+                loaded = (packet.rekordbox_id, packet.track_source_player, packet.track_source_slot) != (
+                    cur.rekordbox_id, cur.track_source_player, cur.track_source_slot)
+                started = packet.is_playing and cur.is_playing is not True
                 clock = cur.clock if packet.is_playing and pos_ms is not None else None
                 if packet.is_playing and pos_ms is not None and clock is None:
                     # Playback has just started from a standstill.
@@ -884,6 +892,7 @@ class LinkStateStore:
                     position_ms=pos_ms,
                     position_at=pos_at,
                     clock=clock,
+                    transport_revision=cur.transport_revision + (loaded or started),
                     last_seen=t,
                     status_at=t,
                 )

@@ -1,4 +1,5 @@
 """The deck display must glide even when Wi-Fi delivers positions in clumps."""
+from dataclasses import replace
 import random
 
 import pytest
@@ -56,7 +57,7 @@ def play(track, end=12., wifi=True, seed=1):
             store.apply(events[n][1], now=events[n][0])
             n += 1
         if store._players and (p := store._players[3]).live_time_ms(now) is not None:
-            shown.append((now, p.live_time_ms(now), p.live_beat_phase(now), p.live_beat_within_bar(now)))
+            shown.append((now, p.live_time_ms(now), p.live_beat_phase(now), p.live_beat_within_bar(now), p.transport_revision))
     return shown
 
 
@@ -70,7 +71,7 @@ def test_playhead_glides_through_wifi_clumps(seed):
 
 @pytest.mark.parametrize("seed", range(4))
 def test_beats_keep_time_through_wifi_clumps(seed):
-    for now, _, phase, number in play(lambda t: t * 1000, seed=seed):
+    for now, _, phase, number, _ in play(lambda t: t * 1000, seed=seed):
         if now > 3:
             true = now / BEAT
             assert abs((phase - true + .5) % 1 - .5) < .15
@@ -119,3 +120,30 @@ def test_pause_holds_still_and_play_resumes_from_there():
     assert store._players[3].live_time_ms(3.) == 11_000
     store.apply(status(), now=3.)
     assert store._players[3].live_time_ms(3.5) == 11_500
+
+
+def revisions(track, **kwargs):
+    return [s[4] for s in play(track, **kwargs)]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_revision_ignores_wifi_clumps(seed):
+    assert len(set(revisions(lambda t: 10_000 + t * 1000, seed=seed))) == 1
+
+
+@pytest.mark.parametrize("wifi", [True, False])
+@pytest.mark.parametrize("jump", [-60_000, -500, 5_000])
+@pytest.mark.parametrize("seed", range(6))
+def test_revision_goes_up_once_for_a_seek(jump, wifi, seed):
+    seen = revisions(lambda t: 100_000 + t * 1000 + (jump if t >= 6 else 0), wifi=wifi, seed=seed)
+    assert seen[-1] - seen[0] == 1
+
+
+def test_revision_goes_up_for_each_loop_play_and_reload():
+    seen = revisions(lambda t: 100_000 + (t % 1.379) * 1000, wifi=False)
+    assert seen[-1] - seen[0] == int(12 / 1.379)
+    store = LinkStateStore()
+    empty = replace(status(False), rekordbox_id=0, track_source_slot=0, track_source_player=0)
+    numbers = [store.apply(p, now=1 + i * .2).transport_revision for i, p in enumerate(
+        [status(), status(), status(False), status(False), status(), empty, status(False)])]
+    assert numbers == [1, 1, 1, 1, 2, 3, 4]
