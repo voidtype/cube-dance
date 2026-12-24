@@ -113,7 +113,7 @@ test('GitHub requests reject redirects without a fetch mode unsupported by Worke
 
 test('one-paste session, live wakeups, feedback, explicit review and revocation',async t=>{
   const key=crypto.randomUUID();
-  const {owner,room,expires}=await api('/invite',{key,draft});
+  const {owner,room,expires}=await api('/invite',{key,draft,check:true});
   assert.ok(expires-Date.now()/1000>6.99*86400);
   assert.equal((await api('/read',{since:0},owner)).paired,false);
   const socket=new WebSocket(url.replace('http','ws')+'/watch/'+room);
@@ -134,11 +134,35 @@ test('one-paste session, live wakeups, feedback, explicit review and revocation'
   const lines=message.split('\n').filter(Boolean);
   const endpoint=lines.indexOf(url+'/live');
   assert.ok(endpoint>0);
-  const initial=await api('/live',JSON.parse(lines[endpoint+1]));
+  await call('read',{},409);
+  const first=JSON.parse(lines[endpoint+1]);
+  assert.equal(first.action,'connect');
+  assert.equal(first.wait,true);
+  const pending=await api('/live',{...first,wait:false});
+  assert.equal(await signal,'sync');
+  assert.equal(pending.connected,false);
+  assert.deepEqual(await call('read'),pending);
+  await call('update',{revision:1,code:'ignored'},409);
+  await call('submit',{revision:1,credit:'ignored'},409);
+  const secondSignal=wait('message');
+  const opening=api('/live',first);
+  assert.equal(await secondSignal,'sync');
+  const {packet}=await api('/read',{since:1},owner);
+  assert.notEqual(packet,pending.packet);
+  await api('/ack',{packet},key,409);
+  await api('/ack',{packet:pending.packet},owner,409);
+  const check=await api('/read',{since:1},owner);
+  assert.equal(check.packet,packet);
+  assert.equal(check.paired,false);
+  await api('/ack',{packet},owner);
+  const initial=await opening;
+  assert.equal(initial.packet,packet);
+  assert.equal(initial.connected,true);
+  assert.equal(initial.revision,1);
+  assert.equal(initial.preview,null);
   assert.deepEqual(initial.draft,draft);
   assert.equal(initial.owner,undefined);
   assert.equal(initial.room,undefined);
-  assert.equal(await signal,'sync');
   await call('read',{key:owner},410);
   await api('/disconnect',{},key);
   const changed=wait('message');

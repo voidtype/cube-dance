@@ -8,6 +8,8 @@ scroll, and the 4x4 pads are shown. Interaction writes a shared ControlState.
 
 from __future__ import annotations
 
+import time
+
 import moderngl as mgl
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -116,10 +118,6 @@ class VirtualF1:
     # --- Interaction ---------------------------------------------------------
     def on_press(self, sx: float, sy: float, state: ControlState) -> bool:
         ix, iy = self._to_img(sx, sy)
-        if 202 <= ix <= 348 and 6 <= iy <= 60:
-            state.colour_page = not state.colour_page
-            self._dirty = True
-            return True
         for i, (cx, cy, r) in enumerate(self.knobs):
             if abs(ix - cx) <= r and abs(iy - cy) <= r:
                 self._drag = ("knob", i, state.knobs[i], iy)
@@ -134,7 +132,11 @@ class VirtualF1:
                 return True
         for name, (x0, y0, x1, y1) in self.buttons.items():
             if x0 <= ix <= x1 and y0 <= iy <= y1:
-                state.toggle(name)
+                if name == "TYPE":
+                    self._drag = ("type", None, time.monotonic(), iy)
+                    state.colour_page = True
+                else:
+                    state.toggle(name)
                 self._dirty = True
                 return True
         if self._hit_encoder(ix, iy):  # preset encoder: click-drag (up = next) or scroll
@@ -160,8 +162,14 @@ class VirtualF1:
         if self._drag is None:
             return self.contains(sx, sy)
         kind, i, start_val, start_iy = self._drag
-        _, iy = self._to_img(sx, sy)
-        if kind == "knob":
+        ix, iy = self._to_img(sx, sy)
+        if kind == "type":
+            x0, y0, x1, y1 = self.pads_rect
+            pad = None
+            if x0 <= ix < x1 and y0 <= iy < y1:
+                pad = (int((ix-x0)*4/(x1-x0)), int((iy-y0)*4/(y1-y0)))
+            self._drag = ("type", pad, start_val, start_iy)
+        elif kind == "knob":
             state.knobs[i] = float(np.clip(start_val - (iy - start_iy) / 150.0, 0.0, 1.0))
         elif kind == "fader":
             cx, top, bot, hw = self.faders[i]
@@ -177,6 +185,15 @@ class VirtualF1:
         return True
 
     def on_release(self, state: ControlState | None = None) -> None:
+        if self._drag and self._drag[0] == "type" and state is not None:
+            _, pad, start, _ = self._drag
+            if pad is not None:
+                state.press_pad(*pad)
+                state.release_pad(*pad)
+            elif time.monotonic() - start < 0.28:
+                state.toggle("TYPE")
+            state.colour_page = False
+            self._dirty = True
         self._drag = None
         if self._pad_down is not None and state is not None:
             state.release_pad(*self._pad_down)  # let go a hold trigger
@@ -223,9 +240,8 @@ class VirtualF1:
                             outline=(70, 70, 78, 255), width=2)
         d.text((14, 8), "TRAKTOR  F1", font=self._font, fill=(235, 235, 240, 255))
 
-        d.rounded_rectangle((202,6,348,60),radius=7,fill=(249,185,110) if state.colour_page else (55,59,72))
-        d.text((275,33),"COLOUR" if state.colour_page else "PLAY  /  COLOUR", anchor="mm",
-               font=self._small,fill="black" if state.colour_page else "white")
+        hint = "Top row selects, lower rows paint" if state.colour_page else "Tap TYPE for mono or hold and drag to a colour"
+        d.text((14, 43), hint, font=self._small, fill=(235, 205, 110))
         for i, (cx, cy, r) in enumerate(self.knobs):
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(48, 48, 54), outline=(90, 90, 98), width=2)
             d.ellipse((cx - r + 6, cy - r + 6, cx + r - 6, cy + r - 6), fill=(34, 34, 40))
@@ -256,7 +272,7 @@ class VirtualF1:
                    fill=(235, 205, 110) if focused else (120, 120, 130))
 
         for name, (x0, y0, x1, y1) in self.buttons.items():
-            on = state.buttons.get(name, False)
+            on = state.buttons.get(name, False) or (name == "TYPE" and state.colour_page)
             fill = _BTN_COLOR[name] if on else (58, 58, 64)
             txt = (20, 20, 24) if on and name == "SHIFT" else (235, 235, 240)
             d.rounded_rectangle((x0, y0, x1, y1), radius=5, fill=fill, outline=(95, 95, 104), width=1)

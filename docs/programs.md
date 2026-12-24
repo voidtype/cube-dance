@@ -2,7 +2,7 @@
 
 ## Make a visual by chatting
 
-1. Open [Make a visual](https://voidtype.github.io/cube-dance/workshop/). Try “blue waves rising with the bass” or leave the boxes blank.
+1. Open [Studio](https://voidtype.github.io/cube-dance/studio/). Start right away or expand **Idea & song preference** to add details at any time.
 2. Choose **Copy for AI**. Paste once into the message box of your AI chat and press **Send**. Use ⌘V on Mac, Ctrl+V on Windows, or press and hold on a phone and choose Paste.
 3. Keep the Cube Dance tab visible next to the chat. Look for **AI connected** and a version number. Say “slow the waves down” or “make the corners pink”. Each revision previews automatically. Your assistant can check for errors and fix them.
 4. When you love a version, ask “Submit version 3 as DJ Star” with your version and credit. Check the receipt in Studio.
@@ -17,7 +17,7 @@ Open **Studio** from the toolbar, including while walking or in the booth. Choos
 
 - **Python** shows the editable source and line numbers. Highlighting catches up after a short pause. Press **Run** or ⌘/Ctrl + Enter to audition your own changes. If an incoming version fails to load, the previous one keeps playing.
 - **DJ decks** gives you the booth’s two audio decks. Load a song on A or B and press Play. The crossfader changes the audio driving the visual.
-- **F1 controller** mixes four lighting decks. **Visual output** routes the Studio layer to a numbered deck at that deck’s existing level. Raise it if muted. The bottom buttons focus the knobs without moving the Studio layer. In the starter visual, try **Run**, adjust **glow**, then hold **flare**.
+- **F1 controller** mixes four lighting decks. Opening Studio solos visual deck 1 at full level. **Visual output** moves the solo to another deck. Mix other visuals back in with the faders. Your audio mix stays intact. The bottom buttons focus the knobs without moving the Studio layer. Tap **TYPE** for mono. Hold **TYPE** to select a swatch on the top row and paint it with the lower rows. With a mouse, drag from **TYPE** to a pad and release, then repeat to pick a colour. In the starter visual, try **Run**, adjust **glow**, then hold **flare**.
 - **Unload** reveals the previous preset until another version arrives. To end the connection, choose **AI connected → Disconnect**.
 
 ## Your first Python file

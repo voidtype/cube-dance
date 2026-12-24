@@ -29,6 +29,20 @@ async function live(db, data, notify) {
   const {key}=access.parse(data);
   const agent=studio(db,'agent',key,notify);
   switch(data.action) {
+    case 'connect': {
+      const check=await agent.connect();
+      // Let a chat tool get the acknowledged draft in one call. Polling
+      // clients can omit wait and follow with read when convenient.
+      if (data.wait===true) {
+        for (const delay of [150,300,600,1000,2000]) {
+          await new Promise(resolve=>setTimeout(resolve,delay));
+          const result=await agent.read();
+          if (result.packet!==check.packet) throw new Problem(409,'A newer connection check replaced this one.');
+          if (result.connected) return result;
+        }
+      }
+      return check;
+    }
     case 'read': return agent.read();
     case 'status': {
       const {draft,...status}=await agent.read();
@@ -36,11 +50,12 @@ async function live(db, data, notify) {
     }
     case 'update': {
       const {draft:base}=await agent.read();
+      if (!base) throw new Problem(409,'Wait for the browser connection before programming.');
       const {revision,code,name=base.name,trigger=base.trigger}=data;
       return agent.write(update.parse({revision,draft:{...base,name,code,trigger}}));
     }
     case 'submit': return agent.submit(submit.parse(data));
-    default: throw new Problem(400,'Choose read, status, update or submit.');
+    default: throw new Problem(400,'Choose connect, read, status, update or submit.');
   }
 }
 
@@ -50,10 +65,11 @@ async function api(path, request, env, notify) {
   if (path==='/api/library') return library(env.DB,key,env.EVENT_PASSPHRASE,data);
   if (path==='/live') return live(env.DB,data,notify);
   const owner = studio(env.DB,'owner',key,notify);
-  if (path==='/invite') return owner.start(draft.parse(data.draft),true,access.parse(data).key);
+  if (path==='/invite') return owner.start(draft.parse(data.draft),true,access.parse(data).key,data.check===true);
   if (path==='/start' || path==='/manual') return owner.start(draft.parse(data),path==='/start');
   if (!access.safeParse({key}).success) throw new Problem(403,'Invalid session.');
   switch(path) {
+    case '/ack': return owner.acknowledge(z.string().uuid().parse(data.packet));
     case '/read': return owner.read(z.number().int().nonnegative().parse(data.since));
     case '/write': return owner.write(update.parse(data));
     case '/preview': return owner.feedback(preview.parse(data));

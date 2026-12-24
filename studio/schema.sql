@@ -33,3 +33,10 @@ CREATE TRIGGER IF NOT EXISTS queue_review AFTER INSERT ON submissions
 BEGIN
   INSERT INTO review_queue(receipt) VALUES(new.receipt);
 END;
+
+-- One fresh challenge per connection attempt, separate from draft revisions.
+CREATE TABLE IF NOT EXISTS connection_checks (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  packet TEXT NOT NULL,
+  confirmed INTEGER NOT NULL DEFAULT 0
+);
