@@ -5,10 +5,15 @@ const desktop=process.argv.includes('--desktop');
 const root=new URL(process.argv[2] || 'http://127.0.0.1:8162/');
 
 async function test() {
-  const browser=await chromium.launch({channel:'chrome'});
+  const browser=await chromium.launch({channel:'chrome',headless:!process.env.DISPLAY});
   console.log(process.platform,'Chrome',browser.version());
   try {
     const page=await browser.newPage(desktop?{}:{isMobile:true,hasTouch:true,viewport:{width:390,height:844}});
+    page.on('pageerror',e=>console.log('Page error',e.message.slice(0,250)));
+    page.on('console',m=>{if(m.type()==='error')console.log('Browser error',m.text().slice(0,220));});
+    page.on('requestfailed',r=>console.log('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
+    page.on('response',r=>{if(!r.ok()&&r.status()>=400)console.log(r.status(),new URL(r.url()).pathname);});
+    console.log('WebGL2 available',await page.evaluate(()=>!!document.createElement('canvas').getContext('webgl2')));
     const go=path=>page.goto(new URL(path,root).href,{waitUntil:'commit'});
     const audio=[];
     await page.route(/\.mp3/,route=>{audio.push(route);}); // withhold every byte
@@ -19,8 +24,10 @@ async function test() {
     assert.match(await page.innerText('#prog'),/3D scene/);
     await page.unroute(modules);
     const start=Date.now();
-    await page.click('#retry');
-    await page.waitForSelector('#intro .readytext',{timeout:60000});
+    await Promise.all([page.waitForEvent('domcontentloaded'),page.click('#retry')]);
+    await page.waitForSelector('#intro.failed, #intro .readytext',{timeout:60000})
+      .catch(async err=>{console.log('Last stage',await page.textContent('#prog'));throw err;});
+    assert.ok(await page.isVisible('#intro .readytext'),await page.textContent('#prog'));
     assert.equal(audio.length,1);
     await page.click('#intro');
     await page.waitForSelector('#story');

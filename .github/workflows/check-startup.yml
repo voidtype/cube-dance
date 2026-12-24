@@ -8,10 +8,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install the browser test driver
         run: npm install --prefix "$RUNNER_TEMP/driver" --no-save --ignore-scripts playwright@1.56.1
       - name: Check the published homepage and Studio
-        run: NODE_PATH="$RUNNER_TEMP/driver/node_modules" node tests/startup.cjs https://voidtype.github.io/cube-dance/ --desktop
+        run: NODE_PATH="$RUNNER_TEMP/driver/node_modules" xvfb-run -a node tests/startup.cjs https://voidtype.github.io/cube-dance/ --desktop
