@@ -84,9 +84,12 @@ def test_night_scene_drifts_without_changing_output_or_depth():
 
         first, depth = frame(0)
         later, next_depth = frame(9)
-        # Virtual GPUs round differently between frames, so allow for that only.
-        moved = np.abs(np.frombuffer(depth, "f4") - np.frombuffer(next_depth, "f4")) > 1e-4
-        assert moved.mean() < .001
+        # Virtual GPUs vary even when repeating one frame. Time must add nothing to that.
+        def moved(a, b):
+            return np.mean(np.abs(np.frombuffer(a, "f4") - np.frombuffer(b, "f4")) > 1e-4)
+
+        noise = max(moved(depth, frame(0)[1]) for _ in range(4))
+        assert moved(depth, next_depth) <= 2 * noise, f"same-frame noise {noise}"
         assert np.count_nonzero(first != later) > w * h // 10
         assert np.percentile(first, 50) < 45
         np.testing.assert_array_equal(model.colors, original)
