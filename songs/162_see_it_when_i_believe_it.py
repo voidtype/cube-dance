@@ -11,7 +11,7 @@ the second drop is two great globes lit blood red only where they overlap, insid
 the end the gold ring and the copper ring run at once, on two diagonals.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Score, ball, inside, skin
+from cube_dance.songkit import Hero, Score, inside, skin
 
 API = 1
 SONG = {"title": "See It When I Believe It", "artist": "Mat Zo", "bpm": 125, "seconds": 449}
@@ -35,22 +35,28 @@ def setup(cube):
             "in": np.clip((np.abs(w) - 0.86) / 1.4, 0, 1).astype(np.float32),  # from the ring to the disc's centre
             "near": w > 0,
         })
-    return {"hero": Hero("lead", 300, 1100), "score": Score(), "views": views, "xyz": cube.xyz.astype(np.float32),
+    return {"hero": Hero("lead", 300, 1100), "score": Score(), "views": views, "axes": [np.array(a, np.float32) for a in cube.xyz.T],
             "beads": [], "kick": 0.0, "side": 0, "slide": 0.0, "drift": 0.0, "hop": 0, "flare": 0.0}
 
 
 def gap(turn, at):
     """How far round the ring, 0 to 0.5."""
-    return np.abs((turn - at + 0.5) % 1 - 0.5)
+    d = np.abs(turn - np.float32(at))  # both are 0 to 1
+    return np.minimum(d, 1 - d)
+
+
+def globe_at(axes, at, r):
+    x, y, z = (a - np.float32(b) for a, b in zip(axes, at))
+    return np.sqrt(x * x + y * y + z * z) - np.float32(r)
 
 
 def bar(d, half, soft=0.012):
-    return np.clip((half - d) / soft, 0, 1)
+    return np.clip((np.float32(half) - d) * np.float32(1 / soft), 0, 1)
 
 
 def add(rgb, mask, colour):
     on = np.flatnonzero(mask > 0.004)
-    rgb[on] += mask[on, None] * colour
+    rgb[on] += mask[on, None].astype(np.float32) * colour
 
 
 def diamond_ring(rgb, v, seat, beat, tail, stone, arc, power):
@@ -58,7 +64,7 @@ def diamond_ring(rgb, v, seat, beat, tail, stone, arc, power):
     d = gap(v["turn"], seat)
     head = 0.5 * beat
     behind = head - d
-    run = v["ring"] * (behind > 0) * np.clip(1 - behind / tail, 0, 1) ** 1.3
+    run = v["ring"] * (behind > 0) * np.clip(1 - behind / tail, 0, 1)
     add(rgb, run * power, arc)
     flare = (1 - beat) ** 2
     add(rgb, v["ring"] * bar(d, 0.02 + 0.035 * flare) * flare * power, stone)
@@ -121,7 +127,7 @@ def render(f, rgb):
         if lunar and scene != 2:  # two globes, blood red only where one shades the other
             t = st["drift"] * np.pi / 8
             to = np.array([np.cos(t), 0.55 * np.sin(2 * t), np.sin(t)], np.float32)
-            both = np.maximum(ball(st["xyz"] - 1.0 * to, 1.55), ball(st["xyz"] - 1.0 * to[[2, 1, 0]], 1.55))
+            both = np.maximum(globe_at(st["axes"], to, 1.55), globe_at(st["axes"], to[::-1], 1.55))
             add(rgb, inside(both) * (0.35 + 0.5 * kick) * p, c["copper"])
             add(rgb, skin(both, 0.05) * 0.8 * p, c["ozone"])
         if s.drops >= 3:  # both eclipses at once
@@ -138,8 +144,8 @@ def render(f, rgb):
         # The moon's own eclipse: a great shadow floats through, its light the colour of every dusk
         t = st["drift"] * np.pi / 32
         at = np.array([1.5 * np.cos(t), 1.1 * np.sin(0.7 * t), 1.5 * np.sin(t)], np.float32)
-        globe = ball(st["xyz"] - at, 1.35)
-        shade = ball(st["xyz"] - at * np.float32(0.25), 1.45 + 0.2 * np.sin(t * 2))
+        globe = globe_at(st["axes"], at, 1.35)
+        shade = globe_at(st["axes"], at * 0.25, 1.45 + 0.2 * np.sin(t * 2))
         breath = 0.7 + 0.3 * np.sin(st["drift"] * np.pi / 8)
         add(rgb, inside(np.maximum(globe, -shade)) * 0.55 * breath * alive, c["copper"])
         add(rgb, skin(globe, 0.06) * 0.7 * alive, c["ozone"])

@@ -5,7 +5,8 @@ runs away down the frame; low notes sound from the floor, high notes from the ro
 THE BEACON is a rotating lamp with solid wedges of red for beams. The intro has one small lamp sweeping
 one corner, and gains another each act. The drops put a huge one in the middle of the room.
 THE BLAST DOORS are two amber hazard-striped jaws that close along the room a clunk at a time, with a
-hot seam. THE COUNTDOWN is eight bars on each post: they stack up in the build, then go out one a beat.
+hot seam. THE COUNTDOWN is eight bars on the posts (two posts
+for the first drop, all four after): they stack up in the build, then go out one a beat to the last.
 Breakdown: the power is out, one green exit line and a few people running for it.
 First drop: the shut doors are blown apart from the seam and the red beacon turns between them; then
 the doors bite on the snare, then lamps relay corner to corner. Second drop: containment has failed.
@@ -28,7 +29,8 @@ def setup(cube):
     half = np.abs(c).max()
     # Bearing of every light from each corner lamp, and which of the eight countdown bars it's in
     bearing = np.arctan2(p[:, None, 2] - c[None, :, 2], p[:, None, 0] - c[None, :, 0]).astype(np.float32)
-    cell = at.up * 8
+    foot, top = at.up[at.post].min(), at.up[at.post].max()
+    cell = (at.up - foot) / (top - foot) * 8
     exit_way = np.zeros(cube.n, bool)
     low = [i for i in range(8) if c[i, 1] < 0]
     exit_way[cube.route(low[0], low[0] ^ 1)[0]] = True

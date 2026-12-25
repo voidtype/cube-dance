@@ -80,17 +80,21 @@ def crack(s):
     s["split"] = apart > 0.14
 
 
-def spit(f, s, power):
+def spit(f, s, power, double):
     """A bass note: the next liquid hits the frame somewhere on the high side."""
     rng, k = f.cube.rng, s["turn"] % 3
     s["turn"] += 1
     high = np.flatnonzero((s["down"] < 0.1) & s["side"]) if rng.random() < 0.65 else np.flatnonzero(s["down"] < -1.1)
-    at = s["xyz"][high[int(rng.integers(len(high)))]]
-    d = s["xyz"] - at
-    far = np.sqrt(np.square(d).sum(1)) * (0.65 + 1.0 * rng.random(s["runs"])).astype(np.float32)[s["run"]]  # ragged fingers
-    along = d[:, s["axis"]] * s["sign"]
-    beside = np.sqrt(np.maximum(np.square(d).sum(1) - along**2, 0))
-    s["splats"] = s["splats"][-6:] + [[0.0, k, far, along, beside, power]]
+    at = s["xyz"][high[int(rng.integers(len(high)))]].copy()
+    for part in range(1 + double):  # in the drop some of it flies right across the jar
+        d = s["xyz"] - at
+        square = np.square(d).sum(1)
+        far = np.sqrt(square) * (0.65 + 1.0 * rng.random(s["runs"])).astype(np.float32)[s["run"]]  # ragged fingers
+        along = d[:, s["axis"]] * s["sign"]
+        beside = np.sqrt(np.maximum(square - along**2, 0))
+        s["splats"] = s["splats"][-6:] + [[-0.12 * part, k, far, along, beside, power * (1 - 0.35 * part)]]
+        for i in s["ab"]:
+            at[i] = -at[i]
     angle = rng.random() * 2 * np.pi
     s["speed"] += np.array([np.cos(angle), np.sin(angle)]) * np.array([0.7, 1.5, 2.6])[:, None] * power
     s["way"] = -s["way"]
@@ -203,7 +207,7 @@ def render(f, rgb):
         for k in range(3):
             body = inside(gap[:, k]) * (mine == k) * seam
             if scene == 2:  # a bright rind, and a dim middle
-                body = body * (0.25 + 0.95 * (gap[:, k] > -0.16))
+                body = body * (0.3 + 1.3 * (gap[:, k] > -0.16))
             paint(rgb, c[NAMES[k]], body * world * push * 1.35)
 
     # --- the jar bursts: three shells that stop dead where they meet ----------------
@@ -213,16 +217,18 @@ def render(f, rgb):
             d = s["far"][:, k] - grow
             shell = (d < 0) * (d > -(1.15, 0.9, 0.7)[k])
             paint(rgb, c[NAMES[k]], shell * (s["owner"] == k) * s["split"] * np.clip(2.4 - s["burst"], 0, 1) * 1.6)
-    rgb *= (1 - 0.3 * h.shine * storm) * sc.light
+    rgb *= (1 - 0.65 * s["puff"].max() * storm) * sc.light
 
     # --- the hero: the bass spits -----------------------------------------------------
     if h.note and alive > 0.2 or f.pad["spit"].pressed:
-        spit(f, s, 0.45 + 0.55 * storm)
+        spit(f, s, 0.45 + 0.55 * storm, storm > 0.5)
     for one in s["splats"]:
         age, k, far, along, beside, power = one
         one[0] = age = age + dt_run
-        size = (1.0, 0.85, 0.72)[k] * power * (1 - np.exp(-age / 0.07)) * (1 + 0.25 * h.level * (one is s["splats"][-1]))
-        life = (3.2, 2.0, 1.3)[k]
+        if age <= 0:
+            continue  # still in the air
+        size = (1.3, 1.1, 0.95)[k] * power * (1 - np.exp(-age / 0.07)) * (1 + 0.25 * h.level * (one is s["splats"][-1]))
+        life = (3.6, 2.6, 1.9)[k]
         fade = np.clip(1 - age / life, 0, 1)
         blot = inside(far - size * fade**0.4)
         run = 1.5 * (age / life) ** 1.5 * power  # then it lets go and dribbles
@@ -233,7 +239,7 @@ def render(f, rgb):
         rgb[here] *= (1 - np.minimum(1, amount[here] * 1.6))[:, None]
         paint(rgb, c[NAMES[k]], amount * 1.6)
         paint(rgb, c["zest"], inside(far - 0.4 * size) * np.exp(-age / 0.12) * 0.9 * power * sc.hero_light * alive)
-    s["splats"] = [o for o in s["splats"] if o[0] < (3.2, 2.0, 1.3)[o[1]]]
+    s["splats"] = [o for o in s["splats"] if o[0] < (3.6, 2.6, 1.9)[o[1]]]
     if sc.togo < 1.0 and storm < 0.5:
         rgb *= np.clip(3 * sc.togo - 2, 0, 1)  # the lid goes on: a black beat before it bursts
     f.light("spit", c[NAMES[s["turn"] % 3]], 0.3 + 0.7 * h.level)

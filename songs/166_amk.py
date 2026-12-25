@@ -50,7 +50,7 @@ def trace(at, cycles, phase, gain, size, thick):
     """A wave wrapped round the cube, clipped at the rails. Steep parts are drawn as solid strokes."""
     angle = TAU * (cycles * at.around - phase)
     raw = gain * np.sin(angle)
-    steep = np.abs(gain * np.cos(angle)) * (np.abs(raw) < 1.1) * cycles
+    steep = np.abs(gain * np.cos(angle)) * (np.abs(raw) < 1.1)
     return np.clip(1.5 - np.abs(at.y - size * np.clip(raw, -1, 1)) / (thick + 0.075 * steep), 0, 1)
 
 
@@ -121,7 +121,7 @@ def render(f, rgb):
         flip = -1 if f.pad["invert"].held else 1
         power = min(1.0, 2.2 * running) * (0.8 + 0.4 * kick)
         if scene == 0 or scene == 2:
-            n = 1 + tight + (scene == 2)
+            n = min(3, 1 + tight + (scene == 2))
             one = trace(at, n, st["wave"], flip * gain, size, 0.17 + 0.10 * kick)
             rgb += c["scope"] * (one * power)[:, None]
             rgb += c["bone"] * (np.clip(one * 3 - 2, 0, 1) * kick * 0.45 * power)[:, None]

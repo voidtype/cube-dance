@@ -66,6 +66,7 @@ def setup(cube):
         "low_door": np.arctan2(1 - at.z, at.y + 1.0001) / (np.pi / 2),   # 0 the window, 1 the floor
         "high_door": np.arctan2(1 - at.z, 1.0001 - at.y) / (np.pi / 2),  # 0 the window, 1 the roof
         "spoke": np.arctan2(at.y, at.x) / (2 * np.pi),
+        "ripple": (np.sin(4 * at.x), np.cos(4 * at.x), np.sin(5 * at.z), np.cos(5 * at.z)),
         "heat": np.zeros((12, BINS)), "u": np.linspace(0, 1, BINS), "step": 0, "on": 9.0, "flip": False,
         "rise": 0.0, "fan": 0.0, "shell": 9.0, "beats": 0, "flame": 0.0, "swing": 9.0,
     }
@@ -163,7 +164,8 @@ def render(f, rgb):
     air = np.clip(s.calm / 6, 0, 1) * (s.since > 8) * alive
     st["rise"] += beats / 16
     if air > 0.01:
-        wave = g.y + 0.16 * np.sin(4 * g.x + st["rise"] * 19) + 0.13 * np.sin(5 * g.z - st["rise"] * 25)
+        one, two, (sx, cx, sz, cz) = st["rise"] * 19, st["rise"] * 25, st["ripple"]
+        wave = g.y + 0.16 * (sx * np.cos(one) + cx * np.sin(one)) + 0.13 * (sz * np.cos(two) - cz * np.sin(two))
         for i in range(3):
             level = (st["rise"] + i / 3) % 1
             sheet = skin(wave - (2.6 * level - 1.3), 0.10 + 0.05 * h.level)
@@ -173,8 +175,8 @@ def render(f, rgb):
     # --- gas: blue flames at the feet, on every kick -----------------------------------
     st["flame"] = 1.0 if ear.kick else st["flame"] * np.exp(-beats / 0.45)
     tall = st["flame"] * (0.42 if fierce < 0.5 else 0.7) * st["tongue"]
-    one = (g.x < 0) & (g.z < 0) if intro and s.opened < 16 else True  # first only the pilot light
-    flame = (st["foot"] < 0.4) & (g.up < tall) & one
+    lit_feet = (g.x < 0) & (g.z < 0) if intro and s.opened < 16 else True  # first only the pilot light
+    flame = (st["foot"] < 0.4) & (g.up < tall) & lit_feet
     rgb += (flame * alive * s.light * (0.3 + 0.6 * st["flame"]))[:, None] * c["gas"]
 
     # --- the timer, last to go -----------------------------------------------------------

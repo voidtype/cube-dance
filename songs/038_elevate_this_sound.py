@@ -180,7 +180,7 @@ def render(f, rgb):
         climb = -1.08 + 2.2 * (1 - (1 - min(1.0, launch / 1.1)) ** 2)
         two = st["drops"] >= 2
         # The second time they pass each other, on opposite halves of the shaft
-        h_y = np.where(g.x + g.z > 0, y, -y) if two else y
+        h_y = np.where(g.x > 0, y, -y) if two else y
         cell = np.clip((h_y + 1) * 2.5, 0, 4.99)
         n = cell.astype(int)
         gone = np.clip((launch - 1.6 - 0.62 * n) / 0.15, 0, 1)  # off from the bottom, one after another

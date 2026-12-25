@@ -107,7 +107,7 @@ def render(f, rgb):
     s["giant"] += beats
     thumb = f.pad["thumb"].pressed
     if sc.drop or thumb:
-        s["giant"], s["twin"] = 0.0, (sc.drops > 0 or s["rest"] > 10) and not thumb
+        s["giant"], s["twin"] = 0.0, (sc.drops > 1 or s["rest"] > 10) and not thumb
         s["corner"] = (3, 1)[sc.drops % 2] if s["twin"] else 6
         s["touches"].clear()
         s["paired"], s["rest"] = s["twin"], 0.0

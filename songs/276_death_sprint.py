@@ -56,7 +56,7 @@ def blade(way, front, width):
     lag = (front - 0.10 * (1 - h) * (1 - h) / 2 - way["turn"]) % 1.0
     wide = width * np.clip(1.12 - 0.75 * h * h, 0.1, 1)
     steel = (lag < 0.028).astype(np.float32)
-    gore = np.where(lag < wide, (1 - lag / wide) ** 0.6, 0)
+    gore = np.maximum(1 - lag / wide, 0) ** 0.6
     return steel, gore
 
 

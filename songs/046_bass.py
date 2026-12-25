@@ -46,7 +46,7 @@ def render(f, rgb):
         S.update(u=-0.8, v=0.0, rattle=0.0, over=0.0, note=0.0)
     alive = min(1.0, 3 * f.energy)
     storm, drive = s.storm, s.drive
-    torn = s.drops >= 1 and storm > 0.4
+    torn = s.drops >= 2 and storm > 0.4
 
     # --- the voice coil: a weight on a spring, thrown by what the bass does -----------------
     S["mean"] += (h.pitch - S["mean"]) * (1 - np.exp(-beats / 12))
@@ -71,7 +71,7 @@ def render(f, rgb):
     S["over"] = max(S["over"] * np.exp(-beats / 0.4), float(u > 0.5))
 
     # --- which way the box stands -----------------------------------------------------------
-    S["way"] = (s.scene + (s.drops >= 1) * 2) % 3 if s.drops and storm > 0.3 else S["way"] if s.drops else 0
+    S["way"] = (s.scene + (s.drops >= 2) * 2) % 3 if s.drops and storm > 0.3 else S["way"] if s.drops else 0
     w = S["ways"][S["way"]]
     depth = w["depth"]
     act = 3 if s.drops else min(2, s.opened // 16)
