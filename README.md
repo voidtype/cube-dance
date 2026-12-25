@@ -479,7 +479,7 @@ MadMapper: 170 RGB pixels per universe, last two channels unused.
 **Decks.** AlphaTheta is encrypting PRO DJ LINK, and Cube Dance only reads the plain kind. CDJ-3000 firmware 3.64
 (10 December 2026) was the first for that deck and was withdrawn on 18 December
 ([notice](https://alphatheta.com/en/information/important-notice-second-update-on-our-response-to-the-pro-dj-link-vulnerability/)).
-Ask the hirer which firmware each deck has, use decks below 3.64, and don't update them. If one already has it, try it
+Check which firmware each deck has, use versions below 3.64, and don't update them. If one already has it, try it
 before the night, and look for an "Unencrypted connection" screen on every deck. Without LINK the lights still follow
 the sound, but song programs don't load. Set the decks to players 1-4, matching their mixer channels.
 
