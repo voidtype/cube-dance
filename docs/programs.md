@@ -34,7 +34,9 @@ In the desktop app, use `f.t` for time, `f.audio.beat_hit` for the beat and `f.a
 | `f.audio.bpm` | Tempo, 0 until it is found. |
 | `f.audio.beat_confidence` | 0 to 1. Below about 0.4 there is no steady beat to rely on. |
 
-While PRO DJ LINK reports where the heard deck is in its beat, the beat comes from there, pitch fader and breakdowns included, once the sound has confirmed the tempo. The delay between deck and sound is measured and taken off. Half and double BPM tags are put right. Without a deck, or after LINK drops out, the beat is followed in the sound, which works best on music with a clear kick. The beat stops 0.4 seconds after the input goes dead silent, or two seconds after the music stops on an input with some hiss.
+While PRO DJ LINK reports where the heard deck is in its beat, the beat comes from there, pitch fader and breakdowns included, once the sound has confirmed the tempo. The delay between deck and sound is measured and taken off. Half and double BPM tags are put right. That choice uses the track's own BPM, so pitching a track up or down never flips it to half or double speed.
+
+The tempo can move at any time. Measure lengths in beats (`60 / f.audio.bpm` seconds each) rather than fixed seconds, and a program keeps its shape at any pitch. Without a deck, or after LINK drops out, the beat is followed in the sound, which works best on music with a clear kick. The beat stops 0.4 seconds after the input goes dead silent, or two seconds after the music stops on an input with some hiss.
 
 This is separate from the waveform forecasts below. The deck's beat position leads `beat`, `beat_hit` and `bpm`, while forecasts such as `is_drop()` never move the beat or fire anything.
 
@@ -70,7 +72,7 @@ It also has `kick`, `snap`, `crack`, `rumble`, `voice`, `air`, `burst`, and `lif
 | [cabinet](../cube_dance/presets/cabinet.py) | Dubstep and glitch hop. Jaws of blocks that open with the bass, and an equaliser. |
 | [mandala](../cube_dance/presets/mandala.py) | Psytrance. A kaleidoscope folded eight ways that rolls forward on each beat. |
 | [piston](../cube_dance/presets/piston.py) | Techno. One part of the frame per kick, in patterns, and a red scanner. |
-| [sandstorm](../cube_dance/presets/sandstorm.py) | One song, start to finish: dunes, the riff note by note, and two storms. |
+| [sandstorm](../cube_dance/presets/sandstorm.py) | One song, start to finish. The riff is heard note by note and is always the brightest thing. A bare intro, a fade to black before each drop, and two storms. The fade needs a deck. |
 
 Start the desktop app with `--dj-link-udp --genre-looks` and the focused F1 deck changes program as each song goes on air. A look you saved for that song or genre with **B** wins. Genres it doesn't know, like "Electronic", leave the program alone.
 

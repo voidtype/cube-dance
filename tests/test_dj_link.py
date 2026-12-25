@@ -303,14 +303,14 @@ def test_heard_deck_reports_its_tempo_with_the_pitch_fader():
     from cube_dance.dj_link import Deck, DirectLinkMonitor, LinkMonitor, Snapshot
 
     now = time.monotonic()
-    player = SimpleNamespace(is_playing=True, is_on_air=True, tempo=131.2, beat_fresh=lambda t: True,
+    player = SimpleNamespace(is_playing=True, is_on_air=True, tempo=131.2, track_bpm=128.0, beat_fresh=lambda t: True,
                              live_beat_phase=lambda t: 0.25, status_fresh=lambda t, s: True)
     snap = SimpleNamespace(players={2: player}, on_air_known=True, active_player=2, stale_timeout=2.0)
     m = DirectLinkMonitor.__new__(DirectLinkMonitor)
     m._following, m._rx = None, SimpleNamespace(snapshot=lambda: snap)
-    assert m.active_tempo() == (131.2, 0.25)
+    assert m.active_tempo() == (131.2, 0.25, 128.0)
     player.beat_fresh = lambda t: False
-    assert m.active_tempo() == (131.2, None)
+    assert m.active_tempo() == (131.2, None, 128.0)
     player.is_on_air = False
     assert m.active_tempo() is None
 

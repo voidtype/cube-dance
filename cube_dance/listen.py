@@ -110,6 +110,12 @@ class Listener:
         self.voice = ease(self.voice, voice, 0.05, 0.25)
         self.air = ease(self.air, air, 0.02, 0.10)
 
+        # From here on, count in the track's own seconds, so pitching it up or down doesn't
+        # change what counts as a breakdown or a drop.
+        song = getattr(f, "track", None)
+        if song is not None and 0.5 < (getattr(song, "rate", 1.0) or 1.0) < 2.0:
+            dt *= song.rate
+
         # The waveform isn't auto-levelled, so it still knows a breakdown from a drop. What
         # goes missing in a breakdown is the low end, so average the rest of it away.
         loud = a.bass * 0.3
@@ -122,7 +128,7 @@ class Listener:
         self._full = max(self._slow, self._full * math.exp(-dt / 300))
         weight = self._loud / self._full if self._full > 1e-3 else 0.0
         self.drive = min(1.0, max(0.0, (weight - 0.45) / 0.30))
-        song, self.lift = getattr(f, "track", None), 0.0
+        self.lift = 0.0
         phrase = song.phrase if song else None
         coming = song.next_phrase_in if song else None
         near = coming is not None and song.next_phrase.kind == "chorus"

@@ -127,3 +127,48 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     CubeWindow._bind_active_track_controls(app, as_genre=True)
     assert play("Five", "Techno") == "piston"
     assert play("Six", "House") == "snake"
+
+
+def _sandstorm(bpm, rate, seconds, looped=False):
+    """Kicks, a breakdown with a riff in it, then a chorus. Returns light, notes and walls by beat."""
+    mixer = DeckMixer(MODEL, deck_presets=["sandstorm", "deep", "punchy", "minimal"])
+    mixer.volumes = [1, 0, 0, 0]
+    seen, tempo = [], bpm * rate
+    n = np.arange(192) / 4410
+    for i in range(int(seconds * 60)):
+        beat = i / 60 * tempo / 60
+        since, sixteenth = beat % 1, int(beat * 4)
+        loud = beat < 32 or beat >= 96
+        riff = beat >= 64 and sixteenth % 8 != 7 and (beat * 4) % 1 < 0.7
+        low = float(np.exp(-4 * since)) * loud
+        wave = 0.5 * low * np.sin(2 * np.pi * 55 * n) + 0.02 * np.sin(2 * np.pi * 300 * n)
+        wave = wave + 0.25 * riff * np.sin(2 * np.pi * 494 * n)
+        bands = np.array([low, low, .4, .4, .4, .3, .3, .3], np.float32)
+        hit = int(beat) != int((i - 1) / 60 * tempo / 60) or i == 0
+        place = min(beat, 90 + beat % 4) if looped and beat > 90 else beat
+        spb = 60 / bpm
+        song = Track(id="1", bpm=tempo, rate=rate, duration=999.0, elapsed=place * spb,
+                     phrases=(Phrase(0.0, "Up 1", 96 * spb), Phrase(96 * spb, "Chorus 1", 999.0)))
+        audio = Features(level=.8, bass=low, mid=.4, treble=.3, bass_l=low, bass_r=low, buckets_l=bands,
+                         buckets_r=bands, wave=np.column_stack((wave, wave)).astype(np.float32),
+                         events=[], beat=since, beat_hit=hit, beats=int(beat), bpm=tempo, beat_confidence=.9, track=song)
+        mixer.update(MODEL, i / 60, audio)
+        assert not mixer.errors[0], mixer.errors[0]
+        seen.append((beat, float(MODEL.colors.mean()), float(MODEL.colors.max())))
+    return np.array(seen)
+
+
+@pytest.mark.parametrize("rate", [0.84, 1.0, 1.16])
+def test_sandstorm_goes_black_then_drops_on_the_beat_at_any_pitch(rate):
+    out = _sandstorm(136, rate, 104 * 60 / 136 / rate)
+    light = lambda a, b: out[(out[:, 0] >= a) & (out[:, 0] < b)]
+    assert light(80, 86)[:, 1].mean() > 0.02  # the riff is going round
+    assert light(95.4, 95.95)[:, 2].max() < 0.02  # black
+    assert light(96.05, 97)[:, 1].max() > 0.15  # and it hits on the chorus, not a beat later
+
+
+def test_sandstorm_lights_return_when_the_dj_loops_before_the_drop():
+    out = _sandstorm(136, 1.0, 130 * 60 / 136, looped=True)
+    # The loop never gets nearer than two beats, so it dips but never goes out and stays out
+    looping = out[(out[:, 0] > 100) & (out[:, 0] < 128)]
+    assert np.median(looping[:, 2]) > 0.1

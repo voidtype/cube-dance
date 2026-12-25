@@ -504,12 +504,12 @@ class DirectLinkMonitor:
         deck = next((d for d in self._cached.decks if d.number == num), None)
         return None if deck is None else (deck, self._bundles.get(num))
 
-    def active_tempo(self) -> tuple[float, float | None] | None:
-        """``(BPM, place in the beat 0-1)`` of the heard deck now, pitch fader included."""
+    def active_tempo(self) -> tuple[float, float | None, float | None] | None:
+        """``(BPM now, place in the beat 0-1, the track's own BPM)`` of the heard deck."""
         snap, now, player = self._heard_player()
         if player is None or not player.tempo:
             return None
-        return player.tempo, player.live_beat_phase(now) if player.beat_fresh(now) else None
+        return player.tempo, player.live_beat_phase(now) if player.beat_fresh(now) else None, player.track_bpm
 
     def _heard_player(self):
         """Stays with one deck while it qualifies, so a mix doesn't swap songs back and forth."""

@@ -99,9 +99,9 @@ def test_ignores_a_deck_that_is_not_what_we_hear():
 
 
 def test_measures_how_late_the_sound_is():
-    clock, out = follow(track(128, 20), says(128, ahead=0.09))
+    clock, out = follow(track(128, 40), says(128, ahead=0.09))  # it takes its time, once a night
     assert clock.lag == pytest.approx(0.09, abs=0.015)
-    assert off(out, 128, 10).max() < 0.08
+    assert off(out, 128, 32).max() < 0.08
 
 
 def test_slow_and_uneven_frames_do_not_lose_the_beat():
@@ -156,3 +156,28 @@ def test_beat_stops_soon_after_the_sound_does_and_keeps_its_place():
     assert not [t for t in asked if 10.4 < t < 11.2]
     back = [t for t in hits if t > 11.2]
     assert back[0] < 11.6 and all(abs((t * 2 + 0.5) % 1 - 0.5) < 0.12 for t in back)
+
+
+@pytest.mark.parametrize("tag, pitch", [(174, 1.1), (174, 0.84), (110, 0.8), (87, 1.12), (128, 1.16)])
+def test_pitching_a_track_never_changes_between_normal_half_and_double(tag, pitch):
+    """174 pushed past 190 used to fall to half speed, and 110 slowed to 88 used to double."""
+    tempo, seconds = tag * pitch, 14
+    clock, out = follow(track(tempo, seconds), lambda t: (tempo, (t + 0.03) * tempo / 60 % 1, tag))
+    expected = tempo * (2 if tag == 87 else 1)
+    assert clock.bpm == pytest.approx(expected, rel=0.005)
+    assert off(out, expected, 6).max() < 0.14
+
+
+def test_a_big_fader_ride_stays_on_the_beat():
+    seconds = 30
+    t = np.arange(seconds * SR) / SR
+    bpm = 174 * (1 + 0.12 * np.sin(2 * np.pi * t / 25))
+    beats = np.cumsum(bpm) / 60 / SR
+    source = track(120, seconds * 1.8)
+    x = np.interp(beats / 2 * SR, np.arange(len(source)), source).astype(np.float32)
+    at = lambda s: min(len(t) - 1, int(s * SR))
+    for tag in ((174.0,), ()):  # Beat Link Trigger can't tell us the track's own BPM
+        _, out = follow(x, lambda s: (bpm[at(s)], beats[at(s + 0.03)] % 1, *tag))
+        out = out[out[:, 0] > 5]
+        truth = np.array([beats[at(s)] for s in out[:, 0]])
+        assert np.abs((out[:, 1] - truth + 0.5) % 1 - 0.5).max() < 0.14

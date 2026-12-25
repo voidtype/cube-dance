@@ -51,6 +51,7 @@ class BeatClock:
                      * np.hanning(self.deep_size)).astype(np.complex64)
         self.grid = np.exp(np.linspace(math.log(SLOWEST), math.log(FASTEST), 260))
         self.lag = 0.02  # seconds the sound trails the deck; kept from song to song
+        self._judged = 0  # checks behind it
         self._lags = np.zeros(39)  # how well each delay in LAG has fitted, 5 ms apart
         self.reset()
 
@@ -75,6 +76,9 @@ class BeatClock:
         self._apart = 0  # checks in a row where the sound put the beat elsewhere
         self._unlike = 0  # how long the deck's tempo hasn't matched the sound
         self._other = 0  # checks in a row that preferred another tempo
+        self._tag = 0.0  # the deck's first BPM for this track
+        self._was = None  # the deck's BPM at the last check
+        self._moving = 0.0  # seconds until the fader's last move is out of earshot
 
     @property
     def bpm(self) -> float:
@@ -84,7 +88,8 @@ class BeatClock:
         """``window`` ends now and its last ``new`` samples haven't been seen before.
 
         ``deck`` is the heard deck's ``(bpm, place in the beat 0-1 or None)``, as fresh as
-        possible: the pitch fader moves it.
+        possible: the pitch fader moves it. A third figure, the track's BPM before pitch,
+        keeps the choice of normal, half or double speed the same however far it is pitched.
         """
         self.hit = False
         if new <= 0:
@@ -99,6 +104,7 @@ class BeatClock:
         if self._until <= 0 and self._filled * HOP >= 2.0:
             self._until = 10  # ten looks a second
             self._think(*(deck if deck and deck[0] and 30 < deck[0] < 300 else (None, None)))
+            self._was = deck[0] if deck else None
 
     def _advance(self, step: float) -> None:
         self.phase += step
@@ -137,7 +143,7 @@ class BeatClock:
         self._until -= len(rows)
 
     # --- ten times a second --------------------------------------------------
-    def _think(self, deck: float | None, place: float | None) -> None:
+    def _think(self, deck: float | None, place: float | None, tag: float | None = None) -> None:
         x = self.onsets[-self._filled:]
         spread = x.std(axis=0)
         if spread[:3].max() < 1e-3:
@@ -173,10 +179,23 @@ class BeatClock:
         if deck:
             # Every other beat always repeats at least as well as every beat, so the sound
             # can't rule a slow answer out. Take the one at a dancing speed.
-            options = ([m for m in MULTIPLES if 90 <= deck * m <= FASTEST]
-                       or [m for m in MULTIPLES if SLOWEST <= deck * m <= FASTEST])
+            # Judge that by the track's own BPM, or drum & bass would drop to half speed when
+            # it's pitched up. Without it, go by the first figure this track gave.
+            if tag is None:
+                if not self._tag or not 0.8 < deck / self._tag < 1.25:
+                    self._tag = deck
+                tag = self._tag
+            options = ([m for m in MULTIPLES if 90 <= tag * m <= FASTEST]
+                       or [m for m in MULTIPLES if SLOWEST <= tag * m <= FASTEST])
+            # While the fader moves, eight seconds of sound hold many speeds, so none of them
+            # can prove the deck wrong.
+            if self._was and abs(deck / self._was - 1) > 5e-4:
+                self._moving = SECONDS
+            self._moving = max(0.0, self._moving - 0.1)
             if coasting:
                 options = [1.0]
+            elif self._moving and self.multiple in options:
+                options = [self.multiple]  # nor is it the time to change our mind
             found = []
             for m in options:
                 close = deck * m * np.linspace(1 - NEAR, 1 + NEAR, 7)
@@ -190,7 +209,8 @@ class BeatClock:
                 # one found freely, and a wrong one a tenth of it.
                 heard = float(score(bpm)[0])
                 unlike = heard > 0.12 and found[top] < 0.45 * heard
-                self._unlike = min(40, self._unlike + 1) if unlike else max(0, self._unlike - 2)
+                if not (unlike and self._moving):
+                    self._unlike = min(40, self._unlike + 1) if unlike else max(0, self._unlike - 2)
                 if self._unlike >= 30:
                     self._sworn = 0.0
                 else:
@@ -200,7 +220,7 @@ class BeatClock:
         # Take a new tempo once it has been preferred for a second. A moving pitch fader
         # changes the deck's figure a little at a time, and that is followed at once.
         now = self.bpm
-        if not now or (multiple is not None and abs(bpm / now - 1) < 0.06):
+        if not now or (multiple is not None and (multiple == self.multiple or abs(bpm / now - 1) < 0.06)):
             if not now or abs(bpm / now - 1) > near:
                 self.period = 60 / bpm
             self.multiple, self._other = multiple, 0
@@ -281,6 +301,9 @@ class BeatClock:
             best = np.abs(lags - lags[(self._lags * likely).argmax()]) < 0.012
             weight = self._lags[best] - 0.9 * self._lags[best].min()
             aim = float((lags[best] * weight).sum() / weight.sum())
+            # A quiet intro can suggest anything, so lean on the usual delay to begin with
+            self._judged += 1
+            aim = 0.02 + (aim - 0.02) * min(1.0, self._judged / 250) ** 2
             self.lag += 0.05 * (aim - self.lag)
         led = (place - self.lag / self.period) % 1.0
         self._sworn = min(1.0, self._sworn + 0.05)
