@@ -736,7 +736,7 @@ class DbServerClient:
 # --- Background non-blocking metadata & waveform cache -----------------------
 
 # Every other player answers only numbers 1 to 4 (Beat Link's "metadata limited").
-UNLIMITED_PLAYERS = {"CDJ-3000", "XDJ-AZ"}
+UNLIMITED_PLAYERS = {"CDJ-3000", "CDJ-3000X", "XDJ-AZ"}
 
 
 def asking_player(players: dict, source, own_number: int, now: float) -> int | None:
@@ -745,7 +745,9 @@ def asking_player(players: dict, source, own_number: int, now: float) -> int | N
     Follows Beat Link's chooseAskingPlayerNumber. A limited player only answers a real
     player 1 to 4 that isn't itself and hasn't loaded its own track from it.
     """
-    if source.number > 15 or source.name in UNLIMITED_PLAYERS or 1 <= own_number <= 4:
+    if source.number >= 7 or source.name in UNLIMITED_PLAYERS:
+        return source.number  # a CDJ-3000 hangs up on any number that isn't a player on the network, such as our 7
+    if 1 <= own_number <= 4:
         return own_number
     for number, player in sorted(players.items()):
         if (1 <= number <= 4 and number != source.number and player.status_fresh(now)
@@ -781,6 +783,7 @@ class MetadataCache:
         self._lock = threading.Lock()
         self._cache: OrderedDict[CacheKey, TrackBundle] = OrderedDict()
         self._pending: set[CacheKey] = set()
+        self._told: set[str] = set()
         self._host_ports: dict[str, tuple[int | None, float]] = {}
         self._failed_keys: dict[CacheKey, float] = {}
         self._queue: queue.Queue[tuple[CacheKey, int] | None] = queue.Queue()
@@ -861,7 +864,10 @@ class MetadataCache:
                 if meta is None and preview is None and detail is None:
                     return None
                 return TrackBundle(meta=meta, preview=preview, detail=detail)
-        except (OSError, EOFError, ValueError):
+        except (OSError, EOFError, ValueError) as exc:
+            if ip not in self._told:  # once a player, or a deck that never answers would fill the terminal
+                self._told.add(ip)
+                print(f"[link] no song details from {ip}, asking as player {requesting_player}: {exc}")
             # Invalidate cached port in case the CDJ restarted its dbserver on a new port
             with self._lock:
                 self._host_ports.pop(ip, None)

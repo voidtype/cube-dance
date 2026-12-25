@@ -20,8 +20,10 @@ every 1.5 s using an unused player number (default 7).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
 import json
+import platform
 import select
 import socket
 import struct
@@ -460,6 +462,18 @@ def parse_packet(port: int, data: bytes) -> ParsedPacket | None:
             return parse_mixer_status(data)
         return None
     return None
+
+
+def _our_mac() -> bytes:
+    """This computer's network address, or a made-up one that is the same every time.
+
+    macOS hides the real one, and Python then invents another at each start. Decks that ask
+    before accepting us could take that for a new device every time.
+    """
+    mac = uuid.getnode().to_bytes(6, "big")
+    if mac[0] & 1:  # how Python marks an invented address
+        mac = b"\x02" + hashlib.sha256(platform.node().encode()).digest()[:5]
+    return mac
 
 
 def build_keepalive_packet(
@@ -1032,7 +1046,7 @@ class DirectLinkReceiver:
         self._announce_sock: socket.socket | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._mac = uuid.getnode().to_bytes(6, "big")
+        self._mac = _our_mac()
         self._last_peer_ip: str = ""
         self._peer_ips: set[str] = set()
         self._local_ip: str = ""

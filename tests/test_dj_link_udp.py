@@ -39,7 +39,7 @@ from cube_dance.dj_link_udp import (
     parse_packet,
     parse_precise_position,
 )
-from cube_dance import dj_link
+from cube_dance import dj_link, dj_link_udp
 from cube_dance.cli import build_parser
 from cube_dance.render.now_playing import draw_panel
 
@@ -497,3 +497,15 @@ def test_a_port_another_program_held_is_picked_up_once_it_is_free():
             assert not receiver.errors and receiver.bound_ports[PORT_STATUS] == taken
         finally:
             receiver.close()
+
+
+def test_our_address_is_the_same_every_start(monkeypatch):
+    real = 0x00E04C0B6950
+    monkeypatch.setattr(dj_link_udp.uuid, "getnode", lambda: real)
+    assert dj_link_udp._our_mac() == real.to_bytes(6, "big")
+    invented = []
+    for node in (0x83E6D592C702, 0xB306CE6683DD):  # what two starts on a Mac gave
+        monkeypatch.setattr(dj_link_udp.uuid, "getnode", lambda node=node: node)
+        invented.append(dj_link_udp._our_mac())
+    assert invented[0] == invented[1] and len(invented[0]) == 6
+    assert invented[0][0] == 2  # one device, not a group

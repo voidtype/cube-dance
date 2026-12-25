@@ -476,12 +476,13 @@ MadMapper: 170 RGB pixels per universe, last two channels unused.
 
 **Before leaving home, with internet:** run `uv sync` after any update, then start the show once.
 
-**Decks.** AlphaTheta is encrypting PRO DJ LINK, and Cube Dance only reads the plain kind. CDJ-3000 firmware 3.64
-(10 December 2026) was the first for that deck and was withdrawn on 18 December
-([notice](https://alphatheta.com/en/information/important-notice-second-update-on-our-response-to-the-pro-dj-link-vulnerability/)).
-Check which firmware each deck has, use versions below 3.64, and don't update them. If one already has it, try it
-before the night, and look for an "Unencrypted connection" screen on every deck. Without LINK the lights still follow
-the sound, but song programs don't load. Set the decks to players 1-4, matching their mixer channels.
+**Decks.** CDJ-3000s on firmware 3.64 work, but each one has to accept this computer first. Start Cube Dance with
+`--dj-link-announce`, press SOURCE on the deck, and accept the "Unencrypted connection" warning for cube-dance. Do it on
+every deck, and check again after restarting Cube Dance. Until then the panel shows only the tempo, song programs don't
+load, and the lights follow the sound. 3.64 can't be downgraded, and AlphaTheta
+[withdrew it](https://alphatheta.com/en/information/important-notice-second-update-on-our-response-to-the-pro-dj-link-vulnerability/)
+because tracks didn't load in some setups, so leave decks on older versions as they are. Set the decks to players 1-4,
+matching their mixer channels.
 
 **Network with no router.** Turn Wi-Fi off. Give the laptop's Ethernet port the fixed address `169.254.10.1`, mask
 `255.255.0.0`, and the LED controller `169.254.10.2` with the same mask. Leave the decks and mixer on automatic, and

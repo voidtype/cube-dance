@@ -393,7 +393,7 @@ def test_older_players_are_asked_as_another_real_deck():
     assert asking_player({1: one, 2: _player(2, source=1)}, one, 7, 10.0) is None
     assert asking_player({1: one}, one, 7, 10.0) is None
     assert asking_player({1: one, 2: two}, one, 7, 60.0) is None  # deck 2 has gone quiet
-    assert asking_player({1: _player(1, "CDJ-3000")}, _player(1, "CDJ-3000"), 7, 10.0) == 7
+    assert asking_player({1: _player(1, "CDJ-3000")}, _player(1, "CDJ-3000"), 7, 10.0) == 1  # its own number: it hangs up on ours
 
 
 @pytest.fixture
