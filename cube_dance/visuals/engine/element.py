@@ -88,5 +88,11 @@ class Element:
     def apply(self, ctx, out: np.ndarray) -> None:  # pragma: no cover - interface
         raise NotImplementedError
 
+    def flow(self, ctx, speed: float, name: str = "a") -> float:
+        """Distance covered at a changing ``speed``. ``ctx.t * speed`` would jump by hours' worth."""
+        flows = self.__dict__.setdefault("_flows", {})
+        flows[name] = flows.get(name, 0.0) + ctx.dt * speed
+        return flows[name]
+
     def release(self) -> None:
         """Called when a hold-trigger pad is let go. No-op for one-shot elements."""

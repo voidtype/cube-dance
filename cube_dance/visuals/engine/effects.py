@@ -244,7 +244,7 @@ class Mandelbulb(Element):
         mid = float(getattr(f, "mid", 0.0) or 0.0)
         power = self.power + 4.0 * bass            # navigate the bulb's shape with bass
         zoom = 0.95 + 0.35 * ctx.energy            # zoom with energy
-        a = ctx.t * 0.2 * (0.4 + mid)              # rotate with mids
+        a = self.flow(ctx, 0.2 * (0.4 + mid))              # rotate with mids
         ca, sa = math.cos(a), math.sin(a)
         cx = (self.c0[:, 0] * ca + self.c0[:, 2] * sa) * zoom
         cz = (-self.c0[:, 0] * sa + self.c0[:, 2] * ca) * zoom
@@ -348,7 +348,7 @@ class PlatonicSolid(Element):
         self.hue, self.sat, self.width = hue, sat, width
 
     def apply(self, ctx: Context, out: np.ndarray) -> None:
-        a = ctx.t * 0.4 * (0.5 + ctx.energy)
+        a = self.flow(ctx, 0.4 * (0.5 + ctx.energy))
         ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(a * 0.6), math.sin(a * 0.6)
         p = self.pts0
         x = p[:, 0] * ca + p[:, 2] * sa
@@ -529,7 +529,7 @@ class NormalSun(Element):
     def apply(self, ctx: Context, out: np.ndarray) -> None:
         if self.nrm is None:
             return
-        a = ctx.t * 0.3 * (0.5 + ctx.energy)
+        a = self.flow(ctx, 0.3 * (0.5 + ctx.energy))
         el = 0.4 * math.sin(ctx.t * 0.21)
         L = np.array([math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el)], np.float32)
         d = np.clip(self.nrm @ L, 0, 1).astype(np.float32)
@@ -664,7 +664,7 @@ class Mandelbox(Element):
         tre = float(getattr(f, "treble", 0.0) or 0.0)
         scale = 1.9 + 0.7 * math.sin(ctx.t * 0.07) + 0.7 * bass   # navigate with bass
         minr2 = (0.25 + 0.45 * tre) ** 2                          # navigate with treble
-        a = ctx.t * 0.15 * (0.4 + mid)
+        a = self.flow(ctx, 0.15 * (0.4 + mid))
         ca, sa = math.cos(a), math.sin(a)
         zoom = 0.9 + 0.4 * ctx.energy
         cx = (self.c0[:, 0] * ca + self.c0[:, 2] * sa) * zoom
@@ -720,8 +720,8 @@ class Tesseract(Element):
         t, f = ctx.t, ctx.features
         bass = float(getattr(f, "bass", 0.0) or 0.0)
         tre = float(getattr(f, "treble", 0.0) or 0.0)
-        p = self._rot(self.V4, 0, 3, t * 0.30 * (0.4 + bass))  # XW (the 4-D tumble)
-        p = self._rot(p, 1, 3, t * 0.23 * (0.4 + tre))         # YW
+        p = self._rot(self.V4, 0, 3, self.flow(ctx, 0.30 * (0.4 + bass)))  # XW (the 4-D tumble)
+        p = self._rot(p, 1, 3, self.flow(ctx, 0.23 * (0.4 + tre), "yw"))         # YW
         p = self._rot(p, 2, 3, t * 0.17)                       # ZW
         p = self._rot(p, 0, 1, t * 0.20)                       # XY (ordinary 3-D spin)
         s = 2.6 / (2.6 - p[:, 3])  # perspective projection 4-D -> 3-D

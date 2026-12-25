@@ -170,6 +170,7 @@ class SessionRecorder:
 
         final, tmp_video = self._final, self._tmp_video
         if not (tmp_video and os.path.exists(tmp_video)):
+            self._untap()
             return None
 
         # Resolve the audio to mux: the captured live input if live, else the file
@@ -206,7 +207,14 @@ class SessionRecorder:
         self._tmp_video = None
         return final
 
+    def _untap(self) -> None:
+        """Stop keeping live sound, or every later block stays in memory."""
+        tap = getattr(getattr(self.audio_source, "audio", None), "stop_record", None)
+        if tap is not None:
+            tap()
+
     def _safe_kill(self) -> None:
+        self._untap()
         if self._proc is not None:
             try:
                 self._proc.stdin.close()

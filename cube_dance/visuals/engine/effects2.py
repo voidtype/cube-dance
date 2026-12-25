@@ -186,7 +186,7 @@ class Tunnel(Element):
         self.hue, self.sat = hue, sat
 
     def apply(self, ctx, out):
-        t = ctx.t * (0.5 + 1.6 * ctx.energy)
+        t = self.flow(ctx, 0.5 + 1.6 * ctx.energy)
         rings = 0.5 + 0.5 * np.sin((self.r * 7.0 - t) * 2 * np.pi)
         val = rings * (0.4 + 0.7 * ctx.energy)
         out += hsv_to_rgb((self.r * 0.5 + ctx.evo_hue + t * 0.04) % 1.0, ctx.sat(self.sat), val.astype(np.float32))
@@ -230,7 +230,7 @@ class Blinder(Element):
     def apply(self, ctx, out):
         for e in ctx.events("kick"):
             self._env.trigger(1.0)
-        lfo = 0.5 + 0.5 * math.sin(ctx.t * 2 * np.pi * (1.0 + ctx.energy))
+        lfo = 0.5 + 0.5 * math.sin(2 * np.pi * self.flow(ctx, 1.0 + ctx.energy))
         v = max(self._env.step(ctx.dt), (1.0 if lfo > 0.82 else 0.0) * ctx.energy, 0.12 * ctx.energy)
         white = np.array([v, v, v], np.float32)
         out += white
@@ -248,7 +248,7 @@ class PanelSequencer(Element):
         self.hue, self.sat = hue, sat
 
     def apply(self, ctx, out):
-        t = ctx.t * (0.4 + ctx.energy)
+        t = self.flow(ctx, 0.4 + ctx.energy)
         zig = np.abs((self.ang * 4.0) % 1.0 - 0.5)  # chevron shape around the cube
         c = (self.hy - zig * 0.5 - t * 0.2) % 0.5
         val = (c < 0.13).astype(np.float32) * (0.5 + 0.6 * ctx.energy)
@@ -309,7 +309,7 @@ class LacingWave(Element):
         self.hue, self.sat = hue, sat
 
     def apply(self, ctx, out):
-        t = ctx.t * (0.5 + ctx.energy)
+        t = self.flow(ctx, 0.5 + ctx.energy)
         wave = 0.5 + 0.5 * np.sin((self.diag * 3.0 - t) * 2 * np.pi)
         val = (wave ** 3) * (0.4 + 0.7 * ctx.energy)
         out[self.ci] += hsv_to_rgb((self.hue + 0.2 * self.diag + ctx.evo_hue) % 1.0,
@@ -350,7 +350,7 @@ class FaceSpin(Element):
         self.hue, self.sat = hue, sat
 
     def apply(self, ctx, out):
-        seq = ctx.t * (0.6 + ctx.energy)
+        seq = self.flow(ctx, 0.6 + ctx.energy)
         i = int(seq) % len(self.faces)
         nxt = (i + 1) % len(self.faces)
         frac = seq - math.floor(seq)
@@ -389,7 +389,7 @@ class BarberPole(Element):
         self.hue, self.sat, self.coils = hue, sat, coils
 
     def apply(self, ctx, out):
-        t = ctx.t * (0.5 + ctx.energy)
+        t = self.flow(ctx, 0.5 + ctx.energy)
         phase = self.par * self.coils + self.around - t
         val = (0.5 + 0.5 * np.sin(phase * 2 * np.pi)) ** 2 * (0.5 + 0.5 * ctx.energy)
         out[self.eidx] += hsv_to_rgb((self.hue + ctx.evo_hue) % 1.0, ctx.sat(self.sat), val.astype(np.float32))
@@ -408,7 +408,7 @@ class WireframeBuild(Element):
         self.hue, self.sat = hue, sat
 
     def apply(self, ctx, out):
-        phase = 0.5 + 0.5 * math.sin(ctx.t * 0.25 * (0.6 + ctx.energy))  # build / unbuild breath
+        phase = 0.5 + 0.5 * math.sin(self.flow(ctx, 0.25 * (0.6 + ctx.energy)))  # build / unbuild breath
         val = (self.along <= phase).astype(np.float32)
         tip = np.clip(1.0 - np.abs(self.along - phase) / 0.05, 0, 1)  # bright drawing tip
         rgb = np.asarray(hsv_to_rgb((self.hue + ctx.evo_hue) % 1.0, ctx.sat(self.sat), 1.0), np.float32)
@@ -426,7 +426,7 @@ class RingRotate(Element):
         self.hue, self.sat, self.width = hue, sat, width
 
     def apply(self, ctx, out):
-        t = ctx.t * (0.4 + 1.0 * ctx.energy)
+        t = self.flow(ctx, 0.4 + 1.0 * ctx.energy)
         d_top = np.abs(((self.ang - t) % 1.0) - 0.0)
         d_bot = np.abs(((self.ang + t) % 1.0) - 0.0)
         d_top = np.minimum(d_top, 1 - d_top)

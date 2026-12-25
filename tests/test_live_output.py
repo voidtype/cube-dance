@@ -192,3 +192,28 @@ raise RuntimeError('the window broke')
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert "the window broke" in done.stderr
     assert (tmp_path / "last").read_text() == "0"
+
+
+def test_a_bad_sample_from_the_sound_card_does_not_stick():
+    from cube_dance.audio.live import LiveAudioInput
+
+    live = LiveAudioInput(sr=48000)
+    block = np.zeros((64, live.channels), np.float32)
+    block[3], block[4], block[5] = np.nan, np.inf, 1e30
+    live._write(block, captured=True)
+    heard = live.latest_window(64)[1]
+    assert np.isfinite(heard).all() and np.abs(heard).max() <= 4
+
+
+def test_moving_effects_keep_their_pace_late_in_the_night():
+    from cube_dance.visuals.engine.effects2 import Tunnel
+
+    def change(start):
+        e, frames = Tunnel(MODEL), []
+        for i in range(30):
+            ctx = SimpleNamespace(t=start + i / 60, dt=1 / 60, energy=0.5 + 0.1 * (i % 2), evo_hue=0.0, sat=lambda s: s)
+            frames.append(np.zeros((MODEL.n, 3), np.float32))
+            e.apply(ctx, frames[-1])
+        return np.abs(np.diff(frames, axis=0)).mean()
+
+    assert change(30000.0) == pytest.approx(change(0.0), rel=0.05)

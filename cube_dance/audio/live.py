@@ -236,6 +236,8 @@ class LiveAudioInput:
             x = x[:, : self.channels]
         if self.gain != 1.0:
             x = x * self.gain
+        if captured:  # one bad sample from a driver would stick in the levels
+            x = np.clip(np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0), -4.0, 4.0)
         n = x.shape[0]
         if n == 0:
             return

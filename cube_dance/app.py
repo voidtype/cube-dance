@@ -515,6 +515,9 @@ class CubeWindow(mglw.WindowConfig):
                 fb = self.wnd.fbo
                 fw, fh = fb.size
                 self.recorder.write_frame(fb.read(components=3), fw, fh, n)
+                if self.recorder.error:
+                    print(f"[rec] stopped: {self.recorder.error}")
+                    self._refresh_hud()
 
         if self._hud_on:
             self.hud.render(w, h)
