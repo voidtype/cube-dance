@@ -93,6 +93,7 @@ class CubeWindow(mglw.WindowConfig):
     song_programs: str | None = None
     match_tolerance: float = 0.5
     map_config: str | None = None
+    led_watch = None
     led_sink = None  # set by the CLI (a DmxSink) to drive the real cube
     initial_zoom: frozenset[int] = frozenset()
 
@@ -112,7 +113,7 @@ class CubeWindow(mglw.WindowConfig):
         if self.led_sink is not None:
             if self.led_sink.n_leds != self.model.n:
                 raise SystemExit(f"The LED map has {self.led_sink.n_leds} lights and this cube has {self.model.n}.")
-            self.leds = LedOutput(self.led_sink)
+            self.leds = LedOutput(self.led_sink, watch=self.led_watch)
         self.scene = CubeScene(self.ctx, self.model)
         self.hud = HudOverlay(self.ctx)
 
@@ -892,6 +893,7 @@ def run(
     song_programs: str | None = None,
     match_tolerance: float = 0.5,
     led_sink=None,
+    led_watch=None,
     map_config: str | None = None,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
@@ -916,6 +918,7 @@ def run(
     CubeWindow.song_programs = song_programs
     CubeWindow.match_tolerance = match_tolerance
     CubeWindow.led_sink = led_sink
+    CubeWindow.led_watch = led_watch
     CubeWindow.map_config = map_config
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):

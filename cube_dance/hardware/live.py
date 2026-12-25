@@ -15,14 +15,17 @@ import numpy as np
 
 
 class LedOutput:
-    def __init__(self, sink, fps: float = 40.0, say=print) -> None:
+    def __init__(self, sink, fps: float = 40.0, say=print, watch=None) -> None:
         self.sink, self.fps, self._say = sink, fps, say
         self.frames = 0
         self.error = ""
         self._latest: np.ndarray | None = None
+        self.watch = watch  # finds the controller, and says if it goes quiet
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="led-output", daemon=True)
         self._thread.start()
+        if watch:
+            watch.start()
         atexit.register(self.close)  # Ctrl-C and crashes skip the window's own close
 
     def show(self, colors: np.ndarray) -> None:
@@ -35,12 +38,12 @@ class LedOutput:
             frame = self._latest
             if frame is not None:
                 try:
-                    self.sink.send_frame(frame)
-                    self.frames += 1
+                    if self.sink.send_frame(frame):
+                        self.frames += 1
                     if told:
                         told = False
                         self._say("[leds] sending again")
-                    self.error = ""
+                    self.error = self.watch.trouble if self.watch else ""
                 except Exception as exc:  # nothing on the network may ever stop the show
                     now = time.monotonic()
                     if now - said > 10:
@@ -57,6 +60,8 @@ class LedOutput:
         self._stop.set()
         atexit.unregister(self.close)
         self._thread.join(2.0)
+        if self.watch:
+            self.watch.close()
         try:
             for _ in range(3):  # UDP can lose one
                 self.sink.blackout()

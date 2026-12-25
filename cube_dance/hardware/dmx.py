@@ -128,7 +128,7 @@ class DmxSink:
     ) -> None:
         self.layout = DmxLayout(mapping)
         self.white = mapping.config.output.white
-        self.host = socket.gethostbyname(host)  # once, not for every packet
+        self.host = socket.gethostbyname(host) if host else ""  # once, not for every packet. "": not found yet
         self.port = port or self.PORT
         self.gamma = gamma
         self.brightness = brightness
@@ -178,6 +178,9 @@ class DmxSink:
 
     def send_frame(self, colors: np.ndarray) -> int:
         """Pack and send one frame; returns the number of universes sent."""
+        host = self.host
+        if not host:
+            return 0
         packets = self.pack(colors)
         if self.interface and not self._bound:  # macOS: never let the LEDs move to Wi-Fi
             self._sock.setsockopt(socket.IPPROTO_IP, 25, socket.if_nametoindex(self.interface))  # IP_BOUND_IF
@@ -185,7 +188,7 @@ class DmxSink:
         failed = None
         for packet in packets.values():
             try:
-                self._sock.sendto(packet, (self.host, self.port))
+                self._sock.sendto(packet, (host, self.port))
             except OSError as exc:  # one lost packet mustn't cost the rest of the frame
                 failed = exc
         if failed is not None:

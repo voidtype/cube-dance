@@ -489,11 +489,15 @@ matching their mixer channels.
 `255.255.0.0`, and the LED controller `169.254.10.2` with the same mask. Leave the decks and mixer on automatic, and
 check with `ping 169.254.10.2`. Try this at home with the real controller first.
 
-**First light.** A dim rainbow for five seconds:
+**First light.** Cube Dance finds a PixLite controller by itself. A dim rainbow for five seconds:
 
 ```bash
-uv run --no-sync cube-dance --sacn-test 169.254.10.2 --led-brightness 0.2
+uv run --no-sync cube-dance --sacn-test --led-brightness 0.2
 ```
+
+With several controllers, `--list-leds` lists them, and `--sacn-test "Cube Core"` picks one by name. An address or the
+hardware id works too, and `--sacn` takes the same. Without a choice it uses the only one whose outputs fit the cube, and
+if it can't tell it lists them and waits. Any other make needs its address.
 
 If the lights are one universe out, add `--sacn-universe-offset 0` or `2`. sACN has no universe 0, so the map's universes
 0-70 go out as 1-71 unless you say otherwise. In the controller's settings, turn "hold last frame" off, so a dead laptop
@@ -504,7 +508,7 @@ leaves the cube dark.
 **The show.** Find the sound input with `--list-audio-inputs` and check it with `--input-test --input-device "NAME"`. Then:
 
 ```bash
-uv run --no-sync cube-dance --live --input-device "NAME" --dj-link-udp --dj-link-announce --dj-link-bind 169.254.10.1 --song-programs songs --genre-looks --sacn 169.254.10.2
+uv run --no-sync cube-dance --live --input-device "NAME" --dj-link-udp --dj-link-announce --dj-link-bind 169.254.10.1 --song-programs songs --genre-looks --sacn
 ```
 
 On a Mac, `start-the-night.command` does the same with the settings at the top of the file. It keeps the display
@@ -516,12 +520,16 @@ While it runs:
 - `0` turns the cube dark, and `0` again brings it back.
 - `Esc` twice quits and turns the lights off.
 - The screen says so if there is no sound, or if the LEDs aren't being sent.
+- The controller can be switched on later, or change address: the show finds it again. If it stops answering, the
+  Terminal and the screen say so within about 15 seconds.
 
 Without `--sacn` or `--artnet` the show only plays on screen. Frames go out 40 times a second from their own thread, so a
 stalled window or an unplugged cable doesn't stop them. `--led-brightness 0.5` dims the LEDs, and `--led-interface en7`
 (Mac) keeps them off Wi-Fi.
 
-**Not confirmed on the rig yet:** colour order, outputs and addresses, which vertex
+**Checked against the real controller's settings:** all 188 strips fall inside its outputs, on universes 1-71.
+
+**Not confirmed on the rig yet:** colour order, whether each strip starts where the map says, which vertex
 number is which corner, strip directions, and the order of strips on a corner face.
 
 ### Stumpy

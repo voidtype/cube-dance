@@ -113,13 +113,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Send a moving rainbow over ArtNet to HOST (controller IP or broadcast) for a few seconds, then exit.",
     )
     p.add_argument(
-        "--sacn-test", default=None, metavar="HOST",
-        help="Send a moving rainbow over sACN/E1.31 to HOST (the cube's preferred protocol) for a few seconds, then exit.",
+        "--sacn-test", nargs="?", const="", default=None, metavar="WHICH",
+        help="Send a moving rainbow to the controller over sACN for a few seconds, then exit. WHICH is as for --sacn.",
     )
+    p.add_argument("--list-leds", action="store_true", help="List the PixLite LED controllers on the network, then exit.")
     out = p.add_mutually_exclusive_group()
     out.add_argument(
-        "--sacn", default=None, metavar="HOST",
-        help="Drive the real cube over sACN: send every frame to the controller at HOST while the show runs.",
+        "--sacn", nargs="?", const="", default=None, metavar="WHICH",
+        help="Drive the real cube over sACN. Finds a PixLite by itself, or WHICH picks one by address, name or hardware id.",
     )
     out.add_argument("--artnet", default=None, metavar="HOST", help="The same over ArtNet.")
     p.add_argument("--led-brightness", type=float, default=1.0, metavar="0-1",
@@ -229,6 +230,39 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--led-interface only works on macOS")
     led = dict(interface=ns.led_interface, config_path=ns.map_config, brightness=ns.led_brightness, max_amps=ns.led_max_amps)
 
+    def find_leds(which):
+        """A sink for the PixLite called ``which`` ("" for any), and the watch that keeps it pointed there."""
+        from .hardware.pixlite import Watch
+
+        fixed = which.count(".") == 3 and which.replace(".", "").isdigit()
+        sink = make_leds(which, True) if fixed else make_leds("", True)
+        watch = Watch(sink, "" if fixed else which, fixed=fixed, interface=ns.led_interface)
+        for _ in range(3):
+            if not watch.box:
+                watch.step()
+        if not fixed and not watch.box:
+            if "." in which:  # a network name like leds.local. Plain names are a PixLite that's still off
+                try:
+                    sink.host, watch.fixed, watch.want = socket.gethostbyname(which), True, ""
+                except (OSError, UnicodeError):
+                    pass
+        return sink, watch
+
+    if ns.list_leds:
+        from .hardware.pixlite import Finder
+
+        try:
+            finder = Finder(ns.led_interface)
+        except OSError as exc:
+            print(f"Can't look for controllers ({exc}). Close Advatek Assistant and try again.")
+            return 1
+        boxes = {b.mac: b for _ in range(2) for b in finder.look()}
+        finder.close()
+        for box in boxes.values():
+            print(f"  {box}, {sum(n for n, _, _ in box.outputs)} lights, {'sACN' if box.sacn else 'ArtNet'}")
+        print("Pick one with --sacn and its name, address or hardware id." if boxes else "No PixLite answered.")
+        return 0
+
     def make_leds(host, sacn):
         from .hardware.artnet import make_sink
         from .hardware.sacn import make_sacn_sink
@@ -239,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         except socket.gaierror:
             parser.error(f"can't find the LED controller {host!r}")
         used = [u + getattr(sink, "universe_offset", 0) for u in sink.layout.universes]
+        if not host:
+            return sink
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:  # connect() picks the network, sends nothing
             s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             try:
@@ -251,12 +287,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[leds] {sink.host}, universes {used[0]}-{used[-1]}, {via}")
         return sink
 
-    if ns.artnet_test or ns.sacn_test:
-        if ns.sacn_test:
+    if ns.artnet_test or ns.sacn_test is not None:
+        if ns.sacn_test is not None:
             host, proto, port = ns.sacn_test, "sACN", 5568
         else:
             host, proto, port = ns.artnet_test, "ArtNet", 6454
-        sink = make_leds(host, bool(ns.sacn_test))
+        if proto == "sACN":
+            sink, watch = find_leds(host)
+            watch.close()
+            host = sink.host
+            if not host:
+                print("No LED controller to test.")
+                return 1
+        else:
+            sink = make_leds(host, False)
         print(f"{proto} → {host}:{port} — {sink.n_leds} LEDs across "
               f"{len(sink.layout.universes)} universes; rainbow for {ns.out_seconds:g}s…")
         if sink.layout.straddling:
@@ -322,13 +366,16 @@ def main(argv: list[str] | None = None) -> int:
             frames=ns.frames, cfg=CubeConfig(**overrides), audio_file=audio_file, visual_choice=ns.visual
         )
 
-    sink = None
-    if ns.sacn or ns.artnet:
-        sink = make_leds(ns.sacn or ns.artnet, bool(ns.sacn))
-        print(f"[leds] sending {sink.n_leds} lights to {sink.host} over {'sACN' if ns.sacn else 'ArtNet'}, "
+    sink = watch = None
+    if ns.sacn is not None or ns.artnet:
+        if ns.artnet:
+            sink = make_leds(ns.artnet, False)
+        else:
+            sink, watch = find_leds(ns.sacn)
+        print(f"[leds] sending {sink.n_leds} lights to {sink.host or 'the controller once it answers'} over {'ArtNet' if ns.artnet else 'sACN'}, "
               f"{len(sink.layout.universes)} universes")
     elif ns.live:
-        print("[leds] this only plays on screen. Add --sacn CONTROLLER_IP to drive the real cube.")
+        print("[leds] this only plays on screen. Add --sacn to drive the real cube.")
 
     if sink is not None:
         for name in ("SIGTERM", "SIGHUP"):  # end through sys.exit so the cube goes dark
@@ -345,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
         track_controls_path=ns.track_controls, genre_looks=ns.genre_looks,
         song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
-        led_sink=sink, map_config=ns.map_config,
+        led_sink=sink, led_watch=watch, map_config=ns.map_config,
     )
     return 0
 
