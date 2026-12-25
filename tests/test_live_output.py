@@ -1,0 +1,122 @@
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from cube_dance import presets
+from cube_dance.app import CubeWindow
+from cube_dance.control import ControlState
+from cube_dance.hardware.live import LedOutput
+from cube_dance.hardware.model import build_hardware_model
+from cube_dance.hardware.sacn import make_sacn_sink
+from cube_dance.songmatch import SongPrograms
+from cube_dance.track_controls import TrackControlStore
+from cube_dance.visuals.engine.mixer import DeckMixer
+
+MODEL = build_hardware_model()
+SHOW = '''API = 1
+SONG = {"title": "%s", "artist": "%s", "seconds": 200}
+def setup(cube): return {}
+def render(f, rgb): rgb += 0.5
+'''
+
+
+class Wire:
+    """Stands in for the network: remembers what was sent, or has no cable."""
+
+    def __init__(self):
+        self.sent, self.unplugged = [], False
+
+    def sendto(self, data, where):
+        if self.unplugged:
+            raise OSError("Network is unreachable")
+        self.sent.append(data)
+
+
+def _until(done, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end
+        time.sleep(0.005)
+
+
+def test_leds_keep_getting_the_last_frame_and_survive_an_unplugged_cable():
+    wire, said = Wire(), []
+    sink = make_sacn_sink("10.0.0.9", universe_offset=1, sock=wire)
+    assert sink.n_leds == MODEL.n
+    out = LedOutput(sink, fps=200, say=said.append)
+    assert not wire.sent  # nothing until there's a picture
+    out.show(np.ones((MODEL.n, 3), np.float32))
+    _until(lambda: out.frames >= 3)  # shown once, sent again and again: the window can stall
+    assert max(wire.sent[0][126:]) == 255
+    wire.unplugged = True
+    _until(lambda: out.error)
+    wire.unplugged = False
+    before = out.frames
+    _until(lambda: out.frames > before)
+    out.close()
+    assert len(said) == 2 and "still trying" in said[0] and "again" in said[1]
+    assert max(wire.sent[-1][126:]) == 0  # dark at the end
+
+
+@pytest.fixture
+def night(tmp_path):
+    """The app without its window, playing whatever ``play`` says is on air."""
+    for name, artist in (("Night Swim", "Luke"), ("Copper Wire", "Vera")):
+        (tmp_path / f"{name.replace(' ', '_').lower()}.py").write_text(SHOW % (name, artist))
+    now = SimpleNamespace(track=None)
+    app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
+                          _last_recalled_track=None, _auto_track=None, _song_look=None, _last_focus=0, genre_looks=True,
+                          songs=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None),
+                          audio=SimpleNamespace(sound_live=True), _on_air_track=lambda: now.track, _reset_pickup=lambda: None)
+    for name in ("_load_song_program", "_after_auto_load", "_maybe_recall_track_controls"):
+        setattr(app, name, lambda *a, _n=name: getattr(CubeWindow, _n)(app, *a))
+
+    def frame():
+        """What _apply_perf_controls does with the preset encoder on every frame."""
+        focus = app.controls.focus_deck
+        if app.controls.p % len(presets.PRESET_ORDER) != app.visual.preset_index[focus]:
+            app.visual.set_deck_preset(focus, presets.PRESET_ORDER[app.controls.p])
+
+    def play(title, artist="", genre=""):
+        now.track = None if title is None else ((title, artist, genre), dict(
+            title=title, artist=artist, genre=genre, bpm=None, duration_s=200, waveform=None))
+        app._maybe_recall_track_controls()
+        frame()
+        return app.visual.preset_name[0]
+
+    app.play = play
+    return app
+
+
+def test_a_look_picked_for_a_song_outlives_the_next_frame(night):
+    assert night.play("Any", "Body", "Techno") == "piston"
+    assert night.play("Night Swim", "Luke") == "night_swim"
+    night.controls.p = presets.PRESET_ORDER.index("punchy")  # someone turns the encoder
+    assert night.play("Night Swim", "Luke") == "punchy"
+    assert night.play(None) == "punchy"
+    assert night.play("Night Swim", "Luke") == "punchy"  # a gap in the same song leaves their pick alone
+    assert night.play("Copper Wire", "Vera") == "copper_wire"  # but the next song gets its own
+
+
+def test_a_songs_show_does_not_run_on_through_an_unknown_song(night):
+    night.play("Night Swim", "Luke")
+    assert night.play("", "") == "night_swim"  # tags still on their way
+    assert night.play("Something Else", "Nobody") == "deep"
+    night.controls.p = presets.PRESET_ORDER.index("snake")
+    assert night.play("Another One", "Nobody") == "snake"  # picked by hand, so it stays
+
+
+def test_a_song_loads_where_it_can_be_seen(night):
+    night.controls.focus_deck, night._last_focus = 2, 2
+    night.controls.faders[:] = [1.0, 0.0, 0.0, 0.0]
+    night.play("Night Swim", "Luke")
+    assert night.visual.preset_name[0] == "night_swim"
+
+
+def test_controls_saved_over_a_songs_show_bring_that_show_back(night):
+    night.play("Night Swim", "Luke")
+    CubeWindow._bind_active_track_controls(night)
+    night.play("Copper Wire", "Vera")
+    assert night.play("Night Swim", "Luke") == "night_swim"

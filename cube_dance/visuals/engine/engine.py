@@ -108,7 +108,7 @@ class VisualEngine:
         # Evolution: accelerating hue drift, scaled by the per-deck speed knob.
         if dt > 0 and not vp.freeze:
             rate = (vp.hue_drift_base
-                    * (1.0 + (self._elapsed / 60.0) * vp.hue_accel_per_min)
+                    * (1.0 + min(self._elapsed / 60.0, 6.0) * vp.hue_accel_per_min)
                     * (0.5 + self._energy) * (2.5 * p["speed"]))
             if vp.reverse:
                 rate = -rate

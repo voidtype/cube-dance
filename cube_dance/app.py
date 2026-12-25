@@ -23,6 +23,7 @@ from .control.midi import MidiInput
 from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
 from .songmatch import SongPrograms
 from .track_controls import TrackControlStore, built_in_look
+from .hardware.live import LedOutput
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
@@ -90,6 +91,7 @@ class CubeWindow(mglw.WindowConfig):
     genre_looks: bool = False
     song_programs: str | None = None
     match_tolerance: float = 0.5
+    led_sink = None  # set by the CLI (a DmxSink) to drive the real cube
     initial_zoom: frozenset[int] = frozenset()
 
     def __init__(self, **kwargs) -> None:
@@ -101,6 +103,11 @@ class CubeWindow(mglw.WindowConfig):
         # The real cube, unless a density flag asks for the old idealised one.
         dense = {"edge_leds_per_m", "corner_leds_per_m"} & set(overrides)
         self.model = build_model(self.cfg) if dense else build_hardware_model(cfg=self.cfg)
+        self.leds = None
+        if self.led_sink is not None:
+            if self.led_sink.n_leds != self.model.n:
+                raise SystemExit(f"The LED map has {self.led_sink.n_leds} lights and this cube has {self.model.n}.")
+            self.leds = LedOutput(self.led_sink)
         self.scene = CubeScene(self.ctx, self.model)
         self.hud = HudOverlay(self.ctx)
 
@@ -227,6 +234,8 @@ class CubeWindow(mglw.WindowConfig):
             if self.song_programs:
                 print(f"[songs] {len(self.songs.programs)} programs ready")
         self._last_recalled_track = None
+        self._auto_track = None  # the last track a program was picked for
+        self._song_look = None  # (deck, program) picked for a song by name
 
         self._refresh_hud()
         print(f"Cube Dance — visual: {self.visual_name}")
@@ -463,6 +472,8 @@ class CubeWindow(mglw.WindowConfig):
                         self._reset_pickup()
         else:
             self._decay_pad_glow(frame_time)
+        if self.leds is not None:
+            self.leds.show(self.model.colors)
         self.scene.update_colors()
 
         self.ctx.clear(0.02, 0.02, 0.03)
@@ -597,6 +608,8 @@ class CubeWindow(mglw.WindowConfig):
             self._keys_down.discard(key)
 
     def on_close(self) -> None:
+        if self.leds is not None:
+            self.leds.close()
         if self.link is not None:
             self.link.close()
         if self.recorder.is_recording:
@@ -701,6 +714,13 @@ class CubeWindow(mglw.WindowConfig):
         )
         return (deck.number, deck.source, deck.title, deck.artist, details["genre"]), details
 
+    def _after_auto_load(self, deck: int) -> None:
+        """Point the preset encoder at what was just loaded, or the next frame would undo it."""
+        if deck == int(self.controls.focus_deck) % self.visual.n_decks:
+            self.controls.p = self.visual.preset_index[deck]
+            self._reset_pickup()
+        self.f1.mark_dirty()
+
     def _load_song_program(self, deck: int, details) -> bool:
         """Load the program made for this song, if there is one. True if it's now showing."""
         match = self.songs.best(**details) if self.songs else None
@@ -712,12 +732,12 @@ class CubeWindow(mglw.WindowConfig):
                 if program.preset:
                     self.visual.set_deck_preset(deck, program.preset)
                 else:
-                    self.visual.load_code(deck, program.path.read_text(encoding="utf-8"), program.name)
+                    self.visual.load_code(deck, program.path.read_text(encoding="utf-8"), program.name, trial=False)
             except Exception as exc:  # a broken file must never stop the show
                 print(f"[songs] {program.name} wouldn't load: {exc}")
                 return False
-            self._reset_pickup()
-            self.f1.mark_dirty()
+            self._after_auto_load(deck)
+        self._song_look = (deck, self.visual.preset_name[deck])
         print(f"[songs] {program.name} for {details['title']!r} (match {score:.2f})")
         return True
 
@@ -734,17 +754,33 @@ class CubeWindow(mglw.WindowConfig):
         self._last_recalled_track = track_id
         found = self.track_controls.match(**details)
         deck = int(self.controls.focus_deck) % self.visual.n_decks
-        if (found is None or found[0].kind == "genre") and self._load_song_program(deck, details):
-            return
+        faders = list(self.controls.faders)[:self.visual.n_decks]
+        if faders[deck] <= 0.005 < max(faders):  # the chosen F1 channel is down: use the one that's up
+            deck = faders.index(max(faders))
+        if found is None or found[0].kind == "genre":
+            if track_id == self._auto_track:
+                return  # back on air after a gap: leave whatever's been picked since
+            self._auto_track = track_id
+            if self._load_song_program(deck, details):
+                return
         if found is None:
             look = built_in_look(genre=details["genre"]) if self.genre_looks else None
+            if look is None and details["title"] and self._song_look == (deck, self.visual.preset_name[deck]):
+                look = "deep"  # the last song's own show shouldn't run on through this one
             if look and look != self.visual.preset_name[deck]:
                 self.visual.set_deck_preset(deck, look)
-                self._reset_pickup()
-                self.f1.mark_dirty()
+                self._after_auto_load(deck)
                 print(f"[track] {look} for {details['title'] or details['genre']!r}")
             return
         binding, score = found
+        self._auto_track = None
+        files = {p.name: p for p in self.songs.programs if not p.preset} if self.songs else {}
+        for i, name in enumerate(binding.controls.presets[:self.visual.n_decks]):
+            if name in files and name != self.visual.preset_name[i]:  # saved while a song's own program was up
+                try:
+                    self.visual.load_code(i, files[name].path.read_text(encoding="utf-8"), name, trial=False)
+                except Exception as exc:
+                    print(f"[songs] {name} wouldn't load: {exc}")
         self.track_controls.apply_to_live(binding, self.visual, self.controls)
         self._reset_pickup()
         self.f1.mark_dirty()
@@ -800,6 +836,7 @@ def run(
     genre_looks: bool = False,
     song_programs: str | None = None,
     match_tolerance: float = 0.5,
+    led_sink=None,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -822,6 +859,7 @@ def run(
     CubeWindow.genre_looks = genre_looks
     CubeWindow.song_programs = song_programs
     CubeWindow.match_tolerance = match_tolerance
+    CubeWindow.led_sink = led_sink
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS

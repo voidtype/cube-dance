@@ -472,6 +472,17 @@ fixtures = ["*-2"]
 A pixel never spans two universes unless `split_pixels = true`. That matches
 MadMapper: 170 RGB pixels per universe, last two channels unused.
 
+To drive the real cube while the show runs, add the controller's address:
+
+```bash
+uv run cube-dance --live --dj-link-udp --dj-link-announce --song-programs songs --genre-looks --sacn CONTROLLER_IP
+```
+
+Without `--sacn` or `--artnet` the show only plays on screen. Frames go out 40 times a second from their
+own thread, so a stalled window or an unplugged cable doesn't stop them. `--led-brightness 0.5` dims
+the LEDs. Try `--sacn-test CONTROLLER_IP` first: it sends a rainbow for five seconds. If the lights are
+one universe out, add `--sacn-universe-offset 1`.
+
 **Not confirmed on the rig yet:** colour order, outputs and addresses, which vertex
 number is which corner, strip directions, and the order of strips on a corner face.
 

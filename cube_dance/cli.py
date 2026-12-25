@@ -114,6 +114,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--sacn-test", default=None, metavar="HOST",
         help="Send a moving rainbow over sACN/E1.31 to HOST (the cube's preferred protocol) for a few seconds, then exit.",
     )
+    out = p.add_mutually_exclusive_group()
+    out.add_argument(
+        "--sacn", default=None, metavar="HOST",
+        help="Drive the real cube over sACN: send every frame to the controller at HOST while the show runs.",
+    )
+    out.add_argument("--artnet", default=None, metavar="HOST", help="The same over ArtNet.")
+    p.add_argument("--led-brightness", type=float, default=1.0, metavar="0-1",
+                   help="Dim the real LEDs sent with --sacn or --artnet (default 1).")
     p.add_argument(
         "--sacn-universe-offset", type=int, default=0,
         help="Add this to every sACN universe number (E1.31 reserves universe 0; try 1 if the controller expects it).",
@@ -284,6 +292,24 @@ def main(argv: list[str] | None = None) -> int:
             frames=ns.frames, cfg=CubeConfig(**overrides), audio_file=audio_file, visual_choice=ns.visual
         )
 
+    sink = None
+    if ns.sacn or ns.artnet:
+        if not 0 <= ns.led_brightness <= 1:
+            parser.error("--led-brightness goes from 0 to 1")
+        if ns.sacn:
+            from .hardware.sacn import make_sacn_sink
+
+            sink = make_sacn_sink(ns.sacn, config_path=ns.map_config, brightness=ns.led_brightness,
+                                  universe_offset=ns.sacn_universe_offset)
+        else:
+            from .hardware.artnet import make_sink
+
+            sink = make_sink(ns.artnet, config_path=ns.map_config, brightness=ns.led_brightness)
+        print(f"[leds] sending {sink.n_leds} lights to {sink.host} over {'sACN' if ns.sacn else 'ArtNet'}, "
+              f"{len(sink.layout.universes)} universes")
+    elif ns.live:
+        print("[leds] this only plays on screen. Add --sacn CONTROLLER_IP to drive the real cube.")
+
     from .app import run
 
     run(
@@ -294,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
         track_controls_path=ns.track_controls, genre_looks=ns.genre_looks,
         song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
+        led_sink=sink,
     )
     return 0
 

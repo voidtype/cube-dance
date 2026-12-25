@@ -15,7 +15,7 @@ class VisualParams:
     gamma: float = 1.0
     # Colour evolution: a global hue phase drifts and *accelerates* over a set.
     hue_drift_base: float = 0.02  # cycles/sec at the start (per-deck speed knob scales it)
-    hue_accel_per_min: float = 0.5  # drift rate grows this fraction each minute
+    hue_accel_per_min: float = 0.5  # drift rate grows this fraction each minute, for six minutes
     hue_spread: float = 0.78  # hue range mapped across the frequency buckets (beams)
     # Bass corners.
     corner_hue: float = 0.0  # base warm hue (red)

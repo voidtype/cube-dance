@@ -74,8 +74,12 @@ class DeckMixer:
         self.preset_name[i] = name
         self.preset_index[i] = presets.PRESET_ORDER.index(name) if name in presets.PRESET_ORDER else 0
 
-    def load_code(self, i, source, name):
-        """Try a trusted file away from the current deck before swapping."""
+    def load_code(self, i, source, name, trial=True):
+        """Try a trusted file away from the current deck before swapping.
+
+        ``trial=False`` skips the test frames, which halves the hitch when a checked program
+        loads mid-show. A bad first frame still puts the old look back.
+        """
         from ...program import program_namespace, install
         from ..base import Features
 
@@ -85,14 +89,15 @@ class DeckMixer:
             eng = VisualEngine(self.model, self.n_buckets, self.vparams)
             return install(eng, namespace)
 
-        probe = build()
-        trial = np.zeros_like(self._scratch)
-        bands = np.zeros(self.n_buckets, np.float32)
-        audio = Features(buckets_l=bands, buckets_r=bands.copy(), wave=np.zeros((96, 2), np.float32))
-        for t in (0.0, 1 / 60):
-            probe.render(self.model, t, audio, trial.view())
-            if not np.isfinite(trial).all():
-                raise ValueError("Non-finite output")
+        if trial:
+            probe = build()
+            out = np.zeros_like(self._scratch)
+            bands = np.zeros(self.n_buckets, np.float32)
+            audio = Features(buckets_l=bands, buckets_r=bands.copy(), wave=np.zeros((96, 2), np.float32))
+            for t in (0.0, 1 / 60):
+                probe.render(self.model, t, audio, out.view())
+                if not np.isfinite(out).all():
+                    raise ValueError("Non-finite output")
         # Several edits can arrive before the first real frame on a muted deck.
         active = (
             self._fallback[i] if i in self._awaiting_frame else (self.preset_name[i], self.decks[i])

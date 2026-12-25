@@ -7,7 +7,7 @@ from cube_dance.app import CubeWindow
 from cube_dance.control.state import ControlState
 from cube_dance.hardware.model import build_hardware_model
 from cube_dance.songkit import Hero, Place, Score
-from cube_dance.songmatch import SongPrograms, read_song
+from cube_dance.songmatch import SongPrograms, plain, read_song
 from cube_dance.track_controls import TrackControlStore
 from cube_dance.visuals.base import Features
 from cube_dance.visuals.engine.mixer import DeckMixer
@@ -95,11 +95,12 @@ def test_app_loads_the_songs_own_program_and_survives_a_broken_one(folder):
     info = SimpleNamespace(genre="Techno")
     deck = SimpleNamespace(number=1, source="USB", title="", artist="Luke", bpm=124., elapsed=1., remaining=299., info=info)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
-                          _last_recalled_track=None, _reset_pickup=lambda: None, genre_looks=True,
+                          _last_recalled_track=None, _auto_track=None, _song_look=None, _reset_pickup=lambda: None, genre_looks=True,
                           songs=SongPrograms(folder), f1=SimpleNamespace(mark_dirty=lambda: None),
                           audio=SimpleNamespace(sound_live=True),
                           link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None)))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
+    app._after_auto_load = lambda deck: CubeWindow._after_auto_load(app, deck)
     app._load_song_program = lambda *a: CubeWindow._load_song_program(app, *a)
 
     def play(title):
@@ -139,3 +140,7 @@ def test_score_lands_drops_on_the_beat_and_fades_before_them():
     assert len(drops) == 1 and 64 <= drops[0] < 69 and drops[0] % 1 < 0.05
     place = Place(Cube(MODEL))
     assert set(place.edge) == set(range(12)) and place.post.any() and place.corner.any()
+
+
+def test_a_guest_in_the_artist_part_does_not_hide_the_song(folder):
+    assert plain("BCee Feat. Ad-Apt - Heartache") != plain("BCee Feat. Someone - Lost & Found")

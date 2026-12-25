@@ -55,7 +55,7 @@ class CubeAwareVisual:
         self._last_t = t
         self._elapsed += dt
         # Hue drift accelerates over the set.
-        rate = self.p.hue_drift_base * (1.0 + (self._elapsed / 60.0) * self.p.hue_accel_per_min)
+        rate = self.p.hue_drift_base * (1.0 + min(self._elapsed / 60.0, 6.0) * self.p.hue_accel_per_min)
         self._phase += rate * dt
         self._corner_phase += self.p.corner_hue_drift * dt
 

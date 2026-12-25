@@ -42,7 +42,7 @@ def words(text: str) -> list[str]:
 _VERSION = "|".join(sorted(_REMIX | {"mix", "edit", "version", "dub"}))
 _VERSION_RE = re.compile(rf"[(\[][^)\]]*\b(?:{_VERSION})\b[^)\]]*[)\]]?", re.I)
 _DASHED_RE = re.compile(rf"(?<=\S)\s-\s[^-]*\b(?:{_VERSION})\b[^-]*$", re.I)
-_GUEST_RE = re.compile(r"[(\[]?\b(?:feat|ft|featuring)\b\.?[^)\]]*[)\]]?", re.I)
+_GUEST_RE = re.compile(r"[(\[]?\b(?:feat|ft|featuring)\b\.?(?:(?!\s-\s)[^)\]])*[)\]]?", re.I)  # stops at " - "
 
 
 def plain(title: str, artist: str = "") -> str:
