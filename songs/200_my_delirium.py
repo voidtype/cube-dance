@@ -39,7 +39,7 @@ def setup(cube):
     run = np.where(column, y, np.where(ceiling, 1 + flat.min(axis=1) / 2.6, 9.0))
     return {
         "hero": Hero("voice", 380, 1100), "score": Score(), "at": g, "y": y, "column": column, "which": which,
-        "bulb": np.clip((0.34 - floor_gap) * 20, 0, 1), "tick": column & (y * 8 % 1.0 < 0.20) & (y > 0.12), "run": run,
+        "bulb": np.clip((0.34 - floor_gap) * 20, 0, 1), "rail": np.where(column, 9.0, flat.min(axis=1) / 1.3), "tick": column & (y * 8 % 1.0 < 0.20) & (y > 0.12), "run": run,
         "pix": np.concatenate([i for i, _ in legs]), "along": np.concatenate([p + n for n, (_, p) in enumerate(legs)]).astype(np.float32),
         "odd": np.concatenate([np.full(len(i), n % 2 == 1) for n, (i, _) in enumerate(legs)]),
         "ink": np.zeros(sum(len(i) for i, _ in legs), np.float32), "pen": 0.5, "goal": 0.5,
@@ -132,7 +132,7 @@ def render(f, rgb):
     loose = max(ward * (scene == 3), 0.9 * wild * (trip == 3))
     st["beads"].move(beats * (0.25 + 0.35 * big))
     if loose > 0.01:
-        dots = st["beads"].light(0.24 + 0.08 * pulse).max(axis=1)
+        dots = st["beads"].light(0.34 + 0.10 * pulse).max(axis=1)
         rgb += (fever + 0.25 * c["pen"]) * (dots * loose)[:, None]
 
     # --- delirium: the bedroom lurches, with double vision
@@ -159,17 +159,19 @@ def render(f, rgb):
         crash = fade * twice
         if twice:  # fever from the floor and flannel from the ceiling crash, and spring apart
             meet = 0.28 * abs(np.sin(np.pi * gone / 2))
-            hot, cold = st["column"] * (y < 0.5 - meet), st["column"] * (y > 0.5 + meet)
+            # They hit so hard that both splash out along the rails, and draw back into the corners
+            splash = st["rail"] < 0.5 * np.exp(-max(0.0, gone - 0.6) / 1.1)
+            hot, cold = (st["column"] | splash) * (y < 0.5 - meet), (st["column"] | splash) * (y > 0.5 + meet)
             hit = (np.abs(y - 0.5) < 0.13) * st["column"] * np.exp(-(gone % 2) / 0.4)
             rgb += (fever * hot[:, None] + blue * cold[:, None]) * fade
             rgb += c["pen"] * (hit * fade)[:, None]
         else:
-            front, run = 1.55 * min(1.0, gone / 1.6) ** 0.8, st["run"]
+            front, run = 1.55 * min(1.0, 0.4 + gone / 1.8) ** 0.8, st["run"]
             wet = np.clip((front - run) * 30, 0, 1) * (run > 1.6 * max(0.0, gone - 2.2) / 1.8)
             tip = np.clip(1.5 - np.abs(run - front) * 14, 0, 1) * (gone < 1.7)
             rgb += fever * (wet * fade)[:, None] + c["pen"] * (tip * fade)[:, None]
 
-    rgb *= (1 - 0.5 * h.shine) * s.light
+    rgb *= (1 - 0.5 * h.shine * (1 - crash)) * s.light
 
     # --- the hero: the pen on the chart
     if h.note:

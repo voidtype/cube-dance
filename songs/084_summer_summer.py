@@ -5,9 +5,12 @@ frame cuts it. It spins on top, and each note of the tune turns it a rib and lig
 The WAKE: a kick splits off the bow corner as two foam dots that run round both sides and meet
 at the stern. The AWNINGS: striped cloths that unroll down one side and roll up on the other with
 the snare. The SUN: a low disc wandering round the horizon over its own broken reflection.
-Intro: a bare waterline and single gores. Breakdown: engine off, sun and swell. First drop: the
-umbrella bursts out of the water and flies to the top. Second: it has a twin, its reflection
-upside down in the bay, and later it tips over and rolls through the cube like a wheel.
+Every other gore is open air, so the paper is stark and a note can fill the gap; the gore it lights
+also billows down the posts. Intro: a bare waterline and single gores. Breakdown: engine off, sun
+and swell. First drop: one dark beat, then the umbrella stands huge in the water and flies to the
+top; later the wind takes it and it leans out over one corner after another. Second drop: it and its
+reflection stand clapped together at the waterline and tear apart, up and down. Then they roll
+through the cube as wheels and sail through each other, blazing leaf green only where they cross.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -27,11 +30,12 @@ def setup(cube):
     x, y, z = np.array(cube.xyz, np.float32).T.copy()
     at = Place(cube)
     low = y < -1.0
+    hull = np.where(low, (x + z + 2.6) / 5.2, 9.0).astype(np.float32)
     return {
         "hero": Hero("lead", 330, 1250), "score": Score(), "at": at,
         "xyz": np.array(cube.xyz, np.float32), "x": x, "y": y, "z": z,
         # 0 at the bow corner, 1 at the stern, the same down both sides of the hull
-        "hull": np.where(low, (x + z + 2.6) / 5.2, 9.0).astype(np.float32),
+        "hull": hull, "foam": np.sin(hull * 190) > 0,
         "low": low, "turn": 0.0, "goal": 0.0, "clock": 0.0, "wakes": [], "gores": np.zeros(GORES),
         "roll": np.zeros(4), "side": 0, "burst": 99.0, "flap": 0, "snaps": 0, "last": 0, "calm": 0.0,
     }
@@ -40,15 +44,21 @@ def setup(cube):
 def umbrella(q, pos, yaw, pitch, roll, turn, thick, slope=0.42):
     """Which gore each light is on, and whether the paper is there. Its rim is scalloped."""
     p = turned(q["xyz"], yaw, pitch, roll, pos)
-    r = np.hypot(p[:, 0], p[:, 2])
-    a = (np.arctan2(p[:, 2], p[:, 0]) / TAU * GORES + turn) % GORES
-    part = a % 1.0
+    r = np.sqrt(p[:, 0] * p[:, 0] + p[:, 2] * p[:, 2])
     top = 0.62 - slope * r  # the skin, dropping away from the pin
-    hang = thick * (0.35 + 1.1 * np.sin(np.pi * part))
-    d = np.maximum(p[:, 1] - top - 0.13, top - hang - p[:, 1])
-    lit = np.clip(0.5 - d / 0.03, 0, 1)
-    rib = np.clip((np.minimum(part, 1 - part) - 0.05) / 0.03, 0, 1)
-    return lit * rib, a.astype(int) % GORES
+    down = top - p[:, 1]
+    lit, gore = np.zeros(len(r), np.float32), np.zeros(len(r), int)
+    on = np.flatnonzero((down > -0.15) & (down < 1.45 * (thick + 0.38) + 0.02))  # the rest can't be paper
+    if on.size:
+        down = down[on]
+        a = (np.arctan2(p[on, 2], p[on, 0]) / TAU * GORES + turn) % GORES
+        part = a % 1.0
+        gore[on] = which = a.astype(int) % GORES
+        hang = (thick + 0.38 * q["gores"][which]) * (0.35 + 1.1 * np.sin(np.pi * part))  # a sounding gore billows down
+        d = np.maximum(-down - 0.13, down - hang)
+        rib = np.clip((np.minimum(part, 1 - part) - 0.05) / 0.03, 0, 1)
+        lit[on] = np.clip(0.5 - d / 0.03, 0, 1) * rib
+    return lit, gore
 
 
 def paint(rgb, mask, colour):
@@ -73,7 +83,8 @@ def render(f, rgb):
     t = q["clock"] = float(q["clock"])
     raging = s.storm > 0.5
     second = s.drops >= 2
-    scene = int(s.scene) % 3 if raging else -1
+    act = int(s.scene) % 6 if raging else -1  # the second time round, the scenes go further
+    scene = act % 3 if raging else -1
     q["calm"] += (float(s.drive < 0.5) - q["calm"]) * (1 - np.exp(-beats / 3))
     calm = q["calm"] = float(q["calm"])
 
@@ -90,9 +101,11 @@ def render(f, rgb):
     under = sea - y
     line = np.clip(1.5 - np.abs(under) / 0.06, 0, 1)
     rgb += (line * (0.55 + 0.40 * alive))[:, None] * c["bay"]
-    glint = np.sin(5.1 * x + 2.3 * z + t * 0.8) * np.sin(4.3 * z - 3.1 * x - t * 0.55 + 7 * y)
-    glint = np.clip((glint - 0.74) / 0.08, 0, 1) * (under > 0.06)
-    rgb += (glint * (0.22 + 0.45 * ear.air * (1 - calm)))[:, None] * (0.6 * c["bay"] + 0.4 * c["deep"])
+    wet = np.flatnonzero(under > 0.06)
+    xw, zw = x[wet], z[wet]
+    glint = np.sin(5.1 * xw + 2.3 * zw + t * 0.8) * np.sin(4.3 * zw - 3.1 * xw - t * 0.55 + 7 * y[wet])
+    glint = np.clip((glint - 0.84) / 0.03, 0, 1)
+    rgb[wet] += (glint * (0.22 + 0.45 * ear.air * (1 - calm)))[:, None] * (0.6 * c["bay"] + 0.4 * c["deep"])
 
     # --- the sun and its path on the water, when the engine is off or in the third scene
     sun = max(calm, 1.0 if scene == 2 else 0.0) * alive
@@ -108,7 +121,8 @@ def render(f, rgb):
         paint(rgb, (disc & front & (y > sea + 0.05)) * sun, c["mango"])
         wide = 0.45 + 0.25 * np.sin(9 * y + t * 1.7)
         dash = front & (np.abs(side) < wide) & (np.sin(26 * y + t * 1.4) > 0.1) & (under > 0.05)
-        paint(rgb, dash * sun * 0.85, 0.6 * c["mango"] + 0.4 * c["paper"])
+        if not (second and act == 5):  # by then the crossing umbrellas cover the water
+            paint(rgb, dash * sun * 0.85, 0.6 * c["mango"] + 0.4 * c["paper"])
 
     # --- the wake: two dots from the bow, meeting at the stern
     if ear.kick and (s.opened >= 8 or raging):
@@ -117,7 +131,7 @@ def render(f, rgb):
     for w in q["wakes"]:
         d = w - q["hull"]
         dot = np.clip(1.5 - np.abs(d) / 0.035, 0, 1)
-        tail = np.where((d > 0) & (d < 0.22), (1 - d / 0.22) ** 2, 0) * (np.sin(q["hull"] * 190) > 0)
+        tail = np.where((d > 0) & (d < 0.22), (1 - d / 0.22) ** 2, 0) * q["foam"]
         rgb += (dot * 0.9 * (1 - 0.7 * calm))[:, None] * c["foam"]
         rgb += (tail * 0.5 * (1 - calm))[:, None] * c["bay"]
 
@@ -128,7 +142,7 @@ def render(f, rgb):
         if q["snaps"] % 2 == 0:
             q["side"] = (q["side"] + 1) % 4
     show = f.pad["awnings"].held or scene == 1 and burst > 8 or (not raging and s.opened >= 32 and calm < 0.5)
-    both = scene == 1 and second
+    both = act == 1 and second  # a pair the first time, one full cloth beside the two wheels
     for i in range(4):
         want = float(show and (i == q["side"] or both and i == (q["side"] + 2) % 4))
         q["roll"][i] += (want - q["roll"][i]) * (1 - np.exp(-beats / (0.18 if want else 0.35)))
@@ -142,16 +156,19 @@ def render(f, rgb):
         tint = (c["mango"], c["leaf"], c["coral"], c["leaf"])[i]
         power = 0.75 * k["stripes"] * (1.0 if raging else 0.45) * (0.75 + 0.25 * ear.crack)
         paint(rgb, (cloth & (stripe == 0)) * power, tint)
-        paint(rgb, (cloth & (stripe == 1)) * power * 0.8 * out, c["paper"] if i % 2 == 0 else c["deep"])
-    rgb *= s.light * (1 - 0.35 * h.shine)
+        if second and act == 4:  # only the last cloth has no gaps
+            paint(rgb, (cloth & (stripe == 1)) * power * out, c["paper"])
+    # One black beat before a drop, and the first beat after it belongs to the umbrella
+    hush = float(s.togo > 1.0 or s.since < 1)
+    rgb *= s.light * (1 - 0.35 * h.shine) * hush * (0.15 if burst < 1 else 1.0)
 
     # --- the umbrella, last and brightest
     if h.note:
         q["goal"] += way
-        q["last"] = int(3 * h.pitch) * 2 + (q["last"] + 3) % 2
+        q["last"] = int(3 * h.pitch) * 2 + (q["last"] + 1) % 2
         q["last"] %= GORES
         q["gores"][q["last"]] = 1.0
-    q["gores"] *= np.exp(-beats / 1.1)
+    q["gores"] *= np.exp(-beats / 0.8)
     q["gores"][q["last"]] = max(q["gores"][q["last"]], h.level * h.shine)
     # It drifts by itself and a note kicks it round by a rib
     q["goal"] += way * beats * k["spin"] * (0.5 if raging else 0.12)
@@ -162,29 +179,61 @@ def render(f, rgb):
     turn = q["turn"] = float(q["turn"])
     sway = t * TAU / 16
     pitch, roll = 0.20 * np.sin(sway), 0.20 * np.cos(sway)
-    rise = 1 - (1 - min(1.0, burst / 2.0)) ** 2
-    height = 1.05 - 2.55 * (1 - rise)
-    thick = (0.44 if raging else 0.34) + 0.2 * (1 - rise)
-    paper = (0.72 + 0.28 * float(ear.thump)) * s.storm if raging or burst < 8 else 0.0
-    poses = [((0, height, 0), pitch, roll, turn, thick, 0.42)]
-    if burst > 8 and raging and second and scene == 1:
-        # over on its side, rolling from one end of the boat to the other
-        poses = [((0, 0, 1.25 * np.sin(t * TAU / 16) - 0.1), np.pi / 2, 0.12 * np.sin(sway), 1.5 * turn, 0.42, 0.30)]
-    elif raging and second and burst > 2:
-        poses.append(((0, -1.05, 0), np.pi - pitch, roll, -turn, 0.30, 0.42))
-    for n, (pos, pi, ro, tu, th, slope) in enumerate(poses):
-        lit, gore = umbrella(q, pos, 0.0, pi, ro, tu, th, slope)
-        dim = 0.7 if n else 1.0
-        if paper:
-            odd = gore % 2
-            tint = c["coral"] if n == 0 else c["bay"]
-            paint(rgb, lit * (odd == 0) * paper * dim * s.light, tint)
-            paint(rgb, lit * (odd == 1) * (0.42 * paper + 0.4 * np.exp(-burst / 2)) * dim * s.light, c["mango"])
-        hot = lit * np.clip(q["gores"][gore] * 1.15, 0, 1) * dim * s.hero_light * alive
+    # It stands there for a beat, then goes
+    rise = 1 - (1 - float(np.clip((burst - 1) / 1.5, 0, 1))) ** 3
+    thick = 0.44 if raging else 0.34
+    paper = (0.62 + 0.38 * float(ear.thump)) * max(s.storm if raging else 0.0, float(np.clip((8 - burst) / 2, 0, 1)))
+    height = 1.05
+    # Each pose: where, yaw, pitch, roll, turn, thickness, slope
+    if burst < 2.5 and not second:
+        height = 0.05 + rise
+        poses = [((0, height, 0), 0.0, 0.0, 0.0, turn, 1.5 - 1.06 * rise, 0.42)]
+    elif burst < 2.5:
+        height = 0.75 + 0.30 * rise
+        poses = [((0, height, 0), 0.0, 0.0, 0.0, turn, 1.0 - 0.56 * rise, 0.42),
+                 ((0, -0.75 - 0.30 * rise, 0), 0.0, np.pi, 0.0, -turn, 1.0 - 0.70 * rise, 0.42)]
+    elif raging and second and act in (1, 4):
+        # over on its side, rolling from one end of the boat to the other; later both do
+        along = 1.25 * float(np.sin(sway))
+        poses = [((0, 0, along - 0.1), 0.0, np.pi / 2, 0.12 * np.sin(sway), 1.5 * turn, 0.42, 0.30)]
+        if act == 4:
+            poses.append(((along, 0, 0), np.pi / 2, np.pi / 2, 0.0, -1.5 * turn, 0.36, 0.30))
+    elif raging and second and act in (2, 3, 5):
+        # they lean over and sail through each other
+        apart, yaw = 0.75 * float(np.sin(sway)), (act == 3) * np.pi / 2 + 0.25 * float(np.sin(sway / 2))
+        out = float(np.cos(yaw)), float(np.sin(yaw))
+        poses = [((apart * out[0], 0.25, apart * out[1]), yaw, 0.0, 0.75, turn, 0.38, 0.42),
+                 ((-apart * out[0], 0.25, -apart * out[1]), yaw, 0.0, -0.75, -turn, 0.38, 0.42)]
+    elif raging and second:
+        poses = [((0, height, 0), 0.0, pitch, roll, turn, thick, 0.42),
+                 ((0, -1.05, 0), 0.0, np.pi - pitch, roll, -turn, 0.30, 0.42)]
+    elif raging and act >= 3:
+        # the wind has it: it hangs out over one corner, and every eight beats swings to the next
+        u = t / 8
+        slide = float(np.clip((u % 1 - 0.8) / 0.2, 0, 1))
+        yaw = (np.floor(u) + slide * slide * (3 - 2 * slide)) * TAU / 4 + TAU / 8
+        poses = [((-0.5 * np.sin(yaw), 0.75, 0.5 * np.cos(yaw)), yaw, 0.62 + 0.1 * np.sin(2 * sway), 0.0, turn, 0.55, 0.42)]
+    else:
+        poses = [((0, height, 0), 0.0, pitch, roll, turn, thick, 0.42)]
+    landed = burst < 1
+    whole = []
+    for n, (pos, yaw, pi, ro, tu, th, slope) in enumerate(poses):
+        lit, gore = umbrella(q, pos, yaw, pi, ro, tu, th, slope)
+        whole.append(lit)
+        if paper > 0.01:
+            # Paper and air by turns. Only the first beat of a drop has every gore
+            even = gore % 2 == 0
+            tint = c["coral"] if n == 0 else c["mango"]
+            paint(rgb, lit * even * paper * s.light, c["paper"] if landed else tint)
+            if landed:
+                paint(rgb, lit * ~even * s.light, c["coral"] if n == 0 else c["bay"])
+        hot = lit * np.clip(q["gores"][gore] * 1.15, 0, 1) * s.hero_light * alive * hush
         paint(rgb, hot, c["paper"] if raging else 0.55 * c["paper"] + 0.45 * c["coral"])
+    if len(whole) == 2 and not landed:
+        paint(rgb, whole[0] * whole[1] * paper * s.light, c["leaf"])
     # The splash it left behind falls back down the posts
-    if burst < 5:
+    if 1 <= burst < 5:
         fall = 1.3 - 2.0 * (burst / 4) ** 2
-        drops = (g.lane < 0.65) & (y < min(fall, height)) & (np.sin(17 * y + 40 * g.lane + 5 * burst) > 0.55)
+        drops = g.post & (g.lane < 0.65) & (y < min(fall, height)) & (np.sin(17 * y + 40 * g.lane + 5 * burst) > 0.55)
         rgb += (drops * np.exp(-burst / 2.5) * s.light)[:, None] * c["foam"]
     np.clip(rgb, 0, 1, out=rgb)

@@ -61,6 +61,7 @@ def render(f, rgb):
     ease = lambda n: 1 - np.exp(-beats / n)
     if s.drop or f.pad["charge"].pressed:
         st["grow"][:], st["charge"] = 0.0, 0.0
+        st["grow"][[0, 7] if s.drops % 2 else [5, 2]] = 1.3  # already at full height as the beat lands
     burning = s.drops >= 2
     cold, hot = (c["ember"], c["torch"]) if burning else (c["moss"], c["bone"])
     flame = c["ghost"] if burning else c["torch"]
@@ -120,23 +121,29 @@ def render(f, rgb):
         want[int(reach.argmax())] = 0.85
         if h.note:
             st["lunge"][int(reach.argmax())] = 0.5
+    if s.togo < 16:                # they hold their breath before a charge, and the horns sink back
+        want *= max(0.35, s.togo / 16)
+        st["lunge"] *= max(0.0, s.togo / 16 - 0.25)
     st["lunge"] *= np.exp(-beats / 0.9)
     goal = np.where(want > 0, np.minimum(want + 1.27 * st["lunge"], 2.52), 0)
     st["grow"] += (goal - st["grow"]) * np.where(goal > st["grow"], ease(0.22), ease(0.55))
 
     # --- antlers --------------------------------------------------------------------------------------
+    blaze = float(np.exp(-max(0.0, st["charge"] - 0.6) / 0.8))  # the first blow: solid horn, white-hot
     lit, tips = np.zeros(f.cube.n, np.float32), np.zeros(f.cube.n, np.float32)
     for i in np.flatnonzero(st["grow"] > 0.06):
         d, long = st["deep"][i], st["grow"][i]
         on = st["tree"][i] & (d < long)
         tine = (d * 4.0 + 0.1) % 1.0 < 0.27
         horn = on * np.where(tine, 0.75, 0.42 * st["outer"])
+        horn = np.maximum(horn, on * (d < 1.4) * blaze)  # only the post and the two forks, not the whole rack
         lit = np.maximum(lit, horn * (0.55 + 0.45 * h.level))
         tips = np.maximum(tips, on * (d > long - 0.13))
     if burning:                    # the stolen fire runs along the horn
-        lit = lit * (0.65 + 0.5 * np.sin(6 * np.pi * (g.lane + st["deep"][0] - 0.5 * st["beats"])))
+        lit = lit * np.maximum(blaze, 0.65 + 0.5 * np.sin(6 * np.pi * (g.lane + st["deep"][0] - 0.5 * st["beats"])))
     power = f.knob["antlers"] * alive
     frozen = beam[:, None] * 0.9
+    frozen = np.maximum(frozen, 0.45 * blaze)
     rgb += (cold * (1 - frozen) + hot * frozen) * (np.maximum(lit, 0) * power)[:, None]
     rgb += hot * (tips * (0.55 + 0.6 * h.level) * power)[:, None]
     # where two racks lock, a spark that jumps outwards

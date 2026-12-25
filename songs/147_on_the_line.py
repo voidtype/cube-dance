@@ -140,11 +140,14 @@ def render(f, rgb):
             ("board", "crossed", "trunk", "answer", "operator")
         scene = "dial" if dial else order[int(st["all"] // 32) % 5] if loud else "first"
         fresh = scene != st["was"]
+        up = any(not x["bye"] for x in st["calls"])
         if fresh:
-            hang_up(st)
+            if scene != "board" or st["was"] != "all":  # the drop's four calls stay up until beat 32
+                hang_up(st)
+                up = False
             st["was"] = scene
         turn = ear.beat and st["beats"] % (8 if scene in ("trunk", "crossed") else 4 if scene == "answer" else 2) == 0
-        if scene == "board" and st["all"] > 32 and (fresh or ear.beat and st["beats"] % 16 == 0):
+        if scene == "board" and (not up or st["all"] > 32 and (fresh or ear.beat and st["beats"] % 16 == 0)):
             hang_up(st)
             ring_board(st)
         elif scene == "first" and (fresh or ear.beat and st["beats"] % 16 == 0):

@@ -91,6 +91,7 @@ def render(f, rgb):
     if s.drop or f.pad["score"].pressed:
         st["wet"][:] = st["dry"][:] = 0
         st["clock"], st["last"], st["slam"] = 0.0, None, 1.0
+        st["lift"] = 0.0  # the hand comes down at once
     if f.freeze:
         beats = 0.0
     old = st["clock"]
@@ -146,6 +147,7 @@ def render(f, rgb):
             st["wet"][line] = 1.0
 
     hard, blue = np.zeros_like(st["wet"]), np.zeros_like(st["wet"])
+    hot = 0.0  # how bone-white the landing still is
     if raging:
         step = clock % 1
         beat = int(clock)
@@ -185,15 +187,18 @@ def render(f, rgb):
                     sharp = on & (rail_ >= 2)
                 st["wet"][sharp] = np.maximum(st["wet"][sharp], punch)
                 st["dry"][sharp] = 1.0
-        # The landing: all four nested squares at once, eaten from the outside in
+        # The landing: all four nested squares at once, pressed so hard they go bone-white for a beat,
+        # then red, eaten from the outside in
         if s.since < 4:
             edge = int(s.since)
+            hot = float(np.clip(1.25 - s.since * 0.75, 0, 1)) * 0.85
             hard = np.maximum(hard, (u >= 0) * (rail >= edge) * (0.45 + 0.55 * np.exp(-(s.since % 1) / 0.3)))
 
     wet = np.maximum(st["wet"] ** 1.3, hard)
     show = k["ink"] * alive * (1 - 0.8 * lift)
     rgb += c["ballpoint"] * (np.clip(st["dry"] - 2 * wet, 0, 1) * (0.6 if not raging else 0.75) * show + blue * alive)[:, None]
-    rgb += c["wet"] * (wet * (1.0 if raging else 0.75) * show)[:, None]
+    red = c["wet"] + (c["bone"] - c["wet"]) * hot
+    rgb += red * (wet * (1.0 if raging else 0.75) * show)[:, None]
     # Kicks press down on the page: the corners of tonight's square, one after another
     if not raging and s.drive > 0.4 and act:
         press = s.ear.thump * s.drive * alive
@@ -209,8 +214,8 @@ def render(f, rgb):
         sheet = np.abs(p[:, 1] - 0.55 * np.sin(1.3 * q))
         round_ = np.arctan2(p[:, 2], p[:, 0]) / (2 * np.pi) % 1
         gap = (round_ - st["float"] * 2) % 1
-        line = np.clip(1.4 - sheet / 0.09, 0, 1) * (gap > 0.14)  # never quite closed
-        echo = np.clip(1.3 - np.abs(sheet - 0.42) / 0.05, 0, 1) * (gap > 0.5)
+        line = np.clip(1.4 - sheet / 0.15, 0, 1) * (gap > 0.14)  # never quite closed
+        echo = np.clip(1.3 - np.abs(sheet - 0.42) / 0.08, 0, 1) * (gap > 0.5)
         rgb += c["ballpoint"] * ((line + 0.45 * echo) * lift * alive)[:, None]
         rgb += c["wet"] * (line * (gap > 0.9) * lift * alive)[:, None]
     rgb *= s.light

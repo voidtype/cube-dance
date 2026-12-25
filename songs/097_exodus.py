@@ -107,14 +107,19 @@ def render(f, rgb):
     far = road[city]
     floor = np.minimum((far * 14).astype(int), 63)               # one storey is about 19 cm
     awake = m["block"][m["street"], (floor + 7 * int(m["clock"] // 4)) % 64]
-    reach = 0.25 + (0.85 + (1.3 if act == 1 else -0.35) * s.storm) * m["fire"] * (0.25 + 0.75 * s.drive)
+    lull = float(np.clip(s.togo / 12, 0.3, 1))   # the fires sink while everyone waits for the sea
+    reach = 0.25 + lull * (0.85 + (1.3 if act == 1 else -0.35) * s.storm) * m["fire"] * (0.25 + 0.75 * s.drive)
     grout = (far * 14 % 1) > 0.2
     lit = (far < reach) & grout & (awake < 0.95 - 0.28 * far)
-    heat = (0.2 + 0.8 * m["fire"]) * (0.3 + 0.7 * s.drive) * f.knob["city"] * alive
+    heat = lull * (0.2 + 0.8 * m["fire"]) * (0.3 + 0.7 * s.drive) * f.knob["city"] * alive
     rgb += np.outer(lit * heat, c["city"])
     # the storey at the fire's edge is the hottest
     edge = lit & (floor == int(reach * 14) - 1)
     rgb += np.outer(edge * heat * m["fire"], c["torch"])
+
+    if quiet > 0.5:   # in the ash one hard ember line creeps down every street towards the exit
+        creep = skin(far - 3 * (m["clock"] / 32 % 1), 0.09)
+        rgb += np.outer(creep * (2 * quiet - 1) * 0.7 * alive, c["city"])
 
     # --- the sea
     if m["part"] < 32 or s.storm > 0.3 and act != 1:
@@ -122,6 +127,8 @@ def render(f, rgb):
         across = np.cross(line, (0, 1, 0))
         across /= np.linalg.norm(across)
         off = np.abs(m["xyz"] @ across.astype(np.float32))
+        land = float(np.exp(-max(0.0, m["part"] - 0.5) / 0.9))   # the moment it stands up, solid and gold
+        glare = 0.35 * c["gate"] * land + c["torch"] * (1 - 0.35 * land)
         if act == 2 or second and m["part"] < 32:
             # A column goes round the frame, one side in four beats, and the water follows it
             p = m["clock"] / 4 % 4
@@ -129,22 +136,22 @@ def render(f, rgb):
             ring = np.array([(-1.2, -1.2), (1.2, -1.2), (1.2, 1.2), (-1.2, 1.2)])
             spot = ring[i] + (ring[(i + 1) % 4] - ring[i]) * q
             gap = np.hypot(m["xyz"][:, 0] - spot[0], m["xyz"][:, 2] - spot[1])
-            size = 0.30 + 0.22 * m["fire"] + 0.9 * np.exp(-m["part"] / 1.2)
-            flame = inside(gap - size) * ((g.up * 7 - 2 * m["clock"] + 2 * g.around) % 1 > 0.35)
+            size = 0.30 + 0.22 * m["fire"] + 1.2 * land
+            flame = inside(gap - size) * ((g.up * 7 - 2 * m["clock"] + 2 * g.around) % 1 > 0.35 * (1 - land))
             behind = (np.arctan2(spot[1], spot[0]) - np.arctan2(m["xyz"][:, 2], m["xyz"][:, 0])) % (2 * np.pi)
-            tide = 0.18 + 0.16 * np.sin(6 * behind - 1.5 * m["clock"])
+            tide = 0.18 + 0.16 * np.sin(6 * behind - 1.5 * m["clock"]) + 0.8 * np.exp(-m["part"] / 3)   # it rears up first
             water = ((behind > 0.45) & (behind < 2.0) & (g.up < tide)) * (1 - behind / 2.6)
             rgb[water > 0] *= 0.05   # it drowns whatever it covers, the city included
             rgb += np.outer(water * 0.9 * s.storm, c["sea"])
-            rgb += np.outer(flame * s.storm, 0.45 * c["torch"] + 0.55 * c["city"])
+            rgb += np.outer(flame * s.storm, (0.45 + 0.55 * land) * glare + 0.55 * (1 - land) * c["city"])
         else:
             wide = 1.25 * (1 - np.exp(-m["part"] / 1.6)) + 0.10 * np.exp(-m["part"])
             if m["part"] >= 32:   # later it leans in with each shove
                 wide = 1.32 - 0.35 * m["shove"]
-            wall = (off > wide) & (off < wide + 0.3)
+            wall = (off > wide) & (off < wide + 0.3 + 0.8 * land)   # one thick wall, then two thin ones
             crest = skin(off - wide, 0.09)
             power = s.storm * (0.35 + 0.65 * np.exp(-m["part"] / 6) + 0.25 * m["fire"])
-            rgb += np.outer(wall * power * (0.35 + 0.65 * (g.grain > 0.45)), c["city"])
+            rgb += np.outer(wall * power * (0.35 + 0.65 * np.maximum(land, g.grain > 0.45)), glare * land + c["city"] * (1 - land))
             rgb += np.outer(crest * power, 0.6 * c["torch"])
     rgb *= s.light
 

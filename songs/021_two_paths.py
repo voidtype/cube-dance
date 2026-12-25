@@ -10,8 +10,8 @@ miss, where both come down one edge, stop a hand apart and turn back.
 
 Before a drop only the two heads are left, creeping toward one black corner. First drop: they
 crash there, a rose bubble bursts out, and they race opposite ways round the cube to crash in
-the far corner, over and over. Second drop: they never part again, twisted into one gold and violet
-rope that runs the whole frame.
+the far corner, over and over. Second drop: they never part again. One gold and violet rope lands
+already thrown round half the frame, reels itself in, and then runs the whole cube.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -155,7 +155,7 @@ def render(f, rgb):
             wander(s, i)
 
     paths, pos, size = s["path"], list(s["pos"]), 0.24
-    tail = (3.2, 1.7, 1.0, 0.35, 0.6, 1.25)[world] + (0.5 if again and world in (1, 2) else 0)
+    tail = (3.2, 2.3, 1.0, 0.35, 0.6, 1.25)[world] + (0.5 if again and world in (1, 2) else 0)
     if world == 5:
         # Both come down one edge from its two ends, stop short, and turn back
         turn, u = int(age // 16), age % 16 / 16
@@ -221,7 +221,8 @@ def together(f, rgb, s, tint, sc):
         # Far corner and back, by a new pair of roads each time
         turn = k // 2 % 4
         a = first ^ (0, 1, 2, 4)[turn] ^ (7 if k % 2 else 0)
-        pos = 3 * u**1.35
+        # The first crash throws them clear, so they land already well on their way
+        pos = 3 * u**1.35 if met >= lap else 1.1 + 1.9 * u**1.2
         crash = u * lap
         for i in (0, 1):
             q = [a]
@@ -232,15 +233,17 @@ def together(f, rgb, s, tint, sc):
             rgb += (v * (0.62 + 0.38 * pulse))[:, None] * tint[i]
             head(rgb, s, where(s, q, pos), tint[i], 0.9, 0.24 + 0.14 * s["glow"][i], c["bone"] * 0.35)
         d = far(s, s["spot"][a])
-        big = 1.7 if met < 4 else 1.0
-        burst = skin(d - 1.15 * crash, 0.26 * big) * np.clip(1.25 - crash / 3.6, 0, 1)
+        big = 2.4 if met < 4 else 1.0
+        burst = skin(d - 1.15 * crash, 0.26 * min(big, 1.7)) * np.clip(1.25 - crash / 3.6, 0, 1)
         rgb += burst[:, None] * c["rose"]
         core = np.clip((0.75 * big - d) * 25, 0, 1) * np.exp(-1.8 * crash)
         rgb += core[:, None] * (c["rose"] + 0.2 * c["bone"])
         return
     # One rope, longer all the time
-    pos = 1 + 0.75 * met
-    long = 1.6 + 2.6 * min(1.0, met / 32)
+    pos = 5 + 0.75 * met
+    long = 2.2 + 2.0 * min(1.0, met / 32)
+    thrown = np.exp(-max(0.0, met - 1) / 3)  # cracks out like a whip, then the tail reels in
+    long += (5 - long) * thrown
     ropes = [(first, pos, long)] if met < 32 else [(first, pos, 2.6), (first ^ 7, pos, 2.6)]
     for flip, at, size in ropes:
         lo = max(0.0, at - size)
@@ -252,7 +255,7 @@ def together(f, rgb, s, tint, sc):
             w = np.clip((at - along) * 40, 0, 1) * np.clip((along - lo) * 40, 0, 1)
             strand = (along * 3 + s["twist"][idx] - 0.25 * met) % 1.0 < 0.5
             col = np.where(strand[:, None], tint[0], tint[1])
-            wave = 0.6 + 0.4 * pulse + 0.5 * s["glow"][strand.astype(int) ^ 1] * (at - along < 1.2)
+            wave = 0.6 + 0.4 * max(pulse, thrown) + 0.5 * s["glow"][strand.astype(int) ^ 1] * (at - along < 1.2)
             rgb[idx] = np.maximum(rgb[idx], col * (w * wave)[:, None])
         head(rgb, s, where(s, q, at - base), c["rose"], 1.0, 0.27 + 0.16 * s["glow"].max(), c["bone"] * 0.45)
     # The knot is tied: two bubbles, from this corner and the far one, lit where they cross

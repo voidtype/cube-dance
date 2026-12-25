@@ -5,9 +5,11 @@ Break: two blue hammocks swing out of step from opposite top rails, a tea bag du
 the post across from it a kettle heats from the bottom, blue to red to white, bubbles racing up it until
 steam jets along the top. The switch clicks, it goes dark, and it's back to work in hi-vis.
 Work: every bass note swings a steel girder into one more edge, landing hot yellow and cooling to rust.
-Then a wrecking ball swings through the frame, a crane slews with its load, and hazard tape is wound
-round the lot. The next shift hangs the roof first and lets its legs down, brings the ball or the crane
-in early, and welds in cold arc blue.
+Then a wrecking ball swings through the frame, a crane slews from corner to corner and the bass runs its
+load up and down the post, and hazard tape is wound round the lot. No two shifts start alike: four posts,
+then a roof, then one whole side with its twin slammed up opposite, then a roof on two legs. Later shifts
+weld in arc blue, and the ball smashes a standing frame. If work runs on into a chorus the site is cleared
+first: one load creeps up one post while its counterweight comes down another.
 """
 import numpy as np
 from cube_dance.songkit import TAU, Hero, Place, Score, ball, box, inside, skin, turned
@@ -34,9 +36,18 @@ def setup(cube):
     posts = [i for i, m in enumerate(mid) if abs(m[1]) < 0.5]
     kettle = posts[0]
     tea = max(posts, key=lambda i: np.linalg.norm(mid[i] - mid[kettle]))
-    return {"hero": Hero("bass", 60, 260), "score": Score(), "at": at, "xyz": np.array(cube.xyz, np.float32),
+    hoist = max(posts, key=lambda i: mid[i][2] + 0.5 * mid[i][0])
+    counter = max(posts, key=lambda i: np.linalg.norm(mid[i] - mid[hoist]))
+    left = [i for i, m in enumerate(mid) if m[0] < -0.8]
+    right = [i for i, m in enumerate(mid) if m[0] > 0.8]
+    # What each shift stands up on the beat of the drop. The rest follows two beats later.
+    first = [posts, high, right, high + [hoist, counter]]
+    then = [high, posts, left, [i for i in posts if i not in (hoist, counter)]]
+    # The post at one end of each rail, for the plumb line
+    plumb = {i: min(posts, key=lambda q: np.linalg.norm((mid[q] - mid[i])[[0, 2]]) + 0.01 * q) for i in rails}
+    return {"first": first, "then": then, "hoist": hoist, "counter": counter, "plumb": plumb, "hero": Hero("bass", 60, 260), "score": Score(), "at": at, "xyz": np.array(cube.xyz, np.float32),
             "along": along, "edges": edges, "slung": slung, "rails": rails, "kettle": kettle, "tea": tea,
-            "posts": posts, "tops": high, "last": 99.0,
+            "posts": posts, "last": 99.0,
             "spout": np.linalg.norm(cube.xyz - (mid[kettle] * [1, 0, 1] + [0, 1.3, 0]), axis=1),
             "beats": 0.0, "count": 0, "age": np.full(12, 99.0), "way": np.ones(12), "bubble": 0.0, "push": 0.0,
             "heat": 0.0, "boil": 0.0, "dunk": 0.0, "wound": 0.0, "wind": 0.0, "slew": 0.0, "weld": 0.0, "spot": 0,
@@ -61,18 +72,23 @@ def render(f, rgb):
     def add(where, colour, amount):
         rgb[where] += np.multiply.outer(amount, colour) if np.ndim(amount) else amount * colour
 
+    def glow(amount, colour):  # the same for the whole cube, touching only what's lit
+        lit = np.flatnonzero(amount)
+        rgb[lit] += np.multiply.outer(amount[lit], colour)
+
     st["age"] += db
     st["last"] += db
-    if s.drop:  # the whole gang at once: four posts stood up, then the roof two beats later.
-        # The next time the roof is craned in first and the legs are let down from it
+    clearing = work > 0 and s.togo < 26 and s.since > 20  # a chorus is coming with no break before it
+    if s.drop:  # the whole gang at once, and never the same lift twice running
         st["age"][:] = 99.0
-        up = s.drops % 2
-        st["age"][st["posts"]], st["age"][st["tops"]] = (0.0, -2.0) if up else (-2.0, 0.0)
-        st["way"][st["posts"]], st["last"] = 1 if up else -1, 0.0
+        lift = (s.drops - 1) % 4
+        st["age"][st["then"][lift]] = -2.0
+        st["age"][st["first"][lift]] = 0.15
+        st["way"][st["posts"]], st["last"] = -1 if lift % 2 else 1, 0.0
     if h.note or ear.beat and st["last"] > 0.9:
         st["last"] = 0.0
         st["count"] += 1
-        if s.since > 3.5:
+        if s.since > 3.5 and not clearing:
             for k in (0, 6):
                 e = BUILD[(st["count"] + k) % 12]
                 st["age"][e], st["way"][e] = 0.0, 1 if (st["count"] + k // 6) % 2 else -1
@@ -86,14 +102,20 @@ def render(f, rgb):
 
     # --- before the first shift: the spirit level ------------------------------
     if rest > 0.02 and not s.drops and s.calm < 6:
-        rail = st["edges"][st["rails"][(s.opened // 16 * 3) % 8]]
+        which = st["rails"][(s.opened // 16 * 3) % 8]
+        rail = st["edges"][which]
         a = along[rail]
         st["bubble"] += (0.62 * st["push"] - st["bubble"]) * (1 - np.exp(-db / 0.3))
         glass = np.abs(a) < 0.8
         marks = np.abs(np.abs(a) - 0.24) < 0.025
         spot = np.abs(a - st["bubble"]) < 0.15
-        add(rail, c["level"], rest * alive * (0.13 * glass * ~marks + 0.9 * spot))
-        add(rail, c["steam"], rest * alive * 0.5 * marks)
+        add(rail, c["level"], rest * alive * (0.1 * glass * ~marks + spot))
+        add(rail, c["steam"], rest * alive * 0.6 * marks)
+        if s.opened >= 16:  # then the plumb line comes out: every bass note lets the bob drop and it's reeled in
+            post = st["edges"][st["plumb"][which]]
+            bob = 0.7 - 1.45 * abs(st["push"])
+            add(post, c["cone"], rest * alive * (np.abs(along[post] - bob) < 0.1))
+            add(post, c["level"], rest * alive * 0.1 * (along[post] > bob + 0.1))
 
     # --- the tea break ------------------------------------------------------------
     away = rest * (1.0 if s.drops else np.clip((s.calm - 4) / 4, 0, 1))
@@ -125,7 +147,7 @@ def render(f, rgb):
         if heat > 0.6:  # steam, in puffs, along the rails away from the spout
             reach = (heat - 0.6) * 6.5
             puff = (jet * 1.6 - st["boil"] * 2) % 1 < 0.45
-            rgb += np.multiply.outer(away * 0.75 * (g.y > 0.9) * (jet < reach) * puff, c["steam"])
+            glow(away * 0.75 * (g.y > 0.9) * (jet < reach) * puff, c["steam"])
     else:
         st["heat"] = 0.0
 
@@ -135,7 +157,16 @@ def render(f, rgb):
         job = shift[s.scene % 4]
         late = s.drops > 1
         punch = work * (0.45 + 0.55 * h.level)
-        if job == "ball":
+        if clearing:
+            # The site is cleared. The load goes up a notch on every beat, and the counterweight comes down.
+            gone = np.clip(1 - (s.togo - 1) / 25, 0, 1)
+            notch = (np.floor(gone * 25) + min(1.0, (gone * 25 % 1) * 3)) / 25
+            for e, y, tint in ((st["hoist"], -0.8 + 1.6 * notch, c["hivis"]),
+                               (st["counter"], 0.8 - 1.6 * notch, c["arc"])):
+                i = st["edges"][e]
+                add(i, tint, work * (0.7 + 0.3 * h.level) * (np.abs(along[i] - y) < 0.17))
+                add(i, c["rust"], work * 0.3 * (along[i] > y + 0.2))
+        elif job == "ball":
             # A two-bar pendulum. It's quickest through the middle and hangs at each side.
             sw = np.sin(TAU * s.since / 8)
             reach = 1.45 * sw
@@ -144,46 +175,65 @@ def render(f, rgb):
             where[2] = 0.75 * np.cos(TAU * s.since / 16)
             if across:
                 where = where[[2, 1, 0]]
-            d = ball(xyz - where.astype(np.float32), 1.12 + 0.12 * h.level)
-            rgb += np.multiply.outer(punch * inside(d), c["cone"] * 0.8)
-            rgb += np.multiply.outer(work * skin(d, 0.13), c["hivis"])
+            d = ball(xyz - where.astype(np.float32), 1.3 + 0.2 * h.level)
+            within = inside(d)
+            if late:  # legs and floor left standing. The ball goes through it, and turns what it hits to arc blue
+                lattice = ((along * 4) % 1 < 0.6) & (np.abs(along) < 0.92) & (g.y < 0.86)
+                glow(work * 0.3 * lattice * (1 - within), c["rust"])
+                glow(punch * within * lattice, c["arc"])
+            else:
+                glow(punch * within, c["cone"] * 0.8)
+            glow(work * skin(d, 0.16), c["hivis"])
+            # the pulley it hangs from, running along the top
+            glow(work * (g.y > 0.8) * (np.abs(xyz[:, 2 if across else 0] - reach * 0.8) < 0.1),
+                                     c["hivis"])
             side = 1 if sw > 0 else -1
             if abs(sw) > 0.93 and side != st["side"]:
                 st["side"], st["hit"] = side, 1.0
             st["hit"] *= np.exp(-db / 0.8)
             wall = xyz[:, 2 if across else 0] * st["side"]
             crack = (wall > 1.1) & (g.y > 0) & ((g.lane * 7 + along * 3) % 1 < 0.4)
-            rgb += np.multiply.outer(work * st["hit"] * crack, c["arc"] if late else c["steam"])
+            glow(work * st["hit"] * crack, c["arc"] if late else c["steam"])
         elif job == "crane":
+            # It stops over a corner every bar, and the bass runs the load up and down that post
             goal = np.floor(s.since / 4) + np.clip((s.since % 4) / 1.2, 0, 1) ** 0.6
-            yaw = goal * TAU * 3 / 16
-            q = turned(xyz, yaw)
-            jib = (np.abs(q[:, 2]) < 0.17) & (q[:, 0] > 0) & (g.y > 0.8)
-            mast = (np.abs(q[:, 2]) < 0.17) & (q[:, 0] < 0) & (g.y > -0.2)
-            rgb += np.multiply.outer(work * jib, c["hivis"])
-            rgb += np.multiply.outer(work * 0.4 * mast, c["cone"])
-            drop = 0.45 - 1.1 * h.level
-            load = box(turned(xyz, yaw, at=(0, 0, 0)) - np.array([1.35, drop, 0], np.float32), 0.65, 0.33, 0.65)
-            rgb += np.multiply.outer(punch * inside(load), c["arc"] if late else c["cone"])
+            q = turned(xyz, (goal * (-1 if s.scene // 4 % 2 else 1) + 0.5) * TAU / 4)
+            arm = np.abs(q[:, 2]) < 0.5
+            jib = arm & (q[:, 0] > 0) & (g.y > 0.86)
+            mast = (np.abs(q[:, 2]) < 0.3) & (q[:, 0] < 0) & (g.y < 0.86)
+            y = 0.7 - 1.5 * h.level
+            hook = arm & (q[:, 0] > 1.2)
+            glow(work * jib, c["hivis"])
+            glow(work * 0.35 * (mast & ((g.y * 4) % 1 < 0.6)), c["rust"])
+            load = box(q - np.array([1.8, y, 0], np.float32), 0.6, 0.36, 0.6)
+            glow(work * inside(load), c["arc"] if late else c["cone"])
+            glow(work * 0.22 * (hook & (xyz[:, 1] > y + 0.4) & (g.y < 0.86)), c["hivis"])
         elif job == "tape":
             st["wound"] += (st["wind"] - st["wound"]) * (1 - np.exp(-db / 0.12))
-            turn = (g.around + 0.32 * g.y - st["wound"]) % 1
+            slope = -0.55 if s.scene // 4 % 2 else 0.32  # the next time round it's wound steeper, the other way
+            turn = (g.around + slope * g.y - st["wound"]) % 1
             strip = turn < 0.3
             bars = (g.around * 12 + g.y * 3) % 1 < 0.55
-            rgb += np.multiply.outer(punch * strip * bars, c["hivis"])
-            rgb += np.multiply.outer(work * (turn < 0.035), c["arc"] if late else c["cone"])
+            glow(punch * strip * bars, c["hivis"])
+            glow(work * (turn < 0.035), c["arc"] if late else c["cone"])
+            if late:  # a second roll goes round the other way, and burns white-blue where the two cross
+                back = (g.around - slope * g.y + st["wound"]) % 1 < 0.14
+                glow(work * back * np.where(strip, 1.0, 0.75), c["cone"])
+                rgb[back & strip] = work * c["arc"]
         # Every shift starts by putting the frame up
-        if job == "girders" or s.since < 6:
-            for e in np.flatnonzero((st["age"] >= 0) & (st["age"] < 5)):
+        if (job == "girders" or s.since < 6) and not clearing:
+            for e in np.flatnonzero((st["age"] >= 0) & (st["age"] < 3.6)):
                 i, age = st["edges"][e], st["age"][e]
                 a = along[i] * st["way"][e]
                 there = a < -1 + 2.1 * min(1, age / 0.3)
                 web = (a * 4) % 1 < 0.72 if age > 1.2 else True     # the lattice shows as it cools
                 heat = np.exp(-max(0, age - 0.5) / 1.1)
-                first = c["arc"] if late and e % 3 == 0 else c["hivis"]
+                # The lift on the beat is all hi-vis; from the second shift its answer comes in arc blue
+                cold = e in st["then"][(s.drops - 1) % 4] if s.since < 3.5 + age else e % 3 == 0
+                first = c["arc"] if late and cold else c["hivis"]
                 tint = c["rust"] + (first - c["rust"]) * heat
-                add(i, tint, work * there * web * (0.55 + 0.45 * heat) * min(1, 5 - age))
+                add(i, tint, work * there * web * (0.55 + 0.45 * heat) * min(1, 2 * (3.6 - age)))
         # One corner welded on each snare
-        rgb += np.multiply.outer(work * 0.9 * st["weld"] * (g.gaps[:, st["spot"]] < 0.05 + 0.13 * st["weld"]), c["arc"])
+        glow(work * (0.0 if clearing else 0.9) * st["weld"] * (g.gaps[:, st["spot"]] < 0.05 + 0.13 * st["weld"]), c["arc"])
     rgb *= s.light
     np.clip(rgb, 0, 1, out=rgb)

@@ -9,14 +9,16 @@ that climbs down one post and up the next, its colour rolling from green to viol
 Intro: scales glint on a single edge, one more a beat, then a short snake crosses with its tongue out.
 Breakdown: camouflage. A patch of violet scales drifts about with nothing round it and venom drips down
 the posts, then the slit cracks open. Drop: black, then a slit rips open from its middle on
-either side of the head, and each iris tears along its rails until the two meet. First drop: the eye,
-the hunt, and later the coil that squeezes on every kick. Second drop: two eyes side by side over a jaw
-that bites on the kick, then two snakes, then the coil.
+either side of the head, and each iris tears along its rails until the two nearly meet. First drop: the eye,
+the hunt, and later the coil that squeezes on every kick. Second drop: the bite. Fangs slam together on
+all four posts, tear open and bite again, then two eyes side by side over the jaw, two snakes and the knot.
+Third drop: the knot, two bodies, green and violet, thrown round the frame and wrung on every kick. Where
+they cross the hide flares yellow. The slits widen and narrow with every growl.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, inside, slab, turned
 
 API = 1
 SONG = {"title": "Reptile's Theme", "artist": "Skrillex", "bpm": 110, "seconds": 230}
@@ -70,7 +72,7 @@ def setup(cube):
         "xyz": p.astype(np.float32), "pillar": pillar,
         "lens": [lens(at, out[:, n], touch[:, n], pillar[:, n]) for n in range(4)], "ways": (_spine(cube, CORNERS), _spine(cube, bent)), "tongues": tongues,
         "look": 0, "glance": 9.0, "iris": 0.0, "growl": 0.0, "crawl": 2.0, "roll": 0.0, "flicks": [], "turn": 0,
-        "bite": 0.0, "squeeze": 0.0, "drip": 0.0, "quiet": 0.0, "wander": 0.0, "last": -1, "rest": 9.0,
+        "bite": 0.0, "squeeze": 0.0, "drip": 0.0, "wring": 0.0, "quiet": 0.0, "wander": 0.0, "last": -1, "rest": 9.0,
     }
 
 
@@ -99,12 +101,23 @@ def eye(rgb, st, c, post, slit, iris, gain):
     """One open eye: the post is the pupil, the rails either side the iris, and dots mark its corners."""
     pupil, high, rails, ring, tip, tall = st["lens"][post]
     rgb[pupil[high < slit * 1.04]] += c["slit"] * gain
-    if slit > 0.9:
+    if slit > 0.3:
         lit = ring < iris
         ring = ring[lit]
         warm = np.clip(1 - ring * 2.4, 0, 1)[:, None]
         rgb[rails[lit]] += (c["slit"] * warm + c["acid"] * (1 - warm)) * ((1 - 0.75 * ring) * 0.9 * gain)[:, None]
     rgb[tip[tall < 0.55 * np.clip(iris * 3 - 2, 0, 1)]] += c["acid"] * (0.6 * gain)
+
+
+def knot(rgb, st, c, turn, tight, gain):
+    """Two snakes knotted round the frame: two tilted bands, and a flare on the skin they share."""
+    one = inside(slab(turned(st["xyz"], turn, 0.62, 0.0, (0.0, 0.10, 0.0)), 0.30 - 0.12 * tight))
+    two = inside(slab(turned(st["xyz"], 2.1 - 0.7 * turn, 0.95, 0.0, (0.0, -0.10, 0.0)), 0.24 - 0.08 * tight))
+    both = one * two
+    plate = (0.25 + 0.75 * st["plate"]) * gain
+    rgb += (one * (1 - both) * plate)[:, None] * (0.75 * c["acid"] + 0.25 * c["scale"])
+    rgb += (two * (1 - both) * plate)[:, None] * c["sheen"]
+    rgb += (both * gain)[:, None] * c["slit"]
 
 
 def render(f, rgb):
@@ -129,7 +142,9 @@ def render(f, rgb):
     quiet = st["quiet"]
     storm = s.storm if s.drops else 0.0
     raging = storm > 0.3 and quiet < 0.5
-    acts = ("eye", "hunt", "coil", "eye", "jaw", "hunt") if s.drops < 2 else ("jaw", "pair", "coil", "eye")
+    acts = ("eye", "hunt", "coil", "eye", "jaw", "hunt") if s.drops < 2 else ("jaw", "pair", "knot", "eye")
+    if s.drops > 2:
+        acts = ("knot", "jaw", "pair", "knot", "coil", "eye")
     # Which parts of the animal show
     if s.since < 8:
         part = "open"
@@ -179,6 +194,10 @@ def render(f, rgb):
         scales(rgb, st, c, coil * (0.65 + 0.35 * growl) * k["scales"], st["roll"] + at.around * 2)
         edge = np.abs(np.abs(turn - 0.5) - wide / 2) < 0.022
         rgb += c["slit"] * (edge * st["bite"] * 0.8)[:, None]
+    if part == "knot" or part == "open" and s.drops > 2:
+        st["wring"] += beats * (0.10 + 0.35 * growl + 0.5 * st["bite"])
+        thrown = 1.0 + 1.6 * np.exp(-s.since / 0.8) if part == "open" else 1.0
+        knot(rgb, st, c, st["wring"] * thrown, st["bite"], (0.45 + 0.35 * growl + 0.2 * st["bite"]) * alive)
     if part == "jaw":  # fangs on the two posts without eyes: they shut on the kick
         shut = 0.18 + 0.80 * st["bite"] ** 0.7
         for n in (st["look"] + 2, st["look"] + 3):
@@ -200,16 +219,31 @@ def render(f, rgb):
         slit = np.clip((0.25 if half == 0 else 0) + (s.since - 4 * half) / 0.4, 0, 1)
         after = 0.12 + 0.36 * st["iris"] + 0.22 * st["bite"]
         wide = np.clip((s.since - 0.3) / 1.2, 0, 1) if s.since < 2 else after + (1 - after) * np.exp(-(s.since - 2) / 0.3)
-        for n in (0, 2):  # one on each side of its head
+        if s.since > 2:
+            slit *= 0.45 + 0.55 * min(1.0, 1.3 * growl)
+        bitten = s.drops == 2 and s.since < 4
+        if bitten:  # the second one bites first: teeth meet at a different height on every post
+            shut = np.clip(s.since / 0.25, 0, 1) if s.since < 1 else st["bite"] ** 0.7
+            for n in range(4):
+                meet = 0.35 if n % 2 else -0.35
+                y, post = at.y, st["pillar"][:, (st["look"] + n) % 4]
+                gap = 1.35 * (1 - shut)
+                rgb += c["slit"] * (post * (y > meet + gap + 0.04))[:, None]
+                rgb += (c["slit"] if s.since < 1 else c["tongue"]) * (post * (y < meet - gap - 0.04))[:, None]
+        wide = min(wide, (0.80, 0.52, 0.30)[min(max(s.drops, 1), 3) - 1])  # always some dark between the eyes
+        for n in () if bitten else (0,) if s.drops > 2 and s.since > 2 else (0, 2):  # either side of its head
             eye(rgb, st, c, (st["look"] + n + half) % 4, slit, 0.05 + wide, 1.0)
-        if s.drops >= 2:  # this time it has teeth
+        if s.drops == 2 and not bitten:  # and it keeps its teeth
             for n in (1, 3):
                 fang = st["pillar"][:, (st["look"] + n + half) % 4] * (np.abs(at.y) > 1 - 0.9 * st["bite"]) * (s.since > 1)
                 rgb += c["tongue"] * fang[:, None]
     elif part in ("eye", "jaw"):
         for n in range(2 if part == "jaw" else 1):
-            wide = (0.10 + (0.9 if part == "eye" else 0.42) * st["iris"]) * lids
-            eye(rgb, st, c, (st["look"] + n) % 4, lids, wide, k["eye"] * (0.65 + 0.35 * growl) * alive)
+            wide = (0.10 + (0.9 if part == "eye" else 0.32) * st["iris"]) * lids
+            slit = lids * (0.35 + 0.65 * min(1.0, growl * (0.8 + 0.7 * h.pitch)))  # it widens with each growl
+            if part == "jaw" and (ear.beats // 4 + n) % 2:  # one eye squints while the other stares
+                slit, wide = 0.32 * slit, 0.0
+            eye(rgb, st, c, (st["look"] + n) % 4, slit, wide, k["eye"] * (0.65 + 0.35 * growl) * alive)
         if part == "eye":  # the eye on the far side of its head stays narrowed
             eye(rgb, st, c, (st["look"] + 2) % 4, lids * (0.25 + 0.45 * st["iris"]), 0.0, 0.8 * k["eye"] * alive)
     elif part == "camouflage" and s.togo < 32:  # it's waking up: the slit cracks open

@@ -7,9 +7,11 @@ Paredao: one face becomes a wall of speakers. Cabinets stack up its two posts wi
 woofer's ring is punched from the middle of its edges out to the corners.
 Rooftop: a rocket climbs a post and bursts at its roof corner. The shell is a real sphere, so it
 runs off down three edges at once and closes on the far corner, then gold drips down the posts.
-Breakdown: the power goes out. One bare bulb swings and its cone of light slides over the street.
-Later drops: the next hill answers. Two rockets from opposite roofs, and where their shells meet
-the frame goes white.
+Breakdown: the power goes out. One bare bulb swings, a neighbour's torch swings against it, and the
+street only lights pink where the two beams cross.
+Drops: the first is one solid pink ball of light sitting on a single roof. At the second the next
+roof answers in sea green and the two go white where they cut each other. From the third every
+speaker cabinet on the block is stacked to the top and a lime ball bursts up out of the street.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -46,6 +48,7 @@ def setup(cube):
     return {"hero": Hero("stab", 330, 1100), "score": Score(), "at": at, "xyz": cube.xyz.astype(np.float32),
             "along": along, "beam": beam, "high": high, "low": low, "foot": foot,
             "far": [np.linalg.norm(cube.xyz - c, axis=1) for c in roofs],
+            "street": [np.linalg.norm(cube.xyz - c * np.array([1, -1, 1]), axis=1) for c in roofs],
             "walls": walls, "box": np.floor(at.up * 5), "gap": (cabinet > 0.14) & (cabinet < 0.86),
             "pane": np.where(at.post, np.floor(at.up * 6) + 6 * at.quarter, -1).astype(int),
             "frame": (at.up * 6 % 1 > 0.2) & (at.up * 6 % 1 < 0.8), "order": cube.rng.permutation(24),
@@ -120,7 +123,7 @@ def render(f, rgb):
             paint(on & (np.abs(st["along"] + reach) < 0.10), PARTY[2 + j % 2], 0.95 * alive * power)
 
     # --- rockets ------------------------------------------------------------------------------
-    every = 16 if show else 8 if duel else 4
+    every = 16 if show else 8 if s.drops == 2 else 4
     beat_now = ear.beats
     fresh = ear.beat and beat_now != st["last"]
     st["last"] = beat_now
@@ -134,7 +137,11 @@ def render(f, rgb):
         burst(ROOFS[0], 1.5)
         if duel:
             burst((ROOFS[0] + 2) % 4, 1.5)
-    elif f.pad["rocket"].pressed or fresh and s.drops and s.storm > 0.3 and s.since > 3 and beat_now % every == every - 2:
+    bar = round(s.since)  # the first rocket leaves two beats after the drop and bursts on the next bar
+    due = bar == 2 or bar % every == every - 2 if s.since < 32 else beat_now % every == every - 2
+    if s.drop:
+        pass
+    elif f.pad["rocket"].pressed or fresh and s.drops and (s.storm > 0.3 or s.since < 32) and s.since > 1 and due:
         roof = ROOFS[st["shot"] % 4]
         st["rockets"].append([0.0, roof])
         if duel and show == 0:
@@ -170,6 +177,22 @@ def render(f, rgb):
         paint(np.minimum(meet[-1], meet[-2]), "hot", 1.0)
     st["shells"] = [x for x in st["shells"] if x[0] < 5]
 
+    # --- the drop itself: solid balls of light with a hard skin, bigger on each of three beats ----
+    if s.since < 4:
+        size = 1.35 + 0.22 * min(2, int(s.since))
+        glow = k["fireworks"] * (1.0 if s.since < 3 else 4 - s.since)
+        one = inside(st["far"][ROOFS[0]] - size)
+        if s.drops >= 3:
+            other, tint = inside(st["street"][(ROOFS[0] + 2) % 4] - size), "lime"
+            boxes = g.post & st["gap"]
+            paint(boxes & (st["box"] < 3), "blue", glow)
+            paint(boxes & (st["box"] >= 3), "bulb", glow)
+        else:
+            other, tint = inside(st["far"][(ROOFS[0] + 1) % 4] - size) * (s.drops == 2), "sea"
+        paint(one, "pink", 1.2 * glow)
+        paint(other, tint, 1.2 * glow)
+        paint(np.minimum(one, other), "hot", glow)
+
     # --- the power cut: one bare bulb on a wire, its light sliding over the street -------------
     if power < 0.95:
         swing = 0.62 * np.sin(st["sway"] * np.pi / 8)
@@ -177,8 +200,11 @@ def render(f, rgb):
         lamp = turned(st["xyz"], turn, swing + np.pi, 0.0, at=(0, 1.35, 0))
         beam = cone(lamp, 0.62)
         dim = (1 - power) * alive
-        paint(skin(beam, 0.12) * (g.y < 0.8), "bulb", 1.0 * dim)
-        paint(inside(beam) * (g.y < -0.7), "bulb", 0.16 * dim)
+        paint(skin(beam, 0.09) * (g.y < 0.8), "bulb", 1.0 * dim)
+        # The neighbour's torch swings the other way; the street lights only where the beams cross
+        torch = cone(turned(st["xyz"], turn + 0.9, np.pi - 0.8 * swing, 0.0, at=(0, 1.35, 0)), 0.5)
+        paint(skin(torch, 0.07) * (g.y < 0.8), "sea", 0.7 * dim)
+        paint(inside(np.maximum(beam, torch)) * (g.y < -0.7), "pink", 0.8 * dim)
         wire = st["high"][int(st["sway"] / 16) % 4]
         paint((g.edge == wire) & st["beam"] & (np.abs(st["along"] - 1.2 * np.sin(swing)) < 0.09), "hot", dim)
         # The fuse: a spark runs along the street to the post the rocket leaves from
@@ -196,8 +222,8 @@ def render(f, rgb):
         edge = st["high"][n * 3 % 4] if n % 3 else st["low"][n // 3 * 3 % 4]
         st["lit"] *= 0.62
         st["lit"][edge], st["tint"][edge] = 1.0, int(h.pitch * 2.99 + n) % 4
-    if s.drop:  # the power is back: every rooftop string at once, and the street's too the second time
-        for j, edge in enumerate(st["high"] + (st["low"] if duel else [])):
+    if s.drop:  # the power is back: the rooftop strings, then the street's too, then the street's alone under the stacks
+        for j, edge in enumerate(st["low"] if s.drops >= 3 else st["high"] + (st["low"] if duel else [])):
             st["lit"][edge], st["tint"][edge] = 1.0, (j + j // 4) % 4
     st["lit"] *= np.exp(-beats / (1.6 + 2.0 * h.level))
     drift = 0.05 * np.sin(st["sway"] * np.pi / 4 + g.edge * 1.7)

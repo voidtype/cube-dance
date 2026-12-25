@@ -6,7 +6,8 @@ The 303 is the hero. Its square wave is wrapped round the frame (up a post, alon
 post, along the bottom) and a white-hot squiggle is pushed through it, a shove for every note. As
 the filter opens the squiggle is chopped finer. The intro is one drip at a time. In a breakdown the
 face is only its eyes, half shut, weeping over a violet pool. At the drop the grin rips open from
-the middle. Later drops turn the face on its head, drown it in a sloshing bath, or run two square
+the middle. Every drop lands as one solid stamp for a beat (the whole smile, the whole head in its
+pool, or a snapped wave), goes black, and only then starts to move. Later drops turn the face on its head, drown it in a sloshing bath, or run two square
 waves against each other, sparking violet where they cross.
 """
 import numpy as np
@@ -54,7 +55,7 @@ def setup(cube):
             "floor": np.flatnonzero(p.up < 0.09), "hero": Hero("stab", 330, 1900), "score": Score(), "at": p, "mouth": mouths, "eye": eyes,
             "blob": blob, "wave": wrap(cube, WAVE), "other": wrap(cube, OTHER), "xyz": np.array(cube.xyz),
             "push": 0.0, "head": 0.0, "chop": 0.3, "drips": [], "n": 0, "grin": 99.0, "act": "calm", "blink": 0.0,
-            "kick": 0.0, "slosh": 0.0, "look": 0, "beats": 0.0}
+            "kick": 0.0, "slosh": 0.0, "look": 0, "beats": 0.0, "hit": 99.0}
 
 
 def worm(at, head, length, chop):
@@ -87,6 +88,8 @@ def render(f, rgb):
             s["look"] += 1                        # the face turns to another side
     if score.drop or f.pad["grin"].pressed or act == "grin" != s["act"]:
         s["grin"] = 0.0
+    if score.drop or f.pad["grin"].pressed:
+        s["hit"], s["grin"] = 0.0, -1.25          # the stamp comes first, the tear after it
     s["act"] = act
 
     # --- drips: they hang, stretch, then let go -------------------------------------
@@ -130,10 +133,10 @@ def render(f, rgb):
 
     # --- the drops ---------------------------------------------------------------------
     s["grin"] += d
-    main, second = (c["acid"], c["smiley"]) if flipped else (c["smiley"], c["acid"])
+    main = c["acid"] if flipped else c["smiley"]
     if act == "grin":
         # Tears open from the middle, then chews: wide on the kick, slack between
-        rip = min(1.0, s["grin"] / 1.5)
+        rip = min(1.0, max(0.0, s["grin"] / 1.5))
         wide = 2.15 * rip * (0.62 + 0.38 * s["kick"]) + 0.25 * h.level
         for turn in (0, 2):
             face = (side + turn) % 4 + 4 * flipped
@@ -148,16 +151,19 @@ def render(f, rgb):
         top = -0.15 + 0.5 * np.sin(t * np.pi / 8) + 0.38 * (g.x * np.sin(t * np.pi / 4) + g.z * np.cos(t * np.pi / 4))
         head = ball(turned(s["xyz"], at=(0.5 * np.sin(t * 0.39), 0.5 * np.sin(t * np.pi / 8) + 0.3, 0)),
                     1.42 + 0.14 * s["kick"])
-        shell, under = skin(head, 0.17), g.y < top
-        rgb += main * (shell * ~under * storm)[:, None]
-        rgb += c["pool"] * (inside(head) * under * storm * 0.8)[:, None]
-        rgb += second * ((np.abs(g.y - top) < 0.07) * storm * (0.5 + 0.5 * s["kick"]))[:, None]
+        shell, under = skin(head, 0.24), g.y < top
+        rgb += c["smiley"] * (shell * ~under * storm)[:, None]
+        rgb += c["pool"] * (inside(head) * under * storm)[:, None]
+        rgb += c["acid"] * ((np.abs(g.y - top) < 0.07) * storm * (0.5 + 0.5 * s["kick"]))[:, None]
 
     # The grin's first moment: two torn ends race away from the middle of the mouth
-    if s["grin"] < 2:
+    if 0 <= s["grin"] < 2:
         for q in s["mouth"][4 * flipped:4 + 4 * flipped]:
             rgb += c["hot"] * ((np.abs(q - 1.5 * s["grin"]) < 0.16) * (1 - s["grin"] / 2))[:, None]
 
+    s["hit"] += d
+    if s["hit"] < 1.25:
+        rgb[:] = 0                                # nothing else during the stamp and the black after it
     rgb *= (1 - (0.45 - 0.25 * storm) * h.shine) * score.light
 
     # --- the 303 ---------------------------------------------------------------------
@@ -172,13 +178,29 @@ def render(f, rgb):
     if act == "wave":
         # Two square waves in opposite directions, and violet sparks where they cross
         line = np.maximum(line, worm(s["wave"], s["head"] + 4, size * 0.7, s["chop"]))
-        back = worm(s["other"], -s["head"], size, s["chop"])
-        rgb += second * (back * loud * 0.8)[:, None]
+        # The one coming back is unbroken yellow, so the two are easy to tell apart
+        back = ((s["other"] > -1) & ((-s["head"] - s["other"]) % 8.0 < size)) * 1.0
+        rgb += c["smiley"] * (back * loud * 0.9)[:, None]
         cross = np.minimum(line, back) > 0.2
         rgb[cross] = c["pool"] * loud
         eye = s["eye"][side] * s["blink"]
         rgb += c["smiley"] * (eye * storm * 0.8)[:, None]
     white = (np.clip(line * 2.5 - 1.5, 0, 1) * h.level)[:, None]
     rgb += (c["acid"] * (1 - white) + c["hot"] * white) * (line * loud * 1.2)[:, None]
+    # --- the stamp: a drop's first beat, one hard still picture -------------------------
+    if s["hit"] < 1:
+        lit = 1.0 if s["hit"] < 0.75 else 0.6
+        kind = act if act != "calm" else ACTS[(drops - 1) % 3]
+        if kind == "grin":
+            for turn in (0, 2):
+                face = (side + turn) % 4 + 4 * flipped
+                rgb[s["mouth"][face] < 2.3] = c["smiley"] * lit
+                rgb[s["eye"][face] > 0] = c["acid" if flipped else "smiley"] * lit
+        elif kind == "bath":
+            rgb[g.y < -0.35] = c["pool"] * lit
+            rgb[(g.y > -0.2) & (skin(ball(s["xyz"], 1.55), 0.42) > 0.5)] = c["smiley"] * lit
+        else:
+            rgb[s["wave"] > 3.5] = c["smiley"] * lit
+            rgb[(s["other"] > -1) & (s["other"] < 2)] = c["pool"] * lit
     f.light("grin", c["smiley"], 0.2 + 0.8 * storm)
     f.light("drip", c["acid"], 0.2 + 0.8 * s["kick"])

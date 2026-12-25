@@ -6,14 +6,18 @@ he's hanging from, and tears through the flat. THE CANS are the guitars: every c
 blot of graffiti where the board is, with an outline, and the paint drips down the wall. THE PRANK is
 that the pipe won't stay put: it turns a quarter round, and later hangs upside down.
 
-Intro: one board, one side, dark concrete. Verse: both sides, two colours, a clink on the coping.
+Intro: one board, one side, dark concrete. Verse: he rides one side and a small coloured echo follows
+him on the other, with a clink on the coping. Every chord stretches the board. In between, his trail
+is a sequence photo: hard frozen frames of the same trick, left hanging where he was.
 Before a chorus he stalls on the lip and the lights go. The drop is a skateboard deck as big as the
-cube, a flat sheet that shows only where the frame cuts it: it stands up as one stark wall, the rest
-black, falls over and slams into the flat. Four wheels, one of each colour, shoot off up the four
+cube, a thick sheet that shows only where the frame cuts it: it stands up as one stark white wall, the
+rest black, falls over and slams into the flat. Four wheels, one of each colour, shoot off up the four
 posts. Then it ollies and kickflips in the dark, a colour on each face, repainted by every chord. The
 second drop is upside down with two decks, half the cube each, toppling at each other and flipping
-opposite ways. In the chorus he rides one half of the pipe and his rival the other. When the drums
-stop it's slow motion, all air.
+opposite ways, and they come back for a second go. The third is two whole decks crossed in an X that
+scissor shut on the flat, then flip through each other, white where they cut; that chorus ends every
+phrase with another trick. In between he rides one half of the pipe and his rival the other. When the
+drums stop it's slow motion, all air.
 """
 
 import numpy as np
@@ -40,7 +44,7 @@ def _pipe(a, w, y):
     p = np.where(air, side * (1 + (1 - np.abs(a)) / 3), p)
     lip = (y > 0.85) & (np.abs(a) > 0.85)
     return {"p": p.astype(np.float32), "far": np.abs(p).astype(np.float32), "side": side, "w": w,
-            "lip": lip.astype(np.float32), "air": air, "flat": (y < -0.85).astype(np.float32),
+            "lip": lip.astype(np.float32), "frame": (p * 9 % 1 < 0.42).astype(np.float32), "air": air, "flat": (y < -0.85).astype(np.float32),
             "bare": (~air * (0.045 + 0.05 * (y < -0.85))).astype(np.float32)[:, None],
             "a": a, "y": y, "half": (w > 0).astype(np.float32),
             "front": (0.5 + 0.5 * np.clip(w * 6, -1, 1)).astype(np.float32)}
@@ -55,7 +59,8 @@ def setup(cube):
             "pipes": [_pipe(x, z, y), _pipe(z, -x, y), _pipe(x, z, -y), _pipe(z, -x, -y)],
             "turn": (np.arctan2(local[:, 2], local[:, 0]) + 2.5 * local[:, 1]).astype(np.float32),
             "lane": at.lane.astype(np.float32), "roll": 0.0, "lap": 8, "blots": [], "can": 0, "stall": 0.0, "clink": 0.0, "clack": 0.0,
-            "pour": 99.0, "from": 1.0, "five": 0.0, "gap": 1.0, "tall": 0.9, "last": 9.0, "drops": 0, "way": 0}
+            "pour": 99.0, "from": 1.0, "five": 0.0, "gap": 1.0, "tall": 0.9, "last": 9.0, "drops": 0, "way": 0,
+            "trick": 1, "ends": 9.5}
 
 
 def _add(rgb, ink, much):
@@ -70,9 +75,13 @@ def _snap(t):
     return whole + min(1.0, (t - whole) * 1.6) ** 2 * (3 - 2 * min(1.0, (t - whole) * 1.6))
 
 
-def _deck(pipe, beat, wall, spin):
+def _deck(pipe, beat, wall, spin, crossed):
     """How far each light is through the giant deck, along its upward side. Close to 0 is inside it."""
     a, y = pipe["a"] * wall, pipe["y"]
+    if beat < 1 and crossed:    # one arm of an X, closing like scissors on the flat
+        shut = beat ** 2.2
+        lean = 0.25 * np.pi * (1 - shut)
+        return (y + 0.93 * shut) * np.cos(lean) + a * np.sin(lean)
     if beat < 1:    # it stands on the wall, hinged at the foot, and falls faster and faster
         lean = 0.5 * np.pi * beat ** 2.2
         return (a - 0.93) * np.cos(lean) + (y + 0.93) * np.sin(lean)
@@ -111,6 +120,16 @@ def render(f, rgb):
         v["pour"], v["roll"], v["stall"] = 0.0, 0.0, 0.0
         v["drops"] += 1
         v["blots"].clear()
+        v["trick"] = min(3, v["drops"])
+        v["ends"] = 17.5 if v["trick"] == 3 else 9.5
+    elif v["drops"] >= 2 and peak > 0.5 and 15 < s.since < 100 and v["pour"] > v["ends"]:
+        # the later choruses land another trick as each phrase turns over
+        if s.since // 16 != (s.since - beats) // 16:
+            turn = int(s.since // 16)
+            v["from"] = -v["from"]
+            v["trick"] = 2 if v["drops"] == 2 else (1, 2, 3)[turn % 3]
+            v["pour"], v["ends"] = 0.0, 7.5
+            v["blots"].clear()
     v["pour"] += beats
 
     # --- which way the pipe is, and how he rides it ------------------------------
@@ -144,8 +163,8 @@ def render(f, rgb):
     # --- concrete: the bare pipe, with a gleam where the wheels clack ----------------
     v["clack"] = 1.0 if ear.kick else v["clack"] * np.exp(-beats / 0.35)
     v["clink"] = 1.0 if ear.snap else v["clink"] * np.exp(-beats / 0.45)
-    decked = v["pour"] < 9.5  # the giant deck has the cube to itself
-    rgb += pipe["bare"] * (c["concrete"] * np.float32((0.5 + 0.5 * alive) * (1 - peak) * (not decked)))
+    decked = v["pour"] < v["ends"]  # the giant deck has the cube to itself
+    rgb += pipe["bare"] * (c["concrete"] * np.float32((0.5 + 0.5 * alive) * (1 - peak) * (1 - 0.8 * slow) * (not decked)))
     slabs = (np.floor(pipe["p"] * 12 + 0.5) % 2) * pipe["flat"]
     near = pipe["side"] * np.sign(board or 1) > 0
     if not decked:
@@ -199,24 +218,37 @@ def render(f, rgb):
     riders = [(phase, 1.0)]
     if rival:
         riders.append((phase + np.pi, 0.9))
-    solo = s.opened < 32 and s.since > 900
+    solo = s.opened < 60 and s.since > 900
     sides = 0.06 + 0.94 * pipe["front"] if solo else 1.0
     show = s.hero_light * min(1.0, 0.25 + 1.5 * alive)
+    # half a beat of black before a trick in the middle of a chorus
+    if v["drops"] >= 2 and peak > 0.5 and 15.4 < s.since < 100 and s.since % 16 > 15.4:
+        rgb *= np.float32(0.1)
+        show *= 0.12
 
     # --- the drop: he's riding a deck as big as the cube ---------------------------------
     pour = v["pour"]
     if decked:
-        two = v["drops"] >= 2
-        gone = np.clip((9.5 - pour) * 2, 0, 1) * show
-        hit = 1.0 if pour < 1 else np.exp(-(pour - 1) / 0.5)
+        trick = v["trick"]
+        two, crossed = trick >= 2, trick == 3
+        gone = np.clip((v["ends"] - pour) * 2, 0, 1) * show
+        # thick and white as it hits, then the colours eat in from its edges
+        first = max(0.0, 1 - pour)
+        slam = np.exp(-(pour - 1) / 0.45) if pour >= 1 else 0.0
+        thick = 0.17 + 0.08 * h.level + (-0.04 if crossed else 0.33) * first ** 0.5
+        white = 0.035 + (0.06 if crossed else 0.17) * first ** 0.7 + 0.12 * slam
+        ply_in = []
         for n in range(1 + two):
-            deep = _deck(pipe, pour, v["from"] * (1 - 2 * n), 1 - 2 * n)
-            own = (pipe["half"] if n == 0 else 1 - pipe["half"]) if two else 1.0
-            thick = 0.17 + 0.08 * h.level
+            deep = _deck(pipe, pour, v["from"] * (1 - 2 * n), 1 - 2 * n, crossed)
+            own = (pipe["half"] if n == 0 else 1 - pipe["half"]) if two and not crossed else 1.0
+            ply_in.append(np.abs(deep) < thick)
+            other = ~ply_in[0] if n and crossed else 1.0
             # a colour on each face of the ply, and every chord repaints them
             for face, ply in enumerate(((deep >= 0) & (deep < thick), (deep < 0) & (deep > -thick))):
-                _add(rgb, c[CANS[(v["can"] + 2 * face + n) % 4]], ply * own * gone * 0.95)
-            _add(rgb, c["chalk"], (np.abs(deep) < 0.035) * own * gone * (0.35 + 0.65 * hit))
+                _add(rgb, c[CANS[(v["can"] + 2 * face + n) % 4]], ply * own * other * gone * 0.95)
+            _add(rgb, c["chalk"], (np.abs(deep) < white) * own * gone * (0.35 + 0.65 * max(slam, first > 0)))
+        if crossed and pour >= 1:  # white where one deck cuts the other
+            _add(rgb, c["chalk"], (ply_in[0] & ply_in[1]) * gone * (0.8 if pour > 1.5 else 0.6))
         if 1 <= pour < 5:  # it lands, and the wheels come off
             rolled = (pour - 1) * 0.45
             behind = rolled - pipe["far"]
@@ -230,19 +262,27 @@ def render(f, rgb):
     for swing, much in () if decked else riders:
         if raging:  # one half each
             sides = pipe["half"] if (scene % 2 == 1) == (much == 1) else 1 - pipe["half"]
+        elif not solo:
+            sides = pipe["half"] if scene % 2 else 1 - pipe["half"]
         ago = _passed(pipe, swing, tall, lap)
         speed = abs(np.sin(swing))
         length = lap * (0.08 + 0.02 * peak + 0.05 * slow) * f.knob["trail"] * (1 if much == 1 else 0.5)
-        tail = np.clip(1 - ago / length, 0, 1) * (1 - hush) * sides * much * show
+        tail = np.clip(1 - ago / length, 0, 1)
+        if slow > 0.4 or not solo and peak < 0.3 and scene % 2:  # a sequence photo: frozen frames, no blur
+            tail = pipe["frame"] * np.clip(1.15 - ago / (0.55 * lap), 0, 1)
+        tail = tail * (1 - hush) * sides * much * show
         # a new colour for every run across, and what he laid on the last one keeps its own
         this = int((swing + 1e-6) // np.pi)
         old = ago > (swing - this * np.pi) * lap / TAU
         for ago_run, where in ((0, ~old), (1, old)):
-            _add(rgb, c[CANS[(this - ago_run + (2 if much < 1 else 0)) % 4]], tail * where * (0.5 + 0.4 * h.level))
+            floats = ("cyan", "pink")[(this - ago_run) % 2]  # slow motion keeps to two colours
+            _add(rgb, c[floats if slow > 0.4 else CANS[(this - ago_run + (2 if much < 1 else 0)) % 4]], tail * where * (0.5 + 0.4 * h.level))
         ink = CANS[(this + (2 if much < 1 else 0)) % 4]
         spot = tall * np.cos(swing)
         spot += (np.sign(spot or 1) * LIP - spot) * hush
-        deck = np.clip(2.2 - np.abs(pipe["p"] - spot) / (0.045 + 0.03 * speed) / f.size, 0, 1)
+        # a hard little plank, and every chord stretches it
+        plank = (0.045 + 0.03 * speed + 0.03 * peak) * (0.45 + 0.85 * h.level) * f.size
+        deck = np.clip(1 + (plank - np.abs(pipe["p"] - spot)) * 50, 0, 1)
         _add(rgb, c["chalk"], deck * sides * much * show * (0.95 + 0.35 * h.level))
         # hanging at the lip he spins, and the lacing in those corners goes round with him
         hang = np.clip((abs(spot) - 0.80) * 6, 0, 1) * (1 - 0.5 * speed)
@@ -250,6 +290,12 @@ def render(f, rgb):
             spin = np.cos(v["turn"] * 2 - TAU * (0.5 * v["roll"] + 0.6 * f.t * hush)) > 0.25
             _add(rgb, c["cyan" if slow > 0.5 else ink], spin * g.corner * pipe["lip"] * (pipe["side"] * spot > 0)
                  * hang * sides * much * show * 0.95)
+    if not (decked or rival or solo or slow > 0.4) and hush < 0.5:
+        # his echo on the other side of the pipe: half a beat late, or in a chorus coming the other way
+        late = tall * np.cos(phase - TAU * 0.5 / lap + (np.pi if peak > 0.3 else 0))
+        here = np.clip(1 + (0.05 + 0.05 * peak - np.abs(pipe["p"] - late)) * 50, 0, 1)
+        half = 1 - pipe["half"] if scene % 2 else pipe["half"]
+        _add(rgb, c[CANS[(int(phase // np.pi) + 2) % 4]], here * half * show * 0.95)
     # two boards slap hands as they cross the flat
     v["five"] *= np.exp(-beats / 0.4)
     if rival and not decked and int((phase - np.pi / 2) // np.pi) != int((phase - np.pi / 2 - TAU * beats / lap) // np.pi):

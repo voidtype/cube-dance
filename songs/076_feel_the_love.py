@@ -36,7 +36,7 @@ def setup(cube):
             "flare": (0.10 + 0.24 * np.clip(-y, 0, 1) ** 3).astype(np.float32),
             "floor": (y < -0.86).astype(np.float32),
             "gain": np.array([1.0, 0, 0, 0]), "swing": 0.0, "walk": 0.0, "reach": 0.0, "clap": 9.0,
-            "solo": 0, "rest": 0.0, "open": 0.0, "pop": 0.0, "giant": 0.0, "candle": 0.0, "robe": 0.0, "gilt": 0.0}
+            "solo": 0, "turn": 0, "rest": 0.0, "open": 0.0, "pop": 0.0, "giant": 0.0, "candle": 0.0, "robe": 0.0, "gilt": 0.0}
 
 
 def hard(d, soft=0.02):
@@ -56,19 +56,25 @@ def render(f, rgb):
         lag = up if to > m[name] else down or up
         m[name] += (to - m[name]) * (1 - np.exp(-beats / lag))
 
-    storm, calm = s.storm, 1 - min(1.0, s.drive * 1.6)
+    # Coming up to a chorus the choir sits down again, so that it has something to stand up for
+    storm, calm = s.storm if s.togo > 26 else min(s.storm, 0.35), 1 - min(1.0, s.drive * 1.6)
     show = (s.scene + (3 if s.drops >= 2 else 0)) % 4 if storm > 0.4 else -1
 
     # --- who is singing ------------------------------------------------------------------
     m["rest"] = 0.0 if h.on else m["rest"] + beats
+    if s.drop:  # the whole choir is on its feet on the first beat, robes already lit
+        m.update(gain=np.ones(4), robe=1.05, gilt=float(s.drops >= 2), pop=1.0)
     if h.note:
         m["pop"] = 1.0
-        if m["rest"] > 1.0 or h.held > 0.95:
+        if m["rest"] > 1.0 or h.held > 0.95 or s.opened > 32 and ear.beats // 8 != m["turn"]:
+            m["turn"] = ear.beats // 8
             m["solo"] = (m["solo"] + 1) % 4
     m["pop"] *= np.exp(-beats / 0.7)
     standing = 4 if s.drops or storm > 0.5 else min(4, 1 + s.opened // 32)
     want = np.zeros(4)
-    if show == 3:  # one pair calls, the other answers
+    if s.since < 8 and show >= 0:
+        want[:] = 1.0  # everybody first, then the pairs
+    elif show == 3:  # one pair calls, the other answers
         turn = int(ear.beats // 4) % 2
         want[:] = [1.0 if i % 2 == turn else 0.10 for i in range(4)]
     elif storm > 0.4:
@@ -76,6 +82,8 @@ def render(f, rgb):
     else:
         want[[0, 2, 1, 3][:standing]] = 0.30 if s.drive > 0.4 else 0.18
         want[[0, 2, 1, 3][m["solo"] % standing]] = 1.0
+        if s.togo < 16:  # they hold their breath before the chorus: only the soloist is left
+            want[:] = np.where(want < 1, 0.0, 1.0)
     m["gain"] += (want - m["gain"]) * (1 - np.exp(-beats / 0.35))
 
     # --- the sway: over on two beats and back on two, slower when it's calm --------------------
@@ -98,7 +106,8 @@ def render(f, rgb):
     small = 1 - m["giant"]
     ease("robe", (0.45 + 0.60 * storm) * (1 - calm), 1.0, 3.0)
     ease("gilt", float(s.drops >= 2 and storm > 0.4), 0.3, 4.0)
-    twirl = 0.18 * np.exp(-s.since / 2.5)  # a drop throws the hems wide
+    slam = np.exp(-max(0.0, s.since - 1) / 2)
+    twirl = (0.24 if s.drops >= 2 else 0.18) * slam  # a drop throws the hems wide
     flare = m["flare"] + (twirl + 0.05 * ear.thump * storm) * m["floor"]
     # A leaning body still stands on its post
     body = np.maximum(hard(side - flare) * m["floor"], m["pillar"] * hard(side - 0.32) * hard(y - 0.74))
@@ -130,8 +139,7 @@ def render(f, rgb):
     apart = np.sin(np.pi * min(1.0, m["clap"])) if m["clap"] < 1 else 0.0
     up = {0: 1.5 - 0.30 * apart, 1: 1.18, 2: 0.0, 3: 1.5}.get(show, 1.35 * big * (s.drive > 0.4 or s.calm > 16))
     if s.since < 4 and show >= 0:
-        up = 1.5 * min(1.0, 0.35 + s.since / 0.9)
-        m["reach"] = min(m["reach"], up)
+        up = m["reach"] = 1.5 * min(1.0, 0.75 + s.since / 1.5)
     ease("reach", max(up, 1.5 * f.pad["hands"].held), 0.10 if storm > 0.4 else 0.9, 0.10 if storm > 0.4 else 0.7)
     hand = m["reach"]
     arm_at = np.where(m["head"] > 0, 1 + side, np.where(m["pillar"] > 0, (y + 1) / 2, 9.0))
@@ -139,7 +147,7 @@ def render(f, rgb):
     lifted = np.clip(gain * 1.2, 0, 1)
     sleeve = hard(arm_at - hand) * (arm_at > 0.87) * (hand > 0.1)
     palm = hard(np.abs(arm_at - hand + 0.04) - 0.045) * (hand > 0.1)
-    rgb += lace * (sleeve * lifted * small * 0.38 * alive)[:, None]
+    rgb += lace * (sleeve * lifted * small * (0.38 + 0.5 * slam) * alive)[:, None]
     rgb += c["gold"] * (palm * lifted * small * 1.2 * alive)[:, None]
     if show == 0:  # the clap itself
         hit = np.exp(-m["clap"] / 0.18)

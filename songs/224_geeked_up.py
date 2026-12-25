@@ -1,21 +1,26 @@
-"""A sugar rush in a glass box, chewed to the beat. Four sweets, and most of the frame stays dark.
+"""A sugar rush in a glass box, chewed to the beat. Six sweets, and most of the frame stays dark.
 
 BEANS    the hero. Each syllable pops one fat two-tone jelly bean onto the middle of an edge, with a
-         white glint. It swells while the voice holds, then it's sucked down to nothing.
+         white glint: high notes on the roof, low ones on the floor, the rest on the posts. It swells
+         while the voice holds, then it's sucked down to nothing.
 ZIGZAG   six edges of a cube make one closed zigzag that misses two opposite corners. An orange one and
          a pink one run against each other, gulping forward on each beat and jittering with the bass.
 JAWS     two plates hinged on a back rail, with long white teeth on the edges between them. They gape on the kick and snap on the snare.
-COLA     bubbles wobble up through the box, lit only where the frame cuts them, and pop on the lid.
+GOBSTOPPER  a giant striped ball lodged in one corner. Each snare bites a black hole out of it and
+         the stripes peel outward. Two of them turn lime where they meet.
+COLA     a tilted sheet of it sloshing in the dark. Bubbles are orange in it and white above it.
+GEYSER   the shaken bottle bursting: a striped cone out of a bottom corner.
 
-The intro is one bean rolling along a zigzag it can't be seen on, then the jaws wake up and chase it. The
-breakdown is flat cola in the dark, a brown puddle and slow bubbles, shaken until it fizzes. The first drop
-is the zigzags let loose. The second starts with the jaws, now chewing sideways from both sides.
+The intro is one bean rolling along a zigzag it can't be seen on, then the jaws wake up and chase it, only
+seen when they bite. The first drop is the gobstopper, and after it the sweets take turns, one at a time.
+The breakdown is flat cola, shaken until it fizzes. The second drop is the geyser, with the jaws chewing
+through it sideways, and its verses bring two of everything.
 """
 
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, skin
+from cube_dance.songkit import Hero, Place, Score, ball, skin
 
 API = 1
 SONG = {"title": "Geeked Up (feat. Tayylor Made)", "artist": "T & Sugah, Tayylor Made", "bpm": 174, "seconds": 182}
@@ -25,6 +30,7 @@ KNOBS = {"beans": Knob(1.0, 0, 1.5), "chew": Knob(1.0, 0.3, 1.3), "fizz": Knob(1
 PADS = {"chomp": Pad("fire", "sugar"), "fizz": Pad("hold", "fizz")}
 FLAVOURS = (("pink", "orange"), ("lime", "lemon"), ("grape", "pink"), ("orange", "lemon"), ("lemon", "lime"))
 BUBBLES = 14
+STRIPES = ("pink", "sugar", "orange", "pink", "lemon", "orange")  # of a gobstopper, from the middle out
 
 
 def setup(cube):
@@ -42,7 +48,7 @@ def setup(cube):
     return {"hero": Hero("voice", 300, 1300), "frame": (cube.posts, across), "score": Score(), "at": Place(cube), "zig": [(np.flatnonzero(u >= 0), u[u >= 0]) for u in zig],
             "cols": cube.xyz.T.astype(np.float32).copy(),
             "xyz": cube.xyz.astype(np.float32), "beans": [], "count": 0, "roll": 0.0, "run": 0.0, "gape": 0.0,
-            "bite": 0.0, "jerk": 0.0, "shake": 0.0, "fill": 0.0, "pops": [],
+            "bite": 0.0, "peel": 0.0, "quiet": 0.0, "usual": 0.5, "jerk": 0.0, "shake": 0.0, "fill": 0.0, "pops": [],
             "bub": np.stack((rng.uniform(-1.25, 1.25, BUBBLES), rng.uniform(-1.5, 1.4, BUBBLES),
                              rng.uniform(-1.25, 1.25, BUBBLES), rng.uniform(0.7, 1.3, BUBBLES)), 1),
             "side": rng.integers(0, 4, BUBBLES)}
@@ -72,7 +78,38 @@ def jaws(p, frame, gape, axis, flip):
     high = p[:, 1 - axis]
     gap = np.abs(high) - (deep * gape * 0.36 + 0.03)  # above this is jaw
     on = frame[axis]
-    return ((gap > 0.40) & (gap < 0.62) & on) * 1.0, ((gap > 0) & (gap < 0.36) & on) * 1.0
+    return (gap > 0.40) & (gap < 0.62) & on, (gap > 0) & (gap < 0.36) & on
+
+
+def marked(n, idx):
+    """The same lights as True and False."""
+    mask = np.zeros(n, bool)
+    mask[idx] = True
+    return mask
+
+
+def gobstopper(p, c, middle, r, peel, bitten):
+    """A striped ball with a bite out of it. Returns which lights it covers and their colours."""
+    deep = ball(p - middle, 0.0)
+    on = deep < r
+    if bitten > 0.05:  # teeth come from the middle of the cube
+        on &= ball(p - middle * np.float32(0.38), 0.5 + 0.75 * bitten) > 0
+    on = np.flatnonzero(on)
+    coats = np.array([c[n] for n in STRIPES], np.float32)
+    return on, coats[np.floor(deep[on] / 0.44 - peel).astype(int) % len(STRIPES)]
+
+
+def geyser(p, c, source, spread, peel):
+    """Striped cone from a bottom corner to the far top one. Returns its lights and their colours."""
+    far = -source / np.linalg.norm(source)
+    q = p - source
+    along = q @ far
+    wide = np.sqrt(np.maximum(np.square(q).sum(axis=1) - along * along, 0))
+    u = along / 1.05 - peel
+    part = u % 1.0
+    on = np.flatnonzero((wide < spread * along) & (part < 0.66))
+    coat = np.where((np.floor(u[on]) % 2 < 1)[:, None], c["orange"], c["lemon"])
+    return on, np.where((part[on] > 0.52)[:, None], c["sugar"], coat)  # white water at the front
 
 
 def render(f, rgb):
@@ -84,8 +121,10 @@ def render(f, rgb):
         st["beans"].clear(), st["pops"].clear()
         st["bite"] = st["jerk"] = st["shake"] = 0.0
     alive, zig = min(1.0, 3 * f.energy), st["zig"]
-    calm = (1 - s.drive) * (s.opened >= 8 or s.drops > 0)  # no cola before the song gets going
-    again = s.drops >= 2
+    party = s.drops > 0 and s.since < 36  # a chorus lasts its 32 beats, even if the kick thins out
+    calm = (1 - s.drive) * (s.opened >= 8 or s.drops > 0) * (not party)  # no cola before the song gets going
+    st["quiet"] = st["quiet"] + beats if calm > 0.5 else 0.0
+    again = s.drops >= 2 and s.drops % 2 == 0
 
     # --- timing: a gulp on each beat, a bite on each snare
     if ear.beat:
@@ -98,15 +137,16 @@ def render(f, rgb):
     st["roll"] += beats * (0.12 + 1.2 * st["jerk"])
     want = (0.25 + 0.75 * (1 - st["bite"]) ** 2) * k["chew"]
     st["gape"] += (want - st["gape"]) * (1 - np.exp(-beats / (0.06 if want < st["gape"] else 0.25)))
-    scene = (s.scene + (1 if again else 0)) % 4
-    storm = s.storm
+    st["peel"] += beats * (0.08 + 1.1 * st["bite"]) * (-1 if f.reverse else 1)
+    storm = 1.0 if party else min(1.0, 1.4 * s.storm)
+    scene = s.scene % 5 if storm > 0.02 else -1
     act = min(3, s.opened // 32) if not s.drops else 2
 
     # --- cola: shaken in the breakdown, a proper gush in one scene of the drop
-    st["shake"] += (max(ear.lift, float(s.togo < 16)) * calm - st["shake"]) * (1 - np.exp(-beats / 4))
-    fizz = max(calm * (s.calm > 2), storm * (scene == 2), float(f.pad["fizz"].held)) * alive * k["fizz"]
+    st["shake"] += (max(ear.lift, float(s.togo < 16)) * min(1.0, calm) - st["shake"]) * (1 - np.exp(-beats / 4))
+    fizz = max(calm * (st["quiet"] > 6), float(f.pad["fizz"].held)) * alive * k["fizz"]
     bub = st["bub"]
-    bub[:, 1] += beats * bub[:, 3] * (0.09 + 0.25 * st["shake"] + 0.45 * storm * (scene == 2) * (0.4 + st["jerk"]))
+    bub[:, 1] += beats * bub[:, 3] * (0.09 + 0.25 * st["shake"])
     for i in np.flatnonzero(bub[:, 1] > 1.32):
         if fizz > 0.1:
             st["pops"] = st["pops"][-4:] + [[0.0, bub[i, 0], bub[i, 2]]]
@@ -114,8 +154,13 @@ def render(f, rgb):
         wall, slide = 1.25 * f.cube.rng.choice((-1, 1)), f.cube.rng.choice((-1.2, -1.0, 0.0, 1.0, 1.2))
         bub[i, :3] = (wall, -1.6, slide) if f.cube.rng.random() < 0.5 else (slide, -1.6, wall)
     if fizz > 0.02:
-        lots = 6 + int(5 * max(st["shake"], storm))
+        lots = 6 + int(5 * st["shake"])
         lit = np.zeros(g.n, np.float32)
+        # the cola: a tilted sheet with a bright skin, nothing under it
+        st["fill"] += (0.10 + 0.42 * st["shake"] - st["fill"]) * (1 - np.exp(-beats / 3))
+        slosh = 0.10 + 0.16 * st["shake"]
+        tilt = np.array([-slosh * np.sin(st["roll"] * 1.5) / 1.3, 1 / 2.6, -slosh * np.cos(st["roll"] * 1.1) / 1.3])
+        deep = p @ tilt.astype(np.float32) + np.float32(0.5 - st["fill"])  # above the surface, 1 is the cube's height
         for i in range(lots):
             x, y, z, pace = bub[i]
             sway = 0.10 * np.sin(5 * y + 9 * pace)
@@ -124,65 +169,92 @@ def render(f, rgb):
             at = np.flatnonzero(np.abs(cols[1] - np.float32(y)) < size + 0.06)
             far = np.sqrt((cols[0][at] - x - sway) ** 2 + (cols[1][at] - y) ** 2 + (cols[2][at] - z + sway) ** 2) - size
             lit[at] = np.maximum(lit[at], skin(far, 0.06))
-        rgb += c["fizz"] * (lit * fizz * 0.85)[:, None]
+        wet, seen = deep < 0, np.flatnonzero(lit)
+        rgb[seen] += np.where(wet[seen, None], c["orange"], c["fizz"]) * (lit[seen] * fizz * 0.95)[:, None]
         for pop in st["pops"]:
             ring = np.hypot(p[:, 0] - pop[1], p[:, 2] - pop[2]) - 0.1 - 0.5 * pop[0]
             rgb += c["fizz"] * (skin(ring, 0.07) * (g.up > 0.9) * max(0.0, 1 - pop[0] / 2.5) * fizz * 0.7)[:, None]
-        # the cola itself, sloshing, dark brown with a lit surface
-        st["fill"] += (0.07 + 0.38 * st["shake"] - st["fill"]) * (1 - np.exp(-beats / 3))
-        top = st["fill"] + 0.05 * np.sin(1.6 * p[:, 0] + st["roll"] * 3) + 0.03 * np.sin(2.3 * p[:, 2] - st["roll"] * 2)
-        rgb += c["cola"] * ((g.up < top) * 0.32 * calm * alive)[:, None]
-        rgb += c["orange"] * ((np.abs(g.up - top) < 0.018) * 0.7 * calm * alive)[:, None]
+        sheet = calm * (st["quiet"] > 6) * alive
+        rgb[wet & (deep > -0.13)] += c["cola"] * (0.8 * sheet)
+        rgb[np.abs(deep) < 0.02] += c["orange"] * sheet
     for pop in st["pops"]:
         pop[0] += beats
     st["pops"] = [q for q in st["pops"] if q[0] < 2.5]
 
     # --- the verses: one bean rolling on a zigzag, then the jaws come for it
-    lean = s.drive * (1 - storm) * alive
+    lean = s.drive * alive * (s.drops == 0)
     if lean > 0.02:
         u = zig[(s.opened // 32) % 4]
         sweet(rgb, c, u, st["roll"] % 6, 0.24 + 0.10 * st["jerk"], s.opened // 16, 0.9 * lean)
         if act >= 1:
             sweet(rgb, c, u, (st["roll"] + 3) % 6, 0.24 + 0.10 * st["jerk"], s.opened // 16 + 2, 0.8 * lean)
         if act >= 2:
-            gum, teeth = jaws(p, st["frame"], st["gape"], 0, 1)
-            rgb += c["pink"] * (gum * 0.35 * lean)[:, None] + c["sugar"] * (teeth * (0.3 + 0.6 * st["bite"]) * lean)[:, None]
+            if st["bite"] > 0.3:  # out of the dark, a bite, and gone
+                gum, teeth = jaws(p, st["frame"], st["gape"], 0, 1)
+                rgb[gum] += c["pink"] * (0.5 * lean)
+                rgb[teeth] += c["sugar"] * (0.8 * lean)
 
     # --- the drop
     if storm > 0.02:
         jit = 0.10 * ear.rumble * np.sin(st["run"] * 21)
-        # the zigzags: on alone in scene 0, thin and quick around the others
-        if scene in (0, 3) or s.since < 4:
-            pair = (s.scene // 2 + (s.drops - 1)) % 4
-            long = 1.0 + 0.6 * st["jerk"]
+        corners = np.asarray(f.cube.corner_xyz, np.float32)
+        turn = int(s.since // 8) if s.since < 900 else int(s.opened // 8)
+        hit = max(0.0, 1 - s.since / 10) if s.drops else 0.0  # the first bars are the biggest
+        if scene in ((0, 4) if not again else (2,)):  # the gobstopper
+            home = (6, 3, 5, 0)[turn % 4]
+            big = 1.6 + 0.30 * st["jerk"] + 1.1 * hit
+            on, coat = gobstopper(p, c, corners[home], big, st["peel"], st["bite"] * (s.since > 1))
+            rgb[on] = coat * storm
+            if again or scene == 4:  # a second one next door, and lime where they meet
+                on2, coat = gobstopper(p, c, corners[home ^ (1, 4, 2)[turn % 3]], 3.3 - big, st["peel"] + 2, 0)
+                both = on2[marked(g.n, on)[on2]]
+                rgb[on2] = coat * storm
+                rgb[both] = c["lime"] * storm
+        if scene == 0 and again:  # the geyser, with the jaws going through it
+            floor = (0, 5, 1, 4)[turn % 4]
+            on, coat = geyser(p, c, corners[floor], 0.70 + 0.12 * st["jerk"] + 0.52 * hit, st["peel"])
+            rgb[on] = coat * storm
+            if s.since > 8:
+                wet = marked(g.n, on)
+                teeth = jaws(p, st["frame"], st["gape"], 1, 1 - 2 * (turn % 2))[1]
+                rgb[teeth] = c["pink"] * storm
+                rgb[teeth & wet] = c["lime"] * storm
+        if scene == 1:  # the jaws: chewing on the hinge, and from both sides the second time
+            for flip in ((1, -1) if again else (1,)):
+                gum, teeth = jaws(p, st["frame"], st["gape"], int(again), flip)
+                rgb[gum] += c["pink" if flip > 0 else "orange"] * (storm * 0.8)
+                rgb[teeth] += c["sugar"] * (storm * (0.5 + 0.5 * st["bite"]))
+            sweet(rgb, c, zig[s.scene % 4], st["run"] % 6, 0.20 + 0.14 * st["jerk"], s.scene, 0.9 * storm)
+        if scene == 2 and not again or scene == 4 and again:  # sweets swallowed in single file, in the dark
+            for j in range(3):
+                sweet(rgb, c, zig[(turn // 2) % 4], (st["run"] + 0.75 * j) % 6, 0.16 + 0.12 * st["jerk"], j + turn // 2, storm)
+                if again:  # and three coming the other way
+                    sweet(rgb, c, zig[(turn // 2 + 2) % 4], (-st["run"] - 0.75 * j) % 6, 0.16, j + 2, storm)
+        if scene == 3 or s.drops == 1 and scene == 0 and s.since > 8:  # zigzags let loose, heads first
+            jit = 0.10 * ear.rumble * np.sin(st["run"] * 21)
+            long = (1.0 if scene == 3 else 0.55) + 0.5 * st["jerk"]
             for j, name in enumerate(("orange", "pink")):
-                idx, u = zig[(pair + j * (1 + again)) % 4]
+                idx, u = zig[(turn // 4 + j * (1 + again)) % 4]
                 way = 1 - 2 * j
-                for arm in range(2):
+                for arm in range(2 if scene == 3 else 1):
                     back = (way * (st["run"] * 0.9 + jit) + 3 * arm - way * u) % 6
                     on = back < long
-                    bright = np.where(back < 0.16, 1.1, 0.75 - 0.25 * back / long)
-                    rgb[idx] += c[name] * (on * bright * storm)[:, None].astype(np.float32)
-                    rgb[idx[back < 0.10]] += c["sugar"] * (0.7 * storm)
-        # the jaws: chewing on the hinge, and from both sides the second time
-        if scene in (1, 3) or s.since < 1:
-            gain = storm * (1.0 if scene == 1 else 0.55)
-            for flip in ((1, -1) if again and scene == 1 else (1,)):
-                gum, teeth = jaws(p, st["frame"], st["gape"], int(again), flip)
-                rgb += c["pink" if flip > 0 else "orange"] * (gum * gain * 0.8)[:, None]
-                rgb += c["sugar"] * (teeth * gain * (0.7 + 0.5 * st["bite"]))[:, None]
-        if scene in (1, 2):  # sweets shot round the frame, one to each gulp
-            for j in range(2 if again and scene == 1 else 1):
-                sweet(rgb, c, zig[(j + s.scene) % 4], (st["run"] * (1.0 + 0.2 * j) + 2 * j) % 6,
-                      0.20 + 0.14 * st["jerk"], j + s.scene, 0.85 * storm)
+                    rgb[idx[on]] = c[name] * storm
+                    rgb[idx[back < 0.14]] = c["sugar"] * storm
 
     np.minimum(rgb, 1.2, out=rgb)
-    rgb *= s.light * (1 - 0.6 * h.shine * k["beans"] / max(1.0, k["beans"]))
+    rgb *= s.light * (1 - 0.6 * h.shine * float(np.clip(s.since / 3 - 1, 0, 1)) * k["beans"] / max(1.0, k["beans"]))
 
     # --- the voice: a bean a syllable, never twice on the same edge
     if h.note:
         st["count"] += 1
-        st["beans"] = st["beans"][-3:] + [[0.0, st["count"], int(h.pitch * 4.99)]]
+        # high notes on the roof, low ones on the floor, the rest on the posts, by this singer's usual pitch
+        high = h.pitch - st["usual"]
+        st["usual"] += 0.12 * high
+        n = st["count"]
+        path = (n // 6) % 4
+        leg = (0, 3)[n % 2] if abs(high) < 0.09 else (1, 2)[n % 2] if (high > 0) == (path < 2) else (4, 5)[n % 2]
+        st["beans"] = (st["beans"][-2:] if s.drops or act else []) + [[0.0, path, int(h.pitch * 4.99), leg + 0.5]]
     for one in st["beans"]:
         newest = one is st["beans"][-1]
         one[0] += beats * (0.25 if newest and h.on else 1.0)
@@ -192,10 +264,7 @@ def render(f, rgb):
         # springs open past its size, then gets sucked away
         size = 0.40 * (1 + 0.35 * np.exp(-age / 0.12)) * np.clip((1.6 - age) / 0.9, 0, 1) * f.size
         size *= 0.85 + 0.3 * h.level if newest else 1.0
-        n = one[1]
-        u = zig[(n // 6) % 4]
-        # 0, 3, 1, 4, 2, 5: across the cube and back
-        place = (n % 6) // 2 + 3 * (n % 2) + 0.5
+        u, place = zig[one[1]], one[3]
         rgb[bean(u, place, size + 0.07)[0]] = 0  # a dark rim, so it reads on top of anything
         sweet(rgb, c, u, place, size, one[2], (1.15 if newest else 0.6) * k["beans"] * alive * s.hero_light)
     f.light("chomp", c["sugar"], 0.2 + 0.8 * st["bite"])

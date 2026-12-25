@@ -10,8 +10,10 @@ the wheel and five gobs fly off along the frame, slowing as they go. The lump ri
 squashed by each OOM and lit only where the frame cuts it, with darkness everywhere else. Every eight beats
 the potter's cutting wire slices through and half the lump is gone, its cut face wet, until it oozes back.
 The potter tries a shape every eight bars: a lump, a wall pulled up beat by beat until it collapses, a leaning
-stack of coils, a two-lobed jug. In the breakdown the wheel coasts and slip runs down the posts. On the
-second drop a green glazed block hangs from the top, and only where it bites into the clay do both glow.
+stack of coils, a two-lobed jug. In the breakdown the wheel coasts, the clay goes dark but for its rim and
+one hard thumb mark, and beads of slip run down the posts. On the second drop a green glazed block slams
+down from the top, and where it bites into the clay both turn to pale fire. Eight bars later a second,
+smaller block is on the wheel too, circling low on the bare side.
 """
 import numpy as np
 
@@ -124,7 +126,7 @@ def render(f, rgb):
         st["fling"] *= np.exp(-beats / 1.3)
         np.clip(high, 0.02, 1.25, out=high)
         mix = min(0.24, 1.0 * beats)
-        for skin, life in ((wet, 1.9 + 1.5 * calm), (pinch, 1.5)):  # smears wider as it dries
+        for skin, life in ((wet, 1.9 - 0.5 * calm), (pinch, 1.5)):  # smears wider as it dries
             skin += mix * (np.roll(skin, 1) + np.roll(skin, -1) - 2 * skin)
             skin *= np.exp(-beats / life)
 
@@ -156,6 +158,7 @@ def render(f, rgb):
 
     # --- the solid lump, lit only where the frame cuts it --------------------------------
     xyz, glaze, splat = st["xyz"], st["glaze"], st["splat"]
+    slam = float(np.exp(-max(splat - 1.0, 0) / 0.6))  # full for one beat, then the clay settles
     if storm > 0.02:
         swing, press = TAU * st["spin"], st["squash"]
         out = np.array([np.cos(swing), 0.0, np.sin(swing)])
@@ -177,6 +180,8 @@ def render(f, rgb):
         else:
             solid = ball(away(xyz, 1.3 * out[0], -0.75, 1.3 * out[2]) * flat, 1.65)
 
+        solid = solid - (0.12 if glaze > 0.5 else 0.32) * slam  # it lands fat, then draws in
+
         # The cutting wire: through in a beat, the gap holds, then the clay oozes back
         cut = s.since % 8 if s.since > 8 else 7.99
         edge = 1.9 * (1 - min(cut, 1.0)) if cut < 5 else 1.9 * (cut - 5) / 3
@@ -185,23 +190,26 @@ def render(f, rgb):
         side = away(xyz, 0.9 * out[0], -0.6 + 0.5 * (scene > 1), 0.9 * out[2]) @ blade - edge
         clay = np.maximum(solid, side)
         marks = np.sin(TAU * (3.5 * g.up + g.around - 3 * st["spin"])) > -0.25  # hard finger marks
-        flesh = inside(clay) * (0.10 + 0.9 * np.maximum(marks, np.exp(-splat / 0.8))) * (0.8 + 0.3 * s.ear.rumble)
+        flesh = inside(clay) * (0.10 + 0.9 * np.maximum(marks, slam)) * (0.8 + 0.3 * s.ear.rumble)
         crust = shell(clay, 0.07)
         wire = shell(side, 0.05) * (1.0 if cut < 1.3 else 0.9 * (solid < 0) * (cut < 5))
         paint = np.zeros((len(xyz), 3), np.float32)  # how much clay, slip and glaze on each light
         paint[:, 0] = flesh + 0.75 * crust
-        paint[:, 1] = 0.35 * crust + wire
+        paint[:, 1] = 0.35 * crust + wire + 0.8 * slam * inside(clay)  # soaking wet as it lands
 
         # The fired block hangs overhead, turning the other way. Both glow where they bite
         if glaze > 0.01:
             hung = turned(xyz, 0.7 * swing, 0.35, at=out * 1.2 + [0, 1.35 - 0.5 * press, 0])
-            fired = box(hung, 0.95, 0.65, 0.95)
+            fired = box(hung, 0.95, 0.65, 0.95) - 0.35 * slam
+            if second and s.since > 32:  # a second piece on the wheel, low on the bare side
+                small = turned(xyz, -1.3 * swing, 0.5, at=out * -1.3 + [0, -0.7 + 0.4 * press, 0])
+                fired = np.minimum(fired, box(small, 0.6, 0.6, 0.6))
             pour = np.sin(TAU * (5 * g.around + 0.7 * g.up + st["spin"])) > -0.1
             block = inside(fired)
             both = inside(np.maximum(fired, clay)) * glaze
             paint[:, :2] *= (1 - block * glaze)[:, None]
-            paint[:, 1] += 0.6 * both
-            paint[:, 2] = (block * (0.08 + 0.55 * pour) + shell(fired, 0.06)) * glaze + 0.4 * both
+            paint[:, 1] += 1.0 * both
+            paint[:, 2] = (block * (0.06 + 0.7 * np.maximum(pour, slam)) + shell(fired, 0.06)) * glaze + 0.4 * both
 
         # Gobs of clay thrown off the wheel. Each OOM shoves them on, then they stick
         st["gobs"].move(beats * abs(way) * (0.03 + 0.75 * st["fling"]))
@@ -218,20 +226,21 @@ def render(f, rgb):
     if calm > 0.01:
         st["drip"] += beats * 0.07 * way
         fall = (st["drip"] * st["pace"] + g.lane + g.up) % 1.0
-        drop = np.exp(-fall / 0.10) * g.post * (g.up > top) * (g.lane < 0.6)
-        rgb += (c["slip"] * 0.6 + c["clay"] * 0.2) * (drop * calm * 0.6)[:, None]
+        drop = ((fall < 0.07) + 0.35 * ((fall > 0.11) & (fall < 0.14))) * g.post  # a bead and its tail
+        drop = drop * (g.up > top) * (g.lane < 0.6)
+        rgb += (c["slip"] * 0.6 + c["clay"] * 0.2) * (drop * calm * 0.9)[:, None]
 
     rgb *= (alive * s.light) * (1 - 0.25 * st["thumb"])
 
     # --- OOM and DOI, always on top -----------------------------------------------------
     grip = on(wet)
-    thumb = np.clip(grip * 1.35, 0, 1) ** 2
-    thumb *= 1 - storm * (1 - thumb)  # harder sides in the storm
+    thumb = np.clip(grip * 5 - 1.6, 0, 1) * np.clip(grip * 1.5, 0, 1)  # hard sides
     under = np.clip(depth * 8 + 0.9, 0, 1)
     fresh = 0.45 + 0.75 * st["thumb"]
     bright = alive * s.hero_light
     peak = np.clip(on(pinch) * 1.3, 0, 1) ** 2
     tip = peak * np.exp(-np.square(np.minimum(depth, 0) / 0.05)) * np.exp(-np.maximum(depth, 0) / 0.30)
+    thumb *= (0.6 + 0.4 * storm) * np.where(depth > 0.45 + 0.8 * storm, 0.25, 1)  # just a print while it's quiet
     tone = c["slip"] * (1 - glaze) + (0.35 * c["slip"] + 0.8 * c["glaze"]) * glaze
     hands = np.stack((thumb * under * bright, tip * bright), 1).astype(np.float32)
     rgb += hands @ np.stack((c["slip"] * fresh * 0.85 + c["clay"] * (0.5 - 0.2 * st["thumb"]), tone)).astype(np.float32)

@@ -31,6 +31,11 @@ def setup(cube):
             "raging": False}
 
 
+def tumblers(way, pair):
+    """The way she goes when nothing's raging, and her mirror once the beat has built."""
+    return (ORDERS[way % 3], ORDERS[(way + 1) % 3]) if pair else (ORDERS[way % 3],)
+
+
 def ribbon(at, turn, twist, lean, wide):
     """A sheet wound about a leaning axis: 1 on the cloth, and how near its hem."""
     x, z = at.x + lean * at.y, at.z - 0.6 * lean * at.y
@@ -48,6 +53,8 @@ def render(f, rgb):
     storm, team = s.storm, s.drops >= 2
     raging = s.since < 20 or storm > 0.6
     alive = min(1.0, 3 * f.energy)
+    burst = float(np.exp(-max(0.0, s.since - 1.2) / 0.8))  # the spring out of the tuck burns white, then cools
+    pair = s.drive > 0.5 and s.opened >= 72
     age = st["age"]
     if f.discontinuity:
         age[:] = 99
@@ -58,13 +65,15 @@ def render(f, rgb):
     # --- what makes her move
     note = h.note or f.pad["fling"].pressed
     if s.drop:  # out of the tuck
-        st["leg"], st["go"], st["goal"], st["count"] = 0, 0.0, 1.0, 0
+        st["leg"], st["go"], st["goal"], st["count"] = 0, 0.0, 2.0, 0  # two edges in one leap
         age[:] = 99
         st["whip"] += 1
         st["flips"] += 1
     elif raging and ear.beat and s.since > 0.5:
         st["count"] += 1
-        if st["count"] % 4 < 3:
+        if st["count"] == 1 and s.since < 3:
+            st["goal"] = 2.0  # still flying on the first leap
+        elif st["count"] % 4 < 3:
             st["goal"] = np.floor(st["goal"] + 0.01) + 1
         else:
             st["goal"] = np.ceil(st["goal"] - 0.01)
@@ -87,7 +96,7 @@ def render(f, rgb):
         st["go"] = st["goal"]
 
     # --- arcs: each light remembers when she went past
-    ways = (TEAM if team else ORDERS[:2]) if raging else ORDERS[st["way"] % 3:][:1]
+    ways = (TEAM if team else ORDERS[:2]) if raging else tumblers(st["way"], pair)
     heads = []
     while True:
         leg = st["leg"]
@@ -113,7 +122,7 @@ def render(f, rgb):
             st["goal"] -= 3
             was = 0.0
             if not raging:
-                ways = ORDERS[st["way"] % 3:][:1]
+                ways = tumblers(st["way"], pair)
         else:
             was = end
 
@@ -148,9 +157,9 @@ def render(f, rgb):
     rgb *= s.light
 
     # --- the arcs and the gymnast, on top
-    last = ((1.5 if team else 2.3) if raging else 3.5 if s.drive > 0.5 else 4.0) * f.knob["hang time"]
+    last = ((1.5 if team else 2.3) if raging else 3.5 if s.drive > 0.5 else 4.0) * f.knob["hang time"] * (1 + burst)
     fade = np.clip(1 - age / last, 0, 1)
-    hot = np.exp(-age / 0.22)
+    hot = np.exp(-age / (0.22 + 1.6 * burst))
     body = fade ** (0.8 if raging else 1.3)
     paint = c["deep"] + (c["arc"] - c["deep"]) * np.clip(1.5 * fade, 0, 1)[:, None]
     lit = alive * s.hero_light

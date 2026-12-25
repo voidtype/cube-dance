@@ -7,16 +7,18 @@ on one post, one more for each day survived, up to six. THE GULLS (the hero): ea
 note opens a white pair of wings from a corner, out along the two edges that meet there, and folds
 them again. THE WEATHER: slanting rain on the hats, a lighthouse beam at night.
 
-Intro: waterline, sun, first notch. Breakdown: a flat calm, the water sinks low, stars and gulls.
-Drop: the boat capsizes. The sea rolls right over, a full turn in eight beats with everything on
+Intro: a thin waterline, sun, first notch, and the swell only slowly wakes. Breakdown: a flat calm, the water sinks low, stars and gulls.
+Drop: the boat capsizes. A wall of white foam with one hard side, everything else black, then the sea rolls right over, a full turn in eight beats with everything on
 one side of it flooded green, dragging the sun round with it. After that the storm days: heavy
 swell, a cross sea (two sheets, lit where they fight), then a maelstrom. When the
 sixth day is done all six suns come up at once, strung across the sky, and the tally starts again.
-A second drop rolls the other way and keeps the six suns.
+Between choruses the boat drifts by lighthouse: one hard beam turns through the frame and burns orange
+where it goes under water. Late in the song a second beam comes the other way. A second drop
+rolls the other way as two seas at once, foam where only one of them reaches, and keeps the six suns.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, ball, cone, inside, skin, slab, turned
+from cube_dance.songkit import Hero, Place, Score, ball, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "01 - Six Days", "artist": "", "bpm": 175, "seconds": 155}
@@ -46,7 +48,7 @@ def setup(cube):
             "tops": [c for c in range(8) if corner[c, 1] > 0], "lows": [c for c in range(8) if corner[c, 1] < 0],
             "xyz": cube.xyz.astype(np.float32), "gulls": [], "n": 0, "clock": 0.0, "days": 0,
             "tilt": 0.0, "push": 0.0, "lean": 1.0, "level": -0.35, "roll": 99.0, "way": 1.0,
-            "rain": 0.0, "wet": 0.0, "beam": 0.0, "spray": 9.0, "thump": 0.0, "whirl": 0.0}
+            "rain": 0.0, "wet": 0.0, "beam": 0.0, "adrift": 0.0, "spray": 9.0, "thump": 0.0, "whirl": 0.0}
 
 
 def sun_at(phase, side):
@@ -69,7 +71,8 @@ def render(f, rgb):
         st.update(clock=0.0, days=0, roll=99.0, push=0.0, spray=9.0)
     beats = 0.0 if f.freeze else f.dt / s.span
     alive = min(1.0, 3 * f.energy)
-    drive, storm = s.drive, s.storm
+    # Before the first capsize the sea is still asleep and wakes a little with every bar
+    drive, storm = s.drive, s.storm * (1.0 if s.drops else float(np.clip((s.opened - 24) / 120, 0, 0.5)))
 
     # --- time at sea -------------------------------------------------------------
     st["clock"] += beats * (alive > 0.1)
@@ -91,13 +94,18 @@ def render(f, rgb):
     # --- the sea: one tipping sheet ------------------------------------------------
     turning = st["roll"] < 8
     scene = s.scene % 4 if s.drops else -1
+    # Between choruses, and every fourth scene of a long one, the water drops and the lighthouse takes over
+    away = float(not turning and s.drops > 0 and drive > 0.3 and (storm < 0.72 or scene == 3))
+    st["adrift"] += (away - st["adrift"]) * (1 - np.exp(-beats / 1.5))
+    adrift = st["adrift"]
     st["push"] += (st["lean"] * (0.12 + 0.62 * storm) * drive - st["push"]) * (1 - np.exp(-beats / 0.5))
     st["tilt"] += beats * 0.19
-    goal = (-0.75 if drive < 0.4 else -0.35 + 0.4 * storm)
+    goal = (-0.75 if drive < 0.4 else -0.35 + 0.4 * storm - 0.4 * adrift)
     st["level"] += (goal - st["level"]) * (1 - np.exp(-beats / 5))
     roll = (st["push"] + 0.10 * np.sin(st["tilt"])) * k["swell"]
     if turning:
         u = st["roll"] / 8
+        roll += st["way"] * 0.5 * (1 - u)  # already heeled over as it hits
         roll += st["way"] * 2 * np.pi * (1 - (1 - u) ** 1.25)  # over fast, then slow to settle
     yaw = 0.35 + day * np.pi / 2
     level = st["level"] * (min(1.0, st["roll"] / 8))
@@ -112,9 +120,18 @@ def render(f, rgb):
     if turning:
         flood = inside(np.abs(depth - 0.55) - 0.55) * np.clip((8 - st["roll"]) / 2, 0, 1)
         under = np.maximum(under, flood * (0.6 + 0.4 * st["thump"]))
+        # The first beats: a wall of foam with one hard side. Later drops: two seas, foam where they disagree
+        wall = inside(-depth)
+        if s.drops >= 2:
+            cross = turned(xyz, yaw=yaw + np.pi / 2, roll=-0.6 * roll, at=(0, level, 0))
+            wall = np.abs(wall - inside(cross[:, 1]))
+        crash = float(np.clip(1.6 - st["roll"] / 2.5, 0, 1))
+        under *= 1 - crash
+        rgb += (c["foam"] * 0.75 + c["gull"] * 0.25) * (wall * crash * alive)[:, None]
     elif storm > 0.1:  # in the storm each kick shoves a solid band of water under the line
-        band = inside(np.abs(depth - 0.2) - 0.2) * storm
-        under = np.maximum(under, band * (0.12 + 0.75 * st["thump"]))
+        deep = 0.2 + 0.16 * storm
+        band = inside(np.abs(depth - deep) - deep) * storm * (1 - 0.85 * adrift)
+        under = np.maximum(under, band * (0.14 + 0.86 * st["thump"]))
     calm = 1 - 0.45 * dark
     rgb += c["sea"] * (under * alive * calm)[:, None]
     rgb += c["foam"] * (line * alive * calm * (0.65 + 0.35 * st["thump"] * drive))[:, None]
@@ -137,8 +154,8 @@ def render(f, rgb):
 
     # --- the sun -------------------------------------------------------------------------
     suns = [(phase / 0.74, 1.0)]
-    if s.drops and storm > 0.2 and not turning and (s.drops >= 2 or day % 6 == 0):
-        suns = [((phase / 0.74 + j / 6) % 1.0, 0.55) for j in range(6)]  # every day at once
+    if s.drops and storm > 0.2 and not turning and (s.drops >= 2 or s.scene >= 5 or day % 6 == 0):
+        suns = [((phase / 0.74 + j / 6) % 1.0, 0.62) for j in range(6)]  # every day at once
     clear = 1.0 if turning else (sea[:, 1] > 0).astype(np.float32)
     for where, size in suns:
         if where >= 1:
@@ -166,11 +183,17 @@ def render(f, rgb):
         few = st["stars"]
         star = (sea[few, 1] > 0.25) * np.square(np.sin(2.1 * st["tilt"] + 60 * g.grain[few]))
         rgb[few] += c["gull"] * (star * night * 0.7)[:, None]
-    lamp = max(dark * alive * (day % 2 == 0 or storm > 0.4), float(f.pad["lighthouse"].held))
+    lamp = max(dark * alive * (day % 2 == 0 or storm > 0.4), adrift * alive, float(f.pad["lighthouse"].held))
     if lamp > 0.02:
         st["beam"] += beats * np.pi / 8 * (-1 if f.reverse else 1)
-        ray = cone(turned(xyz, yaw=st["beam"], pitch=np.pi / 2 - 0.25), 0.28)
-        rgb += c["sun"] * (inside(ray, 0.03) * lamp * 0.65)[:, None]
+        a, x, z = st["beam"], xyz[:, 0], xyz[:, 2]  # an upright blade of light from the middle outwards
+        shaft = inside(np.abs(np.cos(a) * z - np.sin(a) * x) - 0.32 * (np.cos(a) * x + np.sin(a) * z))
+        if adrift > 0.3 and s.scene >= 5:  # a second light answers from the other way round
+            a = 2.4 - a
+            shaft = np.maximum(shaft, inside(np.abs(np.cos(a) * z - np.sin(a) * x) - 0.22 * (np.cos(a) * x + np.sin(a) * z)))
+        sunk = inside(sea[:, 1])  # the beam burns where it goes under
+        rgb += c["sun"] * (shaft * (1 - sunk) * lamp * 0.8)[:, None]
+        rgb += c["low"] * (shaft * sunk * lamp)[:, None]
 
     # --- rain, driven sideways, on the hats --------------------------------------------------------
     st["rain"] += beats * 0.55
@@ -185,7 +208,7 @@ def render(f, rgb):
     count = day % 6
     marks = (cut >= 0) & (cut <= count)
     rgb[cut >= 0] *= 0.15
-    rgb += c["rust"] * (marks * alive * np.where(cut == count, 0.55 + 0.45 * st["thump"], 0.5))[:, None]
+    rgb += c["rust"] * (marks * alive * np.where(cut == count, 0.55 + 0.45 * st["thump"], 0.5 if s.drops else 0.22) * (1 - 0.7 * (st["roll"] < 3)))[:, None]
 
     rgb *= (1 - 0.45 * h.shine) * s.light
 

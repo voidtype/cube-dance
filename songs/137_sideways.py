@@ -5,10 +5,12 @@ settles on what used to be a wall, and every loose thing in the room drops along
 The bass is the hero: each growl stands an acid-yellow girder up from whatever is the floor now, as tall
 as the sound is open, and it topples back when the note lets go. So the same riff is drawn upright, then
 lying on its side, then hanging. The kick bounces a bright hoop off the floor, on a true falling curve.
-Intro: one floor edge and one weight bouncing on one post, and the room tips now and then.
-Breakdown: no gravity. A thin pale horizon rolls slowly, the loose weights drift, and it teeters before the drop.
-Drop: the room goes over in one beat, then again every bar. Second drop: gravity splits, and the front half
-of the room falls the opposite way to the back.
+Intro: half a pale horizon, then one floor edge and one weight bouncing on one post.
+Breakdown: no gravity. Two slabs of blue and rust roll through each other and burn pale where they cross.
+Before a drop the floor drains away. Drop: a slumped block of acid slams onto the new floor and sinks into it,
+throwing a white ring to the far wall. In the chorus a big blue crate falls from wall to wall as the room rolls.
+Second drop: gravity splits, half the room lands on the ceiling, and a second crate goes round the other
+way, so the two pass through each other.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -41,6 +43,8 @@ def setup(cube):
     return {"hero": Hero("bass", 60, 420), "score": Score(), "u": u, "cols": u.T.copy(), "rails": rails,
             "was": -Y, "down": -Y, "tip": 9.0, "roll": 0, "step": 0, "count": 0,
             "tall": np.zeros(5, np.float32), "drop_speed": np.zeros(5), "rail": 0, "shake": 0.0,
+            "boom": 9.0, "crate": np.array([-0.85, -0.85, 0.6]), "twin": np.array([0.85, -0.85, 0.6]),
+            "fell": 0.0, "exact": cube.xyz.T.astype(np.float32), "landed": True,
             "hop": 9.0, "spin": 0.0, "teeter": 0.0, "crash": 0.0, "crack": 0.0,
             "dot": corner.copy(), "speed": np.zeros((DOTS, 3)), "drag": 0.7 + 0.6 * rng.random(DOTS),
             "drift": rng.integers(0, 3, DOTS), "way": rng.choice([-1, 1], DOTS)}
@@ -69,10 +73,11 @@ def render(f, rgb):
     h, ear = s["hero"], s["score"].ear
     if f.discontinuity:
         s["tall"][:], s["speed"][:], s["tip"], s["hop"], s["crash"] = 0, 0, 9.0, 9.0, 0.0
+        s["boom"], s["landed"], s["fell"] = 9.0, True, 0.0
     sc = s["score"].follow(f, h)
     beats = 0.0 if f.freeze else f.dt / sc.span
     alive = min(1.0, 4 * f.energy)
-    split = sc.drops >= 2 and sc.storm > 0.5 and sc.drive > 0.4
+    split = sc.drops >= 2 and sc.storm > 0.5 and (sc.drive > 0.4 or sc.since < 4)
     act = 3 if sc.drops else min(3, sc.opened // 32)
     adrift = sc.calm > 6 and alive > 0.1 or f.pad["float"].held
 
@@ -85,10 +90,16 @@ def render(f, rgb):
     due = ear.beat and sc.drive > 0.4 and sc.since > 3 and (ear.beats - sc._began) % every == 0
     if sc.drop or due or f.pad["tip"].pressed:
         tip_over(s, sc.scene // 2 % 2 if storming else None)
+        s["landed"] = False
         if sc.drop or f.pad["tip"].pressed:
+            s["tip"], s["boom"] = 0.9, 0.0  # it's over already: the first thing you see is the landing
             s["crash"] = 1.0
             s["speed"] += -4.0 * s["down"]  # everything jumps, then falls
     s["tip"] += beats
+    s["boom"] += beats
+    if not s["landed"] and s["tip"] >= 0.9:
+        s["landed"] = True
+        s["crash"] = max(s["crash"], 0.45 * sc.storm)
     s["hop"] += beats
     s["crash"] *= np.exp(-beats / 2.5)
     s["crack"] = 1.0 if ear.snap else s["crack"] * np.exp(-beats / 0.35)
@@ -110,10 +121,16 @@ def render(f, rgb):
 
     # --- the pool
     level = (0.13 + 0.03 * act / 3 + 0.11 * sc.storm + 0.16 * s["crash"]) * f.knob["pool"]
+    drain = np.clip(sc.togo / 8, 0, 1) if sc.since > 8 else 1.0  # the floor runs out before a drop
+    level *= drain * (0.75 if split else 1.0)
     wet = deep > 1 - level
     line = np.clip(1.5 - np.abs(deep - (1 - level)) / 0.03, 0, 1)  # its surface, a hard line
     if act == 0 and not storming:  # at first there's only one edge of floor
         side = u[:, (axis + 1) % 3] > 0.7
+        wet, line = wet & side, line * side
+    elif not storming:  # between the choruses it lies along two sides
+        side = u[:, (axis + 1) % 3] * u[:, (axis + 2) % 3] < 0.45
+        side &= u[:, (axis + 1) % 3] < 0.7
         wet, line = wet & side, line * side
     beat_glow = np.exp(-s["hop"] / 0.5)
     body = (0.24 + 0.12 * sc.storm + 0.38 * beat_glow * sc.drive + 0.5 * s["crash"]) * (1 - 0.55 * h.shine * sc.storm)
@@ -136,6 +153,39 @@ def render(f, rgb):
     if s["crack"] > 0.03 and act >= 2:
         pair = s["rails"][axis] % 2 == s["count"] // 2 % 2
         add(rgb, c["steel"], (rise > 1.72) * pair * (s["rails"][axis] < 4) * s["crack"] * sc.drive * 1.1)
+
+    # --- the crate: a solid that slides from wall to wall, turning over as it goes. Its twin
+    # goes round the other way, and where one is in the other, or in the pool, it burns pale
+    crate = s["crate"]
+    if beats > 0 and not adrift:
+        s["fell"] = 0.0 if s["tip"] <= beats else s["fell"] + 6.0 * min(beats, 0.5)
+        there = s["down"] * 0.85
+        for j in range(3):
+            goal = there[j] if j == axis else (np.sign(crate[j]) or 1.0) * (0.6 if j == 2 - 2 * s["roll"] else 0.85)
+            pace = s["fell"] * min(beats, 0.5) if j == axis else beats * 1.5
+            crate[j] += np.clip(goal - crate[j], -pace, pace)
+        goal = crate.copy()
+        goal[0 if s["roll"] == 0 else 2] *= -1
+        s["twin"] += np.clip(goal - s["twin"], -7 * beats, 7 * beats)
+    show = sc.storm * held * alive
+    if show > 0.3 and s["boom"] > 2:
+        turn_axis = s["roll"]  # rolling about z, or about x
+        ex, ey, ez = s["exact"]
+        side, end = (ex, ez) if turn_axis == 0 else (ez, ex)
+        solids = []
+        for spot, way in ((crate, 1), (s["twin"], -1)):
+            over = way * s["tip"] * np.pi / 2 if s["tip"] < 1 else 0.0  # a quarter turn on the way
+            co, si = float(np.cos(over)), float(np.sin(over))
+            i, j = side - float(spot[2 * turn_axis]), ey - float(spot[1])
+            solids.append((np.abs(co * i + si * j) < 0.40) & (np.abs(co * j - si * i) < 0.40)
+                          & (np.abs(end - float(spot[2 - 2 * turn_axis])) < 0.75))
+            if not split:
+                break
+        both = solids[0] & (solids[1] if split else wet)
+        either = solids[0] | solids[1] if split else solids[0]
+        rgb[either] = 0
+        add(rgb, c["steel"], (either & ~both) * (0.95 * show))
+        add(rgb, c["chalk"], both * (0.75 * show))
 
     # --- loose weights. From a corner, any fall is along an edge
     dot, speed = s["dot"], s["speed"]
@@ -179,11 +229,30 @@ def render(f, rgb):
         roll = s["spin"] + 0.5 * np.sin(s["spin"] * 1.7)
         n = np.array([np.sin(roll), np.cos(roll), 0.45 * np.sin(0.6 * roll)], np.float32)
         far = u @ (n / np.linalg.norm(n))
-        sheet = np.abs(far) < 0.06 + 0.10 * h.level
-        under = (far < -0.035) & (far > -0.26 - 0.35 * ear.lift)
-        add(rgb, c["chalk"], sheet * (0.9 * (1 - held) * alive))
-        add(rgb, c["steel"], under * (0.55 * (1 - held) * alive))
-    rgb *= sc.light
+        free = (1 - held) * alive
+        sheet = np.abs(far) < 0.05 + 0.08 * h.level
+        if sc.drops == 0:  # at first, half a line and nothing else
+            add(rgb, c["chalk"], (sheet & (u[:, 0] > -0.2)) * (0.9 * free))
+        else:
+            tilt = -1.3 * roll
+            n = np.array([np.cos(tilt), 0.6 * np.sin(0.7 * tilt), np.sin(tilt)], np.float32)
+            other = u @ (n / np.linalg.norm(n))
+            one = (far < 0) & (far > -0.30 - 0.30 * ear.lift)
+            two = np.abs(other) < 0.13 + 0.12 * h.level
+            add(rgb, c["steel"], (one & ~two) * (0.6 * free))
+            add(rgb, c["rust"], (two & ~one) * (0.6 * free))
+            add(rgb, c["chalk"], (one & two) * free)
+    rgb *= sc.light * (0.0 if sc.togo < 1 and sc.since > 19 else 1.0)
+
+    # --- the drop: a slumped block of acid, already down. It sinks away as a ring flies to the far wall
+    if s["boom"] < 3:
+        rgb *= min(1.0, s["boom"] / 2) ** 2  # nothing else is lit at the moment it lands
+        slump = u[:, (axis + 1) % 3] * (0.28 if split else -0.28)
+        top = 0.54 * (1 - (max(0.0, s["boom"] - 0.5) / 2.5) ** 1.5)
+        block = rise + slump < top
+        rgb[block] = c["acid"] * min(1.0, 1.15 - 0.2 * s["boom"])
+        ring = np.abs(rise + slump - 0.66 - 0.95 * s["boom"]) < 0.07
+        rgb[ring] = c["chalk"]
 
     # --- the hero: girders of bass, standing on whatever is the floor
     tall, fall = s["tall"], s["drop_speed"]
@@ -207,8 +276,9 @@ def render(f, rgb):
     fresh = np.zeros(5, np.float32)
     fresh[up] = 1.0
     bright = (0.6 + 0.6 * fresh[s["rails"][axis]]) * np.clip(q * 1.5 - 0.5, 0, 1)
-    glow = girder * slug * bright * sc.hero_light * f.knob["girders"] * alive
+    hush = 0.0 if sc.togo < 1 and sc.since > 19 else 1.0
+    glow = hush * girder * slug * bright * sc.hero_light * f.knob["girders"] * alive
     rgb *= (1 - girder * np.minimum(1, bright))[:, None]
     add(rgb, c["acid"], glow)
-    add(rgb, c["chalk"], tip * bright * 0.7 * sc.hero_light * f.knob["girders"])
+    add(rgb, c["chalk"], hush * tip * bright * 0.7 * sc.hero_light * f.knob["girders"])
     f.light("tip", c["acid"], 0.3 + 0.7 * h.level)

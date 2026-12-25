@@ -133,6 +133,7 @@ def render(f, rgb):
     elif ear.beat and chorus and scene != 1 and o.since > 3.5 and not (scene == 0 and second):
         s["knife"][s["stab_no"] % 4] = 0.0
         s["stab_no"] += 1
+    whole = np.exp(-o.since / 2.5) if chorus else 0.0  # on the drop the blades shine from tip to handle
     for i, age in enumerate(s["knife"]):
         if age > 3.5:
             continue
@@ -140,8 +141,8 @@ def render(f, rgb):
         tip = 1 - min(1.0, age / 0.17) + max(0.0, age - 1.0) * 0.55
         blade = s["column"][i] * np.clip((up - tip) * 30, 0, 1)
         point = s["column"][i] * np.clip(1.5 - np.abs(up - tip - 0.03) / 0.05, 0, 1)
-        shine = 1.35 * np.exp(-age / 0.8) * alive
-        steel += blade * shine * (0.35 + 0.65 * up) + point * shine
+        shine = 1.35 * np.exp(-age / (0.8 + 1.4 * whole)) * alive
+        steel += blade * shine * (0.35 + 0.65 * np.maximum(up, whole)) + point * shine
         # What comes out runs along the floor from where it went in
         if age > 0.15:
             pool = np.clip((1.9 * (1 - np.exp(-(age - 0.15) / 1.3)) - s["reach"][i]) * 14, 0, 1)
@@ -152,18 +153,20 @@ def render(f, rgb):
     if o.drop and second or chorus and second and scene == 0 and ear.beat and ear.beats % 4 == 0:
         s["slab"], s["slab_no"] = 0.0, s["slab_no"] + 1
     s["slab"] += beats
+    # The first cut takes a thick slab of the house, which is then pared down
+    land = np.exp(-o.since / 2.5) if chorus and second else 0.0
     if chorus and second and scene == 0:
         lean = (0.85, -0.6, 0.45, -1.0)[s["slab_no"] % 4]
         turn = s["slab_no"] * 2.2 + 0.05 * clock
         normal = np.array([np.cos(turn) * np.sin(lean), np.cos(lean), np.sin(turn) * np.sin(lean)])
-        thick = 0.10 + 0.22 * (1 - np.exp(-s["slab"] / 0.7))
+        thick = 0.10 + 0.22 * (1 - np.exp(-s["slab"] / 0.7)) * (1 - land) + 0.55 * land
         d = np.abs(f.cube.xyz @ normal + 0.25 * np.sin(0.4 * clock)) - thick
         meat = np.clip(0.5 - d * 25, 0, 1)
-        lips = np.clip(1.5 - np.abs(d) / 0.05, 0, 1)
-        blood += meat * alive * k["gore"] * (0.45 + 0.55 * ear.thump)
+        lips = np.clip(1.5 - np.abs(d) / (0.05 + 0.09 * land), 0, 1)
+        blood += meat * alive * k["gore"] * max(0.55 + 0.45 * ear.thump, min(1.0, 1.4 * land))
         steel += lips * alive * (0.5 + 0.8 * np.exp(-s["slab"] / 0.8))
 
-    dim = o.light * (1 - 0.5 * hero.shine * hero.level)
+    dim = o.light * (1 - 0.5 * hero.shine * hero.level * (1 - max(land, whole)))
     s["ink"] *= dim
 
     # --- eyes, the one thing the blown fuse leaves -------------------------------------

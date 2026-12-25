@@ -6,6 +6,7 @@ the horn. Then it finds her, loses interest and wanders to the wrong corners.
 The horn is the hero: a trombone made of a brass post and two rails. Every note throws its slide out
 to the pitch with a white glint on the end, and passes the solo to another side of the room.
 Hats rattle a tilted ride cymbal. In a breakdown the lamp barely moves and smoke rings climb.
+Each drop opens with a stab from the brass section, whole walls of it at once, as the beam flares.
 Drop one: someone knocks the lamp and it swings right across the room, pushing a band of brass ahead.
 Drop two: a second, wine-red lamp swings against it, and brass burns only where the two beams cross.
 """
@@ -61,6 +62,7 @@ def render(f, rgb):
         st["knock"], st["clock"] = 1.0, 0.0
         t = 0.0
     storm, second = s.storm, s.drops >= 2
+    stab = float(np.exp(-max(0.0, s.since - 0.5) / 1.4)) if s.since < 8 else 0.0  # the first beats of a drop
     scene = s.scene % 4
     wide = scene % 2 == 0  # swinging across the room, or round it
     floats = 1 - s.drive
@@ -88,17 +90,17 @@ def render(f, rgb):
         np.array([np.cos(phase / 2), 0, np.sin(phase / 2)])
     knocked = swing * reach + (0, -1.3, 0)
     aim = wander + (knocked - wander) * min(1.0, storm * 1.5)
-    d = beam(xyz, aim, 0.40 + 0.14 * storm)
+    d = beam(xyz, aim, 0.40 + 0.14 * storm + (0.06 if second else 0.16) * stab)
     curl = 0.5 + 0.5 * np.sin(5 * y - 0.8 * t + 2.2 * np.sin(2.1 * g.x + 0.3 * t) + 3 * g.z)
     glow = st["lamp"] * alive
     pool = inside(d, 0.03)
-    add(pool * (0.3 + 0.6 * curl**2) + 0.9 * skin(d, 0.09), "teal", glow * (0.85 + 0.35 * storm))
+    add(pool * np.maximum(0.3 + 0.6 * curl**2, stab) + 0.9 * skin(d, 0.09), "teal", glow * (0.85 + 0.35 * storm))
     # The second lamp, and brass where they cross. In drop one brass is shoved along ahead of the beam
     if storm > 0.02:
         if second:
             other = knocked * ((-1, 1, 1) if wide else (1, 1, -1))
-            d2 = beam(xyz, other, 0.54)
-            add(inside(d2, 0.03) * (0.35 + 0.6 * curl) + 0.9 * skin(d2, 0.09), "wine", 1.3 * storm * alive)
+            d2 = beam(xyz, other, 0.54 + 0.06 * stab)
+            add(inside(d2, 0.03) * np.maximum(0.35 + 0.6 * curl, stab) + 0.9 * skin(d2, 0.09), "wine", 1.3 * storm * alive)
             both = inside(np.maximum(d, d2), 0.03)
             rgb *= (1 - 0.8 * both * storm)[:, None]
             add(both, "brass", storm * alive * (0.6 + 0.4 * ear.thump))
@@ -137,7 +139,15 @@ def render(f, rgb):
             rise = (t / 24 + k / 2) % 1
             q = turned(xyz, 0.6 * k, 0.25 * np.sin(t * 0.2 + k), 0, (0, -1.7 + 3.4 * rise, 0))
             ring = skin(donut(q, 1.2 + 0.7 * rise, 0.16), 0.14)
-            add(ring, "smoke", floats * alive * np.sin(np.pi * rise) * 1.8)
+            thick = floats * alive * np.sin(np.pi * rise)
+            add(ring, "smoke", thick * 1.8)
+            add(ring * inside(d - 0.25, 0.03), "teal", thick * glow)  # it lights up as it drifts through the beam
+    # The band comes in: two facing walls of horns blow at once (one when there are two lamps), slides thrown all the way out
+    if stab > 0.03:
+        reached = 0.35 + 0.65 * (1 - np.exp(-s.since / 0.15))
+        for wall in ((3,) if second else (0, 2)):
+            horn = st["horns"][wall]
+            add((horn["rails"] & (horn["u"] < reached) | horn["stay"]) * (1 - pool), "brass", stab * alive)
     rgb *= s.light
 
     # The horn, on top of everything

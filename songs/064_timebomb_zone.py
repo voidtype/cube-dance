@@ -9,8 +9,9 @@ In the quiet parts it's all dark but the timer, the live wires and an X-ray plan
 The drop is the wrong wire: a fireball bursts out of the post that was being cut and leaves the frame
 charred. The kicks then throw shrapnel from the middle of every edge to its corners, and the timer
 spins out of control. Eight bars on it's a short circuit, with whole wires jumping about the frame.
-The second drop is a chain reaction: three blasts from three corners, a beat apart, then the short
-circuit first. The third has all of that and burns blue-white.
+The second drop is a chain reaction: a red and a violet blast collide from opposite corners, green
+where they cross, and a yellow one follows a beat later. Next come the short circuit and a giant pair of cutters whose two leaning
+blades snap shut on another post every beat. The third burns blue-white, with cutters on both sides.
 """
 import numpy as np
 
@@ -42,12 +43,13 @@ def setup(cube):
     roof = np.flatnonzero((at.up > 0.90) & (~at.post))
     return {"hero": Hero("voice", 300, 1300), "score": Score(), "at": at, "walk": walk,
             "cell": np.minimum((walk[roof] * CELLS / 4).astype(int), CELLS - 1),
-            "groove": np.abs((walk[roof] * CELLS / 4) % 1 - 0.5) < 0.36,
+            "groove": np.abs((walk[roof] * CELLS / 4) % 1 - 0.5) < 0.27,
             "roof": roof, "rail": np.flatnonzero(~at.post), "round": walk[~at.post].astype(np.float32),
             "bottom": (at.up < 0.10) & (~at.post),
-            "wire": post[pole], "pole": pole, "height": at.up[pole], "spit": at.grain[pole] > 0.5, "out": out, "far": out * (0.8 + 0.4 * at.lane),
+            "wire": post[pole], "pole": pole, "height": at.up[pole], "spit": at.grain[pole] > 0.5, "out": out, "far": out * (0.8 + 0.4 * at.lane), "lean": (2 * at.up - 1).astype(np.float32),
             "tint": np.array([0, 1, 2, 3, 1, 2, 3, 0, 2, 3, 0, 1])[at.edge],
             # state
+            "snap": 9.0, "bite": 0,
             "cut": np.full(4, 99.0), "high": np.full(4, 0.5), "next": 0, "count": 0, "jaws": [], "place": 0,
             "blasts": [], "shards": [], "live": np.zeros(12), "scan": 0.0, "spin": 0.0, "last": 0, "boom": 99.0}
 
@@ -77,8 +79,13 @@ def render(f, rgb):
     # --- the wrong wire -----------------------------------------------------------
     if s.drop or f.pad["wrong wire"].pressed:
         home = [0, 1, 5, 4][st["next"]]  # the post being worked on
-        chain = [home] if s.drops < 2 else [home, home ^ 7, home ^ 5]
-        st["blasts"] = [[-1.0 * i, corner] for i, corner in enumerate(chain)]
+        if s.drops < 2:
+            st["blasts"] = [[0.0, home, "fire"]]
+        elif s.drops == 2:  # two at once from opposite corners, colliding, and a third a beat later
+            st["blasts"] = [[0.0, home, "red"], [0.0, home ^ 7, "violet"], [-1.0, home ^ 5, "yellow"]]
+        else:
+            st["blasts"] = [[-1.0 * i, home ^ flip, tone] for i, (flip, tone) in
+                            enumerate(((0, "blue"), (7, "violet"), (5, "blue")))]
         st["boom"] = 0.0
         st["shards"].clear()
     st["boom"] += beats
@@ -97,14 +104,14 @@ def render(f, rgb):
     whole = np.abs(up - high) > room
     whole &= (gone < 24) | (up < (gone - 24) / 3)
     next_up = wire == st["next"]  # the one under the cutters is solid and throbs. The rest carry short pulses.
-    current = np.maximum(next_up, (up * 1.5 - 0.5 * f.t + wire * 0.25) % 1 < 0.18)
+    current = np.maximum(next_up, (up * 1.5 - 0.5 * f.t + wire * 0.25) % 1 < 0.12)
     glow = whole * current * (0.32 + 0.34 * next_up * (0.4 + 0.6 * pulse) + 0.25 * ear.rumble * s.drive)
     ends = np.exp(-np.square((np.abs(up - high) - room) / 0.05)) * np.exp(-gone / 2.5) * (gone < 24)
     calm = 1 - storm
     glow = glow * (0.35 + 0.65 * s.drive)
     if not s.drops and s.opened < 32:  # it opens on the clock and the one wire in question
         glow = glow * (0.08 + 0.92 * next_up)
-    rgb[pole] += paint[wire] * (glow * alive * (0.15 + 0.85 * calm))[:, None]
+    rgb[pole] += paint[wire] * (glow * alive * calm)[:, None]
     rgb[pole] += c["yellow"] * (ends * (0.6 + 0.9 * st["spit"]) * alive * calm)[:, None]
 
     # --- quiet: an X-ray slides through --------------------------------------------
@@ -113,7 +120,12 @@ def render(f, rgb):
     if quiet > 0.02:
         here = 1.25 * (1 - 2 * abs(1 - st["scan"]))
         off = np.abs(g.x * 0.85 + g.z * 0.35 - here)
-        add(rgb, c["xray"], quiet * 0.8 * (off < 0.08))
+        sheet = off < 0.08
+        add(rgb, c["xray"], quiet * 0.8 * sheet)
+        if s.drops and not storm:  # from then on a second sheet climbs through the first, red where they cross
+            level = np.abs(g.up - (st["scan"] * 1.5) % 1 - 0.12 * g.x) < 0.035
+            add(rgb, c["violet"], quiet * 0.7 * (level & ~sheet))
+            add(rgb, c["red"], quiet * 1.2 * (level & sheet))
 
     # --- the beat before the drop: a boot on the floor square and each snare in one corner's lacing ---------
     add(rgb, c["fire"], st["bottom"] * (np.abs(st["walk"] % 1 - 0.5) < 0.5 * ear.thump) * s.drive * calm * alive * 0.7 * (s.opened >= 32 or s.drops > 0))
@@ -122,16 +134,28 @@ def render(f, rgb):
     # --- after the bang ------------------------------------------------------------
     part = (s.scene + (s.drops >= 2)) % 2
     if storm > 0.03:
-        ember = 0.04 + 0.22 * np.abs((g.grain + 0.4 * f.t) % 1 * 2 - 1) + 0.12 * ear.rumble
+        ember = 0.45 * (np.abs((g.grain + 0.4 * f.t) % 1 * 2 - 1) > 0.7) * (0.6 + 0.4 * ear.rumble)
         coals = (st["out"] > 0.72) & (g.lane < 0.4)  # only the charred corners still glow
         add(rgb, c["blue"] if third else c["red"], ember * coals * storm)
         if part == 0 or third:
             if ear.kick or ear.beat and ear.thump < 0.3:
                 st["shards"] = st["shards"][-3:] + [[0.0, st["count"] % 2]]
+        st["snap"] += beats
+        if ear.beat:
+            st["snap"], st["bite"] = 0.0, (st["bite"] + 1) % 4
+        if s.drops >= 2 and (part == 0 or third):  # the giant cutters: two leaning blades, shut on a post
+            gape = 0.62 * max(0.0, 1 - st["snap"] / 0.4) ** 1.5 * st["lean"]
+            turn = 2 if third else 4  # one pair, or one on either side
+            off = (st["walk"] - st["bite"] + turn / 2) % turn - turn / 2
+            one, two = np.abs(off - gape) < 0.07, np.abs(off + gape) < 0.07
+            force = storm * 1.3 * np.exp(-0.9 * max(0.0, st["snap"] - 0.4))
+            add(rgb, c["blue"] if third else c["yellow"], force * (one & ~two))
+            add(rgb, c["violet"], force * (two & ~one))
+            add(rgb, c["timer"], force * (one & two))
         if part == 1:
-            if ear.beat:  # four of the twelve go live, two of them somewhere new each beat
+            if ear.beat:  # three of the twelve go live, somewhere new each beat
                 st["live"] *= 0.25
-                st["live"][f.cube.rng.permutation(12)[:4]] = 1.0
+                st["live"][f.cube.rng.permutation(12)[:3]] = 1.0
             st["live"] *= np.exp(-beats * 0.45)
             arc = st["live"][g.edge]
             broken = np.sin(6.283 * (st["out"] * 2.5 - 1.5 * f.t + g.edge * 0.3)) > -0.75
@@ -173,20 +197,25 @@ def render(f, rgb):
     if st["blasts"]:
         shown = np.zeros(g.n, bool)
         flame = np.zeros((g.n, 3), np.float32)
+        hot, thick = np.zeros(g.n, np.int8), 0.17 if s.drops == 2 else 0.24
         for blast in st["blasts"]:
             blast[0] += beats
             age = blast[0]
             if age < 0:
                 continue
-            behind = 0.30 + 1.9 * (1 - np.exp(-1.5 * age)) - g.gaps[:, blast[1]] + 0.08 * (g.lane - 0.5)
-            inside = behind > 0
-            shown |= inside
-            add(flame, c["jaw"], inside * np.exp(-behind / 0.16) * (1.5 * np.exp(-age / 2.0)))
-            add(flame, c["blue"] if third else c["fire"],
-                inside * np.exp(-behind / 0.40) * (1.4 * np.exp(-age / 0.8)) * (0.6 + 0.4 * g.grain))
+            behind = 0.40 + 1.75 * (1 - np.exp(-1.1 * age)) - g.gaps[:, blast[1]]
+            shown |= behind > 0
+            # A white-hot shell with a hard rim, then burning wreckage in chunks, then nothing
+            shell = (behind > 0) & (behind < thick)
+            wreck = (behind >= thick) & (behind < thick + 0.5 * g.lane) & (g.lane > 0.35)
+            hot += shell
+            add(flame, c["jaw"], shell * (1.6 * np.exp(-max(0.0, age - 0.5) / 1.6)))
+            add(flame, c[blast[2]], wreck * (1.5 * np.exp(-age / 1.1)))
+        crossed = hot > 1  # where two shells meet it burns green
+        flame[crossed] = c["timer"] * 1.4
         rgb *= np.where(shown, min(1.0, 0.1 + 0.4 * st["boom"]), 0.04 if st["boom"] < 2 else 1.0)[:, None]
         rgb += flame
-        st["blasts"] = [b for b in st["blasts"] if b[0] < 5]
+        st["blasts"] = [b for b in st["blasts"] if b[0] < 4]
 
     # --- the cutters ---------------------------------------------------------------------
     if h.note:
@@ -202,9 +231,10 @@ def render(f, rgb):
         bright = np.exp(-max(0.0, age - 0.45) / 0.14) * k["cutter"] * alive * s.hero_light
         rgb[pole] += c["jaw"] * (posts * blade * 1.5 * bright)[:, None]
         # Shut, the snip runs out along the floor and roof from that post
-        if age > 0.15:
+        if 0.15 < age < 1.3:
             away = np.abs((st["round"] - jaw[1] + 2) % 4 - 2)
-            on = np.flatnonzero(np.abs(away - (age - 0.15) * 1.3) < 0.08)
+            on = np.flatnonzero(np.abs(away - (age - 0.15) * 1.3) < 0.055)
             rgb[st["rail"][on]] += c["jaw"] * (0.9 * np.exp(-age / 0.5) * k["cutter"] * alive * s.hero_light)
     st["jaws"] = [j for j in st["jaws"] if j[0] < 1.8]
+    rgb[rgb.max(axis=1) < 0.09] = 0  # no glow around things: a light is on or it's off
     f.light("wrong wire", c["red"], 0.3 + 0.7 * pulse)

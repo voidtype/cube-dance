@@ -1,12 +1,13 @@
 """The view from orbit. The cube is a tilted globe with the real map wrapped round it, and mostly it's night.
 
 A lone satellite crosses the dark in the intro, and each rave stab or shout is a ping: a white
-footprint that snaps open on the ground under it. With the beat the planet turns, a lurch on every
+footprint that snaps open on the ground under it, wider for a brighter sound. With the beat the planet turns, a lurch on every
 kick. Continents pass through a hard slice of daylight and drop into the night as amber cities that
-take turns on the beat. A breakdown stops the world and hangs auroras off both poles.
-The drop is a sunrise from orbit: the sun breaks at one corner, a thin line of burning air races
-round the globe to the far one, and the continents behind it whirl. Then it's a satellite swarm, an
-eclipse and a magnetic storm. After the second breakdown the moon comes first, with fire round its rim.
+take turns on the beat. A breakdown stops the world and hangs one aurora off one side of the north pole.
+Before the drop the cities go out. The drop is a sunrise from orbit: a solid cap of gold round one
+corner, whose white-hot rim jumps a quarter of the globe on each beat and leaves whirling continents
+behind it. Then it's a swarm with two orbits drawn as rings, white where they cross, an eclipse and
+a magnetic storm. After the second breakdown a violet sun comes up at the opposite corner, and the moon.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -27,7 +28,7 @@ LAND = [[(12, 14)], [(6, 9), (12, 15), (27, 28)], [(1, 11), (13, 13), (16, 16), 
         [(10, 13), (19, 22), (31, 32)], [(11, 13), (19, 21), (29, 33)], [(11, 12), (20, 20), (32, 33)],
         [(11, 11), (35, 35)], [(11, 11)], [(20, 32)], [(0, 35)], [(0, 35)]]
 # day, cities, aurora, swarm, eclipse
-LOOKS = np.array([[1, .25, 0, 0, 0], [0, 1, 0, 1, 0], [0, 0, 0, 0, 1.], [0, .3, 1, .4, 0]])
+LOOKS = np.array([[1, .9, 0, 0, 0], [0, .7, 0, 1, 0], [0, 0, 0, 0, 1.], [0, .3, 1, .4, 0]])
 
 
 def unit(v):
@@ -75,7 +76,7 @@ def setup(cube):
             "land": land, "coast": coast, "city": city, "turn": turn, "xyz": cube.xyz.astype(np.float32),
             "far": np.square(cube.xyz).sum(1).astype(np.float32),
             "spin": 60.0, "whirl": 0.0, "sun": 0.6, "orbit": 0.0, "sky": 0.0, "moon": 0.0,
-            "look": np.array([0, 0, 0, 0, 0.]), "pings": [], "again": False, "act": 0, "rise": 99.0, "hits": np.zeros(4)}
+            "look": np.array([0, 0, 0, 0, 0.]), "pings": [], "again": False, "deep": False, "dusk": False, "act": 0, "rise": 99.0, "hits": np.zeros(4)}
 
 
 def render(f, rgb):
@@ -83,7 +84,7 @@ def render(f, rgb):
     h, s, out = m["hero"], m["score"].follow(f, m["hero"]), m["out"]
     if f.discontinuity:
         m["pings"].clear()
-        m.update(again=False, rise=99.0, whirl=0.0)
+        m.update(again=False, deep=False, dusk=False, rise=99.0, whirl=0.0)
     beats = 0 if f.freeze else f.dt / s.span
     way = -1 if f.reverse else 1
     ear, alive = s.ear, min(1.0, 3 * f.energy)
@@ -91,7 +92,12 @@ def render(f, rgb):
     if s.calm > 6:
         m["act"] = ear.beats  # the scenes start again when the beat comes back
     if s.drop or f.pad["sunrise"].pressed:
-        m["rise"], m["whirl"] = 0.0, 1.0
+        m["rise"], m["whirl"], m["dusk"], m["deep"] = 0.0, 1.0, s.drops > 1 and s.drops % 2 == 0, False
+        m["pings"].clear()
+    # The beat back after a long still night, once the first sun has been: another one, from the far side
+    m["deep"] = m["deep"] or s.calm > 16 and s.drops > 0
+    if m["deep"] and s.drive > .6 and ear.beat and s.since > 40:
+        m["rise"], m["whirl"], m["dusk"], m["deep"] = 0.0, 1.0, True, False
         m["pings"].clear()
     m["rise"] += beats
     rise = m["rise"]
@@ -103,8 +109,12 @@ def render(f, rgb):
         goal = LOOKS[s.scene % 4]
     elif m["again"]:
         goal = LOOKS[(2, 0, 3, 1)[(ear.beats - m["act"]) // 32 % 4]]
+    elif s.opened < 16:  # nothing down there yet, just the satellite
+        goal = np.zeros(5)
     else:  # the first verses: cities, then a sliver of day, then both
         goal = np.array([[0, .9, 0, 0, 0], [.8, .0, 0, 0, 0], [.35, .9, 0, .5, 0]])[s.opened // 32 % 3]
+    if s.togo < 8 and s.drive > .5:  # lights out over the last two bars
+        goal = goal * .25 * (s.togo > 4)
     m["look"] += (goal - m["look"]) * (1 - np.exp(-beats / (.15 if rise < 1 else 1.0)))
     day_on, city_on, aurora, swarm, moon_on = (m["look"] * alive).tolist()
 
@@ -118,13 +128,16 @@ def render(f, rgb):
     land, coast, city = m["land"][m["row"], col], m["coast"][m["row"], col], m["city"][m["row"], col]
     sun = unit((np.cos(m["sun"]), .35, np.sin(m["sun"])))
     height = out @ sun
-    full = s.storm > .7
+    full = s.storm > .7 or m["again"]
     day = height > (.05 if full else .35)
     burst = rise < 5
     if burst:  # the sun has only come up as far as the line of dawn
-        first = unit((1, 1, 1))
+        first = unit((-1, -1, 1) if m["dusk"] else (1, 1, 1))
         angle = np.arccos(np.clip(out @ first, -1, 1)) / np.pi
-        front = 1.08 * min(1.0, rise / 3.0) ** .8
+        # It's there at once, holds, and jumps on each beat
+        step = int(rise)
+        reach = (.40, .56, .76, 1.08, 1.08, 1.08)
+        front = reach[step] - (reach[step] - reach[step - 1]) * np.exp(-(rise - step) / .09) if step else .40
         behind = angle < front
         day = day | behind if rise < 3.5 else day
 
@@ -133,6 +146,8 @@ def render(f, rgb):
         lit, kick = day * day_on, .6 + .7 * ear.thump * s.drive
         paint(rgb, c["land"], land * lit * kick)
         paint(rgb, c["ocean"], coast * lit * 1.1)
+        if full and not burst:  # in the chorus noon falls on the open sea too, and it heaves with the kick
+            paint(rgb, c["ocean"], (1 - land) * (1 - coast) * (height > .35) * day_on * (.25 + .5 * ear.thump))
     # The edge of the night, one thin burning line
     if day_on > .02 and not burst:
         edge = np.clip(1.5 - np.abs(height - (.05 if full else .35)) / .05, 0, 1)
@@ -148,15 +163,18 @@ def render(f, rgb):
     # Auroras: curtains with a rippling hem, up from both poles
     if aurora > .02:
         a, y, sky = m["a"], m["y"], float(m["sky"])
-        for up, tone, tip, k in ((y, c["aurora"], c["violet"], 1.0), (-y, c["violet"], c["dawn"], .75)):
-            hem = .52 + .17 * np.sin(2 * a + k * sky) + .11 * np.sin(5 * a - 1.7 * sky) - .15 * s.drive * ear.thump
+        still = s.drive < .5  # a breakdown gets one curtain on one side, a storm gets both poles
+        poles = ((y, c["aurora"], c["violet"], 1.0), (-y, c["violet"], c["dawn"], .75))
+        side = np.cos(a - .12 * sky) > .1 if still else 1.0
+        for up, tone, tip, k in poles[:1 if still else 2]:
+            hem = (.1 if still else .52) + .17 * np.sin(2 * a + k * sky) + .11 * np.sin(5 * a - 1.7 * sky) - .15 * s.drive * ear.thump
             over = up - hem
             fold = np.sin(9 * a + 2.2 * np.sin(2 * a - sky) + 1.3 * k * sky) + .6 * np.sin(17 * a - 2.1 * sky)
             ray = np.clip(fold * 2 + .1, 0, 1)
             tall = np.clip(over / .45, 0, 1)
             low = np.clip(1.5 - np.abs(over - .03) / .035, 0, 1)
             shape = (over > 0) * ray * (.50 + .3 * ear.voice) + low * .8
-            shape = shape * aurora * k * (.45 + .55 * s.drive)
+            shape = shape * side * aurora * k * (.6 + .4 * s.drive)
             paint(rgb, tone, shape * (1 - tall))
             paint(rgb, tip, shape * tall)
 
@@ -188,30 +206,45 @@ def render(f, rgb):
                 under = here
             near = m["far"] - 2 * (m["xyz"] @ here) < (.15 - .04 * back) ** 2 - here @ here
             np.maximum(wakes, near * np.float32(alive * (.9 if i == 0 else .8 * swarm) * (1, .3)[back]), out=wakes)
+    # Two of the orbits, drawn as rings that turn through each other
+    if swarm > .6:
+        on, turn = (swarm - .6) / .4, float(m["orbit"]) * TAU
+        rings = []
+        for lean, way_round in ((.75, 1.0), (-.95, -1.3)):
+            pole = np.array([np.sin(lean) * np.cos(turn * way_round), np.cos(lean), np.sin(lean) * np.sin(turn * way_round)], np.float32)
+            rings.append((np.abs(m["xyz"] @ pole) < .13 + .07 * ear.thump).astype(np.float32))
+        both = rings[0] * rings[1]
+        rgb *= 1 - on * np.maximum(rings[0], rings[1])[:, None]
+        paint(rgb, c["violet"], (rings[0] - both) * on)
+        paint(rgb, c["aurora"], (rings[1] - both) * on * .9)
+        paint(rgb, c["ping"], both * on)
     paint(rgb, c["ping"], wakes)
 
     rgb *= s.light * (1 - .3 * h.shine * f.knob["pings"])
     if burst:  # after the ducking: the drop is the sun's
-        gone = np.clip((5 - rise) / 2, 0, 1)
-        line = np.clip(1.5 - np.abs(angle - front) / .022, 0, 1) * (rise < 3.2)
-        air = np.clip(1 - (front - angle) / .13, 0, 1) * behind * (rise < 3.2)
-        rgb += c["ocean"] * (air * .9)[:, None] + (c["city"] * .5 + c["dawn"]) * line[:, None] * 1.4
-        disc = angle < .085 + .03 * ear.thump
-        rgb += (c["ping"] * .5 + c["city"] * .7) * (disc * gone * 1.3)[:, None]
+        gone = np.clip(5 - rise, 0, 1)
+        hot = c["violet"] * .9 + c["ocean"] * .5 if m["dusk"] else c["city"] * .85 + c["dawn"] * .3
+        deep = front - angle
+        air = behind * (deep < (.40, .19, .15, .11, .0)[min(step, 4)])  # a slab of burning air, solid on the first beat
+        rgb *= 1 - air[:, None]
+        paint(rgb, hot, air * (1.15 if step == 0 else .8 + .3 * ear.thump))
+        line = np.clip(1.5 - np.abs(deep - .015) / .018, 0, 1) * (rise < 3.6)
+        paint(rgb, c["ping"], line)
+        paint(rgb, c["ping"] * .5 + hot * .7, (angle < .10 + .03 * ear.thump) * gone * 1.3)
 
     # The pings: a white footprint under the satellite that opens into a ring on the ground
-    if h.note and alive > .1 and (not m["pings"] or m["pings"][-1][0] > .35):
+    if h.note and alive > .1 and rise > 1 and (not m["pings"] or m["pings"][-1][0] > .35):
         spot = under
         if s.drive > .5 and len(m["pings"]) and np.linalg.norm(m["pings"][-1][1] - under) < .6:
             spot = -under if ear.beats % 2 else under * np.array([-1, 1, 1], np.float32)
-        m["pings"] = m["pings"][-2:] + [[0.0, spot.copy()]]
+        m["pings"] = m["pings"][-2:] + [[0.0, spot.copy(), .5 + .8 * h.pitch]]
     for ping in m["pings"]:
         ping[0] += beats
         age = ping[0]
         if age > 2.2:
             continue
         away = np.sqrt(np.maximum(m["far"] - 2 * (m["xyz"] @ ping[1]) + ping[1] @ ping[1], 0))
-        size = .3 + .8 * (1 - np.exp(-age / .8))
+        size = .3 + ping[2] * (1 - np.exp(-age / .8))
         ring = np.clip(1.5 - np.abs(away - size) / .09, 0, 1) * np.clip(1 - age / 2.2, 0, 1)
         core = (away < .32) * np.exp(-age / .35)
         paint(rgb, c["ping"], (ring + core) * alive * f.knob["pings"] * s.hero_light * 1.1)

@@ -10,10 +10,14 @@ rim slowly turning, until a fire is lit under it and tongues climb the posts. Th
 to the lid: a hot front bursts from the lid down the posts and leaves the steel cooling behind it.
 The second hits both ends at once, the fronts meet in the middle, and the drum goes over and rolls.
 The third lands on one top corner, and the heat runs right through to the opposite foot.
+Later choruses take the drum itself out: a steel barrel tumbles through the frame, sliced by a sheet
+of cherry-hot metal, white where the two cross. The last time there are two sheets. After the second
+drop the drum is lowered into the quench: a tilted blue waterline sloshes up the posts, dents go
+cold under it, and each stab sends a bubble up one leg.
 """
 import numpy as np
 from cube_dance.program import Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, tube, turned
 
 API = 1
 SONG = {"title": "HOT DRUM", "artist": "JOYRYDE", "bpm": 125, "seconds": 266}
@@ -46,7 +50,8 @@ def setup(cube):
             "heat": np.zeros(cube.n, np.float32), "ring": 0.0, "swap": 0.0, "turn": 0.0, "roll": 0.0, "goal": 0.0,
             "hits": 0, "front": 99.0, "fire": 0.0, "rib": np.zeros(4), "kicks": 0,
             "sy": np.zeros(SPARKS), "sv": np.zeros(SPARKS), "sl": np.zeros(SPARKS, int), "life": np.zeros(SPARKS),
-            "next": 0, "leg_hit": 0, "flick": 0.0}
+            "next": 0, "leg_hit": 0, "flick": 0.0, "xyz": cube.xyz.astype(np.float32),
+            "tumble": 0.0, "shove": 0.0, "sheet": 0.0, "slosh": 0.0, "bubble": np.full(4, 9.0)}
 
 
 def ramp(heat, f):
@@ -66,17 +71,21 @@ def render(f, rgb):
         m["heat"][:] = 0
         m["life"][:] = 0
         m.update(front=99.0, ring=0.0, fire=0.0, hits=0)
+        m["bubble"][:] = 9.0
     storm = s.storm > 0.4
     blow = (s.drops - 1) % 3 if s.drops else 0
     second = blow == 1
-    act = (("beat", "ribs", "roll", "forge"), ("roll", "beat", "forge", "ribs"),
-           ("forge", "roll", "ribs", "beat"))[blow][s.scene % 4]
+    act = (("beat", "ribs", "roll", "forge"), ("roll", "forge", "barrel", "beat"),
+           ("forge", "ribs", "barrel", "roll"))[blow][s.scene % 4]
     if not storm:
         act = "beat" if s.drive > 0.4 else "hang"
+    water = not storm and s.drops >= 2
+    if water:
+        act = "hang"
     heat = m["heat"]
 
     # --- the steel cools, slower when it hangs ---
-    cool = 2.6 if act == "hang" else 0.55 if m["front"] < 3.5 else 1.5
+    cool = 2.6 if act == "hang" else 0.38 if m["front"] < 3.5 else 1.1
     heat *= np.exp(-beats / cool * (6 if f.pad["quench"].held else 1))
 
     # --- the blow that starts a drop: a hot front runs away from it ---
@@ -86,9 +95,11 @@ def render(f, rgb):
         heat[:] = 0
     if m["front"] < 5:
         far = (m["lid_far"], m["end_far"], m["far"][:, 7])[blow]
-        reach = (1.50 + 0.75 * m["front"], 1.50 + 0.5 * m["front"], 0.8 + 1.1 * m["front"])[blow]
-        edge = (far < reach) & (far > reach - 0.36)
-        heat[edge] = np.maximum(heat[edge], np.where(far[edge] > reach - 0.14, 1.15, 0.85))
+        reach = (1.65 + 0.75 * m["front"], 1.65 + 0.5 * m["front"], 1.6 + 0.95 * m["front"])[blow]
+        # The first beat is a solid slug of white heat, then it thins to a front
+        deep = 0.36 + (0.35, 0.15, 1.3)[blow] * np.exp(-m["front"] / 0.8)
+        edge = (far < reach) & (far > reach - deep)
+        heat[edge] = np.maximum(heat[edge], np.where(far[edge] > reach - 0.6 * deep, 1.2, 0.85))
         m["front"] += beats
 
     # --- the hammer ---
@@ -99,7 +110,10 @@ def render(f, rgb):
             where, size = [(6, 3, 5, 0)[n // 8 % 4]], 0.62          # one corner, eight taps
         elif act == "beat":
             a = (0, 6, 3, 5)[n % 4]
-            where, size = [a, 7 - a], 0.62 + 0.25 * h.level         # opposite corners, two hammers
+            where, size = [a], 0.62 + 0.35 * h.level                # one hammer, corner to far corner
+        elif act == "barrel":
+            where, size = [(7, 0, 5, 2, 6, 1, 4, 3)[n % 8]], 0.5    # knocks that send the barrel over
+            m["shove"] += 0.3
         elif act == "forge":
             where, size = [m["high"][n * 3 % len(m["high"])]], 0.8  # all blows land on the lid
         elif act == "hang":
@@ -109,6 +123,7 @@ def render(f, rgb):
         for w in where:
             d = m["far"][:, w] / size
             np.maximum(heat, 1.3 * np.clip(1 - d * d, 0, 1), out=heat)
+        m["bubble"][n % 4] = -1.0
         m["leg_hit"] = int(np.argmin(m["far"][m["upright"], where[0]]))
     if ear.beat:
         m["kicks"] += 1
@@ -124,7 +139,33 @@ def render(f, rgb):
     # --- the rim rings: arcs with dead spots between them ---
     side = "ends" if act == "roll" or second and act == "beat" else "lid"
     ring, theta = m["lids"][side], m["angle"][side]
-    if act == "hang":
+    if water:
+        # The quench: a tilted sheet of water, hard and blue, and it takes the heat out of what's under it
+        m["slosh"] += beats
+        level = -0.35 + 0.6 * np.sin(m["slosh"] * np.pi / 32 - 0.6)
+        tilt = 0.3 * np.sin(m["slosh"] * np.pi / 8)
+        wet = turned(m["xyz"], 0.6, 0.12, tilt, (0, level, 0))[:, 1]
+        d = np.abs(wet)
+        rgb[d < 0.17] = c["blue"]
+        rgb[d < 0.05] = c["steel"]
+        heat[wet < 0] *= np.exp(-beats / 0.8)
+        m["bubble"] += beats * 0.9
+        climb = m["y"] - m["bubble"][m["leg"]]
+        rgb[m["upright"][(np.abs(climb) < 0.08) & (wet[m["upright"]] < 0.1)]] = c["steel"]
+    elif act == "barrel":
+        # The drum tumbles one way and the hot sheet the other; they cross in white
+        m["tumble"] += (m["shove"] - m["tumble"]) * (1 - np.exp(-beats / 0.2)) + beats * 0.05
+        m["shove"] += beats * 0.05
+        m["sheet"] -= beats * np.pi / 16
+        drum = tube(turned(m["xyz"], 0.5, m["tumble"], 0.4), 1.36)
+        hot = np.abs(turned(m["xyz"], 0.3, 0.5, m["sheet"])[:, 1])
+        if blow == 2:
+            hot = np.minimum(hot, np.abs(turned(m["xyz"], 1.7, m["sheet"], 0.6)[:, 1]))
+        metal, sheet = np.abs(drum) < 0.13 + 0.06 * m["ring"], hot < 0.2
+        rgb[sheet] = c["cherry"]
+        rgb[metal] = c["steel"] * (0.55 + 0.45 * m["ring"])
+        rgb[sheet & metal] = c["white"]
+    elif act == "hang":
         arc = np.abs((theta * 3 + m["turn"] * 3) % 1 - 0.5) < 0.15
         rgb[ring & arc] += c["steel"] * 0.75 * min(1, 3 * f.energy)
     elif act == "roll":

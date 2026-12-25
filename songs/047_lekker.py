@@ -72,9 +72,10 @@ def crack(s):
     """Where the three shells of a burst start: one low corner, two high ones."""
     ends = s["ends"]
     height = ends[:, s["axis"]] * s["sign"]
-    near = lambda p: np.abs(ends - np.array(p)).sum(1) * 0.01
-    starts = (np.argmax(height - near((0.2, 0, -1.3))), np.argmin(height + near((1.3, 0, 1.3))),
-              np.argmin(height + near((-1.3, 0, 1.3))))
+    # Told apart by the jar's own sides, so it's three different corners whichever way it lies
+    near = lambda a, b: np.abs(ends[:, s["ab"]] - np.array((a, b))).sum(1) * 0.01
+    starts = (np.argmax(height - near(0.2, -1.3)), np.argmin(height + near(1.3, 1.3)),
+              np.argmin(height + near(-1.3, 1.3)))
     s["far"] = np.stack([np.linalg.norm(s["xyz"] - ends[e], axis=1) for e in starts], 1).astype(np.float32)
     s["owner"], apart = nearest(s["far"])
     s["split"] = apart > 0.14
@@ -200,14 +201,14 @@ def render(f, rgb):
                 gap[on, k] = np.abs(s["xyz"][on, (1, 0, 2)[k]] - s["slug"][k]) - (0.5, 0.38, 0.26)[k]
         else:  # clots: three blobs that shoulder each other round the jar
             gap = np.stack([ball(s["xyz"] - np.float32(1.12) * np.array([np.sin(2.2 * w + 2.1 * k), np.sin(1.3 * w + 2.4 * k + 1),
-                                                             np.cos(1.8 * w + 2.1 * k)], np.float32), 0.85 + 0.25 * s["puff"][k])
+                                                             np.cos(1.8 * w + 2.1 * k)], np.float32), 0.98 + 0.25 * s["puff"][k])
                             for k in range(3)], 1)
         mine, apart = nearest(gap)
         seam = apart > 0.09  # they won't touch
         for k in range(3):
             body = inside(gap[:, k]) * (mine == k) * seam
             if scene == 2:  # a bright rind, and a dim middle
-                body = body * (0.3 + 1.3 * (gap[:, k] > -0.16))
+                body = body * (0.45 + 1.15 * (gap[:, k] > -0.24))
             paint(rgb, c[NAMES[k]], body * world * push * 1.35)
 
     # --- the jar bursts: three shells that stop dead where they meet ----------------

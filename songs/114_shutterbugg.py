@@ -7,7 +7,7 @@ Intro: black, bulbs and burns only. Verses: the star struts one step a kick, beh
 velvet rope with a way in, then inside viewfinder brackets that hunt for focus, then under a strip of film.
 First chorus: the camera itself. Six hard aperture blades click round the front and back of the cube, and
 bite shut on each kick. Next chorus: the scrum. The blades go, the rope is torn loose, and cameras in the
-corners swing hard beams onto the star, a new pair each beat. After that the two trade places.
+corners swing hard beams onto the star, a new pair each beat, four at once as it breaks out. After that the two trade places.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -87,6 +87,7 @@ def render(f, rgb):
     world = np.zeros_like(rgb)
     duck = 1 - 0.45 * h.shine
 
+    rush = float(np.exp(-max(0.0, st["whip"] - 1) / 1.5)) if st["whip"] < 4 else 0.0  # the first beats of a chorus
     if lens:
         # six blades, front and back turning against each other, biting shut on the kick
         face = g.z if s.scene % 2 == 0 else g.x
@@ -96,14 +97,16 @@ def render(f, rgb):
         saw = (turn * 6 + way * st["swing"] / 3) % 1.0
         duty = 0.36 + 0.32 * st["bite"]
         blade = ends & (saw < duty)
-        lip = ends & (saw >= duty) & (saw < duty + 0.09)
+        lip = ends & (saw >= duty) & (saw < duty + 0.09 + 0.16 * rush)
         paint(world, blade, c["purple"], 0.45 + 0.55 * st["bite"])
         paint(world, lip, c["lime"])
     elif scrum:
-        # two cameras a beat, on opposite sides, each a hard beam that reaches the star
+        # it opens with a rush, four fat beams. Then two cameras a beat, on opposite sides, each a hard beam that reaches the star
         a = (st["pair"] * 3) % 8
-        fade = 0.35 + 0.65 * st["bite"]
-        for k, corner in enumerate((a, a ^ 7)):
+        fade = max(0.55 + 0.45 * st["bite"], rush)
+        eyes = (a, a ^ 7, a ^ 1, a ^ 6) if rush else (a, a ^ 7)
+        for k, corner in enumerate(eyes):
+            k %= 2
             eye = st["corners"][corner]
             aim = star - eye
             far = float(np.linalg.norm(aim))
@@ -112,7 +115,7 @@ def render(f, rgb):
             v = st["p"] - eye
             t = v @ (aim / far)
             off = np.sqrt(np.maximum(np.einsum("ij,ij->i", v, v) - t * t, 0))
-            wide = 0.10 + 0.24 * t
+            wide = 0.18 + 0.08 * rush + 0.28 * t
             beam = (t > -0.1) & (off < wide)
             edge = beam & (off > wide - 0.09)
             paint(world, beam & (off <= wide - 0.09), c["lime"] if k else c["purple"], fade * 0.9)
@@ -136,6 +139,8 @@ def render(f, rgb):
             cell = (g.around * 12 + wind) % 1.0
             top = g.y > 0.88
             paint(world, top & (cell < 0.5), c["purple"], 0.6)
+            back = (g.around * 12 - wind) % 1.0  # and back again along the floor
+            paint(world, st["low"] & (back < 0.5), c["purple"], 0.45)
             paint(world, top & (cell > 0.70) & (cell < 0.80), c["lime"])
     # the rope torn loose at a drop: it flies up the cube in pieces
     if st["whip"] < 3:

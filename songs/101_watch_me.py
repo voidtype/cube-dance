@@ -3,24 +3,28 @@
 The voice is the figure: a pink length of light that slips on along the frame at each sung note,
 trailing a violet veil. In a verse one camera's narrow beam hunts her, a beat behind. In the
 breakdown the power is low: a cold searchlight turns and she drifts from post to post behind it.
-The drop is a trap that misses. Red dots creep out of all eight cameras, a step a beat, white
-brackets squeeze her, and on the one she's gone to the far side, leaving a ghost for them to catch.
-Then crossed sheets of red scan the hall with her shadow cut out of them, then the dots tail her.
-She has one double to fool them in the first drop and three in the second. After that she wins the
-cameras over, one for every miss, until they all shine pink.
+A pale heart jumps up and down her with the tune, note by note.
+Each drop is a different shape around her that shuts in four steps: a ball inside a red iris, crosshairs
+that turn pale where they meet, a pink and red bullseye that opens from the middle, and four corners that trade places
+with the other four. Between them the trap keeps missing. Red dots creep out of the cameras, a step a
+beat, white brackets squeeze her, and on the one she's gone, leaving a ghost. Sheets scan the hall with
+her shadow cut out of them, and the dots tail her. In the third chorus two cameras have crossed over and
+throw pink beams through the red sheet; every miss wins another, until in the last one they're all hers.
 """
 from collections import deque
 
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, inside, slab, turned
+from cube_dance.songkit import Hero, Place, Score, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "Watch Me", "artist": "Biig Piig", "bpm": 126, "seconds": 220}
 SWATCHES = {"rec": "#ff1000", "pink": "#ff2e9a", "skin": "#ffb4dc", "veil": "#7a18d8", "cctv": "#7fb4d0"}
 KNOBS = {"figure": Knob(1.0, 0.2, 1.4), "cameras": Knob(1.0, 0, 1.4), "veil": Knob(0.6, 0, 1.2)}
 PADS = {"slip": Pad("fire", "pink"), "blind": Pad("hold", "veil")}
+SHOW = {1: (0, 1, 2), 2: (0, 2, 1), 3: (3, 2, 0), 4: (1, 0, 3)}  # trap, sheets, tail, beams, by chorus
+SHUT = (1.0, 0.70, 0.42, 0.18, 0.0)  # how open the shape of a drop is, beat by beat
 MIRRORS = np.array([[1, 1, 1], [-1, 1, -1], [1, -1, -1], [-1, -1, 1]], np.float32)  # her doubles
 
 
@@ -64,7 +68,7 @@ def setup(cube):
             "veil": np.zeros(cube.n, np.float32), "ghost": np.array([half, 0.0, half]), "faded": 9.0,
             "n": 0, "beat": 9.0, "rest": 9.0, "past": deque(maxlen=400), "clock": 0.0,
             "size": 0.5, "scan": 0.0, "cam": 0, "aim": np.zeros(3), "won": 0, "twirl": 0.0,
-            "eyes": np.zeros(8), "dash": np.sin(cube.xyz.sum(axis=1) * 26) > 0, "storming": False}
+            "eyes": np.zeros(8), "dash": np.sin(cube.xyz.sum(axis=1) * 26) > 0, "storming": False, "tune": 0.0}
 
 
 def _slip(s, spot):
@@ -111,21 +115,27 @@ def render(f, rgb):
     n, tick = st["n"], min(1.0, st["beat"])
     ease = 1 - (1 - min(1.0, tick * 2.6)) ** 3  # a servo: a quick step, then still
     act = max(1, s.drops)
-    scene = n // 32 % 3 if storming else -1
+    scene = SHOW[(act - 1) % 4 + 1][n // 32 % 3] if storming else -1
     floating = not storming and s.calm > 3
     if s.drop and act < 3:
         st["won"] = 0
+    if storming and act >= 3 and ear.beat and n % 4 == 0:
+        st["won"] = min(8, st["won"] + 1)
+    hit = s.since if s.drops and s.since < 4 else 9.0
 
     # --- where she goes ------------------------------------------------------------------
     fresh = ear.beat or s.drop
     if s.drop or f.pad["slip"].pressed:
         _slip(st, st["mids"][np.linalg.norm(st["mids"] + st["her"], axis=1).argmin()])
+        if s.drop:
+            st["faded"] = -1.0  # the ghost shows once the first beat is over
     elif scene == 0:
         if fresh and n % 4 == 0:
             far = st["mids"][np.argsort(np.linalg.norm(st["mids"] + st["her"], axis=1))]
             _slip(st, far[(n // 4) % 3])
-            if act >= 3:
-                st["won"] = min(8, st["won"] + 1)
+    elif scene == 3:
+        if fresh and n % 8 == 0:
+            _slip(st, st["mids"][np.linalg.norm(st["mids"] + st["her"], axis=1).argsort()[n // 8 % 3]])
     elif scene == 2:
         if st["goal"] is None:
             _glide(st, _next(st), 1.5)
@@ -141,6 +151,7 @@ def render(f, rgb):
         _glide(st, _next(st), 1.6)
     if h.note:
         st["twirl"] = 1.0
+        st["tune"] = float(np.clip((h.pitch - 0.32) / 0.14, -1, 1)) * (1 if h.pitch > 0 else 0)
     st["twirl"] *= np.exp(-beats / 0.45)
     if st["goal"] is not None:
         st["gone"] = min(1.0, st["gone"] + beats / st["pace"])
@@ -152,37 +163,56 @@ def render(f, rgb):
     # --- the sheets of light: she's off as soon as one comes near -------------------------------
     st["scan"] += beats * (1 / 16 if floating else 1 / 12)
     sheets = []
-    if scene == 1:
+    if scene in (1, 3):
         turn = 2 * np.pi * st["scan"]
-        for roll, pitch in ((turn, 0.35), (-0.7 * turn, 1.3))[:1 if n % 32 < 8 else 2]:
+        for roll, pitch in ((turn, 0.35), (-0.7 * turn, 1.3))[:1 if scene == 3 or n % 32 < 8 else 2]:
             sheets.append((roll, pitch))
+    if scene == 1:
         close = min(abs(float(turned(st["her"][None], 0.4, p, r)[0, 1])) for r, p in sheets)
         if close < 0.45 and st["rest"] > 1.5 and fresh:
             safe = np.min([np.abs(turned(st["mids"], 0.4, p, r)[:, 1]) for r, p in sheets], axis=0)
             _slip(st, st["mids"][safe.argmax()])
 
     st["past"].append((st["clock"], st["her"].copy()))
-    squeeze = (1.0, 0.72, 0.46, 0.24)[n % 4] if scene == 0 else 0.62 if scene == 1 else 0.34
+    squeeze = (0.80, 0.62, 0.42, 0.24)[n % 4] if scene == 0 else 0.62 if scene == 1 else 0.34
     if floating:
         squeeze = 0.42 + 0.10 * np.sin(st["clock"] * np.pi / 8)
     st["size"] += (squeeze * half - st["size"]) * (1 - np.exp(-beats / 0.12))
-    size = st["size"] + (0.22 * st["twirl"] if scene != 0 else 0)
+    size = st["size"] + (0.12 if scene == 0 else 0.22) * st["twirl"]
 
     def spot(p, r, edge=0.02):
         """Hard-edged balls of light round one place or several, the brightest where they meet."""
         p = np.atleast_2d(np.asarray(p, np.float32))
         gap = st["far"] + np.square(p).sum(axis=1)[:, None] - 2 * (p @ st["flat"])
-        return np.clip(0.5 + (r * r - gap.min(axis=0)) / (4 * r * edge), 0, 1)
+        return grown(gap.min(axis=0), r, edge)
 
-    doubles = 1 if not storming else 4 if act > 1 and scene == 0 else 2
+    def grown(gap, r, edge=0.02):
+        return np.clip(0.5 + (r * r - gap) / (4 * r * edge), 0, 1)
+
+    doubles = 1 if not storming or hit < 4 or scene in (1, 3) and act > 2 else min(act + 1, 4) if scene == 0 else 2
     all_of = MIRRORS[:doubles]
-    body = spot(st["her"] * all_of, size)
+    hers_at = (st["her"] * all_of).astype(np.float32)
+    round_her = (st["far"] + np.square(hers_at).sum(axis=1)[:, None] - 2 * (hers_at @ st["flat"])).min(axis=0)
+    body = grown(round_her, size)
 
     # --- the cameras -------------------------------------------------------------------------
     blind = 1 - f.pad["blind"].held
     red = np.zeros(g.n, np.float32)
     warm = np.zeros(g.n, np.float32)
     white = np.zeros(g.n, np.float32)
+    hers = np.zeros(g.n, np.float32)
+    pale = np.zeros(g.n, np.float32)
+
+    def beam_from(cam, aim, spread):
+        """A camera's narrow, hard-sided beam."""
+        eye_at = st["cams"][cam]
+        d = aim - eye_at
+        d = d / (np.linalg.norm(d) + 1e-4)
+        rel = xyz - eye_at
+        down = rel @ d.astype(np.float32)
+        wide = np.sqrt(np.maximum(0, np.einsum("ij,ij->i", rel, rel) - down * down))
+        return inside(wide - 0.05 - spread * np.maximum(down, 0)) * (down > 0)
+
     awake = 8 if s.drops or s.opened == 0 or s.opened > 7 else s.opened
     st["eyes"] *= np.exp(-beats / 0.5)
     if ear.beat:
@@ -229,13 +259,23 @@ def render(f, rgb):
             dots.append(_along((stops, far), q))
         red = np.maximum(red, spot(dots, 0.30) * gone)
         if step:  # the brackets close in
-            white = spot(st["her"] * all_of, size + 0.19) * (1 - spot(st["her"] * all_of, size + 0.04))
-    elif scene == 1:
-        cut = np.zeros(g.n, np.float32)
-        for roll, pitch in sheets:
-            cut = np.maximum(cut, inside(slab(turned(xyz, 0.4, pitch, roll), 0.15)))
-        shade = spot(st["her"] * all_of, size + 0.35)
-        red = np.maximum(red, cut * (0.65 + 0.35 * (1 - tick)) * (1 - shade))
+            white = grown(round_her, size + 0.19) * (1 - grown(round_her, size + 0.04))
+    elif scene in (1, 3):
+        cuts = [inside(slab(turned(xyz, 0.4, pitch, roll), 0.17)) for roll, pitch in sheets]
+        if scene == 3:  # two cameras that are hers by now. They take a step towards her on every beat.
+            st["aim"] = st["aim"] + (st["her"] - st["aim"]) * (1 - np.exp(-beats / 0.8)) * (tick < 0.5)
+            away = np.argsort(np.linalg.norm(st["cams"] - st["her"], axis=1), kind="stable")
+            cuts.append(np.maximum(beam_from(away[5], st["aim"], 0.16), beam_from(away[2], -st["aim"], 0.16)))
+        shade = (1 - grown(round_her, size + 0.35)) * (0.7 + 0.3 * (1 - tick))
+        cut = cuts[0] * shade
+        other = cuts[1] * shade if len(cuts) > 1 else 0 * cut
+        both = cut * other  # where two solids meet, the light turns pale
+        pale = np.maximum(pale, np.sqrt(both))
+        if act > 2:
+            hers = np.maximum(hers, other * (1 - cut))
+            red = np.maximum(red, cut * (1 - other))
+        else:
+            red = np.maximum(red, np.maximum(cut, other) * (1 - np.sqrt(both)))
     elif scene == 2:
         # The dots tail her in single file. They hop on half beats, and never close the gap.
         if st["past"]:
@@ -258,13 +298,7 @@ def render(f, rgb):
             st["cam"] = int(np.argsort(away)[-1 - (n // 8) % 3])
             st["aim"] = -st["her"]
         st["aim"] = st["aim"] + (st["her"] - st["aim"]) * (1 - np.exp(-beats / 1.6))
-        eye_at = st["cams"][st["cam"]]
-        d = st["aim"] - eye_at
-        d = d / (np.linalg.norm(d) + 1e-4)
-        rel = xyz - eye_at
-        down = rel @ d.astype(np.float32)
-        wide = np.sqrt(np.maximum(0, np.einsum("ij,ij->i", rel, rel) - down * down))
-        ray = inside(wide - 0.05 - 0.11 * np.maximum(down, 0)) * (down > 0)
+        ray = beam_from(st["cam"], st["aim"], 0.11)
         red = np.maximum(red, ray * 0.8 * alive * (1 - spot(st["her"], size + 0.25)))
 
     if st["won"]:
@@ -275,20 +309,48 @@ def render(f, rgb):
     warm *= k["cameras"] * blind
     rgb += c["rec"] * red[:, None] + (0.55 * c["skin"] + 0.45 * c["pink"]) * warm[:, None]
     rgb += c["cctv"] * (white * 1.0 * blind)[:, None]
+    if scene in (1, 3):
+        rgb += c["pink"] * (hers * k["cameras"] * blind)[:, None] + c["skin"] * (pale * k["cameras"] * blind)[:, None]
 
     # What she leaves behind: the ghost, dashed, for a beat
-    if st["faded"] < 1.5:
+    if 0 <= st["faded"] < 1.5:
         rgb += c["veil"] * (spot(st["ghost"] * all_of, 0.75) * st["dash"] * 0.8 * (1 - st["faded"] / 1.5))[:, None]
     rgb *= s.light
+    hold = 0.2 if s.togo < 1 and s.since > 19 else 1.0  # and she all but goes out on the beat before
+
+    # --- the drop: a big shape round her that shuts a step a beat --------------------------------
+    if hit < 4:
+        i = int(hit)
+        q = SHUT[i] + (SHUT[i - 1] - SHUT[i]) * (1 - min(1.0, (hit - i) * 3)) ** 3 if i else 1.0
+        gap = np.sqrt(np.square(xyz - st["her"].astype(np.float32)).sum(axis=1))
+        shape, lit, ring = (act - 1) % 4, 0, 0
+        if shape == 0:  # a ball of her inside a red iris
+            lit, ring = inside(gap - 1.95 * q), skin(gap - 1.95 * q - 0.22, 0.12)
+            mid = inside(gap - 0.6 * q)
+        elif shape == 1:  # crosshairs, pale where the two arms meet
+            a = inside(slab(turned(xyz, 0.5, 0.3, 0.75), 0.42 * q))
+            b = inside(slab(turned(xyz, 0.5, 0.3, -0.85), 0.27 * q))
+            lit, ring, mid = a, b * (1 - a), a * b
+        elif shape == 2:  # a bullseye, opening from the middle
+            band = (gap + 0.10) % 0.72
+            lit = inside(np.abs(band - 0.36) - 0.20) * (gap > 3.4 * (1 - q)) * (gap < 2.78)
+            ring = lit * ((gap + 0.10) // 0.72 % 2 == 1)
+            lit, mid = lit - ring, lit * (gap < 0.62)
+        else:  # four corners against the other four, trading on the beat
+            tall = np.array([bin(j).count("1") % 2 == i % 2 for j in range(8)])[g.near]
+            lit = inside(st["dist"] - np.where(tall, 1.02, 0.30) * (0.45 + 0.55 * q))
+            mid = lit * tall * (st["dist"] > 0.62)
+        rgb *= 0.0 if hit < 1 else (1 - np.maximum(lit, ring))[:, None]
+        rgb += c["pink"] * (lit * (1 - mid))[:, None] + c["skin"] * mid[:, None] + c["rec"] * np.asarray(ring * np.ones(g.n))[:, None]
 
     # --- her, last and on top -----------------------------------------------------------------
-    glow = (0.35 + 0.65 * max(h.level * h.shine, st["twirl"], 0.7 * storming)) * alive * k["figure"] * s.hero_light
+    glow = (0.35 + 0.65 * max(h.level * h.shine, st["twirl"], 0.7 * storming)) * alive * k["figure"] * s.hero_light * hold
     st["veil"] *= np.exp(-beats / (3.0 if floating else 0.9))
-    st["veil"][st["veil"] < 0.2] = 0  # it ends, it doesn't haze
+    st["veil"][st["veil"] < (0.35 if storming else 0.2)] = 0  # it ends, it doesn't haze
     np.maximum(st["veil"], body * glow, out=st["veil"])
     rgb *= (1 - body)[:, None]
     rgb += c["veil"] * (st["veil"] * (1 - body) * k["veil"] * s.hero_light)[:, None]
-    # A pale heart that sways up and down her as she sings
-    sway = st["her"] + 0.45 * size * np.sin(st["clock"] * np.pi / 2) * (np.arange(3) == np.abs(st["her"]).argmin())
+    # A pale heart that jumps along her with the tune, a new place for each note
+    sway = st["her"] + 0.62 * size * st["tune"] * (np.arange(3) == np.abs(st["her"]).argmin())
     heart = spot(sway * all_of, 0.10 + 0.22 * max(h.level * h.shine, st["twirl"]), 0.05) * body
     rgb += (c["pink"] * (1 - heart[:, None]) + c["skin"] * heart[:, None]) * (body * glow)[:, None]

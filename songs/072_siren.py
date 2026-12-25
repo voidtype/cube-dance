@@ -6,10 +6,11 @@ a cream blade turns about the lighthouse post, steady as a real lamp, and goes g
 the song. The sea: a black swell, teal only where it breaks over the bottom rails, heaving on the kick.
 
 Intro: the lamp sweeps an empty sea and her voice barely gets off the rocks. Breakdown: the lamp goes out and she sings alone over
-a flat calm. First drop: she bursts from the rocks, the song turns round and pulls inward, and
-small boats run along the edges to her. Second drop: she has taken the lighthouse. The song comes
-from the lamp room, the blade turns coral from down on the rocks, and the sea capsizes. After that
-they keep trading places.
+a flat calm, and a cold blue echo comes back from the empty lighthouse. Before each drop the tide
+draws out, down to one black beat. First drop: she bursts from the rocks, the song turns round and
+pulls inward, and small boats run along the edges to her. Second drop: she has taken the lighthouse,
+and the sea stands overhead and capsizes. Third: both corners open their mouths, two songs collide
+between them, and from there on it's a duet, gold against coral.
 """
 import numpy as np
 
@@ -75,9 +76,13 @@ def render(f, rgb):
     swapped = s.drops > 0 and s.drops % 2 == 0
     siren, light = q["ends"][int(swapped)], q["ends"][int(not swapped)]
     scene = s.scene % 3 if s.storm > 0.4 else -1
-    if s.drops >= 2 and scene >= 0:
-        scene = (2, 1, 0)[scene]
+    act = (s.drops - 1) % 3 if s.drops else 0  # she bursts out, the sea capsizes, the duet
+    if scene >= 0:
+        scene = ((0, 1, 2), (2, 1, 0), (1, 2, 0))[act][scene]
     calm = float(np.clip((s.calm - 2) / 4, 0, 1))
+    # Before a drop the tide goes out: 1 is full sea, 0 is bare rock, and the last beat is black
+    tide = float(np.clip((s.togo - 2) / 20, 0, 1)) if not s.drop else 1.0
+    hush = 0.0 if s.togo < 1.3 and not s.drop else 1.0
     if s.drop or f.pad["call"].pressed:
         q["call"] = 0.0
         q["song"][:] = 0  # one breath of nothing, then her
@@ -105,9 +110,18 @@ def render(f, rgb):
         far = 4.6 - far
     # Far off at first: her voice only reaches a little way, and further as the beat settles in
     ease("carry", 5.0 if s.drops or calm > 0.5 and s.opened > 8 else 1.3 + 2.0 * min(1.0, s.opened / 32), 4.0)
+    reaches = min(q["carry"], 1.1 + 3.9 * tide)
     turning = abs(2 * q["pull"] - 1)
     song = q["song"][np.clip(far / STEP - q["out"], 0, LONG - 1).astype(int)]
-    song = song * np.clip((q["carry"] - siren["far"]) / 0.05, 0, 1) * np.clip(1.15 - far / 5.5, 0, 1) * turning
+    song = song * np.clip((reaches - siren["far"]) / 0.05, 0, 1) * np.clip(1.15 - far / 5.5, 0, 1) * turning
+    # The other voice: a late echo off the empty tower in a calm, a partner after the third drop
+    duet = s.storm * float(act == 2 and s.drops > 0)
+    answer = None
+    if calm > 0.02 or duet > 0.05:
+        there = light["far"] if duet > 0.05 or q["pull"] <= 0.5 else 4.6 - light["far"]
+        late = 0.0 if duet > 0.05 else 1.3
+        answer = q["song"][np.clip((there + late) / STEP - q["out"], 0, LONG - 1).astype(int)]
+        answer = answer * np.clip(((2.75 if duet > 0.05 else 2.3) - light["far"]) / 0.05, 0, 1) * max(calm, duet)
 
     # --- the sea ---------------------------------------------------------------------
     q["swell"] += way * beats * 0.10 * k["swell"]
@@ -149,6 +163,11 @@ def render(f, rgb):
     facing = max(0.0, 1 - abs(bearing - 0.5) / 0.8)
     rgb += beam * (light["room"] * lamp * (0.12 + 0.75 * facing)).astype(np.float32)[:, None]
 
+    if duet > 0.05:  # she has a light of her own now, turning while his is away
+        hers = ((q["turn"] + 0.5) % 1.0) * 2 - 0.3
+        blade_2 = np.clip((wide - np.abs(siren["bearing"] - hers)) / 0.015, 0, 1) * ~siren["mast"]
+        rgb += c["coral"] * (blade_2 * duet * lamp * quiet).astype(np.float32)[:, None]
+
     # --- boats, on their way to the wrong side of the rocks -------------------------------
     if scene in (0, 1):
         q["sail"] += beats / 12
@@ -162,27 +181,55 @@ def render(f, rgb):
             gap = np.linalg.norm(xyz[hull] - at, axis=1)
             rgb[hull] += c["lamp"] * (np.clip((0.15 - gap) / 0.03, 0, 1) * (0.6 + 0.4 * q["heave"])).astype(np.float32)[:, None]
 
+    rgb *= s.light * (0.3 + 0.7 * tide) * hush
+
     # --- the drop: she opens her mouth -----------------------------------------------------
     b = q["call"]
     if b < 7:
-        near = siren["far"]
+        near, over = siren["far"], light["far"]
         rgb *= min(1.0, b / 6) ** 2
-        # Her corner blooms a solid coral and closes again, and two great shells leave it
-        mouth = np.clip((2.35 * min(1.0, b / 0.25 + 0.6) * np.exp(-max(0.0, b - 1) / 1.6) - near) / 0.03, 0, 1)
-        rgb += c["coral"] * (mouth * 1.1).astype(np.float32)[:, None]
-        for late, tone in ((0.0, "lamp"), (2.0, "gold")):
-            r = (b - late) * 1.7 + 0.5
-            if b >= late and r < 5:
-                rgb += c[tone] * np.clip((0.20 - np.abs(near - r)) / 0.03, 0, 1).astype(np.float32)[:, None]
-    rgb *= s.light
+        gone = np.exp(-max(0.0, b - 1.2) / 1.3)
+        cool = max(0.0, 1 - b / 1.2)  # it opens lamp-white, and the white shrinks back into her throat
+
+        def open_up(depth, reach, tone):  # a hard solid with a lamp-white heart
+            body = np.clip((reach - depth) / 0.03, 0, 1).astype(np.float32)
+            heart = np.clip((reach * cool - depth) / 0.03, 0, 1).astype(np.float32)
+            rgb[:] += c[tone] * (1.1 * body * (1 - heart))[:, None] + c["lamp"] * (1.1 * heart)[:, None]
+
+        def ring(depth, r):
+            return np.clip((0.20 - np.abs(depth - r)) / 0.03, 0, 1).astype(np.float32)
+
+        if act == 0:  # she bursts from her corner, all three edges, and two shells tear off it
+            open_up(near, 2.68 * gone, "coral")
+            for late, tone in ((0.0, "lamp"), (2.0, "gold")):
+                if b >= late:
+                    rgb += c[tone] * ring(near, 2.8 * min(1.0, 1 - late / 3) + (b - late) * 1.1)[:, None]
+        elif act == 1:  # the sea stands overhead, then rolls right over and drains away
+            roll = np.pi * float(np.clip((b - 0.8) / 2.6, 0, 1)) ** 1.5
+            up = np.cos(roll) * xyz[:, 1] + np.sin(roll) * (xyz[:, 0] - xyz[:, 2]) * 0.71
+            line = 0.45 + 0.35 * max(0.0, b - 3)
+            open_up(1.4 - up, 1.4 - line, "coral")
+            rgb += c["lamp"] * np.clip((0.09 - np.abs(up - line + 0.12)) / 0.02, 0, 1).astype(np.float32)[:, None]
+            rgb += c["sea"] * np.clip((0.06 - np.abs(up - line + 0.55)) / 0.02, 0, 1).astype(np.float32)[:, None]
+        else:  # two mouths, and what they sing collides halfway on the second beat
+            open_up(near, 2.1 * np.exp(-max(0.0, b - 0.6) / 0.6), "coral")
+            open_up(over, 2.1 * np.exp(-max(0.0, b - 0.6) / 0.6), "gold")
+            r = 2.3 + 0.6 * b
+            hers, his = ring(near, r), ring(over, r)
+            rgb += c["coral"] * hers[:, None] + c["gold"] * his[:, None]
+            rgb += c["lamp"] * (hers * his)[:, None]
 
     # --- her, last ---------------------------------------------------------------------------
-    glow = s.hero_light * k["song"]
+    glow = s.hero_light * k["song"] * hush
     cut = np.clip(blade * away * lamp * 1.2, 0, 1) * (song > 0.05)
     rgb *= (1 - 0.8 * np.clip(song * glow, 0, 1)).astype(np.float32)[:, None]
     warm = np.clip(siren["far"] / 4.5, 0, 1).astype(np.float32)[:, None]
     skin_tone = c["coral"] * (1 - warm) + c["rose"] * warm
     rgb += skin_tone * (song * 1.1 * glow).astype(np.float32)[:, None]
+    if answer is not None:
+        tone = c["gold"] if duet > 0.05 else c["deep"] * 0.8
+        rgb += tone * (answer * (1 - song) * glow).astype(np.float32)[:, None]
+        rgb += c["lamp"] * (answer * song * glow).astype(np.float32)[:, None]  # where they meet
     rgb += c["gold"] * (cut * 0.9 * glow).astype(np.float32)[:, None]
     # she sits on her own corner, and climbs the post with the tune
     reach = 0.30 + 0.9 * h.pitch

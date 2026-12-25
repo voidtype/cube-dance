@@ -1,17 +1,18 @@
 """Red alert in a sealed bunker. The cube is a blast door frame with a warning lamp bolted in each corner.
 
-THE SIREN is the hero. Each note fires a corner lamp white and throws a hard sound-ring off it that
-runs away down the frame; low notes sound from the floor, high notes from the roof, always the far side next.
+THE SIREN is the hero. Each note fires a corner lamp white, held for as long as the tone lasts, and throws
+a hard sound-ring off it that runs away down the frame; low notes sound from the floor, high from the roof.
 THE BEACON is a rotating lamp with solid wedges of red for beams. The intro has one small lamp sweeping
-one corner, and gains another each act. The drops put a huge one in the middle of the room.
-THE BLAST DOORS are two amber hazard-striped jaws that close along the room a clunk at a time, with a
-hot seam. THE COUNTDOWN is eight bars on the posts (two posts
-for the first drop, all four after): they stack up in the build, then go out one a beat to the last.
-Breakdown: the power is out, one green exit line and a few people running for it.
+one corner and a guard's torch on patrol, and gains a lamp each act. The drops put a huge one in the middle.
+THE BLAST DOORS are amber hazard-striped jaws with a hot seam. In the verse one jaw creeps in a clunk at a
+time; in the chorus they bite from alternate ends. THE COUNTDOWN is eight bars on the posts (two posts for
+the first drop, all four after): they stack up in the build, then go out one a beat to the last.
+Breakdown: the power is out. A thin green scanner sheet feels its way through the dark over a few people
+running for the exit, and each one it catches flares. After the last chorus the lamp goes green: all clear.
 First drop: the shut doors are blown apart from the seam and the red beacon turns between them; then
 the doors bite on the snare, then lamps relay corner to corner. Second drop: containment has failed.
-The beacon has torn off its axle and tumbles, with green leaking along one side of each beam, and the
-doors slam from floor and roof instead.
+Every edge splits open in the middle and the halves slam into the corners. The beacon has torn off its axle
+and a green one tumbles against it, white-hot where they cross. The doors slam from floor and roof instead.
 """
 import numpy as np
 from cube_dance.songkit import TAU, Hero, Place, Score, Walkers, turned
@@ -44,6 +45,7 @@ def setup(cube):
         "lows": low, "highs": [i for i in range(8) if c[i, 1] > 0],
         "people": Walkers(cube, 5), "rings": [], "fired": np.zeros(8), "count": 0,
         "turn": 0.0, "tumble": 0.0, "door": 0.0, "goal": 0.0, "bite": 0.0, "blast": 9.0, "step": 0,
+        "jaw": 1, "bites": 0, "scan": 0.0, "last": 0,
     }
 
 
@@ -92,24 +94,28 @@ def render(f, rgb):
     if ear.beat:
         st["step"] += 1
     if playing and scene in (0, 3):
-        # The great beacon. Broken loose, it tumbles and leaks.
+        # The great beacon. Broken loose, it tumbles, and a green one tumbles against it.
         if second:
             q = turned(f.cube.xyz, 0.4, st["tumble"], 0.55)
             angle = np.arctan2(q[:, 2], q[:, 0]) - turn
         else:
             angle = st["round"] - turn
-        width = 0.46 + 0.16 * ear.thump
-        beam = wedge(angle, 2, width)
-        red += beam * (0.75 + 0.25 * ear.rumble) * storm
+        width = (0.44 if scene == 0 else 0.30) + 0.14 * ear.thump
+        red += wedge(angle, 2, width) * (0.75 + 0.25 * ear.rumble) * storm
         if second:
-            green += wedge(angle - width - 0.13, 2, 0.10) * storm
+            q = turned(f.cube.xyz, -0.7, 0.9, -st["tumble"])
+            leak = wedge(np.arctan2(q[:, 2], q[:, 0]) + turn, 2, 0.25) * storm
+            both = np.minimum(red, leak)
+            green += leak - both
+            red -= both
+            white += both
     elif playing and scene == 2:
         # Relay: the lamps hand the alert across the room, two beats each
         on = RELAY[st["step"] // 2 % 4]
-        for lamp in (on, on ^ 7):
+        for lamp, paint in ((on, red), (on ^ 7, green if second else red)):
             swing = st["bearing"][:, lamp] - turn * 2
-            red += wedge(swing, 2, 0.34) * (st["gap"][:, lamp] < 1.08) * storm
-            red += st["lamp"][:, lamp] * storm
+            paint += wedge(swing, 2, 0.34) * (st["gap"][:, lamp] < 1.08) * storm
+            paint += st["lamp"][:, lamp] * storm
     elif not calm:
         # The verse: small beacons, one more each act
         many = min(4, 1 + s.opened // 32) if not s.drops else 2
@@ -124,6 +130,9 @@ def render(f, rgb):
     if playing:
         if ear.snap and st["bite"] < 0.4:
             st["bite"] = 1.0
+            st["bites"] += 1
+            # Alternate ends. In the last scene every fourth bite is both at once.
+            st["jaw"] = 0 if scene == 3 and st["bites"] % 4 == 0 else 1 - 2 * (st["bites"] % 2)
         st["bite"] *= np.exp(-beats / 0.75)
         if scene == 1:
             st["goal"] = 0.22 + 0.56 * st["bite"]
@@ -137,27 +146,56 @@ def render(f, rgb):
     quick = 0.08 if scene in (1, 3) else 0.22
     st["door"] += (st["goal"] - st["door"]) * (1 - np.exp(-beats / quick))
     along, side = (y, x + z) if second and playing else (z, x + y)
-    if st["blast"] < 2.0:  # blown apart from the seam
-        out = 1 - np.exp(-st["blast"] / 0.35)
+    if st["blast"] < 2.0:
+        out = 1 - np.exp(-st["blast"] / 0.45)
         st["door"] = 1.0 - out
-        white += (np.abs(np.abs(along) / half - out) < 0.10) * (1 - st["blast"] / 2)
+        fade = min(1.0, 2.0 - st["blast"])
+        if second:  # the edges split in the middle and the halves slam into the corners
+            split, slam = 1 - g.arm, 1 - np.exp(-st["blast"] / 0.8)
+            cut = (split > 0.8 * slam - 0.05) & (split < 0.6 + slam)
+            burst = cut * (~g.post | st["pair"]) * fade
+            st["door"] = 0.0
+            red = np.maximum(red, cut * g.post * fade) * (1 - burst)
+            green *= 1 - burst
+        else:  # blown apart from the seam
+            burst = (np.abs(np.abs(along) / half - out) < 0.12) * fade
+        white = np.maximum(white, burst)
     if st["door"] > 0.03:
-        jaw, seam = doors(along, side, st["door"], half, 0.46 if playing else 0.28)
-        level = (0.9 * storm if playing else 0.32) * alive
-        amber += jaw * level
-        red *= 1 - 0.9 * jaw
+        jaw, seam = doors(along, side, st["door"], half, 0.46 if playing else 0.17)
+        # One jaw at a time, except when they blow, and when they meet
+        if scene in (1, 3) or not playing and s.togo >= 8:
+            one = along * (st["jaw"] if playing else 1) >= 0
+            jaw, seam = jaw * one, seam * one
+        level = (0.9 * storm if playing else 0.6) * alive
+        hot = jaw * np.minimum(1, red + green) if scene == 3 else 0  # stripes the beam passes through glow
+        amber += (jaw - hot) * level
+        red *= 1 - jaw
+        green *= 1 - jaw
         moving = min(1.0, 4 * abs(st["goal"] - st["door"]) + 0.3)
-        white += seam * level * moving * 0.8
+        white += seam * level * moving * 0.8 + hot * level
 
     # --- power out: the exit line and the runners ---
     if calm and not playing:
         dark = min(1.0, s.calm / 4) * alive
-        green += st["exit"] * dark * (0.40 + 0.25 * ear.voice)
         st["people"].move(beats / 5)
-        green += st["people"].light(0.16).max(axis=1) * dark
-        # one tired lamp still going round
-        red += wedge(st["bearing"][:, RELAY[1]] - turn * 0.5, 2, 0.18) * dark * 0.8
-        red += st["lamp"][:, RELAY[1]] * dark * 0.6
+        st["scan"] = (st["scan"] + beats / 32) % 1.0
+        tired = wedge(st["bearing"][:, RELAY[1]] - turn * 0.5, 2, 0.18) * 0.8 + st["lamp"][:, RELAY[1]] * 0.6
+        if s.drops:
+            people = st["people"].light(0.16).max(axis=1)
+            arrows = (x * 2.2 - st["scan"] * 16) % 1.0 < 0.45  # the exit line runs one way
+            green += st["exit"] * arrows * dark * (0.45 + 0.3 * ear.voice)
+            # The scanner: a tilted sheet, there and back in 32 beats
+            where = 1.9 * (4 * abs(st["scan"] - 0.5) - 1)
+            sheet = np.abs(x + 0.45 * y + 0.25 * z - where) < 0.10
+            green += np.maximum(people * 0.8, sheet * 0.9) * dark
+            white += people * (np.abs(x + 0.45 * y + 0.25 * z - where) < 0.3) * dark
+            if second:
+                green += tired * dark
+            else:
+                red += tired * dark
+        else:  # nobody knows yet: one lamp, and one guard's torch
+            red += tired * dark
+            amber += st["people"].light(0.2)[:, 0] * dark
 
     paint = np.stack([c["alert"], c["hazard"], c["exit"], c["flare"]]) * np.float32(s.light * (1 - 0.35 * h.shine))
     rgb += np.stack([red, amber, green, white], axis=1) @ paint
@@ -176,9 +214,11 @@ def render(f, rgb):
         rows = st["highs"] if h.pitch > 0.42 else st["lows"]
         st["count"] += 1
         lamp = rows[(0, 3, 1, 2)[st["count"] % 4]]
-        st["fired"][lamp] = 1.0
+        st["fired"][lamp], st["last"] = 1.0, lamp
         st["rings"] = st["rings"][-2:] + [[lamp, 0.10]]
     st["fired"] *= np.exp(-beats / 0.7)
+    if h.on:  # a held tone holds its lamp
+        st["fired"][st["last"]] = max(st["fired"][st["last"]], 0.85 * h.level)
     siren = np.zeros(g.n, np.float32)
     # In the verse the sound dies inside one edge. In the drop it crosses the whole room.
     reach, thick = 0.75 + 0.85 * storm, 0.028 + 0.02 * storm

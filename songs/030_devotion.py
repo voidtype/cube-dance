@@ -9,8 +9,10 @@ SUN is what the glass was waiting for: coloured light thrown through the frame. 
 Breakdown: the candles alone, breathing, under one slow shaft of moonlight. Before the drop they go out
 until a single one is left. Drop: fire runs out from that candle and every pane it passes catches,
 leaving the sun to throw a pointed window across the cube. Eight bars on, the four windows blaze in turn,
-even panes on the kick and odd ones on the snare. The second drop is the rose window, eight petals
-wheeling, until the glass breaks and the shards wander off along the frame.
+even panes on the kick and odd ones on the snare. The second drop is the rose window: four ruby petals
+burst open white hot, four more on the next beat, all wheeling, until the glass breaks and big shards
+wander off along the frame. After that the chapel has changed: moonlight turns through it, and what the
+voice sings up one window is answered in the window opposite, from the point of the arch down.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -94,7 +96,7 @@ def render(f, rgb):
     if ear.beat and ear.beats % 4 == 0 or s.drop:
         st["blaze"] = (st["blaze"] + 1) % 4
     show = (1, 0)[s.scene % 2] if s.drops < 2 else (2, 3, 1)[s.scene % 3]
-    if s.drops > 1 and 9 < s.since < 32:  # that chorus may be short, so the glass breaks early
+    if s.drops > 1 and 12 < s.since < 32:  # that chorus may be short, so the glass breaks early
         show = 3
     show = 1 if f.pad["sun"].held else 2 if f.pad["rose"].held else show
     waiting = 1.0 if s.drops else np.clip((storm - 0.4) / 0.3, 0, 1)  # no sun before its time
@@ -115,33 +117,39 @@ def render(f, rgb):
             col, row = np.floor(u / 0.36 + 2).astype(int), np.floor((v + 1.5) / 0.42).astype(int)
             bars = (np.abs(u / 0.36 - np.round(u / 0.36)) > 0.09) & (np.abs((v + 1.5) / 0.42 % 1 - 0.5) < 0.43)
             pulse = np.where((col + row) % 2 == 0, st["even"], st["odds"])
-            glass = jewel(c, (2 * row + col + s.scene) % 5) * (arch * bars * (0.70 + 1.3 * pulse))[:, None]
+            glass = jewel(c, (2 * row + col + s.scene) % 5) * (arch * bars * (0.42 + 0.95 * pulse))[:, None]
         elif show == 2:  # the rose: eight petals wheeling about a tilted axle
             p = turned(st["xyz"], 0.06 * st["turn"], 0.9, 0.0)
             r, spin = np.hypot(p[:, 0], p[:, 2]), np.arctan2(p[:, 2], p[:, 0]) / (2 * np.pi)
             outer = r > 1.42
             a = (spin + np.where(outer, -1, 1) * st["turn"] / 48) * 8
             petal, near = np.floor(a).astype(int) % 8, np.abs(a % 1 - 0.5)
-            shape = (near < 0.27) & (np.abs(r - 1.42) > 0.05)
+            young = max(0.0, 1 - s.since / 4)     # it bursts open wide, then draws in to its leading
+            shape = (near < 0.27 + 0.15 * young) & (np.abs(r - 1.42) > 0.05)
+            if s.since < 1 and s.drops > 1:       # four petals on the drop, the other four a beat on
+                shape &= petal % 2 == 0
             pulse = np.where(petal % 2 == 0, st["even"], st["odds"])
             kind = np.where(outer, np.array([0, 4] * 4)[petal], np.array([2, 1] * 4)[petal])
             glass = jewel(c, kind) * (shape * (0.40 + 1.0 * pulse))[:, None]
+            if young > 0 and s.drops > 1:         # white hot along the middle of each petal
+                core = shape & (near < 0.05 + 0.20 * young)
+                glass += (0.6 * c["ruby"] + c["wick"]) * (core * 1.5 * young)[:, None]
         else:            # the glass breaks, and the pieces wander off
             st["shards"].move(way * go * (0.10 + 0.5 * beat))
-            much = st["shards"].light(0.34)
+            much = st["shards"].light(0.60)
             much = (much > 0.25) * (0.55 + 0.6 * beat)
             glass = much.astype(np.float32) @ jewel(c, np.arange(14) % 5)
             glass *= clear[:, None]
-        if s.since < 5:  # fire runs out from the last candle, and what it passes catches
-            front = 0.35 + 1.65 * (s.since / 4) ** 0.8
+        if s.since < 5 and show != 2:  # fire runs out from the last candle, and what it passes catches
+            front = 0.80 + 1.10 * (s.since / 3.5) ** 0.9
             gone = front - st["from"]
             glass *= (gone > 0)[:, None]
-            edge = np.clip(gone / 0.05, 0, 1) * np.clip(1 - gone / 0.45, 0, 1)
+            edge = np.clip(gone / 0.05, 0, 1) * np.clip(1.25 - gone / 0.75, 0, 1)
             glass += (c["flame"] + (c["wick"] - c["flame"]) * (edge**3)[:, None]) * (edge * 1.8)[:, None]
         rgb += glass * big
 
     # --- the moon, in a breakdown ---------------------------------------------------------
-    want = alive * (s.calm > 6) * (1 - storm)
+    want = alive * max(s.calm > 6, 0.8 * (s.drops > 1 and s.since > 20)) * max(0.0, 1 - 1.6 * storm)
     st["moon"] += (want - st["moon"]) * (1 - np.exp(-go / (5 if want > st["moon"] else 1)))
     if st["moon"] > 0.01:
         p = turned(st["xyz"], 0.9 + 0.09 * st["turn"], 0.0, 0.75)
@@ -197,5 +205,11 @@ def render(f, rgb):
         light = tone * (stay * 0.55 * alive)[:, None] + (0.35 * tone + 0.75 * c["wick"]) * (hot * 1.2)[:, None]
         light *= (clear[idx] * k["voice"] * s.hero_light)[:, None]
         rgb[idx] = np.maximum(rgb[idx], light)
+        if s.drops > 1 and s.since > 20:   # the window across the chapel answers, upside down, by moonlight
+            idx, step, _ = st["windows"][(w + 2) % 4]
+            step = STEPS - step
+            much = np.maximum(0.40 * alive * st["sung"][w][step], 1.1 * st["hot"][w][step])
+            tone = np.where((step % 2 == 0)[:, None], c["moon"], c["violet"])
+            rgb[idx] = np.maximum(rgb[idx], tone * (much * clear[idx] * k["voice"] * s.hero_light)[:, None])
     f.light("sun", c["amber"], 0.3 + 0.7 * storm)
     f.light("rose", c["ruby"], 0.3 + 0.7 * storm)

@@ -3,7 +3,7 @@ is leaving: it swells with the voice, and wherever it has been only one thin col
 hollow brackets where each word was sung, like the pale marks where pictures hung.
 
 Verse: one ball, one cold line behind it, and brass suitcase latches that clack shut on the beat.
-Breakdown: the ball sits in a bottom corner while a suitcase lid swings slowly over it.
+Breakdown: the ball sits in the bottom of the case, trying one corner then the next, under a slow lid.
 First drop: the lid is shut and there are two hearts. They split at a corner, roll three edges by
 different ways and crash together on every bar. Second drop: the other one is a hollow white outline,
 and where they should meet there's a hole in the light. Third: it rolls alone and the marks stay.
@@ -103,9 +103,12 @@ def render(f, rgb):
         a, b = st["c"][TOUR[k % 8]], st["c"][TOUR[(k + 1) % 8]]
         spot = a + (b - a) * (st["tour"] - k)
         if calm:
-            low = st["c"][TOUR[(k + 1) % 8] & 5]  # it settles into the case
-            spot = low
-            r *= 1.35
+            # it settles into the case, and every four bars rolls over to the next corner of the floor
+            floor = (0, 4, 5, 1)
+            turn, went = divmod(s.calm / 16 + floor.index(TOUR[(k + 1) % 8] & 5), 1)
+            a, b = st["c"][floor[int(turn) % 4]], st["c"][floor[(int(turn) + 1) % 4]]
+            spot = a + (b - a) * np.clip(went * 4 - 3, 0, 1)
+            r = r * 1.35 + 0.35 * min(1.0, (s.calm - 4) / 8)
         reds = [spot]
     if f.pad["embrace"].pressed:
         st["hug"], st["hug_at"] = 0.0, int(f.cube.rng.integers(8))
@@ -152,23 +155,25 @@ def render(f, rgb):
         lid = skin(slab(p, 0.035), 0.09) * (p[:, 2] > -0.1)
         rgb += c["brass"] * (lid * case * 0.9)[:, None]
         base = (g.y < -0.95) * st["thin"]
-        rgb += c["brass"] * (base * case * 0.22)[:, None]
+        rgb += c["brass"] * (base * case * 0.35)[:, None]
 
     # --- the embrace: a heart bursting out of the corner they met in ---------------------
     if st["hug"] < 1.6:
         t = st["hug"]
         far = st["far"]
-        first = 2.2 if st["n"] < 4 else 1.3
-        size = 0.35 + first * 1.1 * (1 - np.exp(-3.5 * t))
+        big = st["n"] < 4 and chorus  # the first one of a chorus is already huge when it lands
+        size = (0.9 if big else 0.35) + (1.9 if big else 1.43) * (1 - np.exp(-3.5 * t))
         fade = np.clip(1.6 - t, 0, 1) ** 1.5
         if act == 1 or act == 0:
-            rgb += c["heart"] * (skin(far - size, 0.22) * fade + 0.45 * inside(far - size) * fade * (t < 1))[:, None]
+            rgb += c["heart"] * (skin(far - size, 0.22) * fade + (0.95 if big else 0.45) * inside(far - size) * fade * (t < 1 or big))[:, None]
         elif act == 2:  # nobody's there: only the edge of it, and dark inside
             rgb *= (1 - inside(far - size) * fade)[:, None]
-            rgb += c["cold"] * (skin(far - size, 0.12) * fade)[:, None]
+            if big:  # the room is full of red, and the hole eats it
+                rgb += c["heart"] * (inside(np.maximum(size - far, far - size - 0.9)) * fade)[:, None]
+            rgb += c["cold"] * (skin(far - size, 0.34 if big else 0.12) * fade)[:, None]
         else:
             for q in (1.0, 0.72, 0.44):  # three empty rings, spreading
-                rgb += c["cold"] * (skin(far - 1.5 * size * q, 0.08) * fade * 0.9)[:, None]
+                rgb += c["cold"] * (skin(far - (1.2 if big else 1.5) * size * q, 0.2 if big else 0.08) * fade * 0.9)[:, None]
     rgb *= s.light * (1 - 0.35 * h.shine)
 
     # --- the hearts themselves, last ------------------------------------------------------

@@ -48,7 +48,7 @@ def setup(cube):
             "up": [_root(cube, w) for w in UP], "down": [_root(cube, w) for w in DOWN],
             "pull": [_root(cube, w) for w in PULL], "posts": [_root(cube, w) for w in POSTS],
             "grips": [], "count": 0, "haul": 0.0, "goal": 0.0, "grow": 0.0, "beats": 0.0, "wind": 0.0,
-            "reach": 0.0, "sap": [], "kick": 0.0, "hair": 0.0}
+            "reach": 0.0, "sap": [], "kick": 0.0, "hair": 0.0, "fist": 9.0}
 
 
 def rope(root, reach, twist, width=0.0, girth=1.0):
@@ -67,14 +67,15 @@ def render(f, rgb):
     voice.hear(f.audio, ear, f.dt, s.span)
     if f.discontinuity:
         st["grips"].clear(), st["sap"].clear()
-        st.update(grow=0.0, reach=0.0, kick=0.0)
+        st.update(grow=0.0, reach=0.0, kick=0.0, fist=9.0)
     st["beats"] += step
     beats = st["beats"]
     heave = ear.beat or f.pad["heave"].pressed
     st["kick"] = 1.0 if heave else st["kick"] * np.exp(-step / 0.5)
+    st["fist"] = 0.0 if s.drop else st["fist"] + step
     if s.drop:
         st["goal"] += 1.2
-        st["grow"] = 0.6
+        st["grow"] = 0.2
         st["grips"].clear()
     if heave:
         st["goal"] += 0.24
@@ -103,8 +104,9 @@ def render(f, rgb):
                 p = f.cube.xyz[:, 1]
             level = (p + st["haul"]) / 1.75
             part = level % 1.0
-            paint(part < 0.15, c["clay"], 0.55 + 0.45 * st["kick"])
-            paint((part > 0.20) & (part < 0.245), c["bark"], 0.75)
+            torn = 0.15 + 0.10 * np.exp(-max(0.0, st["fist"] - 1) / 1.2)  # the first layer up is a thick one
+            paint(part < torn, c["clay"], 0.55 + 0.45 * st["kick"])
+            paint((part > torn + 0.05) & (part < torn + 0.095), c["bark"], 0.75)
             for i, r in enumerate(st["down" if late else "up"]):
                 paint(rope(r, min(st["grow"], 1.7 if late else 2.2), 0.4 * i + 1.5 * st["haul"], girth=0.75), c["moss" if i % 2 else "bark"], 0.75 * k, r[2])
         elif scene == 1:
@@ -134,6 +136,8 @@ def render(f, rgb):
         st["hair"] += step
         for i, r in enumerate(st["down"]):
             long = 0.55 + 0.35 * np.sin(st["hair"] / 16 * TAU + i * TAU / 4)
+            if int(st["hair"] / 16) % 4 == i:  # one at a time feels its way right down and along the floor
+                long += 1.5 * np.sin(np.pi * (st["hair"] / 16 % 1.0)) ** 2
             paint(rope(r, long, st["hair"] * 0.12 * TAU + i, girth=0.35), c["moss"], 0.7 * k * alive, r[2])
             paint(np.abs(r[0] - long) < 0.025, c["sap"], (0.25 + 0.75 * voice.level) * alive, r[2])
     else:
@@ -181,4 +185,15 @@ def render(f, rgb):
                 bite = np.cos(angle + far * 5 * TAU) > -0.3 - 1.0 * (1 - tight)
                 paint(knot & bite, c["lime"], bright * f.knob["grip"] * s.hero_light * (1.0 if storm else 0.8), on)
         st["grips"] = [g for g in st["grips"] if g[2] < 6]
+    # THE FIRST GRAB: on a drop all four posts are seized at once, and the fists squeeze shut
+    if st["fist"] < 5:
+        size = 0.07 + 0.19 * np.exp(-max(0.0, st["fist"] - 0.8) / 0.9)
+        fade = min(1.0, (5 - st["fist"]) / 1.5)
+        for i, (far, angle, on) in enumerate(st["posts"]):
+            # level the first time, then hand over hand, the other way up on each drop
+            at_ = 0.5 if s.drops < 2 else 0.68 if (i // 2 + s.drops) % 2 else 0.32
+            gap = np.abs(far - at_)
+            rgb[on[gap < size + 0.10]] *= 1 - fade
+            dug = np.abs((far - at_) / size % 0.5 - 0.25) > 0.03  # dark lines between the fingers
+            paint((gap < size) & dug, c["lime"], fade, on)
     np.clip(rgb, 0, 1, out=rgb)

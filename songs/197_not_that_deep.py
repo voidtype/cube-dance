@@ -5,7 +5,9 @@ pink foot, five toes along one edge, dips towards the water, touches it and snat
 breakdown a striped swimming ring floats in the dark, and before a drop a depth gauge swears it's getting
 deep. It isn't: the first drop is two big feet stomping about in a puddle, with drops flying up the posts,
 then a duck race round the rim. From the second drop on a whale lands on the pool, gets stuck in the frame
-and is shoved by every kick, with the ducks riding on top and its tail slapping on the snare.
+and is shoved by every kick, with the ducks riding on top and its tail slapping on the snare. The third time it dives in crooked, nose
+down; the fourth time it comes back wearing the swimming ring. Every drop opens on one hard wall of water
+thrown up a different side of the cube, and the last one tips the whole pool out from above.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, donut, inside, skin, turned
@@ -16,6 +18,7 @@ SWATCHES = {"water": "#00b4e6", "foam": "#d8fbff", "duck": "#ffc800", "beak": "#
             "toe": "#ff3f78", "whale": "#3a22e0", "belly": "#00e0b0"}
 RIM = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)], np.float32)
 FLOOR = -0.86
+THROWN = np.array([(0, 1), (1, 0), (-0.5, 0.5), (0.5, 0.5)], np.float32)  # which way each drop splashes
 
 
 def setup(cube):
@@ -33,7 +36,7 @@ def setup(cube):
             "xyz": np.array(cube.xyz, np.float32), "toes": toes, "which": which, "tall": tall,
             "low": y < -0.86, "clock": 0.0, "tilt": np.zeros(2), "push": np.zeros(2),
             "hop": np.zeros(4), "leap": np.zeros(4), "glow": np.zeros(4),
-            "u": np.arange(4.0), "goal": np.arange(4.0), "turn": 0, "roost": FLOOR,
+            "u": np.arange(4.0), "goal": np.arange(4.0), "turn": 0, "roost": np.full(4, FLOOR),
             "feet": np.array([9.0, 9.0]), "splash": [], "whale": 3.4, "sink": 0.0, "tail": 0.0,
             "gauge": 0.0, "step": 0, "dip": 1.0, "speeds": cube.rng.uniform(1.5, 3.3, (4, 5))}
 
@@ -175,16 +178,35 @@ def render(f, rgb):
     if big:
         m["whale"] = ease(m["whale"], 0.42, 0.35)
         wriggle = 0.20 * np.sin(m["clock"] * np.pi / 2)
-        p = turned(m["xyz"], 0.5 * wriggle + (0 if act == 0 else np.pi / 2), 0.13 * np.sin(m["clock"] * np.pi / 4),
+        visit = (s.drops - 2) % 3  # lands flat, dives in crooked, comes back in a swimming ring
+        nose = (0.0, 0.62, -0.30)[visit]
+        p = turned(m["xyz"], 0.5 * wriggle + (0 if act == 0 else np.pi / 2), nose + 0.13 * np.sin(m["clock"] * np.pi / 4),
                    wriggle, (0, m["whale"] - 0.38 * m["sink"], 0))
         d = (np.sqrt((p[:, 0] / 1.85) ** 2 + (p[:, 1] / 1.35) ** 2 + (p[:, 2] / 2.5) ** 2) - 1) * 1.4
-        groove = (p[:, 1] * 5 + 50) % 1 < 0.55
+        groove = (p[:, 1] * 5 + 50) % 1 < 0.42
         rgb *= (1 - 0.9 * inside(d))[:, None]  # it's in the way of everything
-        rgb += c["whale"] * (inside(d) * np.where(groove, 0.85, 0.10))[:, None]
+        rgb += c["whale"] * (inside(d) * np.where(groove, 0.95, 0.0))[:, None]
         rgb += c["belly"] * (skin(d, 0.09) * (0.8 + 0.4 * m["sink"]))[:, None]
+        if visit == 2:  # the ring round its middle, orange where the two solids cut each other
+            q = p[:, [0, 2, 1]]
+            band = inside(donut(q, 1.55, 0.30 + 0.08 * m["sink"])) > 0.5
+            stripe = np.sin(4 * np.arctan2(q[:, 2], q[:, 0]) + m["clock"] * np.pi / 4) > 0
+            rgb[band] = np.where(stripe[band, None], c["toe"], c["foam"] * 0.8)
+            rgb[band & (np.abs(d) < 0.12)] = c["beak"] * 1.2
         back = z if act == 0 else x
         fluke = (back < -0.84) * (np.abs(y - 0.45 - 0.55 * np.abs(x if act == 0 else z)) < 0.17)
         rgb += c["belly"] * (fluke * m["tail"])[:, None]
+
+    # --- the first beat of a drop: a wall of water up one side, and nothing else -------------
+    if s.since < 1.75:
+        way = THROWN[(s.drops - 1) % 4]
+        near = np.clip(0.5 + 0.45 * (x * way[0] + z * way[1]), 0, 1)
+        top = -1.05 + 2.75 * near * (1 - (s.since / 1.75) ** 2)
+        up = -y if s.drops % 4 == 0 else y  # the last one pours out of the top
+        rgb *= 0.25 + 0.75 * min(1.0, s.since / 1.75) ** 2
+        wall = (up < top) & (near > 0.3)
+        rgb[wall] = c["foam"] * 1.2
+        rgb[wall & (up > top - 0.22) & m["post"]] = c["water"]
 
     rgb *= (1 - 0.35 * h.shine) * s.light
 
@@ -207,7 +229,7 @@ def render(f, rgb):
     down = m["hop"] <= 0
     m["hop"][down] = 0
     m["leap"][down] = np.maximum(m["leap"][down], 0)
-    m["roost"] = ease(m["roost"], 0.92 if big else FLOOR, 0.6)
+    m["roost"] = ease(m["roost"], np.where(big | (race & (s.drops > 2) & (np.arange(4) % 2 > 0)), 0.92, FLOOR), 0.6)  # later races use both rims
     for i in range(4):
         if intro and s.opened < 32 and i < 2:
             continue
@@ -216,7 +238,8 @@ def render(f, rgb):
         px, pz = a + (b - a) * (u % 1)
         go = b - a
         hop = min(m["hop"][i], 1.7)
-        cy = m["roost"] - hop if m["roost"] > 0 else m["roost"] + hop + 0.04 * np.sin(m["clock"] * 0.8 + i)
+        roost = m["roost"][i]
+        cy = roost - hop if roost > 0 else roost + hop + 0.04 * np.sin(m["clock"] * 0.8 + i)
         size = (0.25 if storm else 0.20) + 0.07 * m["glow"][i]
         dx, dz = x - px, z - pz
         level_with = np.abs(y - cy)

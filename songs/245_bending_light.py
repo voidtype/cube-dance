@@ -69,15 +69,14 @@ def fan(m, rgb, colours, beam, water, yaw, level, tilt, strength):
     w = z * np.cos(yaw) - x * np.sin(yaw)
     top = level + tilt * w
     down = top - y
-    above = down < 0
-    white = above * np.clip(2.2 - np.abs(u + 0.55 + 0.75 * down) / 0.06, 0, 1)
-    rgb += beam * (white * strength)[:, None]
-    for i in range(6):
-        d = np.abs(u + 0.55 - down * (-0.40 + 0.36 * i))
-        lit = ~above * np.clip(2.2 - d / 0.055, 0, 1)
-        on = lit > 0
-        rgb[on] += colours[i] * (lit[on] * strength)[:, None]
-    rgb += water * (np.clip(2 - np.abs(down) / 0.022, 0, 1) * strength * 1.2)[:, None]
+    over, under = np.flatnonzero(down < 0), np.flatnonzero(down >= 0)
+    white = np.clip(2.2 - np.abs(u[over] + 0.55 + 0.75 * down[over]) / 0.06, 0, 1)
+    rgb[over] += (white * strength)[:, None] * beam
+    u, deep = u[under] + 0.55, down[under]
+    lit = np.stack([np.clip(2.2 - np.abs(u - deep * (-0.40 + 0.36 * i)) / 0.055, 0, 1) for i in range(6)], 1)
+    rgb[under] += (lit * strength) @ np.stack(colours)
+    line = np.flatnonzero(np.abs(down) < 0.044)
+    rgb[line] += (np.clip(2 - np.abs(down[line]) / 0.022, 0, 1) * strength * 1.2)[:, None] * water
 
 
 def render(f, rgb):
@@ -101,7 +100,7 @@ def render(f, rgb):
     m["slam"] *= np.exp(-beats / 1.2)
     if s.drop:
         m["prism"] ^= 7
-        m["grow"], m["slam"], m["fan"] = 0.6, 1.0, 0.0
+        m["grow"], m["slam"], m["fan"] = 1.5, 1.0, 0.0
         m["splits"].clear(), m["walk"].clear()
     storm, calm = s.storm, 1 - s.drive
     scene = s.scene % 3 if s.drops % 2 else (s.scene + 1) % 3
@@ -118,15 +117,18 @@ def render(f, rgb):
     wet = (calm > 0.5 and (s.drops or s.opened > 40)) or raging and scene == 2 or not raging and s.opened > 40 and s.scene % 2 == s.drops % 2
     ease("fan", float(wet or f.pad["fan"].held), 0.8 if raging else 2.0)
 
+    # The light narrows over the last bars of a build, so the drop has somewhere to go
+    hush = 0.4 + 0.6 * float(np.clip((s.togo - 20) / 10, 0, 1)) if s.since > 8 else 1.0
+
     # The water, with the light bent in it
     m["yaw"] += turn * (0.16 if raging else 0.025)
     m["rock"] += turn * 0.16
     if m["fan"] > 0.02:
         level = 0.35 + 0.28 * np.sin(0.4 * m["rock"]) + (0.30 * m["kick"] if raging else 0)
         fan(m, rgb, colours, c["beam"], c["water"], m["yaw"], level, 0.30 * np.sin(m["rock"]),
-            m["fan"] * alive * k["water"] * (0.95 if raging else 0.6))
+            m["fan"] * alive * k["water"] * (0.95 if raging else 0.6) * hush)
         if raging and s.drops > 1:  # and a second sheet through the first
-            fan(m, rgb, colours, c["beam"], c["water"], m["yaw"] + np.pi / 2, level, 0, m["fan"] * alive * 0.7 * k["water"])
+            fan(m, rgb, colours, c["beam"], c["water"], m["yaw"] + np.pi / 2, level, 0, m["fan"] * alive * 0.7 * k["water"] * hush)
 
     # One beam that bends at each corner. Each edge it leaves keeps a single colour.
     walking = not raging and m["fan"] < 0.6
@@ -156,7 +158,12 @@ def render(f, rgb):
             m["deal"] += 1
         both = scene == 1
         g, slide, reach = m["grow"], m["slide"], 1.0 if storm < 0.65 else 1.5 if both else 3.0  # a verse half opens it
-        glow = alive * max(storm, 0.8) * (1 - 0.8 * m["fan"]) * (0.42 + 0.5 * m["kick"])
+        glow = alive * max(storm, 0.8) * (1 - 0.8 * m["fan"]) * (0.42 + 0.5 * m["kick"]) * hush
+        # It lands as white, bright and solid along the first edges, which drains outward into the six
+        fresh = float(np.clip((3.0 - s.since) / 1.5, 0, 1)) * (0.45 if both else 0.7)
+        white = (0.6 if both else 1.02) * float(np.clip(1.6 - s.since / 2.5, 0, 1)) if s.since < 4 else 0.0
+        if s.since < 2.5 and storm > 0.6:
+            reach = 1.0 if both else 2.0  # the far corner waits, so the shape is stark for two beats
 
         for start in ((m["prism"], m["prism"] ^ 7) if both else (m["prism"],)):
             for i in range(6):
@@ -164,25 +171,31 @@ def render(f, rgb):
                     head = g * SLOW[i]
                     tip = np.clip(1.5 - np.abs(far - head) / 0.12, 0, 1)
                     gaps = (far * 2 - slide * (1 + 0.1 * i) + i / 6) % 1.0 < 0.54  # dashes running outward
-                    return (far < min(head, reach)) * gaps * glow + tip * (far < reach) * alive
+                    lit = np.maximum(gaps * glow, fresh * alive) * (far > white)
+                    return (far < min(head, reach)) * lit + tip * (far < reach) * alive * hush
                 way(m, rgb, colours, start, i, m["deal"], line, thin=True)
+            if white > 0:
+                for i in (0, 2, 4):  # one way for each of the three first edges
+                    way(m, rgb, [c["beam"]] * 6, start, i, 0, lambda far: (far < white) * alive)
     if m["slam"] > 0.1:  # the white that everything comes out of
         rgb[f.cube.corner[m["prism"]]] += c["beam"] * (1.2 * m["slam"] * alive)
     # The snare: the far corner, where the colours are one again
     if storm > 0.05 and m["snap"] > 0.05:
         rgb[f.cube.corner[m["prism"] ^ 7]] += c["beam"] * (0.7 * m["snap"] * storm)
 
-    rgb *= (1 - 0.6 * h.shine) * s.light
+    rgb *= (1 - 0.6 * h.shine * (1 - min(1.0, 1.5 * m["slam"]))) * s.light
 
     # The lead: white in the prism, then darts on their own ways, then white again
-    if h.note or f.pad["split"].pressed or s.drop:
+    if h.note or f.pad["split"].pressed:
         m["notes"] += 1
         if m["notes"] % 6 == 0:
             m["prism"] ^= 7 if m["notes"] % 12 else 5
         m["splits"] = m["splits"][-3:] + [[m["prism"], 0.0, 0.3 + 0.3 * h.pitch]]
         # The song learns to split: one colour in the intro, more each eight bars, six from the first drop
-        many = 6 if raging or s.drop else 2 if m["fan"] > 0.3 else 4 if s.drops else 1 + min(3, s.opened // 32)
+        many = 6 if raging else 2 if m["fan"] > 0.3 else 4 if s.drops else 1 + min(3, s.opened // 32)
         m["splits"][-1].append([(m["notes"] * 5 + j * 6 // many) % 6 for j in range(many)])
+        if s.since < 2 and raging:  # the drop's own lines lead, so notes over it are single darts
+            m["splits"][-1][3] = m["splits"][-1][3][:2]
         m["splits"] = m["splits"][-(2 if raging else 1 + (s.drive > 0.5)):]
     pace = 1.3 if s.drive > 0.5 else 0.7
     for one in m["splits"]:
@@ -192,7 +205,7 @@ def render(f, rgb):
             def dart(far, i=i):
                 behind = gone * SLOW[i] - far
                 return ((behind > 0) & (behind < long)) * 1.25
-            way(m, rgb, colours, start, i, 0, lambda far: dart(far) * alive * s.hero_light * k["split"])
+            way(m, rgb, colours, start, i, 0, lambda far: dart(far) * alive * s.hero_light * (0.45 + 0.55 * hush) * k["split"])
         spark = np.exp(-gone / 0.35) + np.exp(-abs(gone - 3.15) / 0.12)
         near = m["at"].gaps
         for corner, b in ((start, np.exp(-gone / 0.35)), (start ^ 7, spark - np.exp(-gone / 0.35))):

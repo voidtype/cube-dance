@@ -41,6 +41,7 @@ def setup(cube):
     return {"hero": Hero("voice", 260, 1300), "score": Score(fade=False), 
             "ring": ring, "posts": posts, "down": (cube.xyz * np.array([1, -1, 1])).astype(np.float32), "warm": cube.xyz[:, 0] < 0,
             "seam": np.clip((np.abs(cube.xyz[:, 0]) - 0.16) / 0.04, 0, 1).astype(np.float32), "post": flat.min(axis=1) < 0.24, "up": up, "poles": poles,
+            "wide_post": np.union1d(np.flatnonzero(flat.min(axis=1) < 0.24), np.flatnonzero(cube.posts)),
             "floor": floor, "roof": roof, "rails": (up < 0.12) | (up > 0.905),
             "twist": (np.arctan2(local[:, 1], local[:, 0]) / (2 * np.pi)).astype(np.float32),
             "lead": 0, "quiet": 0.0, "had": 0.0, "words": [], "turn": 0.0, "walk": np.arange(4.0), "home": 0,
@@ -72,6 +73,9 @@ def render(f, rgb):
         return st[name]
 
     alive = min(1.0, 4 * f.energy)
+    if s.drop:
+        st["storm"], st["calm"] = 1.0, 0.0  # it opens on the beat, not after it
+    land = np.exp(-s.since / 3) if s.drops else 0.0
     storm = ease("storm", 1.0 if s.storm > 0.6 and s.drops or f.pad["pole"].held or f.pad["split"].held else 0.0, 0.5)
     calm = ease("calm", 1.0 if s.calm > 5 and storm < 0.5 else 0.0, 1.5)
     split = f.pad["split"].held or s.drops % 2 == 0 and not f.pad["pole"].held
@@ -128,16 +132,17 @@ def render(f, rgb):
             phase = up * 1.3 + way * (2 * st["turn"] + st["twist"] * 0.5)
             # The side that's answering also draws its own doorway
             mine = warm == (st["beats"] // 4 % 2 == 0)
-            door = (~post) & mine & st["rails"]
-            on = np.flatnonzero(post)
-            both = np.where(warm[on, None], stripes(phase[on], old), stripes(phase[on], new))
-            rgb[on] += both * ((seam * storm * (0.7 + 0.3 * mine))[on])[:, None]
-            rgb += (door * seam * storm * 0.8)[:, None] * np.where(warm[:, None], c["lamp"], c["mint"])
+            door = (~post) & (mine | (s.since < 2)) & st["rails"]  # both doors fly open on the drop
+            on = st["wide_post"]
+            wide = 0.2 + 0.11 * land  # fat ribbons at first, then the dark opens between them
+            both = np.where(warm[on, None], stripes(phase[on], old, wide), stripes(phase[on], new, wide))
+            rgb[on] += both * ((seam * storm * (0.7 + 0.3 * np.maximum(mine, land)))[on])[:, None]
+            rgb += (door * seam * storm * (0.8 + 0.2 * land))[:, None] * np.where(warm[:, None], c["lamp"], c["mint"])
         else:  # one ribbon of each colour round the whole corner, unrolling from the lamp
             phase = ring / 4 + up * 0.85 + st["turn"]
-            down = np.clip((up - 1 + s.since / 2.5) / 0.03, 0, 1) if s.since < 4 else 1.0
-            wide = 0.11 + 0.05 * st["dip"]
-            rgb += stripes(phase, three, wide) * np.reshape(down * storm * 0.85, (-1, 1))
+            down = np.clip((up - 0.42 + s.since / 2) / 0.03, 0, 1) if s.since < 4 else 1.0
+            wide = 0.11 + 0.05 * st["dip"] * (1 - land) + 0.17 * land  # fat at first, then the dark opens up
+            rgb += stripes(phase, three, wide) * np.reshape(down * storm * (0.85 + 0.15 * land), (-1, 1))
     elif s.drops and part == 1 and calm < 0.5:  # in a verse, just the shop's own pole, across from the lead
         pole = st["poles"][(spot + 2) % 4]
         rgb[pole] += 0.7 * stripes(up[pole] * 1.6 + 2 * st["turn"] + st["twist"][pole] * 0.5, three, 0.24)

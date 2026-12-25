@@ -5,7 +5,8 @@ red halves, and a scanning plane WIPES whatever it crosses to black.
 
 Intro: one edge, one cursor, one word at a time, with a second and third edge opened later. Breakdown:
 power is lost, and one intact block tumbles through the frame, seen only where it cuts it. Drop: a parity
-check, a 3D chequer of voxels split by the read head and swapping sides. Second drop: the chequer has
+check. The whole bank shows at once as a 3D chequer of voxels, burnt in white, then the read head
+splits it and it swaps sides. Second drop: the chequer has
 come loose from the frame and turns, red with error, and the memory itself starts to shift.
 """
 import numpy as np
@@ -161,13 +162,16 @@ def render(f, rgb):
         # The read head crosses every four beats. What it has checked is good, the rest isn't.
         across = p[:, int(t // 4) % 3] if not late else p[:, 0]
         head = across - (-0.7 + 2.2 * (t % 4) / 4) if int(t // 4) % 2 == 0 else (0.7 - 2.2 * (t % 4) / 4) - across
-        good = head < 0
-        thump = 0.55 + 0.45 * ear.thump
+        dump = t < 2  # first the whole bank at once, before the head has checked anything
+        good = np.ones(at.n, bool) if dump else head < 0
+        thump = 1.0 if dump else 0.55 + 0.45 * ear.thump
+        burn = float(np.exp(-t / 0.5))
         first, second = ("error", "bit") if late else ("bit", "error")
-        rgb += c[first] * (odd * gaps * good * thump * fade)[:, None]
+        rgb += (c[first] * (1 - burn) + c["head"] * burn) * (odd * gaps * good * thump * fade)[:, None]
         sparse = ~odd & gaps & ~good & (np.floor(p[:, 1] / size).astype(int) % 2 == 0)
         rgb += c[second] * (sparse * 0.7 * thump * fade)[:, None]
-        rgb += c["head"] * (skin(head, 0.07) * fade)[:, None]
+        if not dump:
+            rgb += c["head"] * (skin(head, 0.07) * fade)[:, None]
 
     rgb *= (1 - 0.45 * h.shine * (s.since >= 16)) * s.light
 

@@ -2,17 +2,20 @@
 
 The cube is one block of black ice. The intro is only its floor: each hit starts a hairline crack that
 jerks outward in jumps with a white point at its tip, and the cracks climb the posts as the song loads up.
-The growling bass is the hero: every note loosens one plate of the ice, which flashes turquoise with hard
-broken sides, rocks on its own axis and settles, a white glint sliding over it as it tips.
-On the drop the block bursts along its seams: white fractures first, then the plates pull apart with black
-water between them. Every eight bars the ice breaks another way: rough shards, thin stacked floes, two
-bergs that only light where they grind together, long splinters. When the beat goes, air bubbles rise
-through dark water and stop under the ice.
+The growling bass is the hero: every note loosens one plate of the ice, which flashes with hard broken
+sides, rocks on its own axis and settles, a white glint sliding over it as it tips. Until the drop the
+plates are deep blue; turquoise is kept for the open water.
+On the drop the block calves: everything on one side of a slanted fault goes white, turns turquoise and
+slides off in jumps. Every eight bars there is one black beat and the ice calves along another fault and
+breaks another way: rough shards, thin stacked floes, two bergs that turn white where they grind together,
+and heavy footsteps, balls of light that spread through splinters of ice. The second time round the block
+stays split: only one side of a turning fault is ice, and the footsteps are answered from the far corner.
+When the beat goes, air bubbles rise through dark water and stop under the ice.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, box, inside, skin, turned
+from cube_dance.songkit import Hero, Place, Score, ball, box, inside, skin, turned
 
 API = 1
 SONG = {"title": "Ice", "artist": "I Am Legion/Noisia/Foreign Beggars", "bpm": 120, "seconds": 157}
@@ -22,6 +25,8 @@ PADS = {"crack": Pad("fire", "frost"), "shatter": Pad("fire", "turquoise"), "fre
 PLATES = 16
 # How the ice breaks: the scale of space decides the shape of the pieces
 BREAKS = ((1.0, 1.0, 1.0), (0.35, 2.6, 0.35), (1.0, 1.0, 1.0), (1.7, 0.4, 1.7))
+# The slanted faults it calves along, one for each way of breaking
+FAULTS = np.array(((0.75, 0.5, 0.43), (-0.35, 0.9, 0.25), (-0.7, -0.35, 0.62), (0.45, -0.75, -0.48)), np.float32)
 
 
 def setup(cube):
@@ -60,7 +65,9 @@ def setup(cube):
             "strands": strands, "lake": (xyz[:, 1] < -1.25) & (at.lane < 0.5),
             "rng": rng, "cracks": [], "angle": np.zeros(PLATES), "speed": np.zeros(PLATES),
             "flash": np.zeros(PLATES), "last": 0, "burst": 99.0, "turn": 0.0, "grind": 0.0,
-            "bubbles": np.stack((np.arange(10) % 4, rng.random(10), rng.uniform(0.6, 1.4, 10)), 1), "water": 0.0}
+            "bubbles": np.stack((np.arange(10) % 4, rng.random(10), rng.uniform(0.6, 1.4, 10)), 1), "water": 0.0,
+            "faces": xyz @ FAULTS.T, "act": 0, "calve": 99.0, "fault": 0, "swing": 0.0,
+            "steps": [], "left": 1.0}
 
 
 def render(f, rgb):
@@ -71,11 +78,17 @@ def render(f, rgb):
     if f.discontinuity:
         st["cracks"].clear()
         st["flash"][:] = st["speed"][:] = st["angle"][:] = 0
-        st["burst"] = 99.0
+        st["burst"] = st["calve"] = 99.0
+        st["steps"].clear()
+        st["act"] = s.scene
     frozen = f.pad["freeze"].held or f.freeze
     beats = 0.0 if frozen else f.dt / s.span
     alive = min(1.0, 3 * f.energy)
-    way = s.scene % 4 if s.drops else 0
+    open_water = float(np.clip((s.storm - 0.45) / 0.2, 0, 1))  # turquoise belongs to the chorus
+    acts = s.scene if s.drops or not f.track and s.opened > 64 else 0
+    way, split_block = acts % 4, acts >= 4
+    # One black beat before the ice breaks another way
+    hush = 0.0 if open_water > 0.9 and s.since > 8 and acts == s.scene and (ear.beats - s._began) % 32 == 31 else 1.0
     ice = st["layouts"][way]
     cell, seam = ice["cell"], ice["seam"]
 
@@ -95,9 +108,9 @@ def render(f, rgb):
         strand = st["strands"][seed % 16]
         tip = np.clip(1.6 - np.abs(d - out) / 0.07, 0, 1) * max(0.0, 1 - age / 3)
         line = (d < out) & strand
-        white = np.maximum(white, tip + line * 0.55 * max(0.0, 1 - age / 4) ** 1.2)
+        white = np.maximum(white, tip + line * (0.55 if storm < 0.5 else 0.0) * max(0.0, 1 - age / 4) ** 1.2)
     st["cracks"] = [x for x in st["cracks"] if x[1] < 4]
-    rgb += (white * k["cracks"] * (1 - 0.65 * storm))[:, None] * c["frost"]
+    rgb += (white * k["cracks"] * (1 - 0.25 * storm))[:, None] * c["frost"]
 
     # --- the skin of the lake: its floor line, barely there ---------------------
     rgb += (st["lake"] * 0.16 * alive * (1 - storm))[:, None] * c["deep"]
@@ -113,15 +126,21 @@ def render(f, rgb):
 
     # --- the drop: the block bursts, seams first --------------------------------
     if s.drop or f.pad["shatter"].pressed:
-        st["burst"] = 0.0
+        st["burst"] = st["calve"] = 0.0
+        st["fault"] = way
         st["speed"] += rng.choice((-1, 1), PLATES) * 5.0
         st["flash"][:] = np.where(np.arange(PLATES) % 5 < 2, 1.0, 0.0)
+    elif acts != st["act"] and open_water > 0.9:
+        st["calve"], st["fault"] = 0.0, way
+        st["steps"].clear()
+    st["act"] = acts
     st["burst"] += beats
     burst = float(np.exp(-st["burst"] / 1.6))
     if burst > 0.03:
         split = (seam < 0.03 + 0.12 * burst) & (seam > 0.10 * (1 - burst))
         rgb += (split * burst)[:, None] * c["frost"]
-    rgb *= s.light
+    dark = s.light ** 2 * hush
+    rgb *= dark
 
     # --- the hero: each bass note loosens a plate --------------------------------
     note = h.note or ear.snap and storm > 0.5
@@ -134,12 +153,15 @@ def render(f, rgb):
         st["last"] = int(loose[0])
         st["flash"][loose] = (1.0, 0.7)[: len(loose)]
         st["speed"][loose] += rng.choice((-1, 1), len(loose)) * 4.5 * k["tilt"]
+        if way == 3 and (not st["steps"] or st["steps"][-1][1] > 0.95):  # a footstep a beat at most, left then right, higher for a more open sound
+            st["left"] = -st["left"]
+            st["steps"] = st["steps"][-1:] + [[np.array([1.2 * st["left"], want, rng.choice((-1.2, 1.2))]), 0.0]]
     # Each plate rocks like a floe: a spring that settles in about two beats
     st["speed"] += (-9.0 * st["angle"] - 1.6 * st["speed"]) * min(beats, 0.1)
     st["angle"] += st["speed"] * min(beats, 0.1)
     st["flash"] *= np.exp(-beats / (0.6 + 0.6 * h.level))
     flash, angle = st["flash"].astype(np.float32)[cell], st["angle"].astype(np.float32)[cell]
-    show = (0.55 + 0.45 * h.level) * s.hero_light * k["plates"]
+    show = (0.55 + 0.45 * h.level) * s.hero_light ** 2 * hush * k["plates"]
     solid = seam > 0.07 + 0.10 * np.abs(angle) + 0.15 * burst  # a tipped plate shows water at its sides
     tipped = ice["y"] * np.cos(angle) + ice["side"] * np.sin(angle)
     glint = np.clip(1.5 - np.abs(tipped - 0.25 * np.sin(2 * angle)) / 0.05, 0, 1)
@@ -152,12 +174,54 @@ def render(f, rgb):
         two = box(turned(st["xyz"], -0.7 * t, -0.6, 0.2, (0, -0.35, 0)), 2.4, thick, 2.4)
         both = inside(np.maximum(one, two))
         rgb *= 0.6 - 0.5 * both[:, None]
-        rgb += (both * show * (0.4 + 0.6 * st["grind"]))[:, None] * c["turquoise"]
-        rgb += ((skin(one, 0.05) + skin(two, 0.05)) * 0.8 * show)[:, None] * c["frost"]
+        ground = 0.7 * np.clip(st["grind"], 0, 1)
+        rgb += (both * show * (0.75 + 0.25 * st["grind"]))[:, None] * (
+            c["turquoise"] * (1 - ground) + c["frost"] * ground)
+        rgb += (skin(one, 0.07) * (1 - both) * show)[:, None] * c["deep"]
+        rgb += (skin(two, 0.07) * (1 - both) * show)[:, None] * c["turquoise"]
         flash = flash * 0.0
-    body = np.where(flash > 0.16, flash, 0) * solid * show
+    elif way == 3:  # footsteps: balls that spread in jumps, seen in every other splinter
+        heard = np.zeros(g.n, np.float32)
+        ring = np.zeros(g.n, np.float32)
+        for step in st["steps"]:
+            step[1] += beats
+            size = 0.45 + 0.3 * min(4, int(step[1] * 4))
+            power = 1.0 if step[1] < 1 else max(0.0, 1 - (step[1] - 1) / 0.8)
+            for middle in (step[0], -step[0])[: 2 if split_block else 1]:
+                gap = ball(st["xyz"] - middle.astype(np.float32), size)
+                heard += inside(gap) * (power if power > 0.25 else 0)
+                ring = np.maximum(ring, skin(gap, 0.09) * power)
+        st["steps"] = [x for x in st["steps"] if x[1] < 2]
+        heard *= (cell % 2 == 0) & (seam > 0.05)
+        meet = np.clip(4 * heard - 5, 0, 1)[:, None]  # white where two steps meet
+        rgb *= 1 - 0.8 * np.minimum(1, heard)[:, None]
+        rgb += (np.minimum(1, heard) * show)[:, None] * (c["turquoise"] * (1 - meet) + c["frost"] * meet)
+        rgb += (ring * show)[:, None] * c["frost"]
+        flash = flash * 0.0
+    elif split_block:  # the block stays split: one side of a fault that jerks round on each bar is ice
+        goal = 0.7 * (ear.beats // 4)
+        st["swing"] += (goal - st["swing"]) * (1 - np.exp(-beats / 0.12))
+        a = st["swing"]
+        rift = st["xyz"] @ np.array([0.85 * np.cos(a), 0.5, 0.85 * np.sin(a)], np.float32)
+        solid = solid & (rift > 0.09)
+        rgb *= (rift < 0.0)[:, None]
+        rgb += (skin(rift, 0.07) * show)[:, None] * c["frost"]
+    body = np.where(flash > 0.27, flash, 0) * solid * show * (0.6 + 0.4 * open_water)
     rgb *= 1 - 0.85 * np.minimum(1, 2 * body)[:, None]
-    heat = np.clip(flash * 1.6 - 0.2, 0, 1)[:, None]  # turquoise as it goes, deep blue as it settles
+    heat = np.clip(flash * 1.6 - 0.2, 0, 1)[:, None] * open_water  # turquoise as it goes, deep blue as it settles
     rgb += body[:, None] * (c["deep"] * (1 - heat) + c["turquoise"] * heat)
     rgb += (glint * solid * np.clip(3 * flash - 0.45, 0, 1) * show)[:, None] * c["frost"] * 0.9
+
+    # --- the ice calves: one side of a fault, white, then turquoise, sliding off in jumps ---
+    slid = st["calve"]
+    st["calve"] += beats
+    if slid < 3:
+        edge = -0.15 + 0.4 * max(0, int(2 * slid) - 1)
+        face = st["faces"][:, st["fault"]]
+        berg = (face > edge) & (seam > 0.035)
+        cold = 1.0 if slid < 0.5 else 0.0
+        rgb *= 0.0 if slid < 1 else 0.35 + 0.65 * (slid - 1) / 2
+        lit = berg[:, None] * (c["frost"] * cold + c["turquoise"] * (1 - cold))
+        lit = lit + (np.abs(face - edge) < 0.05)[:, None] * c["frost"]
+        np.maximum(rgb, lit * s.hero_light, out=rgb)
     np.clip(rgb, 0, 1, out=rgb)

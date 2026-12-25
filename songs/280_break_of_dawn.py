@@ -5,8 +5,8 @@ The growling bass is the light behind the night: each note (or kick, under one e
 a hinge somewhere on the frame, and the crossing there burns as loud as the bass does. A snare
 moves the hinge. The intro is a single cold sheet; the second brings the first leak. In a breakdown
 two sheets lie down almost flat, scissoring slowly, so a long ember slides along the horizon.
-At the drop the horizon cracks: jaws of night hinged on one corner post are forced open a notch
-a beat with the day between them, then bite from the opposite post. After that the scenes are three
+At the drop the horizon bursts: jaws of night hinged on one corner post are flung wide with the day
+between them, snap to a slit and are forced open a notch a beat, then do it from the opposite post. After that the scenes are three
 sheets, two racks of blades that cross in many hot chips, and the sun itself with black sheets
 cutting it. A second drop cracks upright instead of flat and starts with the sun.
 """
@@ -108,21 +108,26 @@ def render(f, rgb):
         ball = np.sqrt(np.square(xyz - centre).sum(axis=1)) - r
         shade = np.minimum(d[:, 0], d[:, 1])
         hot = inside(np.maximum(ball, -shade), 0.015)
-        cold *= 0.6
+        cold *= 1 - 0.4 * rise  # night fades as it climbs
 
     # --- the drop: jaws of night prised open on one post, then on the one opposite
     jaws = float(np.clip((8 - s.since) * 4, 0, 1)) if s.drops else 0.0
     if jaws > 0:
         side = 1 if s.since < 4 else -1
-        notch = np.floor(s.since % 4) + 1 - np.exp(-(s.since % 1) / 0.10)
+        bite = s.since % 4
+        if bite < 1:  # flung wide on the beat, then snapping shut
+            notch, burst = 3.4 - 1.8 * np.clip((bite - 0.7) / 0.3, 0, 1) ** 2, np.exp(-bite / 0.6)
+        else:
+            notch, burst = np.floor(bite) + 1 - np.exp(-(s.since % 1) / 0.10), 0.0
         out = (g.x + side * g.z) * side / 2 + 1  # 0 at the hinge, 2 at the far post
         up = (g.x - side * g.z) / 1.4 if s.drops > 1 else g.y
         mouth = (np.abs(up) - out * 0.18 * notch) * 1.3
         day = inside(mouth, 0.02)
         # only the light just inside the teeth is full; the gulf behind it glows with the bass
-        hot = hot * (1 - jaws) + jaws * day * np.where(mouth > -0.22, 1.0, 0.25 + 0.5 * st["heat"])
+        hot = hot * (1 - jaws) + jaws * day * np.where(mouth > -0.22, 1.0, max(burst, 0.25 + 0.5 * st["heat"]))
         cold = cold * (1 - jaws) + jaws * skin(mouth - 0.12, 0.06)
-        heat = max(heat, 0.85 * jaws)
+        heat = max(heat, (0.85 + 0.15 * burst) * jaws)
+        st["flare"] = max(st["flare"], burst)
 
     cold *= (1 - 0.8 * np.clip(hot, 0, 1))
     rim = 0.40 + 0.35 * ear.crack + 0.25 * st["flare"]

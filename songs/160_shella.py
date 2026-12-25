@@ -3,15 +3,18 @@ at the foot of that side seven magenta ribs snap open and clap shut on the vocal
 with a slow hip-sway, while the other sides stay dark. Gold bangles, loose tilted hoops on her bare arms
 (the posts the fan isn't on), get tossed up by the drums, fall, rattle and settle.
 
-Intro: the fan is shut, one hard sliver swinging over two heels stepping left and right, and a voice
-flicks it open for a moment. Breakdown: the heels stop and the fan peels open slowly on two sides while
-each word runs a glint along the ribs. Drop: she spins, and every beat slaps a pair of fans open on the
-next two sides. Then scenes: one fan, two dancers back to back answering each other, a fan passed round on every
-clap, and one from the floor against one from the ceiling. Later drops spin the other way and start from another scene.
+Intro: one fan, shut to a hard sliver over two stepping heels, flicked open by each sung word. Breakdown: the
+heels stop, the fans hang from the ceiling in plum, peeling open slowly, and one big gold bangle tumbles in the
+dark. Before a drop everything claps shut. Drop: the fan is slapped open as solid cloth, every other fold bright
+and the folds between them black, then it's ribs again and she spins. Each drop has its own: a pair from the
+floor, a coral pair from the ceiling, then a great fan as big as the cube, a thick disc cutting through the frame,
+and after that two of them, gold where they cross. Each word also lights one rib, low notes left, high notes right.
+In a chorus: one fan, two dancers back to back, a fan passed round on every clap, one on the floor
+against one on the ceiling, and in the late choruses the great fans come back, thin, wheeling through her.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "Shella (Halogenix Remix)", "artist": "Chimpo, Kings Of The Rollers", "bpm": 175, "seconds": 239}
@@ -31,30 +34,41 @@ def setup(cube):
     at = Place(cube)
     x, y, z = at.x, at.y, at.z
     low = y < -0.9
+    # Each side as its own two hinges see it, floor and ceiling, so only that side's lights are worked out
+    sides = [np.flatnonzero(m) for m in (z > 0.86, x > 0.86, z < -0.86, x < -0.86)]
+    views = [[_hinge((v * w)[i], 1.0 + (w * y)[i]) for w in (1, -1)] for i, v in zip(sides, (x, z, x, z))]
     return {
         "hero": Hero("voice", 300, 1000), "bass": Hero("bass"), "score": Score(), "at": at,
-        "floor": _hinge(x, y + 1.0), "ceiling": _hinge(-x, 1.0 - y), "side": _hinge(z, y + 1.0), "side_ceiling": _hinge(-z, 1.0 - y),
-        "faces": [z > 0.86, x > 0.86, z < -0.86, x < -0.86], "face": 0, "slaps": 9,
+        "sides": sides, "views": views, "face": 0, "slaps": 9,
         "heels": [low & (x < -0.9), low & (x > 0.9)],
         "open": np.zeros(2), "speed": np.zeros(2), "snap": 0.0, "glint": 9.0, "way": 1, "phase": 0.0,
         "heel": np.zeros(2), "step": 0, "turn": 0,
         "h": np.array([-0.90, -0.62, -0.34, -0.06]), "v": np.zeros(4), "rattle": np.zeros(4),
-        "spin": np.arange(4) * 1.7, "clash": 0.0,
+        "spin": np.arange(4) * 1.7, "xyz": cube.xyz.astype(np.float32),
+        "slap": 0.0, "wheel": 0.0, "rib": 0.0, "struck": 0.0,
     }
 
 
 def fan(view, middle, opened, glint, way):
     """Ribs, cloth and the glint that runs over them, all with hard sides."""
     angle, r = view
-    step = 0.022 + WIDE * max(0.0, opened)
-    q = (angle - middle) / step
+    q = (angle - middle) / (0.022 + WIDE * max(0.0, opened))
     rib = np.clip(np.rint(q), -RIBS, RIBS)
-    off = np.abs(q - rib) * step * r
+    off = np.abs(q - rib) * (0.022 + WIDE * max(0.0, opened)) * r
     away = r > 0.3
     ribs = np.clip((0.10 - off) / 0.02, 0, 1) * away
     cloth = (np.abs(q) < RIBS) & away
     run = np.clip(1.2 - np.abs(rib * way + RIBS - glint), 0, 1)
-    return ribs, cloth, run
+    return ribs, cloth, run, rib, np.floor(q) % 2 == 0
+
+
+def great(xyz, yaw, pitch, roll, twist, half):
+    """A fan as big as the cube: a thick disc through the middle, every other fold of it cut away."""
+    p = turned(xyz, yaw, pitch, roll)
+    light = inside(slab(p, half), 0.015)
+    cut = np.flatnonzero(light)
+    light[cut] *= np.sin(5 * np.arctan2(p[cut, 0], p[cut, 2]) + twist) > 0
+    return light
 
 
 def render(f, rgb):
@@ -67,19 +81,24 @@ def render(f, rgb):
     if f.discontinuity:
         st["open"][:] = st["speed"][:] = st["v"][:] = st["rattle"][:] = 0
         st["glint"] = 9.0
+        st["slap"] = st["struck"] = 0.0
     alive = min(1.0, 3 * f.energy)
     moving = 0 if f.freeze else -1 if f.reverse else 1
     storm, drive = s.storm, s.drive
     calm = float(np.clip(1 - 2 * drive, 0, 1))
+    rest = calm > 0.5 and s.drops > 0                   # the breakdown, not the intro
+    shut = s.togo < 4                                   # she claps it shut before the drop
 
     # Hips: hang on one side, then swing over quickly. Four beats there and back, slower at rest.
     st["phase"] += moving * beats * (0.25 if calm < 0.5 else 0.0625)
     hip = float(np.tanh(2.2 * np.sin(2 * np.pi * st["phase"])))
     sway = 0.42 * hip * k["sway"]
 
-    act = 0
+    act, late = 0, 0
     if storm > 0.3:
         act = (s.scene + (0 if s.drops < 2 else 1 + s.drops % 2)) % 4
+        if s.drops > 2 and (s.since < 8 or s.scene % 2):
+            late = 1 if s.drops == 3 else 2             # how many great fans
 
     # --- what the fan does
     clap = h.note or f.pad["snap"].pressed or (ear.snap and storm > 0.3)
@@ -92,25 +111,34 @@ def render(f, rgb):
     if s.drop:
         st["open"][:], st["speed"][:] = 0.0, 26.0
         st["glint"], st["snap"], st["slaps"] = 0.0, 1.0, 0
+        st["slap"] = 1.0
     spinning = s.since < 8
     if spinning and int(s.since) > st["slaps"]:         # the drop: a fan slapped open on the next side, every beat
         st["slaps"] = int(s.since)
         st["face"] = (st["face"] + (1 if s.drops % 2 else -1)) % 4
+        if st["slaps"] % 2 == 0:
+            st["slap"] = 0.8
         st["open"][:], st["speed"][:] = 0.0, 22.0
         st["glint"], st["snap"] = 0.0, 1.0
     st["glint"] += 14 * beats
     st["snap"] *= np.exp(-beats / 0.9)
+    st["slap"] = max(0.0, st["slap"] - beats / 1.7)     # the cloth: full, then gone, no haze
+    if h.note:
+        st["rib"], st["struck"] = float(np.rint((2 * h.pitch - 1) * RIBS)), 1.0
+    st["struck"] *= np.exp(-beats / (0.5 + 1.5 * h.level))
     voice = max(h.shine * h.level, 0.0)
     if spinning:
         goal = 1.0
-    elif calm > 0.5:
+    elif shut:
+        goal = 0.0
+    elif rest:
         goal = min(0.95, 0.10 + s.calm / 40)            # peels open, slowly
     else:
         goal = 0.05 + max(0.9 * voice * (0.45 + 0.55 * storm), st["snap"] * (0.35 + 0.6 * storm))
     goal = max(goal, float(f.pad["open"].held))
     # In a pair the second fan answers: it's open while the first is shut
-    goals = np.array([goal, 0.0 if spinning else goal if calm > 0.5 else storm * (0.95 - 0.85 * goal)])
-    stiff, damp = (3.0, 3.4) if calm > 0.5 else (170.0, 17.0)
+    goals = np.array([goal, 0.0 if spinning else goal if rest or shut else storm * (0.95 - 0.85 * goal)])
+    stiff, damp = (3.0, 3.4) if rest and not shut else (170.0, 17.0)
     small = min(beats, 0.2) / 4
     for _ in range(4):                                  # a spring, so it overshoots like a wrist
         st["speed"] += (stiff * (goals - st["open"]) - damp * st["speed"]) * small
@@ -120,31 +148,59 @@ def render(f, rgb):
     pearl = c["blush"]
     lead = np.zeros(len(rgb), np.float32)               # the fan's ribs, drawn last
     hot = np.zeros(len(rgb), np.float32)
+    struck = np.zeros(len(rgb), np.float32)             # the rib this word landed on
+    other = np.tile(c["magenta"].astype(np.float32), (len(rgb), 1))
     cloth_light = (0.10 + 0.08 * storm + 0.30 * storm * st["snap"]) * k["fan"] * alive
 
     bare = np.ones(len(rgb), bool)                      # her arms: the sides with no fan
 
     def show(face, middle, opened, tint="magenta", hung=False):
-        face %= 4
-        view = st[("side" if face % 2 else "floor") if not hung else ("side_ceiling" if face % 2 else "ceiling")]
-        mask = st["faces"][face]
-        ribs, cloth, run = fan(view, middle, opened, st["glint"], st["way"])
-        ribs, cloth = ribs * mask, cloth & mask
-        np.maximum(lead, ribs, out=lead)
-        np.maximum(hot, ribs * run, out=hot)
-        rgb[cloth] += c[tint] * (cloth_light * min(1.0, 2 * opened))
-        bare[mask] = False
+        side = st["sides"][face % 4]
+        ribs, cloth, run, rib, fold = fan(st["views"][face % 4][int(hung)], middle, opened, st["glint"], st["way"])
+        if st["slap"] > 0:                              # solid folds, black between them
+            rgb[side[cloth & fold]] += c[tint] * (1.5 * alive * k["fan"] * min(1.0, 2.5 * st["slap"]))
+        else:
+            rgb[side[cloth]] += c[tint] * (cloth_light * min(1.0, 2 * opened))
+        lead[side] = np.maximum(lead[side], ribs)
+        hot[side] = np.maximum(hot[side], ribs * run)
+        struck[side] = np.maximum(struck[side], ribs * (rib == st["rib"]))
+        if tint != "magenta":
+            other[side] = c[tint]
+        bare[side] = False
 
-    face = st["face"]
-    show(face, sway, one)
-    if spinning:                                        # her partner behind her, so every side of the crowd gets one
-        show(face + 2, -sway, one, "coral")
-    elif act == 1 or calm > 0.5:                        # two dancers back to back
-        show(face + 2, -sway, two, "coral")
-    elif act == 3:                                      # one from the ceiling answers the one on the floor
-        show(face + 1, sway, two, "coral", True)
-    elif storm > 0.3:                                   # a half-shut fan held behind her back
-        show(face + 2, -sway, 0.35 * one, "coral")
+    face, upside = st["face"], s.drops == 2
+    big = spinning and late > 0                         # the late drops belong to the great fans
+    if rest:
+        show(face, 0.5 * sway, one, "plum", True)
+        show(face + 2, -0.5 * sway, two, "plum", True)
+    elif big:
+        pass
+    else:
+        show(face, sway, one, "coral" if spinning and upside else "magenta", spinning and upside)
+        if spinning:                                    # her partner behind her, so every side of the crowd gets one
+            show(face + 2, -sway, one, "magenta" if upside else "coral", upside)
+        elif act == 1:                                  # two dancers back to back
+            show(face + 2, -sway, two, "coral")
+        elif act == 3:                                  # one from the ceiling answers the one on the floor
+            show(face + 1, sway, two, "coral", True)
+        elif storm > 0.3:                               # a half-shut fan held behind her back
+            show(face + 2, -sway, 0.35 * one, "coral")
+
+    # --- the great fans: slapped open on the drop, then thin blades wheeling through the cube
+    st["wheel"] += moving * beats * (0.10 + 0.5 * st["snap"]) * (1 if s.drops % 2 else -1)
+    if late:
+        half = 0.10 + 0.10 * st["snap"] * (not big) + big * (0.18 + 0.48 * min(1.0, 1.6 * st["slap"]))
+        w = st["wheel"]
+        a = great(st["xyz"], w, 0.75 + 0.2 * hip, 0.3, 2 * w, half)
+        shine = alive * k["fan"] * (1.0 if big else 0.75)
+        rgb *= (1 - a)[:, None]
+        rgb += (a * shine)[:, None] * c["magenta"]
+        if late > 1:
+            b = great(st["xyz"], -w + 0.8, -0.85 - 0.2 * hip, -0.35, -2 * w, half)
+            both = a * b
+            rgb += ((b - both) * shine)[:, None] * c["coral"]
+            rgb *= (1 - both)[:, None]
+            rgb += (both * shine)[:, None] * (c["gold"] * 1.3)
 
     # --- heels: left, right, left, right
     st["heel"] *= np.exp(-beats / 0.45)
@@ -155,18 +211,18 @@ def render(f, rgb):
         rgb[heel] += (c["plum"] * 1.3 + c["coral"] * 0.25) * (lit * alive * (1 - 0.35 * storm))
 
     # --- bangles: hoops with weight, tossed by the drums, wobbling as they land
-    n = 3 if storm > 0.3 or calm > 0.5 else min(3, s.opened // 24)
+    n = 0 if rest or shut else 3 if storm > 0.3 else min(3, s.opened // 24)
     toss = s.drop or f.pad["toss"].pressed or (ear.snap and drive > 0.4)
     if toss:
         up = 2.7 if s.drop else 1.5 + 0.6 * storm
         st["v"] = up * np.array([0.62, 0.80, 0.94, 1.08])
         st["rattle"][:] = 1.0
-    rest = np.array([-0.90, -0.62, -0.34, -0.06]) + 0.05 * bass.level
+    floor = np.array([-0.90, -0.62, -0.34, -0.06]) + 0.05 * bass.level
     st["v"] -= 1.9 * beats
     st["h"] = st["h"] + st["v"] * beats
-    landed = st["h"] < rest
+    landed = st["h"] < floor
     st["v"] = np.where(landed, np.where(st["v"] < -0.5, -0.35 * st["v"], 0), st["v"])
-    st["h"] = np.where(landed, rest, st["h"])
+    st["h"] = np.where(landed, floor, st["h"])
     st["rattle"] *= np.exp(-beats / 2.2)
     st["spin"] = st["spin"] + moving * beats * (0.8 + 2.2 * st["rattle"]) * np.array([1, -1.2, 1.4, -0.9])
     gold = np.zeros(len(rgb), np.float32)
@@ -175,15 +231,22 @@ def render(f, rgb):
         hoop = st["h"][i] + lean * (g.x * np.cos(st["spin"][i]) + g.z * np.sin(st["spin"][i])) + 0.10 * hip * g.x
         np.maximum(gold, np.clip((0.065 - np.abs(g.y - hoop)) / 0.012, 0, 1), out=gold)
     shine = (0.35 + 0.65 * st["rattle"].max()) * alive * k["bangles"] * (1 - 0.4 * calm)
+    crossed = gold * np.maximum(lead, 0)                # a bangle on a rib rings white-gold
     gold *= bare
+    if rest:                                            # one huge bangle, tumbling slowly in the dark
+        w = 0.13 * s.calm
+        gold = skin(slab(turned(st["xyz"], w, 0.7 + 0.25 * np.sin(0.7 * w), 0.4), 0.0), 0.10)
     rgb += gold[:, None] * c["gold"] * shine
 
     rgb *= (1 - 0.35 * h.shine) * s.light
 
     # --- the ribs last, over everything
-    power = alive * k["fan"] * s.hero_light * (0.62 + 0.38 * max(st["snap"], voice, storm * 0.5))
-    rgb *= (1 - 0.8 * lead * s.hero_light)[:, None]
-    rgb += (lead * power)[:, None] * c["magenta"]
+    hush = s.hero_light ** 2
+    power = alive * k["fan"] * hush * (0.55 + 0.45 * storm) * (0.8 if rest else 1.0) * (0.62 + 0.38 * max(st["snap"], voice, storm * 0.5))
+    rgb *= (1 - 0.8 * lead * hush)[:, None]
+    rgb += (lead * power)[:, None] * other
     rgb += (hot * power * 0.9)[:, None] * pearl
+    rgb += (struck * alive * hush * st["struck"])[:, None] * pearl
+    rgb += (crossed * power)[:, None] * c["gold"]
     f.light("snap", c["magenta"], 0.2 + 0.8 * st["snap"])
     f.light("toss", c["gold"], 0.2 + 0.8 * float(st["rattle"][0]))

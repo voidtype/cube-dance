@@ -4,11 +4,11 @@ two posts and comes back down.
 The tune is steam: each note leaves the chimney as a white ball of smoke that swells and drifts,
 lit only where the frame cuts its skin. The railway signals for real: the corner ahead of the
 engine is green, the one it has just passed is red. The intro is a headlamp and sleepers in the dark.
-At the drop the whistle blows and two sides of the cube turn into driving wheels, with a red crank
+At the drop the whistle blows, broad white and yellow blades slam round and narrow into spokes: two sides of the cube turn into driving wheels, with a red crank
 and a yellow coupling rod going round a quarter turn a chuff. Next is a level crossing: striped
 barriers swing down and red lamps wink in turn while two trains pass. Then a tunnel mouth swallows
 and returns them, and last the wheels and both trains run together. In a breakdown it waits at a
-red signal and breathes.
+red signal and breathes. A later drop brings both barriers crashing down as great striped blades.
 """
 import numpy as np
 
@@ -84,6 +84,11 @@ def render(f, rgb):
     part = int(sc.since // 8 if sc.since < 900 else ear.beats // 8) % 4 if running else -1
     if sc.drops > 1 and running:
         part = (part + 1) % 4
+    # The first two beats of a drop: 1, then stepping down to nothing
+    hit = max(0.0, 1 - np.floor(sc.since * 2) / 4) if running and 0 <= sc.since < 2 else 0.0
+    if sc.drop and part == 1:
+        s["bar"] = 0.0  # already down: it lands on the beat
+    finale = part == 3
     crossing = part == 1 or f.pad["crossing"].held
 
     # --- moving: a shove with each chuff, coasting between them
@@ -92,16 +97,21 @@ def render(f, rgb):
     step = beats * way * s["move"] * f.knob["speed"] * (0.45 + 1.6 * chuff)
     s["head"] = (s["head"] + step) % 8
     s["other"] = (s["other"] - step) % 8
-    s["turn"] += beats * way * (np.pi / 2) * (0.4 + 1.7 * chuff) * (0.2 + 0.8 * sc.drive)
+    s["turn"] += beats * way * (np.pi / 2) * (0.4 + 1.7 * chuff) * (0.2 + 0.8 * sc.drive) * (0.6 if finale else 1.0)
     hidden = np.zeros(g.n, np.float32)
 
     # --- the driving wheels
     if part in (0, 3):
         turn = s["turn"]
+        if finale:  # the two wheels now fight each other
+            turn = np.where(s["right"], turn, -turn)
         gap = np.abs((s["angle"] + turn + np.pi / 4) % (np.pi / 2) - np.pi / 4)
         crank = np.abs((s["angle"] + turn + np.pi) % TAU - np.pi)
         lit = (0.5 + 0.5 * chuff) * storm
-        rgb += c["engine"] * (s["wheel"] * (gap < 0.10) * lit * 0.9)[:, None]
+        blade = s["wheel"] & (gap < (0.24 if finale else 0.12) + 0.34 * hit)
+        rgb += c["engine"] * (blade * lit)[:, None]
+        if hit:
+            rgb[blade] = np.where(s["right"][blade, None], c["steam"], c["brass"]) * (0.5 + 0.5 * hit)
         thick = s["wheel"] * (crank < 0.24)
         rgb[thick] = c["red"] * (storm * (0.65 + 0.35 * chuff))
         level = np.where(s["right"], np.sin(-turn), np.sin(-turn + np.pi / 2)) * 0.68
@@ -111,12 +121,16 @@ def render(f, rgb):
     # --- the level crossing
     s["bar"] += ((0.0 if crossing else np.pi / 2) - s["bar"]) * (1 - np.exp(-beats / 0.7))
     if s["bar"] < 1.45:
-        bar = s["gate"] & (np.abs(s["rise"] * np.cos(s["bar"]) - s["side"] * np.sin(s["bar"])) < 0.20)
+        bar = s["gate"] & (np.abs(s["rise"] * np.cos(s["bar"]) - s["side"] * np.sin(s["bar"]))
+                           < 0.20 + 1.1 * hit)
         rgb[bar] = np.where(s["stripe"][bar, None], c["red"], c["steam"] * 0.8) * alive
     if crossing:
         wink = ear.beats % 2
         for corner in ((3, 6) if wink else (7, 2)):
             rgb[f.cube.corner[corner]] += c["red"] * (0.35 + 0.65 * chuff) * alive
+        if hit:  # the crash throws yellow up two opposite posts
+            post = g.post & (g.x * g.z > 0)
+            rgb[post] = c["brass"] * hit
 
     # --- the tunnel: a dark box slides over the line, with a brick mouth at each end
     if part == 2:
@@ -140,7 +154,7 @@ def render(f, rgb):
             rgb[f.cube.corner[behind]] = c["red"] * power * 0.7
     rgb *= (1 - 0.45 * h.shine)
 
-    train(s, c, rgb, s["head"], way, 2 if running else 1, alive, hidden)
+    train(s, c, rgb, s["head"], way, 3 if finale else 2 if running else 1, alive, hidden)
     if part in (1, 2, 3):
         train(s, c, rgb, s["other"], -way, 1, alive * 0.9, hidden)
     rgb *= sc.light
@@ -148,7 +162,7 @@ def render(f, rgb):
     # --- steam: one ball for each note, and a great one for the whistle
     if h.note:
         lead = s["head"] if len(s["puffs"]) % 2 == 0 or part < 1 else s["other"]
-        s["puffs"] = s["puffs"][-5:] + [[0.0, where(s, lead - 0.15 * way), 0.55 + 0.6 * h.pitch, 1.5]]
+        s["puffs"] = s["puffs"][-5:] + [[0.0, where(s, lead - 0.15 * way), 0.35 + 0.95 * h.pitch, 1.5]]
     if sc.drop or f.pad["whistle"].pressed:
         s["puffs"] = s["puffs"][-5:] + [[0.0, where(s, s["head"]), 3.2, 3.0]]
     white = np.zeros(g.n, np.float32)
@@ -162,7 +176,7 @@ def render(f, rgb):
         off = s["xyz"] - centre
         d = np.sqrt(np.einsum("ij,ij->i", off, off)) - (0.20 + p[2] * grow)
         shell = np.abs(d + 0.07) < 0.10 * f.size
-        fresh = (d < 0) * max(0.0, 1 - p[0] / 0.35)  # solid as it leaves the chimney
+        fresh = (d < 0) * (1.0 if p[0] < 0.4 else 0.0)  # solid as it leaves the chimney, then hollow
         np.maximum(white, np.maximum(shell * (1 - age) ** 0.7, fresh), out=white)
     white *= f.knob["steam"] * alive * sc.hero_light
     rgb *= (1 - np.minimum(white, 1))[:, None]

@@ -5,17 +5,21 @@ forger lifted the brush, the third overshoots its corner. Then the fake burns th
 Four ideas and how they look:
  the forger    intro: each clear tone pushes a wet white brush tip along the hook, pigment drying behind it.
                One copy at a time, the earlier ones left as faint stains.
- the x-ray     breakdown: a thin violet sheet passes through the cube and shows, only where it has just
-               been, the acid green drawing hidden on the edges the forger never painted.
+ the x-ray     breakdown: a thin violet sheet passes through the cube and shows, in a hard band behind it,
+               the acid green drawing hidden on the edges the forger never painted. Two small magnifying
+               glasses creep along the frame looking for it, and jump on at each clear tone.
  the burn      drop: the three fakes are slapped on, two beats each, then a hole with a white-hot rim eats
                outward from the newest one, for two beats. The growling bass (the hero) flares
                its rim and tears it wider. In the hole there's no paint, only the green drawing.
- the original  second drop: no fakes left. Three holes roam in the dark and the green original is only
-               there inside them, white where two holes overlap, with the last scraps of paint curling.
-               By the third the paint is all but gone and the holes run together, one long green and white tear.
+               Before the next drop the forger loses his nerve and the last fake unpaints itself.
+ the original  second drop: the canvas is ripped in half, solid green on one side of a white tear, curling
+               scraps on the other. Then three holes roam in the dark and the green original is only
+               there inside them, white where two holes overlap. Every eight bars it rips from another side.
+ the proof     third drop: no paint. The green original and the violet x-ray are two thick sheets that
+               turn through each other like scissor blades, and where they agree it's white.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, Walkers
 
 API = 1
 SONG = {"title": "Artifice - Buunshin Remix", "artist": "Ternion Sound/Buunshin", "bpm": 140.0, "seconds": 284}
@@ -55,12 +59,17 @@ def setup(cube):
     return {"hero": Hero("bass", 60, 260), "tone": Hero("lead", 380, 1300), "score": Score(), "at": Place(cube),
             "hooks": hooks, "shape": shape.astype(np.float32), "ragged": ragged, "dash": dash.astype(np.float32),
             "under": under, "seeds": seeds, "xyz": xyz, "tip": 0.0, "push": 0.0, "copy": 0, "tear": 0.0,
-            "scan": 0.0, "walk": 0.0, "wet": 0.0}
+            "scan": 0.0, "walk": 0.0, "wet": 0.0,
+            "glass": Walkers(cube, 2), "hop": 0.0}
 
 
 def hole(s, at, r):
     d = np.sqrt(np.square(s["xyz"] - np.asarray(at, np.float32)).sum(1)) + s["ragged"] - r
     return (d < 0).astype(np.float32), np.clip(1.6 - np.abs(d) / 0.07, 0, 1), np.clip(1 + d / 0.45, 0, 1) * (d < 0)
+
+
+def aim(yaw, up):
+    return np.array([np.cos(yaw) * np.cos(up), np.sin(up), np.sin(yaw) * np.cos(up)], np.float32)
 
 
 def render(f, rgb):
@@ -70,7 +79,7 @@ def render(f, rgb):
     tone.hear(f.audio, s.ear, f.dt, s.span)
     beats = f.dt / s.span
     if f.discontinuity:
-        st.update(tip=0.0, push=0.0, copy=0, tear=0.0, wet=0.0)
+        st.update(tip=0.0, push=0.0, copy=0, tear=0.0, wet=0.0, hop=0.0)
     alive = min(1.0, 4 * f.energy)
     storm = s.storm if s.drops else 0.0
     calm = 1 - storm
@@ -102,6 +111,7 @@ def render(f, rgb):
         brush = np.clip(1.6 - np.abs(st["hooks"][k] - tip) / 0.07, 0, 1)
     else:
         brush = None
+    lens = None
 
     if calm > 0.03 and floating:
         # --- the x-ray: a tilted sheet goes through, and the hidden drawing glows behind it
@@ -110,16 +120,29 @@ def render(f, rgb):
         p = st["xyz"] @ np.array([0.80, 0.42, 0.43], np.float32)
         front = way * (-2.3 + 5.2 * (st["scan"] % 1))
         gone = way * (front - p)
-        glow = np.exp(-np.maximum(gone, 0) / 0.75) * (gone > 0)
+        glow = (gone > 0) * (gone < 1.15) * (1 - 0.6 * np.clip(gone / 1.15, 0, 1))
         add("xray", np.clip(1.7 - np.abs(gone) / 0.07, 0, 1) * calm * alive)
-        add("under", st["under"] * glow * (0.35 + 0.65 * tone.level) * calm * alive)
+        add("under", st["under"] * glow * (0.45 + 0.55 * tone.level) * calm * alive)
         ghost = st["shape"].max(0) * st["dash"]
         add("xray", ghost * glow * 0.30 * calm * alive)
+        # The magnifying glasses: a hard round patch of the true lines, a white dot in the middle
+        if tone.note:
+            st["hop"] = min(st["hop"] + 0.3, 0.6)
+        go = st["hop"] * (1 - np.exp(-beats / 0.2))
+        st["hop"] -= go
+        st["glass"].move(go + 0.05 * beats * alive)
+        lens = st["glass"].light(1.1).max(1) > 0.93, st["glass"].light(0.13).max(1)  # 0.42 m round
 
     if storm > 0.03:
         count = max(0, ear.beats - s._began)
         into = count + min(1.0, f.audio.beat)
-        if s.drops < 2:
+        if s.drops and s.togo < 16 and s.since > 20:
+            # Cold feet before the next drop: the last fake is unpainted back to where it began
+            left = 3.42 * np.clip((s.togo - 1.5) / 13, 0, 1) ** 0.8
+            j = s.drops % 3
+            add(PAINT[j], st["shape"][j] * (st["hooks"][j] < left) * (0.30 + 0.25 * h.level) * storm)
+            char = np.clip(1.6 - np.abs(st["hooks"][j] - left) / 0.09, 0, 1) * storm * (s.togo > 1)
+        elif s.drops < 2:
             # Starts on the burn, so the drop is the hole opening
             step = (into + 6) % 8
             turn = int((into + 6) // 8) + 2 * (s.scene % 2)
@@ -139,15 +162,45 @@ def render(f, rgb):
                     shown = 0.75
                 slap = 0.65 + 0.5 * np.exp(-(step % 2) / 0.35)
                 add(PAINT[j], st["shape"][(j + turn) % 3] * shown * slap * storm * (1 - gap))
-            add("under", st["under"] * gap * (0.35 + 0.65 * h.level) * storm)
+            first = s.since < 2
+            drawn = np.maximum(st["under"], 0.9 * f.cube.edges) if first else st["under"]
+            add("under", drawn * gap * (1.0 if first else 0.35 + 0.65 * h.level) * storm)
             char = np.clip(rim, 0, 1) * storm
+        elif s.drops == 2 and into % 32 < 4:
+            # The rip: a torn half of the cube is the original at once, and jumps back on each beat
+            on = int(into % 32)
+            cross = st["xyz"] @ aim(0.6 + 2.3 * s.scene, 0.5 if s.scene % 2 == 0 else -0.4)
+            d = cross + 1.6 * st["ragged"] - (-0.12, 0.25, 0.6, 0.95)[on]
+            fade = 1.0 if on == 0 else 0.75 + 0.25 * h.level
+            ripped = (d > 0.09).astype(np.float32)
+            add("under", ripped * np.where(f.cube.edges, 1.0, 0.7) * fade * storm)
+            curl = np.sin(st["xyz"] @ np.array([6., 9., 5.], np.float32) + 2 * on) > 0.35
+            for j in range(3):
+                add(PAINT[j], st["shape"][j] * (st["shape"][:j].sum(0) == 0) * curl * (d < -0.09) * 0.6 * storm)
+            char = np.clip(1.6 - np.abs(d) / 0.09, 0, 1) * storm
+            add("hot", char * storm)
+        elif s.drops > 2:
+            # Two thick sheets turn against each other: the original, the x-ray, white where they agree
+            st["walk"] += beats * (0.012 + 0.05 * h.level)
+            w, way = 2 * np.pi * st["walk"], 1 if s.scene % 2 == 0 else -1
+            wide = 0.20 + 0.20 * st["tear"] + 0.50 * np.exp(-max(0.0, s.since - 1) / 0.8) * (s.since < 8)
+            a = np.abs(st["xyz"] @ aim(way * w, 0.35)) - wide
+            if s.scene % 3 == 1:  # the x-ray becomes a hollow shell that swells through the frame
+                b = np.abs(np.sqrt(np.square(st["xyz"] - 1.3 * aim(-0.7 * w, 0.8)).sum(1)) - 1.7) - wide * 0.8
+            else:
+                b = np.abs(st["xyz"] @ aim(1.3 - 0.7 * way * w, -0.75 if s.scene % 3 == 0 else 0.9)) - wide
+            power = 0.5 + 0.5 * h.level if s.since > 2 else 1.0
+            add("under", (a < 0) * (b >= 0) * power * storm)
+            add("xray", (b < 0) * (a >= 0) * power * storm)
+            add("hot", (a < 0) * (b < 0) * storm)
+            char = np.clip(1.6 - np.abs(np.where(b > 0, a, 9.0)) / 0.06, 0, 1) * storm
         else:
             # Three holes in the dark with the original inside them
             st["walk"] += beats * (0.05 + 0.10 * h.level)
             inside, rim = np.zeros(f.cube.n, np.float32), np.zeros(f.cube.n, np.float32)
             for j in range(3):
-                a = (0.75 if s.drops > 2 else 2.094) * j + 2 * np.pi * st["walk"] * (1 if s.scene % 2 == 0 else -1)
-                y = 1.1 * np.sin(1.5 * a + (0.4 if s.drops > 2 else 2.1) * j)
+                a = 2.094 * j + 2 * np.pi * st["walk"] * (1 if s.scene % 2 == 0 else -1)
+                y = 1.1 * np.sin(1.5 * a + 2.1 * j)
                 on = 1.0 if count % 3 == j else 0.35
                 g, e, _ = hole(st, (1.35 * np.cos(a), y, 1.35 * np.sin(a)), 0.72 + 0.42 * st["tear"] * on)
                 inside += g
@@ -157,11 +210,15 @@ def render(f, rgb):
             add("hot", (inside > 1) * (0.5 + 0.5 * st["tear"]) * storm)
             scrap = st["shape"][(count // 4) % 3] * (inside == 0)
             curl = np.sin(st["xyz"] @ np.array([6., 9., 5.], np.float32) + 3 * st["walk"]) > 0.25
-            add(PAINT[(count // 4) % 3], scrap * curl * (0.7 if s.drops == 2 else 0.12) * storm)
+            add(PAINT[(count // 4) % 3], scrap * curl * 0.7 * storm)
             char = rim * storm
-    rgb *= s.light
+    dark = storm > 0.03 and s.drops and s.togo < 1 and s.since > 19  # a held breath, even with no breakdown
+    rgb *= 0.0 if dark else s.light
+    if lens is not None:
+        add("under", lens[0] * calm * alive * s.hero_light * (0.55 + 0.45 * tone.level) * (rgb.max(1) < 0.4))
+        add("hot", lens[1] * calm * alive * s.hero_light)
     if brush is not None:
         add("hot", brush * (0.45 + 0.7 * st["wet"]) * calm * alive * s.hero_light)
-    if storm > 0.03:  # the burning rim is the bass
+    if storm > 0.03 and not dark:  # the burning rim is the bass
         add("ember", char * (0.75 + 0.5 * h.level) * s.hero_light)
         add("hot", char ** 2 * st["tear"] * s.hero_light)

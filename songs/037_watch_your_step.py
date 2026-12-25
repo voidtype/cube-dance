@@ -1,13 +1,17 @@
-"""A stair in the dark with one step missing. The cube's edges make one endless flight: tread, riser,
-tread, riser, eight edges cut into 32 hard blocks. In the intro only the step just ahead of the beat shows,
-bone white, turns hazard yellow as the foot lands on it, and is gone. The missing one is two red ticks to
-jump over. In the breakdown the treads come loose and hang as a slow spiral, and the voice climbs it.
+"""A stair in the dark with one step missing. The cube's edges make one endless flight: tread, riser, tread,
+riser, eight edges cut into 32 hard blocks. In the intro only the step just ahead of the beat shows, bone
+white, turns hazard yellow as the foot lands on it, and is gone. The missing one is two red ticks to jump
+over. In the breakdown the treads come loose and only their front edges show. The voice carries a lamp up
+the stairwell from post to post, and treads exist only where its light reaches. Later there are two lamps.
 
-At the drop the floor gives way: a black and yellow striped hatch swings open on one top edge and you fall
-down the stairwell, treads tearing up past you on the posts with one post always missing. Every bass note
-kicks a tread out: a red block that tumbles down a post and lands on the floor. Later scenes run the flight
-at double time over holes, then slam two hatches in turn. The second drop is upside down: the hatch is in
-the floor, blocks fall up, and the whole stairwell hangs crooked in violet and red."""
+A drop lands as one giant step on each post, four heights like a bar chart you could climb, one of them
+missing (the second time it hangs from the ceiling in rungs). Then the floor gives way: a black and yellow
+striped hatch swings open on one top edge and you fall down the stairwell, treads tearing up past you on
+the posts with one post always missing. Every bass note kicks a tread out: a red block that tumbles down a
+post and lands on the floor. Later scenes run the flight at double time over holes, then slam two hatches
+in turn. The second drop is upside down: the hatch is in the floor, blocks fall up, and the whole
+stairwell hangs crooked in violet and red. The last drop has both giant stairs at once, red from the floor
+and violet from the ceiling, bone white where they cut each other."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -37,7 +41,7 @@ def setup(cube):
     return {"bass": Hero("bass", 60, 260), "voice": Hero("voice", 280, 1200), "score": Score(), "at": at,
             "steps": steps, "ticks": ticks, "x": x, "y": y, "z": z, "side": np.maximum(side, 0), "post": post,
             "up": (y + 1) / 2, "rng": cube.rng, "walk": 0.0, "beats": 0, "fall": 0.0, "speed": 0.0,
-            "blocks": [], "turn": 0, "drift": 0.0, "climb": 0, "glow": 0.0, "land": np.zeros(4), "sway": 0.0, "rest": 99.0, "act": 0, "again": 0}
+            "blocks": [], "turn": 0, "drift": 0.0, "climb": 0, "glow": 0.0, "lamp": 0.0, "land": np.zeros(4), "sway": 0.0, "rest": 99.0, "act": 0, "again": 0}
 
 
 def hatch(st, side, angle, floor=False):
@@ -58,14 +62,14 @@ def swing(b):
                          * np.exp(-max(b - 0.55, 0) * 2.5), 0, 1.2)) if b > 0 else 0.0
 
 
-def walk(f, rgb, st, where, power, missing, trail=3, hot="hazard"):
+def walk(f, rgb, st, where, power, missing, trail=3, hot="hazard", hard=False):
     """The foot is on a whole number on each beat. The next step shows half a beat early."""
     c = f.colour
     n, part = int(np.floor(where)), where % 1.0
     for back in range(trail, -1, -1):
         k = (n - back) % 32
         if k % 16 != missing % 16:
-            fade = power * (1.0 if back == 0 else 0.75 * (1 - part / 2) / back)
+            fade = power * (1.0 if back == 0 else (0.95 - 0.3 * back if hard else 0.75 * (1 - part / 2) / back))
             rgb[st["steps"][k]] += c[hot if back == 0 else "violet"] * fade
     ahead = (n + 1) % 32
     if ahead % 16 == missing % 16:
@@ -79,6 +83,17 @@ def shaft(st, fall, lean, count=2.0, thick=0.42):
     u = st["up"] * count + st["side"] / 4 * count / 2 + lean - fall
     part = np.mod(u, 1.0)
     return st["post"] & (part < thick), st["post"] & (part < 0.12)
+
+
+def giant(st, first, hanging=False, missing=3):
+    """One solid stair filling the cube: a post to each step, the missing one only a stub."""
+    order = (st["side"] - first) % 4
+    tall = np.array([1.0, 0.76, 0.52, 0.28], np.float32)
+    tall[missing] = 0.10
+    up = 1 - st["up"] if hanging else st["up"]
+    top = tall[order] * 1.06
+    on = st["post"] & (up < top)
+    return on, on & (up > top - 0.14)
 
 
 def render(f, rgb):
@@ -118,17 +133,23 @@ def render(f, rgb):
     # --- the breakdown: treads hang loose in a slow spiral and the voice climbs them -------------
     if calm > 0:
         st["drift"] += beats / 24
-        lit, _ = shaft(st, st["drift"], 0.0, 2.0, 0.34)
-        rgb[lit] += c["violet"] * 0.65 * calm * alive
+        lit, nose = shaft(st, st["drift"], 0.0, 2.0, 0.34)
+        rgb[nose] += c["violet"] * 0.55 * calm * alive
         if v.note:
             st["climb"] += 1
             st["glow"] = 1.0
         st["glow"] = max(st["glow"] * np.exp(-beats / 1.6), 0.8 * v.level if v.on else 0.0)
-        q, height = st["climb"] % 4, st["climb"] % 12 / 12
-        near = (st["side"] == q) & lit & (np.abs(st["up"] - height - 0.05) < 0.20)
-        rgb[near] += c["bone"] * st["glow"] * calm
-        for k in range(4):  # a syllable is one tread on each rail of the flight, all moving the same way round
-            rgb[st["steps"][(st["climb"] + 8 * k + 4 * (st["climb"] // 4 % 2)) % 32]] += c["bone"] * 0.9 * st["glow"] * calm
+        st["lamp"] += (st["climb"] - st["lamp"]) * (1 - np.exp(-beats / 0.35))
+        for k in range(2 if st["act"] else 1):  # a new syllable carries the lamp to the next post
+            turn = (0.5 + (st["lamp"] if k == 0 else -st["lamp"]) + 2 * k) * np.pi / 2
+            high = 1 - 1.8 * abs((st["lamp"] / 7 + st["sway"] / 48 + 0.5 * k) % 2 - 1)
+            far = np.sqrt((st["x"] - 1.35 * np.cos(turn)) ** 2 + (st["z"] - 1.35 * np.sin(turn)) ** 2
+                          + (st["y"] - high) ** 2)
+            rgb[lit & (far < 1.05)] = c["violet"] * calm * alive
+            rgb[lit & (far < 0.62)] = c["red" if k else "bone"] * (0.4 + 0.6 * st["glow"]) * calm * alive
+            rgb[~lit & (np.abs(far - 0.62) < 0.05)] = c["hazard"] * (0.3 + 0.7 * st["glow"]) * calm * alive
+        # and it leaves its footprint on one tread of the flight
+        rgb[st["steps"][(3 * st["climb"]) % 32]] += c["bone"] * 0.9 * st["glow"] * calm
 
     # --- the walk: before the drop, and again whenever the storm lets go -------------------------
     foot = (1 - calm) * (1 - min(1.0, 1.5 * storm)) * alive
@@ -141,6 +162,9 @@ def render(f, rgb):
     way = -1.0 if second else 1.0
     if storm > 0.03:
         power = storm * alive
+        # A chorus about to drop again: the stair is taken away in lumps, two beats each
+        if s.togo < 8 and s.since > 4:
+            power *= int(s.togo / 2) * 0.2
         # Falling isn't smooth: each beat throws you further down
         st["speed"] = 0.22 + 0.95 * ear.thump
         st["fall"] += beats * st["speed"] * way * (1.6 if s.since < 4 else 1.0)
@@ -170,7 +194,27 @@ def render(f, rgb):
             # Running, two steps to a beat, and the stair is coming apart
             for k in range(4 if scene == 1 else 2):
                 walk(f, rgb, st, way * 2 * st["walk"] % 32 + k * (8 if scene == 1 else 16), 0.9 * power,
-                     missing, 3, "red" if second and k % 2 else "hazard")
+                     missing, 2, "red" if second and k % 2 else "hazard", hard=True)
+
+        # The giant stair: how every drop lands, and where a long chorus ends up
+        late = storm > 0.7 and s.togo > 8 and (s.scene >= 4 or st["again"] > 0 and s.since >= 16)
+        if s.since < 4 or late:
+            step = int(bar // 2) if s.since < 4 else int(bar // 4)
+            both = second and st["again"] > 0
+            on, nose = giant(st, step, second and not both)
+            if second and not both:  # the upside-down one is all rungs with gaps to fall through
+                on &= np.mod(st["up"] * 5, 1.0) < 0.66
+            rgb[st["post"]] *= 0.0 if s.since < 4 else 0.35
+            land = c["bone"] if s.since < 0.75 else main
+            rgb[on] = land * power
+            rgb[nose] = c["bone"] * power
+            if both:
+                hung, _ = giant(st, 1 - step, True)
+                rgb[hung & ~on] = c["violet"] * power
+                rgb[hung & on] = c["bone"] * power
+    if s.togo < 8 and not calm and s.since > 4:  # mind the gap: only the missing steps are marked
+        for k in (missing, missing + 16):
+            rgb[st["ticks"][k]] = c["red"] * alive
 
     rgb *= s.light
 

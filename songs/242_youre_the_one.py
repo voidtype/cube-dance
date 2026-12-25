@@ -9,7 +9,8 @@ The drop is the finding. Everybody goes dark but one, who burns crimson, and rin
 that one spot from all over the cube, landing on the beat. It moves on every eight bars: the search again,
 then the One goes for a walk with the spot following, then a bright bobbing crowd with a hole round the
 One. From the second drop there are two of them, crimson and mint. Rings leave each for the other, and
-where they cross the frame burns white. Then both go walking.
+where they cross the frame burns white. Then both go walking, and at every drop after that they swap ends.
+Before a drop the crowd slips off one by one, and the find lands huge, with its rings already out.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -103,7 +104,9 @@ def render(f, rgb):
         st["one"] = int(close.argmin())
         there = np.linalg.norm(st["home"] - st["home"][st["one"]], axis=1)
         st["other"] = int((there * (st["way"][:, 1] > 0.5)).argmax())
-        st["rings"].clear()
+        if s.drops > 2 and s.drops % 2:
+            st["one"], st["other"] = st["other"], st["one"]
+        st["rings"] = [2.0, 1.0] if s.since < 1 else []  # a drop lands with the rings already on their way
     if fresh and mode == "walk":
         st["trail"].clear()
     st["found"] = 1.0 if s.drop else st["found"] * np.exp(-beats / 1.5)
@@ -124,12 +127,14 @@ def render(f, rgb):
     off = st["way"] * (0.10 * slow + 0.07 * st["nod"] * s.drive)[:, None]
     near = st["near"]
     body = gap(st["rel"], off[near])
+    if s.drops and not calm:
+        crowd = PEOPLE * np.clip((s.togo - 1) / 15, 0, 1)  # they slip off one by one before a drop
     here = np.clip(crowd - st["order"], 0, 1)
     glow = {"found": 0.0, "pair": 0.0, "walk": 0.45, "crowd": 0.95, "hunt": 0.7, "calm": 0.5}[mode]
     each = here * (glow * (0.55 + 0.45 * st["nod"] * s.drive) + 0.12 * (glow > 0) * ear.air)
     if calm:
         each = each * (0.5 + 0.5 * slow)
-    size = 0.10 + 0.07 * (mode == "crowd") * (1 + st["nod"])
+    size = (0.10 if calm else 0.12) + 0.05 * (mode == "crowd") * (1 + st["nod"])
     dot = inside(body - size[near] * f.size, 0.015)
     rgb += c["crowd"] * (dot * (each * (1 - np.minimum(1, st["warm"])))[near] * f.knob["crowd"] * alive)[:, None]
     rgb += c["spot"] * (dot * (here * st["warm"] * 0.55 * (glow > 0))[near] * alive)[:, None]
@@ -161,10 +166,11 @@ def render(f, rgb):
                 a = np.maximum(a, inside(np.abs(d1 - 1.0 * r) - 0.13) * (1 - r / 5))
                 b = np.maximum(b, inside(np.abs(d2 - 1.0 * r) - 0.13) * (1 - r / 5))
         if mode == "found":
-            rgb += c["crowd"] * (1.15 * a)[:, None]
+            rgb += c["crowd"] * ((1.15 + 0.7 * st["found"]) * a)[:, None]
         else:
             both = np.minimum(a, b)
-            rgb += c["one"] * (0.6 * (a - both))[:, None] + c["other"] * (0.45 * (b - both))[:, None]
+            loud = 1 + st["found"]
+            rgb += c["one"] * (0.6 * loud * (a - both))[:, None] + c["other"] * (0.45 * loud * (b - both))[:, None]
             rgb += c["white"] * (1.6 * both)[:, None]
 
     rgb *= s.light * (1 - 0.35 * h.shine)
@@ -209,7 +215,7 @@ def render(f, rgb):
             out += c["white"] * (inside(d - 0.17 - 0.08 * h.level) * (0.3 + 0.6 * h.level) * show)[:, None]
             out += c["spot"] * (skin(d - r - 0.12, 0.05) * (0.5 + 0.5 * st["pulse"]) * show)[:, None]
             rgb[i] = out
-        person(at, c["one"], 0.55 + 0.16 * st["pulse"] + 0.5 * st["found"])
+        person(at, c["one"], 0.55 + 0.16 * st["pulse"] + 0.9 * st["found"])
         if pair:
-            person(two, c["other"], 0.50 + 0.14 * st["pulse"] + 0.4 * st["found"])
+            person(two, c["other"], 0.50 + 0.14 * st["pulse"] + 0.8 * st["found"])
     f.light("look", c["spot"], 0.3 + 0.7 * h.level)

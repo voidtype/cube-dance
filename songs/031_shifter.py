@@ -4,14 +4,18 @@ turn at a time, one per beat, until on the shift they all slot into line and one
 The gear stick is MC Chickaboo: every phrase throws a chalk-white knob through an H gate, down a post,
 across, up the next, drawing its line and seating in a corner. The revs are the bass: a red tacho arc winds
 round the frame to its redline and falls back at each shift. Alone at first, there's just the stick and an
-idling needle. The drop is the clutch: two red plates start at opposite faces, slam together in the middle,
-and the turning gears open out from where they hit. Eight bars at a time the box changes: a stack of
-collars, two slanted gears meshing in opposite directions, the tacho, and a driveshaft on the cube's long
-diagonal, where the later drops begin. A breakdown is neutral: one loose cog tumbles in the dark.
+idling needle. A drop is the clutch biting, out of the dark and onto the beat. First time, two great toothed
+wheels, chalk on one side and red on the other, then red plates meeting in the middle. Second time, the
+two ends of the long diagonal, then the hexagon between them. Third time, two solid cogs jammed through
+each other, and one corner left red hot. The gears open out from there. Eight bars at a time the box changes: a stack of collars, two
+slanted gears in mesh, the tacho, a driveshaft on the long diagonal, and two crossed cogs that burn red
+where they cut. Later on everything runs doubled, against itself. A build has only half the box in gear,
+and a breakdown is neutral: two loose cogs tumble in the dark and grind red where they touch.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, donut, skin, turned
+from cube_dance.songkit import Hero, Place, Score, donut, inside, turned
+from cube_dance.songkit import ball as globe  # "ball" is the knob here
 
 API = 1
 SONG = {"title": "Shifter (feat. MC Chickaboo)", "artist": "Timo Maas/MC Chickaboo", "bpm": 130, "seconds": 335}
@@ -21,6 +25,19 @@ PADS = {"shift": Pad("fire", "chalk"), "clutch": Pad("hold", "steel")}
 TAU = 2 * np.pi
 GATE = (2, 4, 2, 1)  # corner bits to flip: along a post, across, along a post, round the side
 BANDS = 5
+ORDER = ((0, 1, 2, 3, 4), (3, 4, 0, 1, 2), (4, 3, 1, 0, 2))  # which gears follow the first, second, third drop
+
+
+def cogs(xyz, turn, tilt, fat=0.36):
+    """Two fat toothed wheels through the frame, crossing each other. Which lights are in each."""
+    both = []
+    for yaw, pitch, way in ((0.5, tilt, 1), (2.2, tilt + 1.35, -1)):
+        p = turned(xyz, yaw + 0.12 * turn, pitch, 0.3 * way)
+        wheel = inside(donut(p, 1.72, fat))
+        on = np.flatnonzero(wheel)
+        wheel[on] *= (np.arctan2(p[on, 2], p[on, 0]) / TAU * 14 + 0.5 * way * turn) % 1 < 0.66
+        both.append(wheel)
+    return both
 
 
 def setup(cube):
@@ -83,8 +100,9 @@ def render(f, rgb):
         m["goal"] = m["goal"] + (line - m["goal"] + 2) % 4 - 2
     gear = m["gear"]
     # A stiff, slightly loose spring: quick, a little overshoot, then dead still
-    h = min(beats, 0.25) / 4
-    for _ in range(4):
+    steps = max(4, int(np.ceil(min(beats, 0.25) / 0.03)))  # small enough to stay steady on a slow frame
+    h = min(beats, 0.25) / steps
+    for _ in range(steps):
         m["vel"] += h * (900 * (m["goal"] - m["pos"]) - 34 * m["vel"])
         m["pos"] = m["pos"] + h * m["vel"]
     disengaged = max(float(m["n"] == 7 and s.drive > 0.4), f.pad["clutch"].held)
@@ -97,12 +115,15 @@ def render(f, rgb):
     growl = 0.55 * bass.level + 0.45 * ear.thump
     power = (0.42 + 0.58 * growl) * alive * (1 - 0.88 * m["clutch"])
 
-    scene = ((3, 1, 0, 2) if s.drops > 1 else (0, 1, 2, 3))[s.scene % 4]
-    lap = s.scene // 4  # the second time round each scene is doubled
+    act = max(0, s.drops - 1) % 3
+    scene = ORDER[act][s.scene % 5]
+    lap = s.scene // 5 + act
+    doubled = lap > 0  # later on a second set of gears runs against the first
     began = storm > 0.05 and not m["first"]
-    paint = c["steel"] if lap % 2 == 0 else c["oil"]
+    paint, other = (c["steel"], c["oil"]) if lap % 2 == 0 else (c["oil"], c["steel"])
     working = began * min(1.0, 1.5 * storm)
     out = np.zeros(f.cube.n, np.float32)
+    against = np.zeros(f.cube.n, np.float32)
     hot = np.zeros(f.cube.n, np.float32)
     if began and scene in (0, 3):  # collars on a post, or on the long diagonal
         (band, groove), angle, sides = (m["stack"], at.around, 4) if scene == 0 else (m["shaft"], m["about"], 6)
@@ -112,19 +133,34 @@ def render(f, rgb):
         cog = (off < (0.10 if scene == 0 else 0.075)) * groove
         out += cog * power
         hot += cog * lock
-    elif began and scene == 1:  # two slanted gears in mesh, a tooth every half beat
+        if doubled:
+            off = (angle - 0.5 / sides + (m["pos"][band] - 1) / sides) * folds % 1.0
+            off = np.minimum(off, 1 - off) / folds
+            against += (off < 0.055) * groove * (band % 2 if scene == 0 else 1) * power
+    elif began and scene in (1, 4):  # two slanted gears in mesh, a tooth every half beat
         half = np.floor(2 * (max(m["n"], 0) + np.clip(f.audio.beat, 0, 0.999))) if s.drive > 0.4 else m["mesh"][2]
         m["mesh"][2] = half
         m["mesh"][0] += ((half - m["mesh"][0] + 8) % 16 - 8) * (1 - np.exp(-beats / 0.05))
+    if began and scene == 4:  # two crossed cogs, ticking through each other
+        one, two = cogs(f.cube.xyz, m["mesh"][0] * way * 0.5, 0.35 + 0.4 * (gear % 3))
+        out += one * power
+        against += two * power
+        hot += one * lock * (two < 0.5)
+    elif began and scene == 1:
+        half = m["mesh"][2]
         teeth = 3 + gear % 3
         side = np.where(at.x > 0, 1.0, -1.0)
         tooth = (m["roll"] * teeth + side * (0.5 * m["mesh"][0] * way + 1.1 * at.x) + 0.25 * side) % 1.0
         cog = (tooth < 0.27) * (np.abs(at.x) > 0.04)
         out += cog * power * np.where(at.x * (1 if int(half) % 2 else -1) > 0, 1.0, 0.45)
         hot += cog * lock * (np.abs(at.x) < 0.45)
-    gears = (paint * 1.25 * out[:, None] * (1 - 0.7 * hot[:, None]) + c["chalk"] * (0.85 * hot * alive)[:, None])
+    clash = np.minimum(out, against)  # red where one gear cuts the other
+    gears = (paint * 1.25 * ((out - clash) * (1 - 0.7 * hot))[:, None] + other * 1.1 * (against - clash)[:, None]
+             + c["redline"] * (1.3 * clash)[:, None] + c["chalk"] * (0.85 * hot * alive)[:, None])
+    if s.since > 20 and storm < 0.75:  # a build has only one side of the box in gear, the shift swaps it
+        gears *= (at.x * (1 if gear % 2 else -1) > 0.1)[:, None]
     # As the plates hit, the gears open out from the middle
-    along = np.abs(m["depth"] if s.drops > 1 else at.x)
+    along = np.abs(m["depth"] if act else at.x)
     bite = m["bite"]
     if bite < 3.2:
         gears *= (along < (bite - 1) / 1.8)[:, None]
@@ -154,21 +190,37 @@ def render(f, rgb):
     # --- neutral: a loose cog tumbling in the dark -----------------------------------------------
     if lull > 0.02:
         m["spin"] += way * beats * (0.035 + 0.10 * lift)
-        p = turned(f.cube.xyz, TAU * 0.6 * m["spin"], TAU * m["spin"], 0.6)
-        ring = skin(donut(p, 1.45, 0.24), 0.10)
-        cogs = np.arctan2(p[:, 2], p[:, 0]) / TAU * 18 % 1 < 0.6
-        rgb += c["steel"] * (ring * cogs * lull * alive * (0.45 + 0.4 * bass.level))[:, None]
+        one, two = cogs(f.cube.xyz, 14 * m["spin"], TAU * 0.6 * m["spin"])
+        two = two * (at.y > -0.8)
+        clash = np.minimum(one, two)
+        glow = lull * alive * (0.45 + 0.45 * bass.level) * (1 - max(0.0, 0.5 * voice.shine))
+        rgb += c["steel"] * ((one - clash) * glow)[:, None] + c["oil"] * ((two - clash) * 0.3 * glow)[:, None]
+        rgb += c["redline"] * (clash * 1.3 * glow)[:, None]
 
-    # --- the clutch: two plates race in and bite ---------------------------------------------------
-    if bite < 2.2:
-        rgb *= 0.15 if bite < 1 else 1.0
-        spot = 1 - min(1.0, bite) ** 2.2
-        plate = np.abs(along - spot * 0.95) < (0.07 + 0.10 * spot if bite < 1 else 0.13)
-        rgb += c["redline"] * (plate * np.exp(-max(0, bite - 1) / 0.5))[:, None] * 1.1
-        if bite > 0.9:  # sparks where they meet
-            rgb += c["chalk"] * (plate * (at.grain > 0.55) * np.exp(-(bite - 0.9) / 0.35))[:, None]
+    # --- the clutch: it bites on the beat, then the second half of it lands a beat later ---------------
+    if bite < 3.0:
+        if bite < 2:
+            rgb *= 0.08
+        step = np.floor(2 * bite)
+        big = 1.0 if bite < 0.9 else np.exp(-(bite - 0.9) / 0.12)
+        late = 0.0 if bite < 1 else np.exp(-max(0.0, bite - 1.7) / 0.4)
+        if act == 0:  # two toothed wheels on opposite sides, then the plates meet
+            tooth = (m["roll"] * 12 + np.sign(at.x) * 0.5 * step) % 1 < 0.78
+            wheel = (np.abs(at.x) > 0.8) * tooth
+            white, red = wheel * (at.x < 0), wheel * (at.x > 0)
+            shut = along < 0.42
+        elif act == 1:  # both ends of the diagonal, then the hexagon between them
+            white, red = m["depth"] > 0.36, m["depth"] < -0.36
+            shut = (along < 0.30) * (m["about"] * 12 % 1 < 0.7)
+        else:  # two cogs jammed through each other, then one corner glows from the heat
+            white, red = cogs(f.cube.xyz, step, 0.75, 0.62)
+            red = red * (1 - white)
+            shut = inside(globe(f.cube.xyz - 0.65 * f.cube.corner_xyz[7], 1.2))  # a lump of hot metal in one corner
+        rgb += c["chalk"] * (white * big)[:, None] + c["redline"] * (1.15 * (red * big + shut * late))[:, None]
+        if bite >= 1:  # sparks where they meet
+            rgb += c["chalk"] * (shut * (at.grain > 0.6) * np.exp(-(bite - 1) / 0.35))[:, None]
 
-    talk = voice.shine * f.knob["stick"]
+    talk = voice.shine * f.knob["stick"] * (bite > 2)
     rgb *= (1 - 0.45 * min(1.0, talk)) * s.light
 
     # --- the stick: the voice throws it through the gate -------------------------------------------

@@ -66,6 +66,12 @@ def stones(s, depth, spread, thick):
     return wall * (around % 1.0 > 0.09) * worn
 
 
+def paint(rgb, colour, amount):
+    """Add a colour, touching only the lights that get any."""
+    lit = np.flatnonzero(amount)
+    rgb[lit] += colour * amount[lit, None]
+
+
 def eye(s, gap, lid, pupil, width, opening):
     """Iris and the hot rim of the pupil, both cut by the lids."""
     seen = np.clip((opening * 1.9 - lid) * 14, 0, 1)
@@ -110,14 +116,14 @@ def render(f, rgb):
         much = 0.95
     reached = np.clip(1.4 - depth, 0.25, 1)  # they come out of the dark as they rise
     tone = c["stone"] if scene != 1 else c["stone"] * 0.35 + iris_c * 0.65
-    rgb += tone * (wall * much * alive * (reached if scene == 1 else 1.0))[:, None]
+    paint(rgb, tone, wall * much * alive * (reached if scene == 1 else 1.0))
 
     # --- daylight at the mouth, smaller the longer we fall --------------------------
     coin = 0.85 - 0.45 * min(1.0, sc.opened / 96)
     far = s["gap"][:, s["low"] ^ 7]
     day = (1 - storm) * (0.25 if sc.drops else 1.0) * alive
     if day > 0.01:
-        rgb += c["sky"] * ((far < coin) * day * (0.55 + 0.25 * ear.air))[:, None]
+        paint(rgb, c["sky"], (far < coin) * day * (0.55 + 0.25 * ear.air))
 
     # --- pebbles, and the water at the bottom ------------------------------------------
     if ear.beat and storm < 0.4:
@@ -141,7 +147,7 @@ def render(f, rgb):
     for one in s["ripples"]:
         one[0] += beats
         ring = np.abs(near - 0.25 - 0.40 * one[0]) < 0.07
-        rgb += c["water"] * (ring * one[1] * np.exp(-one[0] / 1.2) * (1 - 0.6 * storm) * 1.6)[:, None]
+        paint(rgb, c["water"], ring * one[1] * np.exp(-one[0] / 1.2) * (1 - 0.6 * storm) * 1.6)
     s["ripples"] = [r for r in s["ripples"] if r[0] < 5][-6:]
 
     # --- the breakdown: a tilting sheet of black water with one bright skin -----------
@@ -150,9 +156,9 @@ def render(f, rgb):
         a = TAU * s["sway"]
         lean = s["xyz"] @ np.array([0.42 * np.cos(a), 1.0, 0.42 * np.sin(a)], np.float32)
         level = -0.55 + 0.75 * np.sin(a * 2) + 0.05 * np.sin(5 * s["xyz"][:, 0] + 6 * a)
-        rgb += c["water"] * ((np.abs(lean - level) < 0.09) * calm * alive * 1.1)[:, None]
+        paint(rgb, c["water"], (np.abs(lean - level) < 0.09) * calm * alive * 1.1)
         under = (lean < level - 0.35) & (sc.drops > 0) & (np.sin(TAU * (3 * s["turn"] + 4 * s["sway"]) + 9 * lean) > 0.86)
-        rgb += c["deep"] * (under * calm * alive * 0.6)[:, None]
+        paint(rgb, c["deep"], under * calm * alive * 0.6)
 
     # --- arms -----------------------------------------------------------------------------
     if scene == 2 and h.note:
@@ -181,8 +187,9 @@ def render(f, rgb):
     for k in np.flatnonzero(s["small"] > 0.05):
         if k != home:
             v = float(s["small"][k])
-            i, r = eye(s, s["gap"][:, k], s["lid"][:, k], 0.16 + 0.12 * h.level, 0.36, min(1.0, 1.6 * v) * 0.35)
-            rgb += iris_c * (i * 0.8 * min(1, 2 * v))[:, None] + c["hot"] * (r * v * 0.8)[:, None]
+            i, r = eye(s, s["gap"][:, k], s["lid"][:, k], 0.18 + 0.16 * h.level, 0.62, min(1.0, 1.6 * v) * 0.55)
+            paint(rgb, iris_c, i * 0.8 * min(1, 2 * v))
+            paint(rgb, c["hot"], r * v * 0.8)
 
     rgb *= (1 - 0.45 * h.level * storm) * sc.light
 
@@ -202,18 +209,24 @@ def render(f, rgb):
     for k in pair:
         i, r = eye(s, s["gap"][:, k], s["lid"][:, k], s["pupil"], width, s["open"] * lids)
         glow = sc.hero_light * alive * (0.75 + 0.35 * h.level)
-        rgb += (iris_c * s["fleck"][:, None] + dark_c * (0.5 * (1 - s["fleck"]))[:, None]) * (i * glow)[:, None]
-        rgb += c["hot"] * (r * glow)[:, None]
+        paint(rgb, iris_c, s["fleck"] * i * glow)
+        paint(rgb, dark_c, 0.5 * (1 - s["fleck"]) * i * glow)
+        paint(rgb, c["hot"], r * glow)
         if scene == 0:  # the white of the eye isn't white
             white = (s["gap"][:, k] > s["pupil"] + width + 0.14) & (s["lid"][:, k] < 1.5 * s["open"] * lids)
-            rgb += dark_c * (white * (s["gap"][:, k] < 2.5) * glow * 0.55)[:, None]
-    # The drop: the lids fly apart. A black pupil swallows the whole well from the bottom up, rim first
-    if sc.since < 5:
-        edge = 0.9 + 0.8 * sc.since
-        shut = near < edge - 1.1
-        if scene == 0 and sc.since < 4.5:
-            burst = np.clip((edge - near) * 20, 0, 1) * ~shut * np.clip(4.8 - sc.since, 0, 1)
-            rgb *= (near < edge)[:, None]
-            rgb += iris_c * (burst * s["fleck"])[:, None]
-            rgb += c["hot"] * ((np.abs(near - edge) < 0.09) * np.clip(4.8 - sc.since, 0, 1))[:, None]
+            paint(rgb, dark_c, white * (s["gap"][:, k] < 2.5) * glow * 0.55)
+    # The drop: the lids fly apart. The eye is already huge on the first beat, then its black pupil
+    # swallows the well from the bottom up. Once it's out, both eyes do it at the same time
+    if sc.since < 5 and scene == 0:
+        since, two = sc.since, len(pair) > 1
+        if two:
+            near = np.minimum(near, s["gap"][:, pair[1]])
+        edge = (1.7 if two else 2.3) + (0.45 if two else 0.55) * since
+        hole = 0.12 + (0.55 if two else 0.75) * since
+        fade = float(np.clip((4.8 - since) / 2, 0, 1))
+        rgb *= (near < edge)[:, None]
+        burst = np.clip((edge - near) * 20, 0, 1) * np.clip((near - hole) * 20, 0, 1) * fade
+        flecks = 1 + (s["fleck"] - 1) * min(1.0, since / 2)  # solid at first, then it breaks into an iris
+        paint(rgb, iris_c, burst * flecks)
+        paint(rgb, c["hot"], (np.minimum(np.abs(near - edge), np.abs(near - hole)) < 0.12) * fade)
     f.light("stare", iris_c, 0.2 + 0.8 * h.level)

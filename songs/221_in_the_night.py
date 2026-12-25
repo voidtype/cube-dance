@@ -151,6 +151,8 @@ def render(f, rgb):
     act = (int(s.scene) + max(0, s.drops - 1)) % 3 if raging else -1
     dim = 1 - 0.45 * h.shine  # the garden gives way to the eyes
     alive = min(1.0, 0.25 + 3 * f.energy)
+    kicked = float(np.exp(-max(0.0, s.since - 1) / 3))  # the drop kicks the lamp: thrown wide open, then it settles
+    dim += (1 - dim) * kicked
 
     # --- the fox: a push with every step, so it trots and doesn't slide
     pace = 0.75 if act in (0, 2) else 0.16 if resting else 0.36
@@ -178,12 +180,12 @@ def render(f, rgb):
         deep = np.float32(np.cos(tilt)) * st["drop_y"] + np.float32(np.sin(tilt)) * sideways
         px = np.flatnonzero(deep > 0)
         deep = deep[px]
-        d = np.sqrt(np.maximum(st["down2"][px] - deep * deep, 0)) - 0.6 * deep  # to the cone's skin
+        d = np.sqrt(np.maximum(st["down2"][px] - deep * deep, 0)) - np.float32(0.6 + 0.55 * kicked) * deep  # to the cone's skin
         near = d < 0.105
         px, d = px[near], d[near]
         lit = np.clip(0.5 - d / 0.05, 0, 1)
         rim = np.clip(1.5 - np.abs(d) / 0.07, 0, 1)
-        glow = lit * np.float32(0.55 + 0.45 * st["thump"]) + 0.5 * rim
+        glow = lit * np.float32(min(1.0, 0.55 + 0.45 * st["thump"] + 0.45 * kicked)) + 0.5 * rim
         rgb[px] += glow[:, None] * (c["lamp"] * dim).astype(np.float32)
     elif act == 1:
         # wings up between beats, thrown down on them
@@ -202,9 +204,11 @@ def render(f, rgb):
         blob(st, rgb, st["hop"] % 8, 0.75 + 0.55 * st["thump"], c["lamp"] * (0.4 + 0.6 * st["thump"]) * dim)
         draw_moths(st, rgb, c, home, 0.6, 4, 0.8 * dim)
     elif resting or s.opened >= 32:
-        home = st["perch"][0 if resting else 1]
+        # once it's been kicked loose the lamp turns up on another corner every eight bars
+        spot = int(st["beats"] // 32) % 8 if s.drops else 0 if resting else 1
+        home = st["perch"][spot]
         glow = 0.5 + 0.12 * np.sin(st["beats"] * 0.8) + 0.3 * st["thump"]
-        blob(st, rgb, 0 if resting else 1, 0.6 + 0.12 * glow, c["lamp"] * glow * alive * dim)
+        blob(st, rgb, spot, 0.6 + 0.12 * glow, c["lamp"] * glow * alive * dim)
         draw_moths(st, rgb, c, home, 0.75, MOTHS if resting else 3, 0.8 * alive * dim)
 
     if s.light < 0.9995:

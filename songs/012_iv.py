@@ -33,8 +33,9 @@ def setup(cube):
             seeds.append(i)
             free &= np.linalg.norm(xyz - xyz[i], axis=1) > CELL * rng.uniform(0.75, 1.15)
     mid = xyz[seeds]
-    gap = np.linalg.norm(xyz[:, None] - mid[None], axis=2)
-    two = np.argsort(gap, axis=1)[:, :2]
+    gap = np.sqrt(np.maximum(0, (xyz**2).sum(1)[:, None] + (mid**2).sum(1) - 2 * xyz @ mid.T))
+    two = np.argpartition(gap, 1, axis=1)[:, :2]
+    two = np.take_along_axis(two, np.argsort(np.take_along_axis(gap, two, 1), axis=1), 1)
     d1, d2 = (gap[np.arange(cube.n), two[:, j]] for j in (0, 1))
     m = len(seeds)
     # Steps from any cell to any other, through cells that touch
@@ -42,8 +43,13 @@ def setup(cube):
     close = d2 - d1 < 0.06
     hop[two[close, 0], two[close, 1]] = hop[two[close, 1], two[close, 0]] = 1
     np.fill_diagonal(hop, 0)
-    for k in range(m):
-        hop = np.minimum(hop, hop[:, k:k + 1] + hop[k:k + 1])
+    link, seen = (hop == 1).astype(np.float32), hop == 0
+    edge, far = seen, 0
+    while edge.any():  # step outwards from every cell at once
+        far += 1
+        edge = (edge.astype(np.float32) @ link > 0) & ~seen
+        hop[edge] = far
+        seen = seen | edge
     corner = [int(np.linalg.norm(mid - c, axis=1).argmin()) for c in cube.corner_xyz]
     return {"hero": Hero("bass", 45, 260), "score": Score(), "at": Place(cube),
             "cell": two[:, 0], "body": (d2 - d1 > 0.032).astype(np.float32), "m": m, "hop": hop,

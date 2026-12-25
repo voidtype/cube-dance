@@ -1,15 +1,17 @@
 """An absurdly posh tree, and the jelly it turns out to be made of.
 
 One sapling grows out of a single bottom corner: a racing-green trunk up one post, boughs along the
-top, tips that droop. Every plucked note gilds the next leaf, a hard gold block. When the song stops
-for breath the tree dims and a monocle sits in one top corner, pearl glass in a gold rim, a glint
-sliding over it and a chain of beads swinging below.
+top, tips that droop. Every plucked note gilds one leaf, a hard gold block, and shakes a bead of sap
+loose that runs home down the boughs. When the song stops for breath the tree dims and a monocle sits
+in one top corner, pearl glass in a gold rim, a chain of beads creeping down from it.
 
-At the drop the monocle pops out and falls down its post into a claret jelly that springs up in
-three tiers. The jelly is a real wobbling mass: every growl of the bass shoves it, so it leans out
-of the frame on one side and into it on the other. Later scenes turn the tree itself to jelly, puff
-topiary balls out of three corners and spin a gold plate that nearly falls over. The second drop
-serves two jellies, one hanging from the ceiling, leaning against each other.
+Two beats before the drop everything goes out but the monocle, falling down its post. It lands on the
+one and a claret jelly heaves up around it, a slanted pearl and gold wedge at first. It's a real
+wobbling mass in a swirled mould: every growl of the bass turns the swirl and shoves it, so it slides
+off the table on one side. Later scenes turn the tree itself to jelly, puff topiary balls out of three
+corners, spin a gold plate that nearly falls over and hang the jelly from the ceiling. After that the
+tree grows back as pudding, claret wood with pearl leaves. The second drop serves two jellies, one
+hanging, leaning opposite ways, and pearl wherever they squash into each other.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -54,7 +56,8 @@ def setup(cube):
     return {"bass": Hero("bass", 45, 260), "pluck": Hero("lead", 350, 1100), "score": Score(), "at": Place(cube),
             "trees": [plant(cube, r) for r in ROOTS], "lens": lens, "which": 0, "grow": 0.35, "wilt": 0.0,
             "gild": np.zeros(20), "next": 0, "lean": np.zeros(2), "push": np.zeros(2), "tall": 0.0, "rise": 0.0,
-            "way": 0.0, "clock": 0.0, "eye": 0.0, "jelly": 0.0, "puff": np.zeros(3), "turn": 0, "since": 999.0, "drops": 0, "loud": 0.0, "hush": 0.0, "dish": False}
+            "way": 0.0, "clock": 0.0, "eye": 0.0, "jelly": 0.0, "puff": np.zeros(3), "turn": 0, "since": 999.0, "drops": 0, "loud": 0.0, "hush": 0.0, "dish": False,
+            "sap": np.full(6, -1.0), "spill": 0, "swirl": 0.0, "stir": 0.0, "fell": False}
 
 
 def springs(q, beats, height):
@@ -69,16 +72,16 @@ def springs(q, beats, height):
     np.clip(q["lean"], -0.75, 0.75, out=q["lean"])
 
 
-def mould(xyz, lean, tall, flip=False):
-    """Inside a tiered jelly standing on the floor (or hung from the ceiling), and how high up it."""
+def mould(xyz, lean, tall, flip=False, slop=0.16):
+    """Inside a tiered jelly standing on the floor (or hung from the ceiling), how high up it, and its lid."""
     up = (1.32 - xyz[:, 1] if flip else xyz[:, 1] + 1.32) / 2.64
-    bend = np.maximum(up, 0) ** 1.4
+    bend = 0.42 + 0.58 * np.maximum(up, 0) ** 1.4  # the foot slides on the table too
     tier = up / max(tall, 0.05) * 3
     wide = 1.40 - 0.10 * np.floor(np.clip(tier, 0, 2))
     out = np.maximum(np.abs(xyz[:, 0] - lean[0] * bend), np.abs(xyz[:, 2] - lean[1] * bend)) - wide
     # The top surface slops the other way
-    lid = up - tall - 0.16 * (xyz[:, 0] * lean[0] + xyz[:, 2] * lean[1])
-    return inside(np.maximum(out, lid * 2.64), 0.03), tier, lid
+    lid = up - tall - slop * (xyz[:, 0] * lean[0] + xyz[:, 2] * lean[1])
+    return inside(np.maximum(out, lid * 2.64), 0.03), tier, (out < 0) & (np.abs(lid) < 0.028)
 
 
 def render(f, rgb):
@@ -91,7 +94,8 @@ def render(f, rgb):
     if f.discontinuity:
         q["gild"][:] = 0
         q["lean"][:] = q["push"][:] = 0
-        q.update(since=999.0, drops=0, dish=False, tall=0.0, rise=0.0, grow=0.8, wilt=0.0, jelly=0.0)
+        q["sap"][:] = -1
+        q.update(fell=False, since=999.0, drops=0, dish=False, tall=0.0, rise=0.0, grow=0.8, wilt=0.0, jelly=0.0)
     q["clock"] += beats
     # One pudding per course: a gap in the bass during a drop isn't a new drop
     q["since"] += beats
@@ -99,6 +103,7 @@ def render(f, rgb):
     if drop:
         q["since"], q["loud"], q["dish"] = 0.0, 0.0, True
         q["drops"] += 1
+        q["eye"] = 0.0  # it has just fallen in
     since = q["since"]
     # The jelly stays on the table while the song stays loud, even where the bass leaves holes
     q["loud"] = max(q["loud"], f.energy)
@@ -115,9 +120,13 @@ def render(f, rgb):
         q["push"] += hard * np.array([np.cos(q["way"]), np.sin(q["way"])])
         q["turn"] = (q["turn"] + 1) % 3
         q["puff"][q["turn"]] = 1.0
+        q["stir"] += way * 0.4
+    q["swirl"] += (q["stir"] - q["swirl"]) * (1 - np.exp(-beats / 0.2))
     q["puff"] *= np.exp(-beats / 0.9)
     if drop:
-        q["tall"], q["rise"] = 0.25, 5.0
+        # Lands already leaning, a new way each time: high on one side, off the table on the other
+        q["tall"], q["rise"] = 0.62, 1.5
+        q["lean"][:] = (0.62, -0.45) if q["drops"] % 2 else (-0.45, 0.62)
     springs(q, beats, 0.62 + 0.16 * bass.level)
     q["jelly"] += (float(served) - q["jelly"]) * (1 - np.exp(-beats / 0.08)) if beats else 0
     jelly, tree = q["jelly"], 1 - q["jelly"]
@@ -129,33 +138,40 @@ def render(f, rgb):
     # --- the tree: it grows, holds, and withers from the root while the next is planted ---
     q["grow"] += beats * (0.030 + 0.045 * s.drive) * (alive > 0.1)
     if q["grow"] > FULL + 1.2:
-        q["wilt"] += beats * 0.35
+        q["wilt"] += beats * 0.7
     if q["wilt"] > FULL:
         q["which"] = (q["which"] + 1) % 4
-        q["grow"], q["wilt"], q["next"] = 0.35, 0.0, 0
+        q["grow"], q["wilt"], q["next"] = 0.9, 0.0, 0
         q["gild"][:] = 0
     far, leaves = q["trees"][q["which"]]
     grown = [i for i, leaf in enumerate(leaves) if q["wilt"] < leaf[0] < q["grow"]]
     if (pluck.note or ear.snap or bass.note and s.drive > 0.5) and grown:
         q["next"] = (q["next"] + way) % len(grown)
         q["gild"][grown[q["next"]]] = 1.0
-    q["gild"] = np.maximum(q["gild"] * np.exp(-beats / 5), 0)
+        q["sap"][q["spill"]] = leaves[grown[q["next"]]][0]
+        q["spill"] = (q["spill"] + 1) % 6
+    q["gild"] *= np.exp(-beats / 1.6)
+    q["sap"] -= beats * 0.6
 
     scene = int(since // 32) % 4
     second = q["drops"] >= 2
     if second:
         scene = (0, 2, 3, 1)[scene]
+    pudding = q["drops"] > 0  # what grows back after the first course
+    wood_tint, leaf_tint, sap_tint = (c["claret"], c["pearl"], c["rose"]) if pudding else (c["green"], c["gold"], c["lime"])
     if tree > 0.02:
         alive_wood = (far < q["grow"]) & (far > q["wilt"])
         # Bark in rings, so a trunk reads as a living thing and not as a lit pole
         rings = ((far * 9 - 0.12 * q["clock"]) % 1.0) < 0.62
         wood = alive_wood * (0.12 + 0.88 * rings) * (0.34 + 0.4 * ear.thump * s.drive) * (1 - 0.6 * eye)
-        rgb += c["green"] * (wood * tree * alive)[:, None]
+        rgb += wood_tint * (wood * tree * alive)[:, None]
         tip = np.clip(1.5 - np.abs(far - q["grow"]) * 22, 0, 1)
-        rgb += c["lime"] * (tip * 0.9 * tree * alive)[:, None]
+        for bead in q["sap"][q["sap"] > q["wilt"]]:
+            tip = np.maximum(tip, np.clip(1.5 - np.abs(far - bead) * 30, 0, 1))
+        rgb += sap_tint * (tip * 0.9 * tree * alive)[:, None]
 
     # --- the monocle ------------------------------------------------------------------------
-    gap, chain, along, post, down = q["lens"][q["which"]]
+    gap, chain, along, post, down = q["lens"][(q["which"] + 2 * (q["drops"] % 2)) % 4]
     if eye > 0.02:
         rim = np.clip(1.5 - np.abs(gap - 0.54) / 0.07, 0, 1)
         glass = gap < 0.46
@@ -163,25 +179,41 @@ def render(f, rgb):
         slide = slide - slide[gap.argmin()]
         glint = np.abs(slide - (q["clock"] / 8 % 1.0 * 4.0 - 1.2)) < 0.09
         look = 0.30 + 0.45 * pluck.level
-        rgb += c["gold"] * (rim * eye * alive)[:, None]
-        rgb += c["pearl"] * (glass * (look + glint) * eye * alive)[:, None]
+        # The second time it's an eyeful of jelly: rose glass, pearl rim
+        metal, lens = (c["pearl"], c["rose"]) if pudding else (c["gold"], c["pearl"])
+        rgb += metal * (rim * eye * alive)[:, None]
+        rgb += lens * (glass * (look + glint) * eye * alive)[:, None]
+        # Beads creep down the chain
         swing = 0.05 * np.sin(q["clock"] * np.pi / 4) * along
-        bead = ((along - swing) * 8 % 1.0 < 0.34) & (along > 0.22) & (along < 1.5)
-        rgb[chain] += c["gold"] * (bead * 0.55 * eye * alive)[:, None]
+        bead = ((along - swing - q["clock"] / 16) * 5 % 1.0 < 0.26) & (along > 0.22) & (along < 1.5)
+        rgb[chain] += metal * (bead * 0.55 * eye * alive)[:, None]
 
     # --- the jelly ----------------------------------------------------------------------------
     if jelly > 0.02:
-        glow = (0.55 + 0.35 * bass.level + 0.23 * ear.thump) * jelly
+        glow = (0.68 + 0.30 * bass.level + 0.23 * ear.thump) * jelly
+        landing = since < 2  # the first two beats are whole and bright, then the swirl cuts it up
+        slop = 0.16 + 0.22 * float(np.exp(-since / 3))
         if scene == 0:
-            jellies = [(lean, q["tall"] * (0.54 if second else 1), False, (c["claret"], c["rose"], c["gold"]))]
+            hang = not second and since >= 128  # the last course of the first drop is served upside down
+            tints = (c["rose"], c["pearl"], c["gold"]) if landing else (c["claret"], c["rose"], c["gold"])
+            jellies = [(lean, q["tall"] * (0.92 if second else 1), hang, tints)]
             if second:
-                jellies.append((-lean, q["tall"] * 0.54, True, (c["green"], c["lime"], c["gold"])))
+                jellies.append((-lean, q["tall"] * 0.78, True, (c["green"], c["lime"], c["gold"])))
+            bodies = []
             for tilt, tall, flip, colours in jellies:
-                body, tier, lid = mould(xyz, tilt, tall, flip)
+                body, tier, rim = mould(xyz, tilt, tall, flip, slop)
                 seam = (tier % 1.0 > 0.14) | (tier < 1)  # a dark line between the tiers
+                if not landing or flip:
+                    turn = 7 * g.around + (-1 if flip else 1) * (0.55 * tier + q["swirl"])
+                    seam = seam & (turn % 1.0 < (0.40 if second else 0.50) + 0.22 * bass.level)
                 for k, tint in enumerate(colours):
                     here = body * seam * (np.floor(np.clip(tier, 0, 2.9)) == k)
-                    rgb += tint * (here * glow * (1.0, 0.75, 0.9)[k])[:, None]
+                    rgb += tint * (here * (jelly if landing else glow) * (1.0, 0.75, 0.9)[k])[:, None]
+                rgb[rim] = c["pearl"] * jelly
+                bodies.append(body)
+            if second:  # where they squash into each other
+                both = bodies[0] * bodies[1] > 0.5
+                rgb[both] = c["pearl"] * jelly
         elif scene == 1:  # the tree is jelly too: its slices stretch and bunch as it sways
             whole = far < 9
             sway = lean[0] + lean[1]
@@ -203,26 +235,25 @@ def render(f, rgb):
             plate = slab(p, 0.15)
             rgb += c["gold"] * (inside(plate) * (0.7 + 0.3 * bass.level) * jelly)[:, None]
             rgb += c["pearl"] * (inside(plate) * (np.abs(p[:, 0]) < 0.25) * jelly * 0.7)[:, None]
-            body, tier, lid = mould(xyz, lean, 0.26 + 0.12 * bass.level)
-            rgb += (c["lime"] if second else c["claret"]) * (body * ((tier % 1.0 > 0.14) | (tier < 1)) * glow * 0.8)[:, None]
+            body, tier, _ = mould(xyz, lean, 0.26 + 0.12 * bass.level)
+            rgb += (c["lime"] if second else c["claret"]) * (body * ((7 * g.around + 0.55 * tier + q["swirl"]) % 1.0 < 0.55) * glow)[:, None]
     rgb *= s.light
 
-    # --- the monocle falls in ---
-    if since < 3:
-        head = since ** 2
-        falling = np.clip(1.5 - np.abs(down - head) * 14, 0, 1)
-        rgb[post] = rgb[post] * (1 - falling)[:, None] + c["pearl"] * falling[:, None]
-        ring = np.abs(xyz[:, 1] + 1.3 - max(0.0, since - 1) * 1.5) < 0.05
-        if since > 1:
-            rgb += c["gold"] * (ring * (3 - since) / 2)[:, None]
+    # --- the monocle falls: alone in the dark for two beats, and lands on the drop ---
+    q["fell"] = s.togo < 2 and since > 96 and not served
+    if q["fell"]:
+        rgb[:] = 0
+        head = (1 - s.togo / 2) ** 2
+        falling = np.clip(1.5 - np.abs(down - head) * 12, 0, 1) * alive
+        rgb[post] = c["pearl"] * falling[:, None]
 
     # --- gilded leaves, last so they stay on top ---
-    show = s.hero_light * alive * (tree + jelly * (scene == 1))
+    show = (not q["fell"]) * s.hero_light * alive * (tree + jelly * (scene == 1))
     if show > 0.02:
         for i in grown if tree > 0.5 else range(len(leaves)):
             shine = q["gild"][i]
-            if shine > 0.02:
+            if shine > 0.06:
                 idx = leaves[i][1]
-                rgb[idx] = rgb[idx] * (1 - show) + (c["gold"] * (0.22 + 0.8 * shine)
+                rgb[idx] = rgb[idx] * (1 - show) + (leaf_tint * (0.08 + 0.92 * shine)
                                                     + c["pearl"] * 0.5 * max(0.0, shine - 0.75) * 4) * show
     np.clip(rgb, 0, 1, out=rgb)

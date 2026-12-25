@@ -1,13 +1,17 @@
 """A square of origami paper, vermilion on one side and cream on the other, folded out of light.
 
 THE CREASE is the lead: every note presses a hard cream V into the frame, two edges ruled outwards from
-one corner, high notes at the top. THE SHEET is the verse: a single face hinged on an edge of the cube,
+one corner. Low notes lie flat on the floor, middle ones stand up, high ones hang from the top. THE SHEET is the verse: a single face hinged on an edge of the cube,
 tucking in a quarter turn at a time and landing flat. THE FALLING LEAF is the breakdown: the sheet lets go
-and rocks its way down through the dark. THE PLANE is the drop: the sheet snaps shut down the middle and a
+and rocks its way down through the dark, and a second one passes through it. THE PLANE is the chorus: a
 dart shoots off round the frame, looping the loop and leaving a dashed line behind it like in a comic.
 Behind it the paper keeps being folded: wings that beat on the kick, then a pleated fan, then a paper
-fortune teller whose mouth opens one way on the kick and the other on the snare. The second drop starts
-with the fortune teller and throws two planes, the third three.
+fortune teller whose mouth opens one way on the kick and the other on the snare. Paper through paper is blue.
+
+Each drop is four folds, one a beat. First a whole blank sheet slaps flat on one side and is folded over,
+red side out, until it's a dart. Second, a giant fortune teller snaps open one way, then the other. Third,
+the entire cube is pleated. The second throws two planes, the third three, and late on a page stands
+upright through the folded paper and turns a notch every bar.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -42,7 +46,7 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 900), "score": Score(), "at": Place(cube), "xyz": np.asarray(cube.xyz, np.float32),
             "corner": np.asarray(cube.corner_xyz), "creases": creases, "marks": [], "turn": 0,
             "fly": 0.0, "stamp": np.zeros(cube.n, np.float32), "ink": np.zeros(cube.n, np.float32),
-            "tuck": 0.0, "fall": 0.0, "sway": 0.0, "kick": 0.0, "mouth": 0.0, "goal": 0.0, "throw": 99.0, "calm": 0.0}
+            "tuck": 0.0, "fall": 0.0, "sway": 0.0, "kick": 0.0, "mouth": 0.0, "goal": 0.0, "loud": 0.0, "throw": 99.0, "calm": 0.0}
 
 
 def flight(corner, u, other=0):
@@ -68,6 +72,28 @@ def dart(xyz, spot, nose, then):
     wing = body & (np.abs(y - 0.25 * np.abs(x)) < 0.17) & (np.abs(x) < 0.17 + 0.6 * back)
     keel = body & (np.abs(x) < 0.18) & (y < 0.18) & (y > -0.08 - 0.45 * back)
     return wing | keel, x
+
+
+def folds(xyz, fresh, drop):
+    """The first four beats of a drop, one hard fold on each. Gives what's cream and what's red."""
+    x, y, z = xyz.T
+    beat = min(3, int(fresh))
+    if drop == 1:  # a blank sheet slaps flat, then is folded over and over
+        front, side = z > 0.98, x > 0.98
+        if beat == 0:
+            return front, np.zeros(len(x), bool)
+        if beat == 1:
+            return front & (x + y < 0), side & (y > z) & ~front
+        if beat == 2:
+            return front & (y < -0.98), side & (y > z)
+        return front & (y < -0.98) & (x > 0), side & (y > 0.98)
+    if drop == 2:  # the fortune teller's points, one pair and then the other
+        point = np.abs(x) + np.abs(z) > (1.35, 1.6, 1.6, 1.85)[beat] + 0.25 * y
+        pair = (x * z > 0) ^ (beat % 2 == 1)
+        return point & pair & (x + z * (-1) ** beat > 0), point & pair & (x + z * (-1) ** beat <= 0)
+    # pleats right through the cube, moving along by one each beat
+    panel = np.floor((x + 0.45 * z + 0.5 * np.abs(y)) / 0.62).astype(int) - beat
+    return panel % 4 == 0, panel % 4 == 2
 
 
 def render(f, rgb):
@@ -99,9 +125,15 @@ def render(f, rgb):
     st["mouth"] += (st["goal"] - st["mouth"]) * (1 - np.exp(-beats / 0.12))
     dim = 1 - 0.45 * h.shine
     paper = k["paper"] * alive
+    # The folding frenzy is for the chorus. A verse with a beat keeps to the sheet and one plane.
+    deck = f.track and f.track.phrase
+    wild = np.clip((storm - 0.6) / 0.2, 0, 1) if deck or s.drops or s.opened > 96 else 0.0
+    st["loud"] = 1.0 if fresh < 4 else st["loud"] + (wild - st["loud"]) * (1 - np.exp(-beats / 0.8))
+    loud = st["loud"]
+    left = 1.0 if s.togo > 4 or fresh < 16 else (0.12, 0.3, 0.5, 0.75)[int(np.clip(s.togo, 0, 3))]
 
     # --- the verse: one face, tucked in along an edge and laid flat ----------
-    quiet = (1 - calm) * (1 - storm)
+    quiet = (1 - calm) * (1 - loud)
     st["tuck"] += beats / 4 * (0.3 + 0.7 * s.drive)
     if quiet > 0.02:
         turn = int(st["tuck"])
@@ -126,28 +158,36 @@ def render(f, rgb):
         swing = np.sin(2 * np.pi * st["sway"])
         lift = 1.7 - 3.4 * down + 0.22 * np.cos(4 * np.pi * st["sway"])
         p = turned(xyz, yaw=2.4 * st["fall"], roll=0.55 * swing, at=(0.5 * swing, lift, 0))
-        leaf = inside(np.abs(p[:, 1]) - 0.07)
-        edge = np.clip(p[:, 0] * 6, -1, 1)[:, None] * 0.5 + 0.5
+        leaf = inside(np.abs(p[:, 1]) - 0.09)
         ends = np.sin(np.pi * down) ** 0.5
-        rgb += (leaf * calm * paper * 0.8 * ends * dim)[:, None] * (c["sky"] * (1 - edge) + c["cream"] * 0.7 * edge)
+        rgb += (leaf * calm * paper * 0.9 * ends * dim)[:, None] * np.where(p[:, :1] > 0, c["cream"] * 0.6, c["sky"])
+        # A red one, half a fall behind and rocking the other way. Where they meet it's all cream.
+        down = (st["fall"] + 0.5) % 1.0
+        q = turned(xyz, yaw=1.0 - 2.4 * st["fall"], roll=-0.75 * swing, at=(-0.5 * swing, 1.7 - 3.4 * down, 0))
+        other = inside(np.abs(q[:, 1]) - 0.06) * (q[:, 0] > 0) * np.sin(np.pi * down) ** 0.5
+        rgb += (other * calm * paper * 0.8 * dim)[:, None] * c["red"]
+        both = (leaf > 0.5) & (other > 0.3)
+        rgb[both] = c["cream"] * calm * paper
 
     # --- the drop: the paper is folded behind the planes ---------------------
-    if storm > 0.02 or f.pad["open"].held:
+    folded = np.zeros(g.n, bool)
+    if fresh < 4 and not f.pad["open"].held:
+        cream, red = folds(xyz, fresh, (max(1, s.drops) - 1) % 3 + 1)
+        glow = paper * (0.7 + 0.3 * np.exp(-(fresh % 1.0) / 0.5))
+        rgb *= 0.0
+        rgb[cream] = c["cream"] * glow
+        rgb[red] = c["red"] * glow
+        folded = cream | red
+    elif loud > 0.02 or f.pad["open"].held:
         x, y, z = xyz.T
         kind = (s.scene + (2 if s.drops == 2 else 1 if s.drops > 2 else 0)) % 3
         if f.pad["open"].held:
             kind = 2
-        if fresh < 4:  # the sheet snaps shut down its middle
-            shut = ease(fresh / 1.0)
-            tilt = 0.05 + 1.12 * shut
-            off = (y - 1.0 * shut) * np.cos(tilt) + np.abs(x) * np.sin(tilt)
-            on, side = inside(np.abs(off) - 0.34), x
-            on = on * np.clip(4 - fresh, 0, 1)
-        elif kind == 0:  # wings
+        if kind == 0:  # wings
             tilt = 0.62 - 0.85 * st["kick"]
             p = turned(xyz, yaw=np.pi / 4 * ((ear.beats // 8) % 2) * 2)
             off = (p[:, 1] - 0.1) * np.cos(tilt) - np.abs(p[:, 0]) * np.sin(tilt)
-            on, side = inside(np.abs(off) - 0.18), p[:, 0]
+            on, side = inside(np.abs(off) - 0.35), p[:, 0]
         elif kind == 1:  # pleats, squeezed by the kick
             along = x if (ear.beats // 16) % 2 == 0 else z
             wide = 0.88 - 0.26 * st["kick"]
@@ -155,22 +195,30 @@ def render(f, rgb):
             zig = np.abs(fold - 1) * 2 - 1
             high = 0.35 + 0.65 * st["kick"]
             off = (y - high * zig) / np.hypot(1, 2 * high / wide)
-            on, side = inside(np.abs(off) - 0.15), fold - 1
+            on, side = inside(np.abs(off) - 0.27), fold - 1
         else:  # the fortune teller
             m = st["mouth"]
             ax, az = 0.35 + 0.75 * (1 - m), 0.35 + 0.75 * m
             q = np.maximum(np.abs(np.abs(x) - ax), np.abs(np.abs(z) - az))
             off = (y - (1.15 - 2.2 * q)) / 2.4
-            on, side = inside(np.abs(off) - 0.13), x * z
+            on, side = inside(np.abs(off) - 0.22), x * z
         two = (side > 0)[:, None]
-        rgb += (on * storm * paper * (1 - 0.25 * h.shine))[:, None] * np.where(two, c["red"], c["cream"] * 0.5) * (0.65 + 0.35 * st["kick"])
+        much = max(loud, 1.0 if f.pad["open"].held else 0.0) * paper * (1 - 0.25 * h.shine)
+        rgb += (on * much)[:, None] * np.where(two, c["red"], c["cream"] * 0.8) * (0.65 + 0.35 * st["kick"])
+        folded = on * much > 0.3
+        if s.drops > 2 or s.drops == 2 and s.scene > 0:  # late: a page stands up through it, turning a notch a bar
+            notch = ear.beats // 4 + ease((ear.beats % 4 + f.audio.beat) / 0.5) - 1
+            a = np.pi / 4 * notch
+            p = x * np.cos(a) + z * np.sin(a)
+            page = (np.abs(p) < 0.15) & (x * np.sin(a) - z * np.cos(a) > 0)
+            rgb[page] = np.where(folded[page][:, None], c["sky"], c["red"] if s.scene % 2 else c["cream"] * 0.8) * much
 
     # --- the planes and their dashed lines -----------------------------------
     before = st["fly"]
     fast = 2.0 if fresh < 4 else 1.0
     st["fly"] += beats * fast * k["speed"] * (0 if f.freeze else 1)
     st["ink"] *= np.exp(-beats / 3.5)
-    count = (1 if s.drops < 2 else min(3, s.drops)) if storm > 0.3 else 0
+    count = (1 if s.drops < 2 or loud < 0.5 else min(3, s.drops)) if storm > 0.3 else 0
     if fresh < 16:
         count = max(count, 1)
     craft = np.zeros(g.n, bool)
@@ -187,28 +235,35 @@ def render(f, rgb):
         st["ink"][near] = 1.0
     if before != st["fly"] or f.freeze:
         dash = (st["stamp"] * 5 % 1.0 < 0.55) * st["ink"] * (st["ink"] > 0.08)
+        dash = dash * (0 if fresh < 1 else 1) * ~folded
         rgb += (dash * 0.9 * alive * dim)[:, None] * c["sky"]
+    if fresh < 1:
+        craft[:] = False  # the paper has to be folded first
     if craft.any():
         rgb[craft] = np.where((np.abs(wing[craft]) < 0.05)[:, None], c["red"], c["cream"]) * alive * (1 - 0.25 * h.shine)
-    rgb *= s.light
+        rgb[craft & folded] = c["sky"] * alive  # paper through paper
+    rgb *= s.light * left
 
     # --- the lead: every note presses a crease -------------------------------
     if h.note:
         st["turn"] += 1
         top = 2 if h.pitch > 0.45 else 0
+        lie = 1 if h.pitch < 0.15 else 2 * (st["turn"] % 2)  # flat on the floor, or up a post
         around = (0, 4, 5, 1)[(st["turn"] * 3 + (st["turn"] // 4)) % 4]
         for m in st["marks"]:
             m[2] = True
-        st["marks"] = st["marks"][-2:] + [[(around | top) * 3 + st["turn"] % 3, 0.0, False, 1.0]]
+        st["marks"] = st["marks"][-2:] + [[(around | top) * 3 + lie, 0.0, False, 1.0]]
     for m in st["marks"]:
         m[1] += beats
         going = m[2] or not h.on
         m[3] *= np.exp(-beats / ((0.3 if going else 2.5) * (1 - 0.65 * storm)))
+        if not going:  # a held note stays pressed
+            m[3] = max(m[3], 0.5 * h.level * (1 - 0.5 * storm))
         far = st["creases"][m[0]]
         reach = 0.18 + (0.62 - 0.17 * storm) * ease(m[1] / 0.5)  # shorter in the drop, to leave the planes room
         on = far < reach
         tip = on & (far > reach - 0.12) & (m[1] < 0.6)
-        power = m[3] * k["crease"] * s.hero_light * alive
+        power = m[3] * k["crease"] * s.hero_light * alive * (0 if s.togo < 0.5 or fresh < 1 else 1)
         if power > 0.02:
             rgb[on] = np.maximum(rgb[on] * (1 - min(1, power)), c["cream"] * min(1.0, power))
             rgb[tip] += c["cream"] * power * 0.4

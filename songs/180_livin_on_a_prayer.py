@@ -81,7 +81,7 @@ def render(f, rgb):
         swing = np.sin(clock * np.pi / 8)
         side = 1 if s.scene % 2 else -1
         crate = box(turned(xyz, yaw=0.5 * swing, roll=0.22 * swing,
-                           at=(1.15 * swing, 0.75 * np.sin(clock * np.pi / 32), 1.1 * side)), 0.85, 0.6, 0.7)
+                           at=(1.15 * swing, 0.8 * np.clip(2.2 * np.sin(clock * np.pi / 32), -1, 1), 1.1 * side)), 0.85, 0.6, 0.7)
         add += (skin(crate, 0.09) + inside(crate) * (0.3 + 0.25 * ear.thump))[:, None] * c["steel"] * verse
         for who, corner in enumerate((0, 6)):  # one lamp a beat, across the water from each other
             glow = ear.thump if ear.beats % 2 == who else 0.12
@@ -99,8 +99,9 @@ def render(f, rgb):
     if roof:
         ring = st["roof"]
     middle = 0.5 + 0.17 * f.knob["sway"] * np.sin(clock * np.pi / 2)
-    rush = np.clip(0.35 + s.since * 1.3, 0, 1) if s.since < 1 else 1.0
-    level = min(1.0, hoist / 4) ** 0.8
+    rush = np.clip(0.5 + s.since * 2, 0, 1) if s.since < 1 else 1.0
+    level = min(1.0, hoist / 3.5) ** 0.7
+    clasp = float(np.exp(-max(0.0, s.since - 1) / 1.5))  # they grab hold with everything, then ease off
     if roof and hoist < 5:  # nobody's up there until the winch arrives
         rush = float(np.clip((hoist - 3) / 1.2, 0, 1))
     clasps = []
@@ -116,9 +117,9 @@ def render(f, rgb):
                 waits = s.drops == 2 and s.since > 4 and int(s.since // 4) % 2 == who
                 tip = full * rush - grip
                 arm = (d < tip) & (d > (tip - 0.11 if waits else 0.10))
-                bright = np.where(d > tip - 0.11, 1.0, 0.34 + 0.25 * ear.thump) * arm
+                bright = np.where(d > tip - 0.11, 1.0, min(1.0, 0.34 + 0.25 * ear.thump + 0.66 * clasp)) * arm
                 add[index] += bright[:, None] * people[who] * chorus * alive
-        if roof:  # arms in the air, a wave going round
+        if roof and hoist >= 3.5:  # arms in the air, a wave going round
             for n, k in enumerate(st["post"]):
                 ends, index, along = st["links"][k]
                 low = 0.42 + 0.22 * np.sin(clock * np.pi / 2 + n * np.pi / 2)
@@ -127,8 +128,13 @@ def render(f, rgb):
                 add[index] += on[:, None] * people[n % 2] * 0.75 * chorus * alive
     if hoist < 5:  # the key change: a bar of dawn winched from the water to the roof
         bar = np.abs(g.up - level) < 0.045
-        rope = g.post & (g.up < level) & (np.sin(g.up * 60) > 0.3)
-        add += (bar * 1.0 + rope * 0.35)[:, None] * (0.45 * c["arc"] + 0.55 * c["dawn"]) * np.clip(5 - hoist, 0, 1)
+        quay = (g.up < 0.09) * float(np.exp(-hoist / 1.5))  # it breaks the water with the whole harbour alight
+        add += np.maximum(bar, quay)[:, None] * (0.45 * c["arc"] + 0.55 * c["dawn"]) * np.clip(5 - hoist, 0, 1)
+        for n, k in enumerate(st["post"]):  # and four of them haul it up, hand over hand
+            index = st["links"][k][1]
+            y = g.up[index]
+            haul = (y > max(0.09, level - 0.75)) & (y < level - 0.08)
+            add[index] += haul[:, None] * people[n % 2] * float(np.clip(4 - hoist, 0, 1) * alive)
 
     # --- the arc. It walks the frame alone, or hops from clasp to clasp
     torch = st["torch"]

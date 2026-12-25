@@ -4,14 +4,18 @@ each edge of the cube is a hand wide, you see it really swing: out to the outer 
 Every bass note plucks it. The string jumps to its other side and a bone-white kink runs down it. It
 starts as one edge alone between two pegs, then is wound over three edges, answers itself on two far
 apart edges, and at last crosses seven. All the while it's wound tighter: more loops, and the colour
-goes from bruise violet through blood to a sick yellow-green. Before a chorus it's drawn in to a
-thin shrieking line. On the drop it SNAPS in the middle: a shock runs out from the break, both ends
-recoil to their pegs through the dark, then lash out again on every beat with white tips. Eight bars
-later the ends have tangled in a knot that is dragged round the cube with the string bunched up behind
-it. The second drop cuts it twice, so four ends lash in pairs, and two knots chase each other.
+goes from bruise violet through blood to a sick yellow-green. Between choruses it also goes dark but for
+its harmonics: only the still points show, violet dots that shift along on every note. Before a chorus it's
+drawn in to a thin shrieking line, then a beat of nothing.
+
+Each chorus breaks it another way. First it SNAPS in the middle: a hard ball of bile bursts from the
+break and is eaten hollow from inside, while both ends recoil to their pegs, then lash on every beat.
+The second time it goes in two places, and the two bursts are white where they overlap; two knots drag
+the bunched string round. The third time a blade goes through the whole cube at a slant and the halves
+part, blood one side and bile the other; then great crossed hoops, and splinters flying along the frame.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, donut, skin, turned
+from cube_dance.songkit import Hero, Place, Score, Walkers, donut, inside, skin, turned
 
 API = 1
 SONG = {"title": "Hysteria", "artist": "Muse", "bpm": 186.3, "seconds": 227}
@@ -47,6 +51,8 @@ def setup(cube):
         "hero": Hero("bass", 60, 420), "score": Score(fade=False), "at": at, "xyz": cube.xyz,
         "wound": String(cube, WOUND), "loop": String(cube, WOUND + (0,)),
         "duet": [String(cube, p) for p in ((2, 3), (4, 5), (0, 2), (5, 7))],
+        "splinters": Walkers(cube, 7), "blade": cube.xyz @ np.array([0.50, 0.72, -0.48], np.float32),
+        "breaks": [np.linalg.norm(cube.xyz - (cube.corner_xyz[a] + cube.corner_xyz[b]) / 2, axis=1) for a, b in ((7, 5), (1, 3))],
         "ends": [String(cube, p) for p in ends], "corner": np.asarray(cube.corner_xyz),
         "kinks": [], "side": 1.0, "swing": 0.0, "pluck": 0.0, "whip": np.zeros(4), "turn": 0, "notes": 0,
         "tight": 0.0, "reach": 1.0, "sway": 0.0, "slide": 0.0, "wring": 0.0, "peg": 0.0,
@@ -90,9 +96,11 @@ def render(f, rgb):
     m["sway"] += beats
     for kink in m["kinks"]:
         kink[0] += beats * (1.5 + 1.0 * winding)
-    act = min(3, s.opened // 32) if not s.drops else (2, 3, 1)[part % 3]
+    act = min(3, s.opened // 32) if not s.drops else ((1, 3)[s.drops > 1], 4, 2)[part % 3]
+    if s.togo < 90 and act > 2:
+        act = 1  # a chorus is next, so hold the long string back
     within = (s.ear.beats % 32) / 32
-    aim = 0.12 + 0.2 * act + 0.22 * within if not chorus else 0.75
+    aim = 0.75 if chorus else 0.05 if act == 4 else 0.12 + 0.2 * act + 0.22 * within
     m["tight"] += (max(aim * alive, winding) - m["tight"]) * (1 - np.exp(-beats / 2))
     tight = m["tight"]
     amp = (0.25 + 0.75 * m["pluck"]) * (1 - 0.6 * winding) * alive
@@ -116,12 +124,22 @@ def render(f, rgb):
         rgb[near] += paint * much
 
     if not chorus:
+        if s.togo < 1:
+            return  # one beat of nothing
         count = 1 + round(5 * tight + 2 * h.pitch) + round(8 * winding)
-        if act == 2 and winding == 0:
+        if act == 4 and winding == 0:
+            # Harmonics: the string is unseen but for its still points, and each note moves them on
+            string = m["loop"]
+            step = (string.u - m["notes"] * 0.25 - 0.04 * m["sway"]) % 1.0
+            gap = np.abs(step - 0.5)
+            line(rgb, string, np.clip(1.5 - gap / 0.06, 0, 1), 0.0, c["bruise"], 1.2, 0.35 + 0.65 * glow)
+            hot = (string.u - m["notes"]) % 8 < 1  # one of them rings
+            line(rgb, string, np.clip(1.5 - gap / 0.08, 0, 1) * hot, 0.0, c["bone"], 1.2, 0.3 + 0.9 * m["pluck"])
+        elif act == 2 and winding == 0:
             # Two far edges answer each other
             pair = m["duet"][2 * (part % 2):][:2]
             for k, string in enumerate(pair):
-                mine = 1.0 if (m["notes"] // 4) % 2 == k else 0.22
+                mine = 1.0 if (m["notes"] // 4) % 2 == k else 0.5
                 line(rgb, string, 1.0, loops(string.u, count, k), heat, 0.36, glow * mine)
                 if mine == 1:
                     run_kinks(string, 0, 1)
@@ -129,7 +147,7 @@ def render(f, rgb):
                     peg(corner, c["blood"], 0.7 * m["peg"] * mine)
         else:
             string = m["loop"]
-            want = (1, 3, 1, 7)[act] if winding == 0 else 7 - 6 * winding
+            want = (1, 3, 1, 7, 3)[act] if winding == 0 else 3 - 2 * winding
             m["reach"] += (want - m["reach"]) * (1 - np.exp(-beats / 1.5))
             first = min(5.5 - m["reach"] / 2, 8 - m["reach"])  # it always closes in on the same edge
             last = first + m["reach"]
@@ -142,23 +160,45 @@ def render(f, rgb):
         return
 
     # --- it broke ---
-    twice = s.drops % 2 == 0
-    if s.since < 3:
-        # Both ends run back to their pegs, away from the break, and the shock goes out ahead
-        string, back = m["loop"], (1.9 if twice else 3.6) * (1 - (1 - s.since / 3) ** 2)
+    way = (max(1, s.drops) - 1) % 3
+    twice, blade = way > 0, way == 2
+    if s.since < 2:
+        hollow = 1.6 * max(0.0, s.since - 0.9)  # it holds for most of a beat, then is eaten away from the break
+        if blade:
+            off = np.abs(m["blade"]) - hollow * 0.8
+            half = inside(np.abs(off - 0.36) - 0.36)
+            side = m["blade"] > 0
+            rgb += (half * side)[:, None] * c["bile"] + (half * ~side)[:, None] * c["blood"]
+            face = skin(off - 0.04, 0.07) * (hollow > 0)
+            rgb += face[:, None] * c["bone"]
+        else:
+            size = 1.6 if twice else 1.85
+            burst = [inside(np.maximum(d - size, hollow - d)) for d in m["breaks"][:1 + twice]]
+            if twice:
+                both = burst[0] * burst[1]
+                rgb += (burst[0] - both)[:, None] * c["bile"] + (burst[1] - both)[:, None] * c["blood"]
+                rgb += both[:, None] * c["bone"]
+            else:
+                rgb += burst[0][:, None] * c["bile"]
+        # Both ends run back to their pegs, away from the break
+        string, back = m["loop"], (1.9 if twice else 3.6) * (1 - (1 - s.since / 2) ** 2)
         gap = np.abs((string.u - 5.5 + 4) % 8 - 4)
-        gap = np.minimum(gap, 4 - gap) if twice else gap  # the second time it goes in two places
-        whip = np.sin(5 * (gap - back) - 9 * s.since) * np.exp(-(gap - back) / 1.5)
-        line(rgb, string, gap > back, whip, c["blood"], 0.5)
-        line(rgb, string, np.clip(1.5 - np.abs(gap - back - 0.1) / 0.14, 0, 1), 0.0, c["bone"], 1.2)
-        middle = (m["corner"][WOUND[5]] + m["corner"][WOUND[6]]) / 2
-        away = np.linalg.norm(m["xyz"] - middle, axis=1)
-        rgb += (skin(away - 1.3 * s.since, 0.13) * (1 - s.since / 3))[:, None] * c["bile"]
+        gap = np.minimum(gap, 4 - gap) if twice else gap
+        whip = np.sin(5 * (gap - back) - 9 * s.since) * np.exp(-np.abs(gap - back) / 1.5)
+        if s.since > 0.8:
+            clear = rgb[string.lights].max(axis=1) < 0.1  # never muddy the burst
+            line(rgb, string, (gap > back) * clear, whip, c["blood"], 0.5)
+            line(rgb, string, np.clip(1.5 - np.abs(gap - back - 0.1) / 0.14, 0, 1), 0.0, c["bone"], 1.2)
         return
+    if blade and part % 4 == 2:
+        # Splinters: each note throws them along the frame
+        m["splinters"].move(beats * (0.10 + 1.5 * m["pluck"]))
+        dots = m["splinters"].light(0.14 + 0.10 * m["pluck"])
+        rgb += dots[:, :4].max(axis=1)[:, None] * c["bile"] + dots[:, 4:].max(axis=1)[:, None] * c["bone"]
     if part % 2 == 0:
         # Loose ends lashing
         for k, string in enumerate(m["ends"]):
-            if not twice and k in ((2, 3) if part % 4 == 0 else (0, 1)):
+            if (not twice or part % 4 == 2) and k in ((2, 3) if part % 4 == 0 else (0, 1)):
                 continue
             lash = m["whip"][k]
             reach = 0.7 + (1.7 if twice else 2.3) * lash
@@ -181,7 +221,11 @@ def render(f, rgb):
                 line(rgb, string, (gap * side > 0) & (far < (1.6 if twice else 2.4)), bunched, paint, 0.38, 0.3 + 0.6 * glow)
             a, b = WOUND[int(u)], WOUND[(int(u) + 1) % 8]
             here = m["corner"][a] + (m["corner"][b] - m["corner"][a]) * (u % 1)
-            size = 0.40 + 0.16 * m["pluck"]
-            for tilt in (0.0, 1.6):
-                ring = skin(donut(turned(m["xyz"], m["wring"], tilt + 0.6 * m["wring"], 0, here), size, 0.06), 0.14)
-                rgb += ring[:, None] * c["bone"]
+            size = (0.95 if blade else 0.40) + 0.16 * m["pluck"]
+            rings = [skin(donut(turned(m["xyz"], m["wring"], tilt + 0.6 * m["wring"], 0, here), size, 0.06), 0.24 if blade else 0.14)
+                     for tilt in (0.0, 1.6)]
+            if blade:  # great hoops, white only where they cross
+                rgb += rings[0][:, None] * c["bile"] + rings[1][:, None] * c["blood"]
+                rgb += (rings[0] * rings[1])[:, None] * c["bone"]
+            else:
+                rgb += np.maximum(*rings)[:, None] * c["bone"]

@@ -68,14 +68,14 @@ def ram(st, edge, force):
     st["heat"][edge] = 1.0
 
 
-def goat(f, st, rgb, face, shape, length, light, hot):
+def goat(f, st, rgb, face, shape, length, light, hot, blow=0.0):
     """Ridged tapering horns on one side, with the notes running to the tips."""
     c, h, F = f.colour, st["hero"], st["faces"][face]
     p = F[shape]
     i = np.flatnonzero(p < length)
     v = p[i]
-    ridge = ((v * 3.4 - 0.25 * h.level) % 1.0) < 0.68           # hard rings with dark between
-    thick = st["depth"][i] < np.clip(1.5 - 0.5 * v, 0.3, 1)  # fat at the root, one strip at the tip
+    ridge = ((v * 3.4 - 0.25 * h.level) % 1.0) < 0.68 + 0.14 * blow  # hard rings with dark between
+    thick = st["depth"][i] < np.clip(1.5 - 0.5 * v + 0.7 * blow, 0.3, 1.1)  # fat at the root, one strip at the tip
     body = ridge * thick
     white = np.zeros(len(i), np.float32)
     for age, pitch in st["runs"]:
@@ -158,7 +158,7 @@ def render(f, rgb):
         off = np.abs(st["along"][i] - st["where"][e])
         ring = 1 + 0.6 * hot * np.sin(st["clock"] * np.pi)      # struck iron wobbles before it sets
         kink = b * ring * np.clip(1.25 - off / 0.42, 0, 1)
-        line = np.clip(1.25 - np.abs(st["depth"][i] - kink) / 0.27, 0, 1)
+        line = np.clip(1.25 - np.abs(st["depth"][i] - kink) / (0.27 + (0.12 if rivals else 0.34) * hot**4), 0, 1)  # a blow lights the whole beam
         reach = off < 0.30 + 0.9 * hot                       # the whole edge rings, then only the dent is left
         breath = 0.5 + 0.5 * np.cos(st["clock"] * 0.4 - e * 2.6)
         dull = 0.34 + calm * 0.55 * breath**3
@@ -189,11 +189,12 @@ def render(f, rgb):
     # --- the goat itself ------------------------------------------------------
     bolt = st["charge"] < 1.15
     light = alive * (0.34 + 0.55 * h.level + 0.5 * st["slam"]) * (0.25 if bolt else 1.0) * (1 - 0.4 * calm)
+    blow = float(np.exp(-s.since / 1.5)) if s.since < 8 else 0.0   # fat to the tip as a drop lands
     me, him = np.zeros_like(rgb), s.hero_light
-    goat(f, st, me, face, "curl", st["horn"], light, alive)
+    goat(f, st, me, face, "curl", st["horn"], light, alive, blow)
     eyes(f, st, me, face, alive * (0.8 + 0.2 * st["slam"]), st["slam"])
     if rivals and calm < 0.6:
-        goat(f, st, me, far, "sweep", st["horn"], light, alive)
+        goat(f, st, me, far, "sweep", st["horn"], light, alive, blow)
         eyes(f, st, me, far, alive * 0.6, st["slam"])
     rgb *= 1 - np.clip(5 * me.max(axis=1, keepdims=True), 0, 1) * him   # horn in front of iron, so green stays green
     rgb += me * him

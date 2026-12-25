@@ -9,10 +9,11 @@ The lead is the watch's rubies: each note sets one jewel alight, a whole corner 
 next note sets the next one round, with a pale hand pointing on from it.
 Intro: one small wheel and a single tick. The other wheels are fitted one by one.
 Breakdown: the watch lies in pieces. Three thin hoops float and tumble, slipping backwards.
-Drop: the mainspring lets go, a white-hot end racing round and leaving brass teeth in its wake,
-then the train runs at two ticks a beat and is built on a new diagonal every eight bars.
-Second drop: the case is open. A steel wheel on both sides, never stopping, and the shadow of
-the balance wheel swings through the works.
+Drop: the mainspring is one solid white band. It holds for a beat, then lets go and leaves brass
+teeth in its wake. The train runs at two ticks a beat and changes every eight bars: all of it, then
+a travelling half of the great wheel, then steel on both sides with brass only where they mesh.
+Second drop: the case snaps shut, tick on one side and tock on the other. Then the works never stop
+and the balance wheel swings through them, first as a shadow, then turning brass to steel and back.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score, skin, slab, turned
@@ -116,17 +117,32 @@ def render(f, rgb):
     if fitted > 0.01:
         hit, snap = st["hit"], st["snap"]
         if dropped:
-            brass += cog(great, turn, 0.45) * (0.7 + 0.3 * hit)
+            phase = int(s.since // 32) % 3
             wheel = (scene * 2 + int(s.since // 16) % 2) % 3
-            sides = (wheel, wheel + 3) if second else (wheel,)
+            teeth = cog(great, turn, 0.42) * (0.7 + 0.3 * hit)
+            if phase == 1:  # only half the great wheel is left, and that half travels
+                teeth *= (great[0] - turn / 6) % 6 < 3
+            elif phase == 2 and not second:  # brass only where it meshes with the steel
+                teeth *= np.maximum(faces[wheel][1], faces[wheel + 3][1]) * ((great[0] + turn / 6) % 3 < 1.5)
+            brass += teeth
+            sides = (wheel, wheel + 3) if phase == (0 if second else 2) else (wheel + 3 * (phase == 1),)
             for k in sides:
-                steel = np.maximum(steel, cog(faces[k], turn, 0.38, 0.5) * (0.75 + 0.25 * snap))
-            if s.since < 8:  # the spring lets go: its hot end races round the wheel
-                end = 2.4 + 5.6 * (s.since / 8) ** 0.6
-                lag = end - great[0]
-                brass *= lag > 0
-                ivory += great[1] * np.clip(1.6 - lag / 0.6, 0, 1) * (lag > 0)
-                steel *= 0.35 + 0.65 * min(1.0, s.since / 4) ** 2
+                steel = np.maximum(steel, cog(faces[k], turn, 0.34, 0.5) * (0.75 + 0.25 * snap))
+            if s.since < 8 and s.drops % 2:
+                # The spring is one solid white band. It holds a beat, then lets go, and teeth are left behind
+                end = 6.01 * min(1.0, max(0.0, s.since - 1) / 6) ** 0.8
+                gone = great[0] < end
+                brass *= gone
+                steel *= gone
+                ivory += great[1] * ~gone
+            elif s.since < 8:
+                # The case snaps shut: tick, one side solid white, tock, the other, and the works in between wait
+                tock = int(s.since // 2) % 2
+                shut, open_ = faces[wheel + 3 * tock], faces[wheel + 3 * (1 - tock)]
+                left = 4.0 if s.since < 4 else 4.0 - (s.since - 4)
+                brass *= 0
+                steel = cog(open_, turn, 0.5) * (1 - shut[1])
+                ivory += shut[1] * (shut[0] < left)
         else:
             # Fitted one wheel at a time
             if act >= 1 or s.drops:
@@ -139,10 +155,13 @@ def render(f, rgb):
         for k, (ang, near) in enumerate(small if act >= 2 or dropped else small[:1]):
             spokes = np.abs((ang * 3 - (1 - 2 * k) * turn / 4) % 1 - 0.5) < 0.17
             brass = np.maximum(brass, near * spokes * (0.4 + 0.6 * hit))
-        if second:  # the balance wheel swings its shadow through the works
+        if second and s.since >= 8:  # the balance wheel swings through the works
             p = turned(f.cube.xyz, 0.6, 1.2 * np.sin(st["run"] * np.pi / 4), 0.5)
-            keep = np.abs(p[:, 1]) > 0.3
-            brass, steel = brass * keep, steel * keep
+            cut = np.abs(p[:, 1]) < 0.34
+            if phase == 1:  # metal it touches turns into the other metal
+                brass, steel = np.where(cut, steel, brass), np.where(cut, brass, steel)
+            else:  # and otherwise it is a hard shadow
+                brass, steel = brass * ~cut, steel * ~cut
         for a in (brass, steel, ivory):
             a *= fitted
     if loose > 0.01:  # in pieces: hoops tumbling, slipping back

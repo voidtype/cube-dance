@@ -156,16 +156,20 @@ def render(f, rgb):
 
     # --- a reel that has come off -----------------------------------------------------------
     st["tumble"] += beats * (1 if st["speed"] >= 0 else -2)
-    if scene == 1 or scene == 3:
+    off = drive < 0.5 and s.calm > 32 and int(s.calm // 32) % 2 == 1 and lift == 0  # long wait: it works loose
+    if scene == 1 or scene == 3 or off:
         v = st["tumble"]
         p = turned(f.cube.xyz, yaw=v * np.pi / 16, pitch=0.5 + v * np.pi / 12, at=(0, 0.35 * np.sin(v * np.pi / 8), 0))
         sheet = inside(slab(p, 0.17))
         wedge = (np.arctan2(p[:, 2], p[:, 0]) / (2 * np.pi) * 3 - 3 * st["angle"]) % 1.0 < 0.62
-        rgb += cool * (sheet * wedge * storm * (0.45 + 0.35 * ear.thump) * (1.0 if scene == 1 else 0.6))[:, None]
+        rgb += (c["dead"] + 0.3 * c["chalk"] if off else cool) * (sheet * wedge * (alive if off else storm) * (0.45 + 0.35 * ear.thump) * (1.0 if scene == 1 else 0.6))[:, None]
 
     # --- ka-chunk ----------------------------------------------------------------------------
     if slam < 4:
-        first, second = way["reel"] & way["end"], way["reel"] & ~way["end"]
+        # A reel lands with its flange: thick at first, down over a third of the tape, then only the reel
+        deep = np.abs(way["a"])
+        first = (deep > 0.86 - 0.75 * np.exp(-max(0, slam - 0.5) / 0.4)) & way["end"]
+        second = (deep > 0.86 - 0.75 * np.exp(-max(0, slam - 1.5) / 0.4)) & ~way["end"]
         rgb *= min(1.0, slam / 3)
         # Each reel lands whole, then is cut back to its spokes
         for part, late in ((first, 0.0), (second, 1.0)):

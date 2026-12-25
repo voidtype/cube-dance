@@ -4,7 +4,7 @@ Each lantern is a real solid, wider at the crown, with dark bamboo ribs and a fl
 where the frame cuts it. The intro is one lantern on its thread over black water. Others join as the song
 opens up. The voice is the flame: every syllable hands it to the next lantern, which burns white-gold.
 In a breakdown the others leave and one floats, with its reflection broken on the bottom rails.
-On the drop every thread is let go and they shoot up together, then climb in lifts, one puff a beat.
+On the drop every flame flares at once, white-gold, every thread is let go and they shoot up together, then climb in lifts, one puff a beat.
 Eight bars on, the wind changes: they wheel round the cube, or the cube itself becomes one huge swaying
 lantern, or they stream away sideways. The order differs after each drop, and later drops hold more lanterns.
 """
@@ -83,7 +83,11 @@ def render(f, rgb):
         m["rush"], m["thread"] = 1.0, 0.0
         m["here"][:want] = True
         # Held down along the ground in two rows, the posts first
-        m["y"][:want] = np.where(np.arange(want) < 4, -0.95, -1.35 - 0.10 * np.arange(want))
+        row = np.arange(want)
+        m["y"][:want] = np.where(row < 4, -0.70, np.where(row < 8, -1.15, -1.35 - 0.10 * row))
+        if s.drops >= 3:  # by now there's a second storey of them already up there
+            m["y"][8:min(want, 12)] = 0.55
+            m["y"][12:min(want, 16)] = 1.05
         m["lean"] = m["giant"] = m["wind"] = 0.0
     speed = 0.035 + 0.05 * s.drive + (0.05 + 0.42 * m["puff"]) * storm + 0.9 * m["rush"]
     m["puff"] *= np.exp(-beats / 0.35)
@@ -127,7 +131,10 @@ def render(f, rgb):
     hx, hz = square(m["home"] + m["wind"])
     hx = hx + 0.10 * np.sin(t * 0.21 + m["sway"])
     hz = hz + 0.10 * np.cos(t * 0.17 + 2 * m["sway"])
-    crowd = 1.0 - 0.28 * storm * (s.drops >= 3)
+    # Every flame flares as the threads are let go: full for a beat, then back to coloured paper. The crowns keep their colour
+    flare = float(np.clip(1.4 - s.since / 2, 0, 1)) * live
+    crowd = 1.0 - 0.28 * storm * (s.drops >= 3) * (1 - flare)
+    hx, hz, high = hx.astype(np.float32), hz.astype(np.float32), y.astype(np.float32)  # keeps the sums quick
     hues = (c["paper"], c["coral"], c["paper"], c["rose"])
     away = 1 - 0.95 * m["giant"]
     voice = np.zeros_like(rgb)
@@ -135,8 +142,8 @@ def render(f, rgb):
     for i in np.flatnonzero(here):
         if away < 0.1:
             break  # the huge one has taken over
-        tall, wide = 1.10 * m["size"][i] * crowd, 0.62 * m["size"][i] * crowd
-        up = (py - y[i]) / tall + 0.5
+        tall, wide = float(1.10 * m["size"][i] * crowd), float(0.62 * m["size"][i] * crowd)
+        up = (py - high[i]) / tall + 0.5
         near = np.flatnonzero((up > below) & (up < 1.0) & (np.abs(px - hx[i]) < wide) & (np.abs(pz - hz[i]) < wide))
         q = up[near]
         out = np.hypot(px[near] - hx[i], pz[near] - hz[i])
@@ -147,7 +154,9 @@ def render(f, rgb):
         hit = m["kick"] if i % 2 == 0 else m["snap"]
         level = (0.75 + 0.15 * storm + 0.45 * hit * s.drive) * flicker * (0.35 + 0.65 * live)
         warm = np.clip(1.3 - 0.9 * q1, 0.35, 1) * ribs * level * away
-        rgb[a] += warm[:, None] * hues[i % 4]
+        rgb[a] += (warm * (1 + 0.3 * flare) * (1 - flare * (q1 < 0.62 * flare)))[:, None] * hues[i % 4]
+        if flare > 0.02:
+            rgb[a] += (np.clip((0.62 * flare - q1) * 8, 0, 1) * ribs * flare)[:, None] * c["flame"]
         if glow[i] > 0.02:  # the flame fills it from the mouth up
             fill = np.clip((0.35 + 0.9 * glow[i] - q1) * 8, 0, 1) * ribs * glow[i]
             voice[a] += fill[:, None] * c["flame"]

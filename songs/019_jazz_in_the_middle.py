@@ -8,7 +8,8 @@ splay as they hit, hang while the chord rings and then slide off. One key in eac
 In a breakdown the players rest and smoke rings drift up through the frame.
 First drop: the piano lid. A red wedge hinged on a floor edge is thrown open and chops with the beat.
 Second drop: the stage door, the same wedge on a corner post, slamming round from post to post.
-Third drop: two lids, facing each other, opening like wings.
+Third drop: two lids, facing each other, flung up against the posts like raised wings.
+Each is flung wide on the first beat, a thick red wedge with a white edge, before it starts to chop.
 After that the trio trades fours, plays upside down, then two basses walk in contrary motion.
 """
 import numpy as np
@@ -135,7 +136,11 @@ def render(f, rgb):
     # --- the drop: a lid, and then a door ---
     m["chop"] *= np.exp(-beats / 0.5)
     if s.drop:
-        m["open"], m["hinge"], m["chop"], m["calm"] = 0.0, 0, 1.0, 0.0
+        m["open"], m["hinge"], m["chop"], m["calm"] = 0.45, 0, 0.0, 0.0
+        if s.drops % 4 == 3:
+            m["open"] = 0.8
+        elif s.drops % 2 == 0:
+            m["hinge"] = 2
     elif ear.beat and act == 0:
         m["chop"] = 1.0
         if ear.beats % 4 == 0:
@@ -143,21 +148,27 @@ def render(f, rgb):
     if act == 0 and storm > 0.3:
         m["open"] += (1 - m["open"]) * (1 - np.exp(-beats / 0.25))
         sx, sz = POSTS[m["hinge"] % 4]
+        flung = float(np.clip(1.5 - s.since / 2, 0, 1))  # the first beat: as wide as it goes, and thick
+        wings = s.drops % 4 == 3
         if s.drops % 2:  # lid, hinged along a floor edge, a new side each bar
             a, b = ((g.x * sx, g.z * sz) if m["hinge"] % 2 else (g.z * sz, g.x * sx))
-            if s.drops % 4 == 3:  # the last time, both sides open like wings
+            if wings:  # the last time, both sides open like wings
                 a = np.abs(a)
             angle = np.arctan2(g.y + 1.0, np.maximum(1.0 - a, 1e-3))
-            reach = 1.15 - 0.75 * m["chop"]
+            reach = 1.15 - 0.75 * m["chop"] * (1 - flung) + 0.60 * flung * wings
         else:            # door, hinged on a post
             angle = np.arctan2(np.maximum(1 - g.x * sx, 0), np.maximum(1 - g.z * sz, 0) + 1e-3)
-            reach = 1.25 - 0.95 * m["chop"]
+            reach = 1.25 - 0.95 * m["chop"] * (1 - flung)
         gap = angle - reach * m["open"]
         sheet = np.abs(gap) < 0.05
-        fill = (gap < 0) & (gap > -0.36)
+        fill = (gap < 0) & (gap > -0.36 - 0.30 * (1 - flung if wings else flung))
+        if wings:  # raised, they hang from the top as two red arches, then come down
+            raised = g.y > -0.35 - 1.2 * (1 - flung)
+            fill, sheet = fill & raised, sheet & raised
         big = 1.0 if s.since < 16 else 0.65
         rgb *= (1 - 0.8 * (sheet | fill))[:, None]
-        rgb += c["red"] * ((fill * 0.42 + sheet * 1.0) * big * storm * alive)[:, None]
+        rgb += c["red"] * ((fill * (0.42 + 0.58 * flung) + sheet * 1.0) * big * storm * alive)[:, None]
+        rgb += c["ivory"] * (sheet * flung * storm * alive)[:, None]
 
     rgb *= s.light
 
@@ -177,7 +188,7 @@ def render(f, rgb):
         slide = 0.5 * (1 - w[4]) ** 2
         where = (KEYS * (-1 if w[3] % 2 else 1)) * splay + 0.5 * (w[2] - 0.5) - slide
         bars = m["face"][w[1]] & m["edge"]
-        if solo >= 2:  # two hands: the opposite side answers
+        if solo >= 2 or not s.drops and s.opened > 64:  # two hands: the opposite side answers
             bars = bars | (m["face"][(w[1] + 2) % 4] & m["edge"])
         if storm < 0.4:  # only the two posts of that side until the band is up to speed
             bars = bars & (m["axis"] == 1)

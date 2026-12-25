@@ -5,12 +5,14 @@ Each note tears one off. It flares pink (loves me) or cold blue (loves me not), 
 frame and drops down a post. When the flower's bare, the game moves to the corners next door,
 which on a cube is always the other answer. It starts with one flower and grows to four.
 The wait. In the breakdown there's one petal left, trembling with the voice, while loose
-petals tumble slowly through the dark, seen only where the frame cuts them.
+petals tumble slowly through the dark, seen only where the frame cuts them and gold where two cross.
+Each note lets a pink or a blue drop fall down the post, and every eight bars the last petal is elsewhere.
 The yes. On the drop a bud on one corner bursts open into a giant daisy that wraps the cube,
 seven petals and black gaps. Seven is odd, so counting them out always ends on "loves me". Notes
 fling petals off to the far corner, and the last one brings the whole flower back in pink.
 The chain. Between giant daisies, petals and eyes are threaded into a daisy chain round eight edges.
 On the second drop two daisies open from opposite corners, one white and one pink: loved back.
+Where they touch is gold, and the chain becomes two, running through each other.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -24,6 +26,7 @@ PADS = {"pull": Pad("fire", "yes"), "bloom": Pad("hold", "petal")}
 COUNT = 7                          # petals on the giant daisy. Odd, so the last says yes
 LOOP = (0, 1, 3, 2, 6, 7, 5, 4)    # the daisy chain's way round
 HOMES = (7, 1, 6, 0, 3, 5, 2, 4)   # where each giant daisy sits
+LAST = ((7, 4), (6, 2), (3, 1), (7, 2), (2, 4), (3, 2))   # where the last petal hangs, corner and edge
 
 
 class Flower:
@@ -77,7 +80,7 @@ def setup(cube):
         chain[i] = k + p
     return {"hero": Hero("voice", 300, 1000), "score": Score(), "at": at, "paths": paths, "ang": ang,
             "phi": phi, "chain": chain, "xyz": cube.xyz.astype(np.float32), "flower": Flower(),
-            "beds": [7], "grow": {}, "fall": [], "answer": 0, "turn": 0.0, "run": 0.0, "blow": 0.0,
+            "beds": [7], "grow": {}, "fall": [], "drops": [], "answer": 0, "turn": 0.0, "run": 0.0, "blow": 0.0,
             "even": np.array([bin(c).count("1") % 2 == 1 for c in range(8)]), "seat": 0}
 
 
@@ -90,24 +93,25 @@ def plant(st, many):
     st["grow"] = {(c, b): 0.0 for c in st["beds"] for b in (2, 4, 1)}
 
 
-def giant(st, rgb, c, turn, opened, flower, white, warm, bright, col):
+def giant(st, rgb, c, turn, opened, flower, white, warm, bright, col, punch=0.0):
     """A daisy whose stalk points out of corner c. Its petals wrap round to the far side."""
     ang, phi = st["ang"][c], st["phi"][c]
     v = (phi * COUNT + turn) % COUNT
     i = v.astype(int) % COUNT
     off = np.abs(v % 1 - 0.5)
     r = ang / max(opened, 0.05)
-    wide = 0.40 * np.sqrt(np.clip(1.04 - r, 0, 1)) * np.clip(0.55 + r, 0, 1)
-    shape = np.clip((wide - off) * 14, 0, 1)
+    wide = 0.40 * np.sqrt(np.clip(1.04 - r, 0, 1)) * np.clip(0.55 + r, 0, 1) * (1 + 0.12 * punch)
+    shape = np.clip((wide - off) * 22, 0, 1)
     tint = white + (warm - white) * flower.pink
     # Pale at the tip, blushing toward the eye
-    rgb += (shape * flower.on[i] * bright * np.clip(0.35 + 0.75 * r, 0, 1))[:, None] * tint
+    rgb += (shape * flower.on[i] * bright * np.clip(0.35 + 0.75 * r + 0.5 * punch, 0, 1))[:, None] * tint
     fly = flower.away[i]
     loose = np.clip((0.30 - off) * 14, 0, 1) * np.clip((0.34 - np.abs(ang - 0.6 - fly)) * 12, 0, 1)
     tones = np.where(flower.tone[:, None] > 0, col["yes"], col["no"])
     rgb += (loose * (fly < 3))[:, None] * tones[i] * 1.2
     eye = ang < 0.30 + 0.05 * (opened > 2.4)
     rgb[eye] = col["eye"] * bright
+    return shape * flower.on[i]
 
 
 def render(f, rgb):
@@ -116,7 +120,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st["fall"].clear(); st["grow"].clear(); st["flower"] = Flower()
+        st["fall"].clear(); st["drops"].clear(); st["grow"].clear(); st["flower"] = Flower()
     flower = st["flower"]
     note = h.note or f.pad["pull"].pressed
     st["blow"] += beats
@@ -133,7 +137,7 @@ def render(f, rgb):
 
     if big:
         scene = int(s.scene)
-        if note:
+        if note and s.since > 4:       # the flower lands whole, then the counting starts
             flower.pull()
         flower.move(beats)
         if ear.beat:
@@ -143,14 +147,30 @@ def render(f, rgb):
         bright = (0.62 + 0.38 * ear.thump) * pet
         if scene % 2 == 0:
             into = s.since if s.since < 32 else 9.0
-            opened = 0.7 + 1.75 * (1 - np.exp(-into * 1.5)) + 0.12 * ear.thump
+            # A drop lands wide open. The later ones grow out of a bud.
+            opened = 2.45 + 0.12 * ear.thump
+            if s.since >= 32:
+                opened -= 1.75 * np.exp(-(s.since % 32) * 1.5)
+            punch = np.exp(-max(0.0, into - 0.8) * 1.6)
+            bright = max(bright, punch * pet)
             home = HOMES[(scene // 2 + 4 * (s.drops > 1)) % 8]
             turn = st["run"] * 0.5 * f.knob["spin"]
             if s.drops > 1:            # loved back: two, from opposite corners, meeting tip to tip
-                giant(st, rgb, home, turn, opened * 0.62, flower, col["petal"], col["yes"], bright, col)
-                giant(st, rgb, 7 - home, turn, opened * 0.62, flower, col["yes"], col["petal"], bright, col)
+                a = giant(st, rgb, home, turn, opened * 0.66, flower, col["petal"], col["yes"], bright, col, punch)
+                b = giant(st, rgb, 7 - home, turn, opened * 0.66, flower, col["yes"], col["petal"], bright, col, punch)
+                rgb[a * b > 0.25] = col["eye"] * bright    # where they touch
             else:
-                giant(st, rgb, home, turn, opened, flower, col["petal"], col["yes"], bright, col)
+                giant(st, rgb, home, turn, opened, flower, col["petal"], col["yes"], bright, col, punch)
+        elif s.drops > 1:              # two chains running through each other, gold where petals meet
+            on = st["chain"] >= 0
+            a = np.abs((st["chain"] - st["run"] * 0.25) % 1 - 0.5) < 0.25
+            b = np.abs((st["chain"] + st["run"] * 0.25 + 0.25) % 1 - 0.5) < 0.17
+            both = a & b & on
+            rgb[a & on] = col["yes"] * (0.5 + 0.5 * ear.thump) * pet
+            rgb[b & on] = (col["no"] + (col["petal"] - col["no"]) * h.shine) * (0.4 + 0.6 * ear.crack) * pet
+            rgb[both] = col["eye"] * bright
+            slip = np.abs(g.y - 1.2 + 1.1 * flower.away.min()) < 0.3
+            rgb[slip & ~on] = col["petal"] * h.shine
         else:                          # the daisy chain
             way = -1 if scene % 4 == 3 else 1
             v = st["chain"] * 2 - way * st["run"] * 0.5
@@ -172,21 +192,35 @@ def render(f, rgb):
     many = 1 if s.opened < 16 else 2 if s.opened < 64 else 4
     if wait:
         # The wait: loose petals tumble down through the dark
+        lit = []
         for k in range(4):
             fall = (st["blow"] / 24 + k / 4) % 1
             sway = np.sin(st["blow"] / 5 + k * 2)
             p = turned(xyz, st["blow"] / 9 + k * 1.7, 0.9 * sway, k, at=(
                 1.15 * np.cos(k * 2.4) + 0.3 * sway, 1.9 - 3.8 * fall, 1.15 * np.sin(k * 2.4)))
-            d = ball(p / np.array([0.95, 0.26, 0.6], np.float32), 1.0)
-            rgb += (np.clip(-d * 7, 0, 1) * 0.9 * heard)[:, None] * (col["no"] if k % 2 else col["petal"] * 0.6)
-        # One petal left, shaking with the voice
-        i, p = st["paths"][7, 4]
+            lit.append(np.clip(-ball(p / np.array([1.1, 0.34, 0.7], np.float32), 1.0) * 16, 0, 1))
+        blue, pale = np.maximum(lit[1], lit[3]), np.maximum(lit[0], lit[2])
+        rgb += (blue * 0.9 * heard)[:, None] * col["no"] + (pale * 0.45 * heard)[:, None] * col["petal"]
+        rgb[sum(lit) > 1.3] = col["eye"] * 0.8 * heard
+        # One petal left, shaking with the voice. Every eight bars it's somewhere else.
+        c, b = LAST[int(s.calm // 32) % len(LAST)]
+        i, p = st["paths"][c, b]
         i, p = i[p <= 1], p[p <= 1]
         reach = 0.32 + 0.5 * h.level + 0.02 * np.sin(st["blow"] * 9) * h.shine
         rgb *= s.light
         lit = ((p > 0.18) & (p < 0.18 + reach)) * (0.2 + 0.8 * h.level) * heard
-        rgb[i] += (lit * s.hero_light)[:, None] * (col["petal"] + (col["yes"] - col["petal"]) * h.held)
-        rgb[g.gaps[:, 7] < 0.17] = col["eye"] * (0.25 + 0.6 * h.level) * heard * s.hero_light
+        rgb[i] = (lit * s.hero_light)[:, None] * (col["petal"] + (col["yes"] - col["petal"]) * h.held)
+        # Each note lets a drop fall: loves me, loves me not
+        if note:
+            st["drops"].append([c, b, 0.17, 0.0, st["answer"] % 2 == 0])
+            st["answer"] += 1
+        for q in st["drops"]:
+            i, p = st["paths"][q[0], 4 if q[1] == 2 else 2]
+            q[3] += beats * 0.22
+            q[2] += q[3] * beats
+            rgb[i[np.abs(p - q[2]) < 0.09]] = col["yes" if q[4] else "no"] * s.hero_light
+        st["drops"][:] = [q for q in st["drops"] if q[2] < 2.1][-8:]
+        rgb[g.gaps[:, c] < 0.17] = col["eye"] * (0.25 + 0.6 * h.level) * heard * s.hero_light
         st["grow"].clear()
         return
 

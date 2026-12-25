@@ -6,15 +6,17 @@ a link a beat, with a jolt running down it on the kick. The water: thin tilted s
 rise past as the diver sinks, paler near the surface and nearly gone at depth. The thing: a coral
 glow under the floor that breathes out shells of light with the bass.
 
-Intro: chain and lamp, with sheets drifting up. Breakdown: no chain, the diver hangs and the thing
-breathes. First drop: the anchor hits the bottom, silt rolls out over the floor, the thing wakes and
-reaches up with twisting limbs. Second drop: it lets go of the bottom and rises through the cube in a
-turning cage, and the chain runs upward.
-After that the limbs and the cage come together. Wherever the lamp touches it, it burns white-gold.
+Intro: chain, lamp and one sheet drifting up. Breakdown: no chain, near dark. One side of the thing
+glimmers and each note lets a bubble go up a post. When a verse or a long breakdown stirs, an eel swims
+round the frame, faster and longer as the bass growls. Later a second comes the other way. First drop: the anchor hits the bottom and the floor
+lights from that corner outwards, then the thing wakes and reaches up with twisting limbs. Second drop:
+the chain is torn upward, the ceiling lights instead, and the thing rises in a turning cage. Third drop:
+two jaws close from opposite corners, then limbs, cage and a halo take turns.
+Where parts of it cross each other, or the lamp touches it, it burns white-gold.
 """
 import numpy as np
 from cube_dance.program import Knob
-from cube_dance.songkit import Hero, Place, Score, ball, box, inside, tube, turned
+from cube_dance.songkit import Hero, Place, Score, ball, box, donut, inside, turned
 
 API = 1
 SONG = {"title": "Anchorite", "artist": "KOAN Sound", "bpm": 155, "seconds": 315}
@@ -29,12 +31,23 @@ LOOKS = ((0.75, -0.1), (-0.72, -0.5), (0.0, -0.75), (-0.78, 0.12), (0.35, -0.55)
 def setup(cube):
     p = np.array(cube.xyz, np.float32)
     tilts = [turned(p, yaw=i * 2.1 + 0.4, pitch=0.30 + 0.08 * i)[:, 1] for i in range(3)]
+    # The way the eels swim: once through all eight corners. Each light's place on it, 0 to 8.
+    corners = 1.25 * np.array([(-1, -1, -1), (1, -1, -1), (1, -1, 1), (1, 1, 1), (1, 1, -1), (-1, 1, -1), (-1, 1, 1),
+                               (-1, -1, 1)], np.float32)
+    path, best = np.full(len(p), -99, np.float32), np.full(len(p), 0.3, np.float32)
+    for i, a in enumerate(corners):
+        way = (corners[(i + 1) % 8] - a) / 2.5
+        along = np.clip((p - a) @ way, 0, 2.5)
+        gap = np.linalg.norm(p - a - along[:, None] * way, axis=1)
+        near = gap < best
+        path[near], best[near] = i + along[near] / 2.5, gap[near]
     return {
-        "tilts": tilts, "hero": Hero("lead", 300, 900), "growl": Hero("bass"), "score": Score(), "at": Place(cube), "p": p,
+        "path": path, "hunt": 0.0, "swim": 0.0, "stretch": 0.0, "tilts": tilts, "hero": Hero("lead", 300, 900), "growl": Hero("bass"), "score": Score(), "at": Place(cube), "p": p,
         "own": [np.hypot(p[:, 0] - x, p[:, 2] - z) < 0.24 for x, z in POSTS],
         "theta": np.arctan2(p[:, 2], p[:, 0]).astype(np.float32),
         "depth": 0.0, "sheets": 0.0, "slip": 0.0, "jolt": 9.0, "look": 0, "yaw": 0.7, "dip": -0.2, "flash": 0.0,
         "shells": [], "breath": 0.0, "spin": 0.0, "reach": 0.0, "rise": 0.0, "home": 0, "act": (0, 0), "bob": 0.0, "dives": 0, "landed": 999.0,
+        "bubbles": [], "vent": 0, "second_sheet": 0.0, "third_sheet": 0.0, "note_dip": -0.3,
     }
 
 
@@ -47,6 +60,7 @@ def render(f, rgb):
     beats = f.dt / s.span
     if f.discontinuity:
         m["shells"].clear()
+        m["bubbles"].clear()
         m["depth"], m["rise"], m["jolt"] = 0.0, 0.0, 9.0
         m["dives"], m["landed"] = 0, 999.0
     alive = min(1.0, 4 * f.energy)
@@ -55,7 +69,7 @@ def render(f, rgb):
     if s.drop and (m["dives"] == 0 or m["landed"] > 96):
         m["dives"], m["landed"] = m["dives"] + 1, 0.0
     second = m["dives"] >= 2
-    storm, float_ = float(np.clip((s.storm - 0.4) / 0.3, 0, 1)), 1 - s.drive  # it sleeps through the intro
+    storm, float_ = float(np.clip((s.storm - 0.57) / 0.2, 0, 1)), 1 - s.drive  # it sleeps outside the choruses
     if m["act"] != (s.drops, s.scene):  # a new chain to follow
         m["act"], m["home"] = (s.drops, s.scene), (m["home"] + 1) % 4
 
@@ -77,12 +91,17 @@ def render(f, rgb):
 
     lum = np.zeros((len(p), 3), np.float32)
     # --- layers of green ---
-    for i in range(3):
+    ease("second_sheet", 1.0 if s.drive > 0.5 and s.opened > 32 else 0.0, 4)
+    ease("third_sheet", 1.0 if s.drive > 0.5 and s.opened > 64 and not m["dives"] else 0.0, 4)
+    for i, there in enumerate((1.0, m["second_sheet"], m["third_sheet"])):
+        there *= 1 - storm  # the water clears for the thing
+        if there < 0.02:
+            continue
         at = (m["sheets"] + i / 3) % 1.0
-        gap = np.abs(m["tilts"][i] - (4.2 * at - 2.1) * np.cos(0.30 + 0.08 * i)) - 0.07 - 0.06 * float_
+        gap = np.abs(m["tilts"][i] - (4.2 * at - 2.1) * np.cos(0.30 + 0.08 * i)) - 0.08
         pale = np.clip(at * (1.1 - 0.6 * m["depth"]), 0, 1)
         col = c["deep"] + (c["shallow"] - c["deep"]) * pale
-        lum += inside(gap, 0.015)[:, None] * col * (0.16 + 0.5 * pale) * (1 - 0.65 * storm) * k["water"]
+        lum += inside(gap, 0.015)[:, None] * col * (0.2 + 0.6 * pale) * there * k["water"]
 
     # --- the chain: long links, thin gaps, every other one turned on its side ---
     x0, z0 = POSTS[m["home"]]
@@ -98,38 +117,90 @@ def render(f, rgb):
     m["breath"] += beats
     slow = 0.5 - 0.5 * np.cos(m["breath"] * np.pi / 8)
     thing = np.zeros(len(p), np.float32)
-    if g.note and storm > 0.3 and (not m["shells"] or m["shells"][-1] > 0.45):
+    cross = np.zeros(len(p), np.float32)  # where two parts of it meet
+    act = int(m["landed"] // 32) if m["landed"] < 900 else 0
+    if g.note and storm > 0.3 and (not m["shells"] or m["shells"][-1] > 1.1):
         m["shells"] = (m["shells"] + [0.25])[-4:]
     m["shells"] = [r + beats * 0.85 for r in m["shells"] if r < 3.1]
     away = ball(p - np.array([0, heart, 0], np.float32), 0.0)
     for r in m["shells"]:
-        thing = np.maximum(thing, inside(np.abs(away - r) - 0.10, 0.02) * (1 - 0.15 * r))
-    if storm < 0.98:  # asleep: one slow ring creeps out from under the floor and back
+        thing = np.maximum(thing, inside(np.abs(away - r) - 0.08, 0.015) * (1 - 0.15 * r))
+    if storm < 0.98:  # asleep: a slow ring creeps out from under the floor and back, seen from one side
         size = 1.40 + 0.75 * slow + 0.12 * ear.rumble
-        thing = np.maximum(thing, inside(np.abs(away - size) - 0.13, 0.03) * (0.45 + 0.35 * slow) * (0.25 + 0.75 * float_ if m["dives"] else 0.5 * m["depth"]) * (1 - storm))
+        side = np.cos(m["theta"] - m["breath"] * np.pi / 32) > 0.25
+        thing = np.maximum(thing, side * inside(np.abs(away - size) - 0.13, 0.02) * (0.45 + 0.35 * slow) * (0.25 + 0.75 * float_ if m["dives"] else 0.5 * m["depth"]) * (1 - storm))
     m["spin"] += beats * (0.05 + 0.10 * g.level) * (1 if s.scene % 2 else -1)
     ease("reach", g.level, 0.35)
-    if storm > 0.05 and m["dives"] != 2:  # limbs, as long as the growl is loud
+    if storm > 0.05 and (m["dives"] < 2 or m["dives"] > 2 and act % 3 != 1):  # limbs, as long as the growl is loud
         twist = m["theta"] + 0.9 * y * np.sin(m["bob"] * np.pi / 16) - 2 * np.pi * m["spin"]
-        limb = (np.cos(3 * twist) > 0.5) & (y < -1.0 + 2.6 * m["reach"])
+        limb = (np.cos((2 + act % 2) * twist) > 0.6) & (y < -1.0 + 2.6 * m["reach"])
+        cross += limb * (thing > 0.3)
         thing = np.maximum(thing, limb * 0.95 * storm)
     if storm > 0.05 and second:  # its cage, turning, rises with it
         size = 1.02 + 0.18 * m["reach"]
         q = turned(p, yaw=6.28 * m["spin"], pitch=0.62, roll=4 * m["spin"], at=(0, 0.6 * heart, 0))
-        thing = np.maximum(thing, inside(np.abs(box(q, size, size, size)) - 0.09, 0.02) * 0.95 * storm)
+        cage = inside(np.abs(box(q, size, size, size)) - 0.08, 0.015)
+        cross += cage * (thing > 0.3)
+        thing = np.maximum(thing, cage * 0.95 * storm)
+    if storm > 0.05 and m["dives"] > 2 and act % 3:  # and a halo that turns against it
+        q = turned(p, yaw=-4 * m["spin"], pitch=0.9 + 0.3 * np.sin(m["bob"] * np.pi / 16))
+        halo = inside(donut(q, 1.55, 0.20 + 0.08 * m["reach"]), 0.015)
+        cross += halo * (thing > 0.3)
+        thing = np.maximum(thing, halo * 0.95 * storm)
     hot = np.clip(1.25 - 0.5 * away + 0.3 * g.pitch, 0, 1)[:, None]
     lum += thing[:, None] * (c["coral"] + (c["gold"] - c["coral"]) * hot) * k["creature"]
+    lum += (np.minimum(cross, 1) * storm * k["creature"])[:, None] * c["lamp"]
 
-    # --- the anchor lands: silt rolls out along the floor and climbs a little ---
-    if m["landed"] < 6:
-        r = 0.9 + 0.55 * m["landed"]
-        silt = inside(np.abs(tube(p, r)) - 0.16, 0.02) * (y < -0.95 + 0.25 * m["landed"])
-        lum += (silt * (1 - m["landed"] / 6) * 1.2)[:, None] * c["shallow"]
-        block = y > 1.3 - 5.2 * m["landed"]  # the anchor's own fall, a hard edge going down two posts
-        lum += ((m["own"][m["home"]] | m["own"][(m["home"] + 2) % 4]) & block)[:, None] * c["gold"] * max(0, 1 - m["landed"] / 1.5)
+    # --- the eels, between drops: with the beat in a verse, or once a breakdown has been still for long ---
+    stir = max(np.clip((ear.drive - 0.25) / 0.3, 0, 1), np.clip((s.calm - 56) / 16, 0, 1))
+    if m["dives"] > 2:
+        stir *= np.clip((160 - s.calm) / 24, 0, 1)  # the last one swims away
+    ease("hunt", float(stir) * (1 - storm) if m["dives"] else 0.0, 1.0)
+    hunt = m["hunt"]
+    m["swim"] += beats * (0.10 + 0.35 * g.level)
+    ease("stretch", g.level, 0.5)
+    if hunt > 0.02:
+        both = np.zeros(len(p), np.float32)
+        for way_round, there, col in ((1, 1.0, c["coral"]), (-1, second and 120 < s.calm or m["dives"] == 2 and ear.drive > 0.5, c["gold"])):
+            if there:
+                behind = (way_round * (m["swim"] - m["path"])) % 8.0  # edges behind its nose
+                body = (behind < 0.7 + 0.9 * m["stretch"]) & (m["path"] >= 0)
+                body = body & ((behind < 0.3) | (behind * 5 % 1.0 < 0.66))  # a solid head, then ribs
+                lum += (body * hunt * k["creature"])[:, None] * np.where((behind < 0.3)[:, None], c["lamp"], col)
+                both += body
+        lum += ((both > 1) * hunt)[:, None] * c["lamp"]
 
-    lum *= 1 - 0.35 * h.shine
-    rgb += lum * (s.light * alive)
+    # --- bubbles: one leaves the bottom for each clear note while the thing sleeps ---
+    if h.note and storm < 0.3 and s.drive < 0.5 and m["hunt"] < 0.5 and m["dives"] and len(m["bubbles"]) < 6:
+        m["vent"] += 1
+        m["bubbles"].append([(m["home"] + (1, 3, 2)[m["vent"] % 3]) % 4, -1.2])
+    for b in m["bubbles"]:
+        b[1] += beats * (0.22 + 0.08 * (b[1] + 1.3))  # faster as it nears the surface
+        lum += (m["own"][b[0]] & (np.abs(y - b[1]) < 0.06 + 0.02 * (b[1] + 1.3)))[:, None] * c["shallow"] * (1 - storm)
+    m["bubbles"] = [b for b in m["bubbles"] if b[1] < 1.4]
+
+    # --- the hit: a hard front from one corner, held for a beat, then eaten away from behind ---
+    t = m["landed"]
+    if t < 4:
+        lum *= min(1.0, 0.15 + 0.85 * max(0.0, t - 1.5) / 2)  # everything else waits in the dark
+        front, tail = 1.2 + 7.0 * t, 2.2 * max(0.0, t - 1.25)
+        which = (m["dives"] - 1) % 3
+        if which < 2:  # the anchor on the floor, then the chain torn out through the ceiling
+            up = -1.0 if which == 0 else 1.0
+            far = np.abs(p - np.array([x0, 1.25 * up, z0], np.float32)).sum(axis=1)
+            struck = (far < front) & (far > tail) & (y * up > 0.92)
+            posts = m["own"][m["home"]] | m["own"][(m["home"] + 2) % 4] if which else m["own"][m["home"]]
+            lum += (struck * 1.0)[:, None] * (c["lamp"] if t < 1.25 or which == 0 else c["gold"])
+            lum += (posts & (far > 1.1 * tail))[:, None] * (c["coral"] if which else c["gold"])
+        else:  # jaws from two opposite corners, white at the lips
+            bite = min(2.4, 1.3 + 2.0 * t) - 1.1 * max(0.0, t - 1.25)
+            for v, col in ((1.0, c["coral"]), (-1.0, c["gold"])):
+                jaw = ball(p - np.array([v * x0, 1.25 * v, v * z0], np.float32), bite)
+                lum += (jaw < 0)[:, None] * np.where((jaw > -0.6)[:, None], c["lamp"], col)
+
+    lum *= 1 - 0.35 * h.shine * (t > 4)
+    hush = 0.0 if s.togo < 1 and s.since > 19 else 1.0  # a black beat before it lands
+    rgb += lum * (s.light * alive * hush)
 
     # --- the lamp ---
     if h.note:
@@ -137,6 +208,9 @@ def render(f, rgb):
         m["flash"] = 1.0
     m["flash"] *= np.exp(-beats / 0.5)
     turn, dip = LOOKS[m["look"]]
+    if h.since < 0.35 * s.span:  # high notes look up, low ones down
+        m["note_dip"] = 0.4 * dip - 0.75 + 1.1 * h.pitch
+    dip = m["note_dip"]
     ease("yaw", turn, 0.12)
     ease("dip", dip, 0.12)
     aim = np.arctan2(-z0, -x0) + m["yaw"]
@@ -144,7 +218,7 @@ def render(f, rgb):
     q = p - np.array([x0, lamp_y, z0], np.float32)
     ahead = q @ way_to
     off = np.sqrt(np.maximum(np.square(q).sum(axis=1) - ahead**2, 0))
-    beam = inside(off - (0.05 + 0.26 * ahead), 0.02) * (ahead > 0.05)
-    shine = (0.10 + 0.9 * h.level * (0.55 + 0.45 * m["flash"])) * s.hero_light * alive * k["lamp"]
+    beam = inside(off - (0.05 + 0.23 * ahead), 0.015) * (ahead > 0.05)
+    shine = (0.04 + 0.96 * h.level * (0.5 + 0.5 * m["flash"])) * s.hero_light * hush * alive * k["lamp"]
     rgb += (beam * shine * (1 + 1.2 * thing))[:, None] * c["lamp"]
-    rgb += (inside(ball(q, 0.13 + 0.07 * m["flash"]), 0.02) * (0.55 + 0.45 * h.level) * s.hero_light * alive * k["lamp"])[:, None] * c["lamp"]
+    rgb += (inside(ball(q, 0.13 + 0.07 * m["flash"]), 0.02) * (0.55 + 0.45 * h.level) * s.hero_light * hush * alive * k["lamp"])[:, None] * c["lamp"]

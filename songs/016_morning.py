@@ -1,21 +1,22 @@
 """A blue room, a window, and somebody opening the blinds on a slow morning.
 
 The sun comes in through venetian slats: a stack of tilted, hard-sided sheets of light, seen only
-where the cube's frame cuts them. Each sung note tips the next slat open, white gold, and it slides
-down the room as it closes. One cold corner holds a cup of coffee: every kick warms the cup and
-sends a puff of steam curling up its post and away along the ceiling.
+where the cube's frame cuts them. Each sung note tips one slat open in white gold, high notes near the
+ceiling and low ones near the floor, and nothing else in the room is that white. One cold corner holds
+a cup of coffee: every kick warms the cup and steam curls up its post and away along the ceiling.
 
-Intro: blinds shut, one crack of light, steam. Breakdown: the blue window outline and the steam
-climb while thin threads of sun drift down. Drop: the cord is pulled. The slats clatter open from
-the ceiling to the floor, then louvre: on every beat light and gap swap places as the sun rocks.
-Second drop: a sun disc rolls through the room, cut to ribbons by the slats. Third: two windows,
-apricot one way and rose the other, white hot only where the beams cross. A long chorus moves on through
-the same three every eight bars.
+Intro: blinds shut, a blue window, one crack of light, steam. Breakdowns: a blue line draws the window
+round and round while specks of dust wander in the gloom; the last one draws a second, rose window.
+Drop: the cord is pulled and solid sun fills the room below one slanting line, the shadow of the wall.
+Then the slats clatter in from ceiling to floor, swap with their gaps on every beat, and the slanting
+line climbs as the sun gets up. Second drop: the sun itself, huge and whole, then rolling and cut to
+ribbons. Third: two sheets of sun cross, apricot and rose, white only where they meet. From the second
+drop on somebody walks about in it, a tall shadow. A long chorus moves through all three.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, ball, inside, skin, turned
+from cube_dance.songkit import Hero, Place, Score, Walkers, ball, box, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "MORNING", "artist": "JEV", "bpm": 130, "seconds": 180}
@@ -23,7 +24,7 @@ SWATCHES = {"room": "#1238c8", "gold": "#ff9a1f", "sun": "#ffe9b0", "rose": "#ff
             "steam": "#a9c4ff", "cup": "#d8430c"}
 KNOBS = {"slats": Knob(1.0, 0.5, 1.5), "steam": Knob(1.0, 0.0, 1.5)}
 PADS = {"cord": Pad("fire", "sun"), "shut": Pad("hold", "room")}
-SLATS = 5    # in the blind at once
+SLATS = 8    # before they repeat, more than the room can hold
 PITCH = 0.66  # metres from one slat to the next
 
 
@@ -43,8 +44,11 @@ def setup(cube):
     window = x > x.max() - 0.06
     return {"hero": Hero("voice", 280, 1100), "score": Score(), "at": Place(cube),
             "path": path.astype(np.float32), "curl": curl.astype(np.float32), "cup": gap < 0.42,
-            "window": window, "open": np.zeros(SLATS), "next": 0, "slide": 0.0, "swing": 0.0,
-            "yaw": 0.0, "flip": 0.0, "flipped": 0.0, "puffs": [], "cord": 99.0, "roll": 0.0, "wide": 0.0}
+            "window": window, "other": z > z.max() - 0.06, "dust": Walkers(cube, 6),
+            "round": (np.arctan2(y, z) / (2 * np.pi)).astype(np.float32),
+            "round2": (np.arctan2(y, x) / (2 * np.pi)).astype(np.float32),
+            "fall": ((y.max() - y) / np.ptp(y)).astype(np.float32), "who": 0.0, "step": 0, "open": np.zeros(SLATS), "next": 0, "slide": 0.0, "swing": 0.0,
+            "yaw": 0.0, "flip": 0.0, "flipped": 0.0, "puffs": [], "cord": 99.0, "roll": 0.0}
 
 
 def blind(xyz, yaw, tilt, slide):
@@ -70,7 +74,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["puffs"].clear()
         st["open"][:] = 0
-        st["cord"], st["wide"] = 99.0, 0.0
+        st["cord"] = 99.0
     alive = min(1.0, 4 * f.energy)
     # Verses stay shut: only a real chorus opens the blinds
     storm = float(np.clip((s.storm - 0.45) / 0.35, 0, 1)) * (1 - f.pad["shut"].held)
@@ -87,13 +91,29 @@ def render(f, rgb):
     st["roll"] += way * beats / 8
     if ear.beat:
         st["flipped"] = 1 - st["flipped"]
+        st["step"] += way
     toward("flip", st["flipped"] * 0.5, 0.10)
+    toward("who", st["step"] // 2, 0.25)
     toward("yaw", (s.scene % 4) * 0.5 * np.pi * (storm > 0.4), 1.5)
     toward("swing", 0.42 + storm * 0.34 * np.sin(np.pi * st["roll"]), 0.5)
 
-    # --- the blue room: the window's outline, and it dims whenever the sun is in ----------
-    blue = (0.05 + 0.33 * calm) * (1 - storm) * (1 - h.shine) * alive
-    rgb += c["room"] * (st["window"] * blue)[:, None]
+    # --- the blue room: before the first chorus the window just stands there. In a breakdown a line
+    # draws it, and dust wanders about. It dims whenever the voice opens a slat -------------
+    quiet = calm * (1 - storm) * alive
+    blue = (0.05 + 0.33 * calm) * (1 - storm) * (1 - 0.7 * h.shine) * alive
+    if blue > 0.01:
+        if s.drops:
+            drawn = (st["roll"] - st["round"]) % 1 < 0.4
+            rgb += c["room"] * (st["window"] * drawn * blue * 2.4)[:, None]
+            if s.drops > 1:
+                drawn = (st["roll"] + st["round2"]) % 1 < 0.4
+                rgb += c["rose"] * (st["other"] * drawn * blue * 1.7)[:, None]
+        else:
+            rgb += c["room"] * (st["window"] * blue)[:, None]
+    if s.drops and quiet > 0.02 and way:
+        st["dust"].move(beats * np.array([0.21, 0.13, 0.17, 0.25, 0.11, 0.19]))
+    if s.drops and quiet > 0.02:
+        rgb += c["gold"] * (st["dust"].light(0.15).max(axis=1) * quiet)[:, None]
 
     # --- the coffee -----------------------------------------------------------------------
     if ear.beat and s.drive > 0.4 or not st["puffs"] or st["puffs"][-1] > 2.0:
@@ -107,55 +127,70 @@ def render(f, rgb):
         if head < 2.1:
             strand = np.maximum(strand, np.clip(8 * (0.10 + 0.04 * age - np.abs(path - head)), 0, 1) * min(1.0, 1.6 - head / 1.32))
     twist = np.clip(2.5 * np.sin(st["curl"] - 9 * path + 1.6 * st["roll"] * np.pi) + 1.4, 0, 1)
-    rgb += c["steam"] * (strand * twist * f.knob["steam"] * alive * (1.25 - 0.5 * storm))[:, None]
+    rgb += c["steam"] * (strand * twist * f.knob["steam"] * alive * (1.25 - 1.0 * storm))[:, None]
 
     # --- the sun through the blinds -------------------------------------------------------
     slat, gap = blind(xyz, st["yaw"], st["swing"], st["slide"])
-    if calm > 0.02 and storm < 0.9:  # threads of light, shut blinds leak one in every three
-        thread = cut(gap, 0.09 + 0.05 * h.level) * (slat % 2 == 0)
-        rgb += c["gold"] * (thread * 0.6 * (1 - h.shine) * calm * (1 - storm) * alive)[:, None]
+    if not s.drops and quiet > 0.02:  # shut, but one of them leaks
+        rgb += c["gold"] * (cut(gap, 0.10) * (slat == 2) * 0.8 * (1 - h.shine) * quiet)[:, None]
     if storm > 0.02:
-        # The cord: slats clatter open one after another, ceiling to floor
-        pulled = np.clip(2.6 * st["cord"] - (1 - (xyz[:, 1] + 1.3) / 2.6) * 6, 0, 1)
-        push = 0.23 + 0.08 * ear.thump
+        # Pulling the cord lets the sun in whole for a beat. Then the slats clatter in, ceiling to floor
+        whole = np.clip(1 + 5 * (0.9 + 1.5 * st["fall"] - st["cord"]), 0, 1)
         level = storm * alive * (0.8 + 0.3 * ear.thump)
+        level = level + (1.15 * alive - level) * whole
+        white = whole[:, None]
         if act == 0:
+            # Below the shadow of the wall, which climbs for eight bars as the sun gets up
+            up = min(1.0, (ear.beats - s._began) % 32 / 30)
+            deep = 1.3 - xyz[:, 0] * np.cos(st["yaw"]) - xyz[:, 2] * np.sin(st["yaw"])
+            sunny = np.clip((1.25 - (1.05 - 0.6 * up) * deep - xyz[:, 1]) / 0.05 + 0.5, 0, 1)
             here, off = blind(xyz, st["yaw"], st["swing"], st["slide"] + st["flip"])
-            lit = cut(off, push + 0.04)
-            rgb += (c["gold"] + (c["rose"] - c["gold"]) * (here % 2)[:, None]) * (lit * pulled * level)[:, None]
+            lit = np.maximum(cut(off, 0.36 + 0.08 * ear.thump), whole) * sunny
+            tint = c["gold"] + (c["rose"] - c["gold"]) * (here % 2)[:, None]
         elif act == 1:
-            # The disc rolls round the room, and the blinds slice it
+            # The sun rolls round the room, and the blinds slice it
             a = np.pi * st["roll"]
-            p = turned(xyz, at=(1.15 * np.cos(a), 0.55 * np.sin(1.5 * a), 1.15 * np.sin(a)))
-            d = ball(p, 1.25 + 0.12 * ear.thump)
-            sliced = inside(d) * cut(blind(xyz, st["yaw"], 0.0, st["slide"] * 2)[1], 0.56)
-            deep = np.clip(-d / 0.8, 0, 1)[:, None]
-            rgb += (c["rose"] + (c["gold"] - c["rose"]) * deep) * (sliced * pulled * level * 1.15)[:, None]
-            rgb += c["sun"] * (skin(d, 0.07) * pulled * level)[:, None]
+            d = ball(turned(xyz, at=(1.05 * np.cos(a), 0.55 * np.sin(1.5 * a), 1.05 * np.sin(a))),
+                     1.42 + 0.14 * ear.thump + 0.28 * float(np.clip(2 - st["cord"], 0, 1)))
+            lit = inside(d) * np.maximum(cut(blind(xyz, st["yaw"], 0.0, st["slide"] * 2)[1], 0.60), whole)
+            lit = np.maximum(lit, skin(d, 0.12))
+            tint = c["rose"] + (c["gold"] - c["rose"]) * np.clip(-d / 0.8, 0, 1)[:, None]
         else:
-            one = cut(blind(xyz, st["yaw"], 0.75, st["slide"] + st["flip"])[1], push)
-            two = cut(blind(xyz, st["yaw"] + np.pi / 2, -0.75, st["slide"] * 1.5)[1], push)
-            both = one * two
-            rgb += (c["gold"] * (one * 0.55)[:, None] + c["rose"] * (two * 0.55)[:, None]
-                    + c["sun"] * both[:, None]) * (pulled * level)[:, None]
-        # the slat that is opening right now
-        edge = (pulled > 0.02) & (pulled < 0.98)
-        rgb += c["sun"] * (edge * storm)[:, None]
+            # Two sheets lean across each other. The rose one comes through the blinds
+            a = np.pi * st["roll"] / 2
+            lean = 0.95 + 0.25 * np.sin(2 * a)
+            half = 0.34 + 0.08 * ear.thump + 0.06 * float(np.clip(2 - st["cord"], 0, 1))
+            one = inside(slab(turned(xyz, yaw=0.4 + a, pitch=lean), half))
+            two = inside(slab(turned(xyz, yaw=0.4 + np.pi / 2 + a, pitch=-lean), half))
+            two = two * np.maximum(cut(gap, 0.6), whole)
+            lit = np.maximum(one, two)
+            tint = c["gold"] + (c["rose"] - c["gold"]) * (two * (1 - one))[:, None]
+            white = np.maximum(white, (one * two)[:, None])
+        if s.drops > 1:  # somebody is up: a tall shadow, one step every two beats
+            a = st["who"] * np.pi / 4
+            lit = lit * (1 - inside(box(turned(xyz, at=(1.2 * np.cos(a), -0.2, 1.2 * np.sin(a))), 0.42, 1.0, 0.42)))
+        rgb += (tint + (c["sun"] - tint) * white) * (lit * level)[:, None]
 
-    rgb *= (1 - 0.55 * h.shine) * s.light
+    # The voice dims the room, but not the moment the cord is pulled
+    rgb *= (1 - 0.35 * h.shine * float(np.clip(st["cord"] - 2, 0, 1))) * s.light
 
-    # --- the voice: each note tips the next slat down open ----------------------------------
-    st["open"] *= np.exp(-beats / (0.45 + 0.4 * storm))
+    # --- the voice: each note tips open the slat at its own height ----------------------------------
+    st["open"] *= np.exp(-beats / (0.40 + 0.2 * storm))
     if h.note:
-        st["next"] = (st["next"] - 1) % SLATS
+        high = 2.0 * np.clip(h.pitch, 0, 1) - 1.0
+        pick = int(np.floor(high * np.cos(st["swing"]) / PITCH + st["slide"] % SLATS)) % SLATS
+        # The same note again moves over by one, so it's still seen
+        st["next"] = pick if pick != st["next"] else (pick + (1 if high < 0 else -1)) % SLATS
+        st["open"] *= 0.45
         st["open"][st["next"]] = 1.0
     if h.on:
         now = st["open"][st["next"]]
         st["open"][st["next"]] = max(now, 0.55 + 0.35 * h.level)
     wide = st["open"][slat]
-    beam = np.clip((wide * 0.27 * f.knob["slats"] - gap) * 22 + 0.4, 0, 1) * (wide > 0.15)
+    beam = np.clip((wide * 0.20 * f.knob["slats"] - gap) * 22 + 0.4, 0, 1) * (wide > 0.15)
     hot = np.clip(wide * 1.5 - 0.4, 0, 1)[:, None]
     # It covers what is behind it, so the slat keeps its hard sides in the drop too
     rgb *= (1 - 0.8 * beam * s.hero_light)[:, None]
+    alive *= min(1.0, 0.1 + s.light) if s.togo < 1 else 1.0  # truly dark just before the cord
     rgb += (c["gold"] * 0.6 + (c["sun"] * 1.15 - c["gold"] * 0.6) * hot) * (beam * alive * s.hero_light)[:, None]
     f.light("cord", c["sun"], 0.3 + 0.7 * storm)

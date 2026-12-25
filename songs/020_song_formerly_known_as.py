@@ -5,16 +5,20 @@ underneath is its dot. The dot bounces on the kick. The voice is the censor: eac
 flat, loud bar over one edge of the cube, with a black moat round it that blots out whatever was
 there, and the next note makes it jump out of the way to another edge in a colour that clashes.
 
-Under the bars the scene changes every eight bars: one lone "!" with an upside-down one answering
-the snare, a comic-book swear typed one symbol a beat round the four posts, a page of text with
-its lines being struck out, and two sheets of colour that shove past each other. A breakdown is
-pixelated, like a blurred-out face, with the empty outline of a bar drifting through. In the drop
-the box bursts open and all four posts swear at once in crossed pairs, with three bars playing
-leapfrog to cover them. A later drop turns the marks upside down and doubles the leaps.
+It starts with only the dot, then one lone "!" and one short bar. Every eight bars the scene
+changes: a comic-book swear typed one symbol a beat round the four posts, a page of text where the
+censor is only the outline of a bar round a black hole, two tilted slabs that jerk past each other
+and clash where they cross, and a "!" whose dot won't stay under its stem. When the bass thins out
+the cube is pixelated, like a blurred-out face, and the voice lights an empty box tumbling through it.
+
+Before the drop every stem is swallowed and only the four dots are left. Then a colossal bleep: one
+slanted acid bar as big as half the cube, and a beat later a second one across it. After it the posts
+swear in crossed pairs while their dots run loose along the frame, then a solid turns through the
+words and changes the colour of whatever it swallows, and at the end only the runaway dots are left.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, box, inside, skin
+from cube_dance.songkit import Hero, Place, Score, Walkers, box, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "Regurgitator - Unit - 03 - ! (The Song Formerly Known As)", "artist": "", "bpm": 114.99, "seconds": 206}
@@ -50,17 +54,19 @@ def setup(cube):
         "words": rng.random((8, 24)) > 0.36,
         "blocks": [], "turn": 0, "jump": 9.0, "hit": 0.0, "dot": 9.0, "snap": 0.0, "burst": 9.0,
         "beat": 0, "swear": rng.integers(0, 6, 4), "typed": 9.0, "weight": 0.5, "calm": False, "drift": 0.0,
+        "loose": Walkers(cube, 4), "say": 0.0,
     }
 
 
-def mark(st, post, bounce, squash=0.0, flip=False):
+def mark(st, post, bounce, squash=0.0, flip=False, parts="both"):
     """An exclamation mark on one post. Hard sides, a wedge above and a dot below."""
     y = st["at"].up
     y = 1 - y if flip else y
     r = st["reach"][post]
     wedge = (y > 0.36 + 0.16 * squash) & (r < 0.12 + 0.50 * np.clip(y - 0.3, 0, 1))
     dot = np.hypot(r, (y - 0.06 - 0.17 * bounce) * 2.6) < 0.33
-    return (wedge | dot).astype(np.float32)
+    on = dot if parts == "dot" else wedge if parts == "stem" else wedge | dot
+    return on.astype(np.float32)
 
 
 def paint(rgb, light, colour):
@@ -109,44 +115,73 @@ def render(f, rgb):
     st["snap"] *= np.exp(-beats / 0.5)
     st["hit"] *= np.exp(-beats / 0.6)
     st["drift"] += beats * (-1 if f.reverse else 1)
+    st["say"] += (h.level - st["say"]) * (1 - np.exp(-beats / 0.15))
     n = st["beat"]
     bounce = np.sin(np.pi * min(1.0, st["dot"] / 0.7)) if st["dot"] < 0.7 else 0.0
     storm = s.storm > 0.45 and s.drops > 0 and (s.scene % 4 < 3 or s.since < 32)
-    # The funk skips kicks all the time, so it's only a breakdown once the bass has gone too
-    st["weight"] += (ear.rumble - st["weight"]) * (1 - np.exp(-beats / 5))
-    st["calm"] = calm = s.calm > 4 and st["weight"] < (0.44 if st["calm"] else 0.37)
+    # The beat never stops in this one, so a breakdown is when the bass has thinned out
+    st["weight"] += (ear.rumble - st["weight"]) * (1 - np.exp(-beats / 10))
+    st["calm"] = calm = s.opened >= 48 and s.since > 40 and st["weight"] < (0.42 if st["calm"] else 0.36)
     word = f.knob["word"] * alive
-    scene = s.scene % 4 if s.opened >= 32 else 0
+    kind = f.track.phrase.kind if f.track and f.track.phrase else ""
+    begun = s.opened >= 32 or s.opened >= 4 and kind not in ("", "intro")
+    scene, lap = (s.scene % 4 if begun else 0), s.scene // 4
+    gulp = 1 < s.togo < 6  # the breath before the drop
+    loose = storm and not gulp
+    if loose:  # each beat the dots dash along most of an edge, then stop to look round
+        ease = lambda v: 1 - (1 - min(1.0, v * 1.7)) ** 2
+        st["loose"].move(max(0.0, ease(st["typed"]) - ease(max(0.0, st["typed"] - beats))))
 
     # --- the word ------------------------------------------------------------------
-    if storm:
-        flip = s.drops % 2 == 0
-        # Crossed pairs shout in turn. The pair that's been shut up keeps only its dot.
-        loud = (n // (1 if s.scene % 2 else 2)) % 2
+    if gulp:
+        # The stems are gone. One more dot holds its breath on each beat.
         for p in range(4):
-            shape = mark(st, p, bounce, -bounce, flip)
-            if p % 2 != loud:
-                low = 1 - g.up if flip else g.up
-                shape = shape * (low < 0.33) * 0.7
-            paint(rgb, shape * word, pal[(p + s.scene) % 5])
+            if p >= s.togo - 2:
+                paint(rgb, mark(st, p, 0, parts="dot") * word, c["paper"])
+    elif storm:
+        flip, act = s.drops % 2 == 0, s.scene % 4
+        # Crossed pairs shout in turn. What's left of the others is running about.
+        loud = (n // 2) % 2
+        if act < 2:
+            for p in range(4):
+                if p % 2 == loud:
+                    paint(rgb, mark(st, p, 0, -bounce, flip != (act == 1 and p > 1), "stem") * word,
+                          pal[(p + s.scene) % 5])
+        if act == 1:
+            # A solid turns through the words: they come out the other side in a different colour
+            turn = np.floor(st["drift"]) * 0.35 + 0.35 * min(1.0, st["typed"] * 3)
+            solid = box(turned(xyz, turn, 0.6, 0.35), 1.7, 0.42, 1.7)
+            hot = np.flatnonzero((solid < 0) & (rgb.max(axis=1) > 0.05))
+            rgb[hot] = c["acid"] * word
+            paint(rgb, (np.abs(solid) < 0.07) * word, c["blue"])
+        near = st["loose"].light(0.46 if act == 2 else 0.36).max(axis=1)
+        paint(rgb, (near > 0.15) * word, c["paper"])
     elif calm:
         # Pixelated: big dumb squares, a few swapping on each beat
         level = (st["tile"] + 0.021 * np.floor(st["drift"] + 7 * st["tile"])) % 1.0
-        on = np.where(level < 0.18, 0.16 + 2.4 * level, 0.0)[st["cell"]]
-        rgb += np.array(pal)[st["hue"]][st["cell"]] * (on * word)[:, None]
-        mid = HALF * np.array([np.sin(0.13 * st["drift"]), np.cos(0.09 * st["drift"]), np.sin(0.07 * st["drift"] + 1)])
-        ghost = box(xyz - mid.astype(np.float32), 1.0, 0.45, 0.7)
-        paint(rgb, skin(ghost, 0.10) * word * 0.8, c["paper"])
+        on = np.where(level < 0.13, 0.12 + 1.8 * level, 0.0)[st["cell"]]
+        rgb += np.where((st["hue"] == 0)[st["cell"], None], c["pink"], c["blue"]) * (on * word)[:, None]
+        d = st["drift"]
+        mid = 0.5 * np.array([np.sin(0.13 * d), np.cos(0.09 * d), np.sin(0.07 * d + 1)])
+        ghost = box(turned(xyz, 0.05 * d, 0.5 + 0.2 * np.sin(0.06 * d), 0.4, mid), 1.25, 0.6, 0.85)
+        paint(rgb, (np.abs(ghost) < 0.05 + 0.13 * st["say"]) * word * (0.3 + 0.7 * st["say"]), c["paper"])
     elif scene == 0:
         p = n // 8 % 4
-        paint(rgb, mark(st, p, bounce) * word * (0.6 + 0.4 * np.exp(-st["dot"])), c["paper"])
+        if lap and begun:
+            # The dot won't stay under its stem: it hops from foot to foot
+            paint(rgb, mark(st, p, 0, parts="stem") * word * 0.8, pal[(lap + p) % 5])
+            paint(rgb, mark(st, (p + n) % 4, bounce, parts="dot") * word, c["paper"])
+        else:
+            paint(rgb, mark(st, p, bounce, parts="both" if s.opened >= 8 else "dot")
+                  * word * (0.6 + 0.4 * np.exp(-st["dot"])), c["paper"])
         if s.opened >= 16:
             paint(rgb, mark(st, (p + 2) % 4, 0, flip=True) * word * st["snap"], c["orange"])
     elif scene == 1:
         # Typed one symbol a beat, held for three, then rubbed out from the bottom
         q = n % 8
         for p in range(min(4, q + 1)):
-            shape = symbol(st, p, int(st["swear"][p]))
+            at = (p * (3 if lap % 2 else 1) + lap) % 4  # the next swear is typed the other way round
+            shape = symbol(st, at, int(st["swear"][p]))
             if q == 7:
                 shape = shape * (g.up > st["typed"])
             fresh = np.exp(-st["typed"] / 0.4) if p == q else 0.0
@@ -156,6 +191,8 @@ def render(f, rgb):
         shift = n // 2 + min(1.0, st["typed"] * 5) * (n % 2)
         place = ((st["text"] / HALF + 1) * 5 + shift).astype(int) % 24
         ink = st["words"][st["line"], place] & st["rail"]
+        if lap:  # by now every other line has been cut
+            ink &= st["line"] % 2 == n // 8 % 2
         paint(rgb, ink * word * 0.55, c["paper"])
         struck = (st["line"] == (n // 2 * 3) % 8) & st["rail"]
         drawn = (st["text"] / HALF + 1) / 2 < ((n % 2) + st["typed"]) * 1.3
@@ -168,24 +205,33 @@ def render(f, rgb):
             return (k if k < 4 else 6 - k) / 1.5 - 1
         a = step(n - 1) + (step(n) - step(n - 1)) * ease
         b = -(step(n // 2 + 1) if n % 2 else step(n // 2) + (step(n // 2 + 1) - step(n // 2)) * ease)
-        one, two = np.abs(g.x - a) < 0.15, np.abs(g.up * 2 - 1 - b) < 0.15
-        paint(rgb, (one & ~two) * word * 0.75, c["blue"])
-        paint(rgb, (two & ~one) * word * 0.75, c["orange"])
+        lean = -1 if lap % 2 else 1
+        one = slab(turned(xyz, 0.4, 0.0, 1.0 * lean, (1.1 * a, 0, 0)), 0.24) < 0
+        two = slab(turned(xyz, 0.4, 0.5 * lean, -0.3, (0, 1.1 * b, 0)), 0.24) < 0
+        paint(rgb, (one & ~two) * word * 0.9, c["blue"] if lap % 2 == 0 else c["pink"])
+        paint(rgb, (two & ~one) * word * 0.9, c["orange"] if lap % 2 == 0 else c["green"])
         paint(rgb, (one & two) * word, c["acid"])
 
-    # --- the drop: the box bursts ------------------------------------------------------
-    if st["burst"] < 2.5:
-        k = st["burst"]
-        # Its walls hit the frame, then peel off along each edge to the corners
-        open_ = np.abs(g.arm - np.clip(1 - k / 2, 0, 1)) < 0.16
-        rgb *= np.clip(k - 1.2, 0, 1) ** 2
-        paint(rgb, open_ * (1 - k / 2.5), c["acid"])
-        paint(rgb, (g.arm < 0.55 * np.exp(-k)), c["pink"])
+    # --- the drop: one colossal bleep -------------------------------------------------
+    if st["burst"] < 4:
+        k, again = st["burst"], s.drops > 0 and s.drops % 2 == 0
+        # A slanted bar half the size of the cube. On the next beat another lands across it, then
+        # both shut like eyelids. Nothing else is on. A later drop stands the first bar on its end.
+        rgb *= k > 3
+        shut = np.clip((k - 2) / 1.6, 0, 1) ** 2
+        big = slab(turned(xyz, 0.5, 0.0, -1.15 if again else 0.62), ((0.66 if again else 0.55) if k < 1 else 0.44) * (1 - shut) + 0.12 * np.exp(-k * 5)) < 0
+        if k < 1:
+            paint(rgb, big, c["acid"])
+        else:
+            other = slab(turned(xyz, 0.5, 0.25, 0.45 if again else -0.95), 0.32 * (1 - shut)) < 0
+            paint(rgb, big & ~other, c["acid"])
+            paint(rgb, other & ~big, c["green"] if again else c["pink"])
+            paint(rgb, big & other, c["blue"])
     rgb *= s.light
 
     # --- the censor ----------------------------------------------------------------------
     blocks = st["blocks"]
-    count = 3 if storm else 1 if s.opened < 64 else 2
+    count = (3, 1, 1, 2)[s.scene % 4] if storm else 2 if begun and scene in (1, 3) else 1
     gap = 0.45 if storm and s.drops > 1 else 0.7
     if h.note:
         st["hit"] = 1.0
@@ -213,14 +259,21 @@ def render(f, rgb):
         now = b["mid"] + (mid - b["mid"]) * k, b["size"] + (size - b["size"]) * k
         b["now"] = now
         newest = i == len(blocks) - 1
-        away = 1 + 0.9 * np.clip((quiet - 3) / 1.5, 0, 1) ** 2  # nobody's talking: it slides off
+        away = 1 + 0.9 * (1 if gulp or calm or st["burst"] < 3 else np.clip((quiet - 3) / 1.5, 0, 1) ** 2)  # nobody's talking: it slides off
         grow = 1 + 0.16 * st["hit"] * newest
-        d = box(xyz - (now[0] * away).astype(np.float32), *(now[1] * grow))
+        long = now[1] * grow
+        if newest:  # it's as long as the syllable is loud
+            long[int(np.argmax(size))] *= 0.5 + 0.55 * min(1.0, st["say"] * 1.3)
+        d = box(xyz - (now[0] * away).astype(np.float32), *long)
         moat = np.clip((d - 0.13) / 0.03, 0, 1)
         cut = np.flatnonzero(moat < 1)
         rgb[cut] *= moat[cut, None].astype(np.float32)
-        bright = (0.62 + 0.38 * st["hit"] if newest else 0.42) * f.knob["censor"] * alive
+        bright = (0.5 + 0.5 * st["hit"] if newest else 0.35) * f.knob["censor"] * alive
         if f.pad["uncensored"].held:
             bright = 0.0
-        paint(rgb, inside(d) * bright * s.hero_light, pal[b["hue"]])
+        if begun and scene == 2 and not storm:  # on the page it's a hole with a hard rim
+            shape, hue = np.abs(d + 0.05) < 0.07, c["pink"]
+        else:
+            shape, hue = inside(d), pal[b["hue"]] if begun else c["pink"]
+        paint(rgb, shape * bright * s.hero_light, hue)
     f.light("bleep", c["acid"], 0.3 + 0.7 * st["hit"])

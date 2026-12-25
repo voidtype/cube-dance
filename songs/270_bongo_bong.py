@@ -5,13 +5,15 @@ between them gets cheekier as the bars go by: neat, then wide, then one hand on 
 Big almond leaves, solids lit only where the frame cuts them, sway in the dark and flinch at a slap.
 When he stops playing, two eyes open somewhere you weren't looking, and blink.
 
-The intro is hands and one leaf. When the band is in, the leaves fly open on his drums: a big one and a
-small one, hollow pipes through the cube whose skins light in turn as they're hit. Then he goes to the
-big town (square cobalt and pink windows, no leaves, small hands lost among them), comes home, and
-the drums return tipped over and rolling, with four hands. The voice widens the eyes and the leaves.
+The intro is hands and one leaf. Each new part is announced by a beat of darkness and one giant slap: two
+huge hard-edged solids, orange and yellow, cream where they overlap, that burst into travelling shells (late in the song, two slaps running).
+They're pipes for the drums, balls for the leaves, square blocks for the town. A low hit is his left hand
+and rings the big drum, a high one is his right and rings the small one. In the middle comes the night:
+almost nothing but two big eyes that widen with the voice, and two red dots creeping along the frame.
+After it the drums come back tipped over and crossing, then with the leaves, then everything at once.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Score, ball, inside, skin, turned
+from cube_dance.songkit import Hero, Score, Walkers, ball, box, inside, skin, turned
 
 API = 1
 SONG = {"title": "Bongo Bong", "artist": "", "bpm": 0, "seconds": 158}
@@ -27,9 +29,14 @@ SHIFT = [0, 0, 0.3, -0.3, 0, 0.75, 0, -0.8]              # and how far off the m
 # Leaves: where, yaw, roll, length
 LEAVES = [((-1.15, 0.75, 1.15), 0.7, 0.5, 1.0), ((1.15, -0.5, -1.15), 2.2, -0.6, 1.1), ((1.1, 1.1, 1.0), 0.2, 1.3, 0.95),
           ((-1.1, -1.1, -0.9), 1.4, 1.1, 0.95), ((0.9, -1.15, 1.15), -0.4, 1.8, 0.8)]
-#        leaves drums town hands tumble
-ACTS = [(1, 0, 0, 1, 0), (4, 0, 0, 1, 0), (0, 1, 0, 1, 0), (5, 0, 0, 2, 0), (0, 0, 1, 1, 0), (2, 0, 1, 2, 0),
-        (0, 1, 0, 2, 1), (5, 0, 0, 2, 0)]
+#        leaves drums town hands tumble night
+ACTS = [(1, 0, 0, 1, 0, 0), (0, 1, 0, 1, 0, 0), (5, 0, 0, 2, 0, 0), (0, 0, 1, 1, 0, 0), (0, 0, 0, 0, 0, 1),
+        (0, 1, 0, 2, 1, 0), (4, 0, 0, 1, 0, 0), (2, 0, 1, 2, 0, 0), (0, 1, 0, 1, 0, 0), (0, 0, 0, 0, 0, 1),
+        (3, 1, 0, 2, 1, 0), (0, 0, 1, 2, 0, 0), (5, 1, 0, 2, 1, 0)]
+FROM = [0, 11, 4, 9]                                     # where the story picks up after each drop
+# The giant slaps: where the two solids land, never quite opposite each other
+GIANTS = [((-1.2, -0.7, 1.2), (0.5, 0.9, 1.2)), ((1.2, 0.9, 1.0), (-0.3, -1.2, 1.1)), ((-1.2, 1.2, 0.2), (1.2, -0.5, 1.2)),
+          ((1.2, -1.2, 0.5), (0.9, 0.7, -1.2))]
 
 
 def setup(cube):
@@ -45,7 +52,8 @@ def setup(cube):
     return {"hero": Hero("voice", 220, 1000), "score": Score(fade=False), "xyz": xyz, "near": near,
             "room": order[room], "pane": (((cube.xyz + 1.3) / 0.44 % 1.0) > 0.2).sum(axis=1) >= 2,
             "slaps": 0, "since": 9.0, "act": 0, "open": 0.0, "mix": np.zeros(3), "sway": 0.0, "roll": 0.0,
-            "ghost": [], "hands": [], "skins": np.zeros(2), "eyes": 0, "awake": 0.0, "voice": 0.0, "side": 0}
+            "ghost": [], "hands": [], "skins": np.zeros(2), "eyes": 0, "awake": 0.0, "voice": 0.0, "side": 0,
+            "creep": Walkers(cube, 2), "night": 0.0, "count": 0, "scene": 0, "came": 99.0, "giant": 0}
 
 
 def hands_at(slap, count, bold):
@@ -77,18 +85,25 @@ def render(f, rgb):
     s = st["score"].follow(f, st["hero"])
     ear, xyz, beats = s.ear, st["xyz"], dt / s.span
     if f.discontinuity:
-        st.update(slaps=0, since=9.0, ghost=[], hands=[], awake=0.0)
+        st.update(slaps=0, since=9.0, ghost=[], hands=[], awake=0.0, came=99.0, count=0)
         st["skins"][:] = 0
     alive = min(1.0, 4 * f.energy)
     st["since"] += beats
     st["voice"] += (st["hero"].level * alive - st["voice"]) * (1 - np.exp(-dt / 0.12))
 
     # Which part of the story: the leaves only open once the band has been in a while
-    act = 0 if s.opened < 16 and not s.drops else 1 + (int(s.scene) + 1 + max(0, s.drops - 1) * 4) % 7
-    if act != st["act"]:
+    act = 0 if s.opened < 16 and not s.drops else 1 + (int(s.scene) + FROM[s.drops % 4]) % 12
+    st["came"] += beats
+    st["count"] += bool(ear.beat)
+    if s.scene != st["scene"] or s.drop:
+        st["scene"], st["count"] = s.scene, 0
+    if act != st["act"] or s.drop:
         st["act"], st["open"] = act, 1.0
+        if act and not ACTS[act][5] and alive > 0.1:       # the giant slap that opens a new part
+            st["came"], st["giant"] = 0.0, st["giant"] + 1
     st["open"] *= np.exp(-beats / 1.5)
-    leaves, drums, town, pairs, tumble = ACTS[act]
+    leaves, drums, town, pairs, tumble, night = ACTS[act]
+    st["night"] += (night - st["night"]) * (1 - np.exp(-beats / 0.3))
     st["mix"] += (np.array([leaves > 0, drums, town]) - st["mix"]) * (1 - np.exp(-beats / 0.5))
     leafy, drummy, towny = st["mix"]
     bold = min(1.0, st["slaps"] / 48)
@@ -97,9 +112,10 @@ def render(f, rgb):
     if (ear.kick or ear.snap or ear.beat) and st["since"] > 0.4 and alive > 0.1:
         st["ghost"] = [(p, a, h, 1.0) for p, a, h in st["hands"]]
         st["slaps"] += 1
-        st["since"], st["awake"] = 0.0, 0.0
+        st["since"], st["awake"] = 0.0, st["awake"] if night else 0.0
         st["hands"] = hands_at(st["slaps"], pairs, bold)
-        st["side"] = st["slaps"] % 2
+        # A high hit is his right hand, a low one his left. Only a bare beat takes turns
+        st["side"] = 1 if ear.snap and not ear.kick else 0 if ear.kick and not ear.snap else 1 - st["side"]
         st["skins"][st["side"]] = 1.0
     hit = np.exp(-st["since"] / 0.35)
     st["skins"] *= np.exp(-beats / 0.55)
@@ -128,17 +144,25 @@ def render(f, rgb):
     if drummy > 0.02:
         st["roll"] += beats / 16 * tumble
         lean = 2 * np.pi * st["roll"]
+        walls = []
         for i, (x, z, r, tint) in enumerate(((-0.62, 0.45, 0.95, "hide"), (0.85, -0.6, 0.62, "right"))):
             struck = st["skins"][i]
+            if tumble:                                     # tipped over, they're close enough to cross
+                x, z, r = 0.55 * x, 0.55 * z, r + 0.12
             a, b = np.float32(np.cos(lean)), np.float32(np.sin(lean) * (1 if i == 0 else -1))
             px, py = xyz[:, 0] * a + xyz[:, 1] * b, xyz[:, 1] * a - xyz[:, 0] * b
             wall = np.sqrt(np.square(px - np.float32(x)) + np.square(xyz[:, 2] - np.float32(z))) - np.float32(r + 0.10 * struck)
+            walls.append(wall)
             who = np.flatnonzero(wall < 0.14)
             wall, py = wall[who], py[who]
             # The shell is a thin line, the struck head a band at one end that sinks as it rings
             shell = skin(wall, 0.13) * (0.4 + 0.6 * struck)
             head = inside(wall) * inside(np.abs(py - 1.22 + 0.5 * (1 - struck)) - 0.17) * struck
             rgb[who] += (drummy * alive * np.maximum(shell, head))[:, None] * c[tint]
+        if tumble:                                         # only where one drum is inside the other
+            who = np.flatnonzero(np.maximum(*walls) < -0.02)
+            both = drummy * alive * (0.25 + 0.75 * st["skins"].max())
+            rgb[who] = rgb[who] * (1 - both) + both * c["eye"]
 
     # --- the big town ------------------------------------------------------------
     if towny > 0.02:
@@ -146,10 +170,52 @@ def render(f, rgb):
         rgb[st["pane"] & (turn < 0.17)] += towny * alive * 0.55 * c["town"]
         rgb[st["pane"] & (turn > 0.95)] += towny * alive * (0.35 + 0.5 * st["voice"]) * c["sign"]
 
+    # --- the giant slap: two solids land filled, then only their shells fly on -----------------
+    came = st["came"]
+    held = 2 if act >= 10 else 1                           # late in the song he slaps twice, in two places
+    if came < held + 2.5:
+        rgb *= np.clip((came - held) / 2.5, 0.05, 1)
+        far = max(0.0, came - held)
+        fade = float(not 0.75 < came < 1 or held == 1) if came < held else (1 - far / 2.5) ** 1.5
+        depth = []
+        for k, at in enumerate(GIANTS[(st["giant"] + (held == 2 and came >= 1)) % len(GIANTS)]):
+            v = xyz - np.array(at, np.float32)
+            big = (1.45 if k == 0 else 1.2) + 0.55 * far
+            if drums and not leaves:
+                d = np.hypot(v[:, 2], v[:, 1 if k else 0]) - np.float32(0.85 * big)
+            elif town:
+                d = box(v, 0.72 * big, 0.72 * big, 0.72 * big)
+            else:
+                d = ball(v, big)
+            depth.append(d)
+            tint = c[("town", "sign")[k]] if town else c[("left", "right")[k]]
+            show = inside(d) if came < held else skin(d + 0.12, 0.16)
+            rgb += (show * fade * alive)[:, None] * tint
+        both = np.maximum(*depth) if came < held else np.abs(np.maximum(*depth) + 0.12) - 0.1
+        both = (inside(both) * fade * alive)[:, None]
+        rgb *= 1 - both
+        rgb += both * c["eye"]
+
+    # --- the night: two big eyes on the voice, two red dots creeping up on you ---------------------
+    st["creep"].move(np.array([1.0, 0.8]) * beats * 0.7 * np.exp(-st["since"] / 0.4))
+    if st["night"] > 0.05:
+        dark = st["night"] * max(0.2, alive)
+        for k, at in enumerate(st["creep"].at):
+            who, dot = dab(xyz, at, 0.17 + 0.05 * hit)
+            rgb[who] += dot * dark * c["hide" if k else "left"]
+        look = st["slaps"] // 12                            # they shut, and open somewhere else
+        axis, *spots = DUETS[(look * 2 + 1) % len(DUETS)]
+        lid = 0.0 if st["slaps"] % 12 == 11 else 1.0
+        for side in (-1, 1):
+            at = np.array(spots[look % 2], float) * H
+            at[axis] = 0.42 * side + 0.3 * np.sin(look * 2.4)
+            who, eye = dab(xyz, at, 0.21 + 0.17 * st["voice"])
+            rgb[who] = rgb[who] * (1 - eye) + eye * lid * dark * c["eye"]
+
     # --- he's stopped: two eyes, somewhere else --------------------------------------
     if st["since"] > 1.6 and st["awake"] == 0:
         st["eyes"], st["awake"] = st["eyes"] + 1, 0.01
-    if st["awake"] > 0:
+    if st["awake"] > 0 and not night:
         st["awake"] += beats
         axis, *spots = DUETS[(st["eyes"] * 2 + 1) % len(DUETS)]
         lid = np.clip(st["awake"] * 3, 0, 1) * (0.1 if 2.0 < st["awake"] % 4 < 2.25 else 1.0)
@@ -175,6 +241,12 @@ def render(f, rgb):
         cuff, dark = dab(xyz, q, size * 1.9)
         rgb[cuff] *= 1 - 0.9 * dark * shown
     for q, hand in landed:
-        who, dot = dab(xyz, q, size * (1 + 0.45 * hit))
-        paint = c["right" if hand else "left"] * (1 - 0.35 * hit) + c["eye"] * 0.35 * hit
-        rgb[who] = rgb[who] * (1 - dot * shown) + dot * shown * (0.75 + 0.25 * hit) * paint
+        hard = hit if hand == st["side"] else 0.0          # the hand you just heard lands bigger and hotter
+        who, dot = dab(xyz, q, size * (0.8 + 0.75 * hard))
+        paint = c["right" if hand else "left"] * (1 - 0.5 * hard) + c["eye"] * 0.5 * hard
+        rgb[who] = rgb[who] * (1 - dot * shown) + dot * shown * (0.6 + 0.4 * hard) * paint
+
+    # The last beat before a new part is dark, all but an ember where his hand was
+    last = s.opened == 15 if act == 0 else st["count"] == 31
+    if (last or s.togo < 1) and st["since"] < 1.4 and came > 5:
+        rgb *= 0.06

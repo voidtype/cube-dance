@@ -4,16 +4,19 @@ the glitter ball down and laid it on the floor, where it is still turning on a c
 The tube hums the bassline: each note strikes it from both electrodes, and it catches in the middle if the
 note is strong enough, then cools to violet. It starts as one edge, half dead. The ball sits in a floor corner,
 throwing a few hard square tiles of lamplight up the frame at a slant, because it lies on its side.
-In a breakdown the tube sulks and the tiles drift, and later a door opens and a cold wedge of dawn comes in.
-First drop: the tube falls off the ceiling, bursts on the floor and its shards skitter away while the ball is
-kicked. Second drop: the door is flung open. Third: the ball gets up off the floor for one last dance.
+In a breakdown the tube sulks and the tiles drift, and later a door opens and dawn comes in through its blinds,
+turning the lamplight coral wherever the two cross.
+First drop: the tube falls off the ceiling and bursts, a round coral blast runs out from the floor, its shards
+skitter away, and the tube stays lying there. Second drop: the door is flung open, one solid cold wedge, and the
+tube ends up propped in a corner. Third: the ball gets up off the floor and throws two great turning sheets of
+light, lamp and exit-sign green, coral where they cross, with the tube back overhead.
 Between them: a neon sign bending from edge to edge, the ball rolled round the floor by the kick, the
 last dancer's shadow crossing the beams, and coral and exit-sign green tubes swapping places.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, Walkers, inside
+from cube_dance.songkit import Hero, Place, Score, Walkers, inside, slab, turned
 
 API = 1
 SONG = {"title": "The Afterhours - Extended Mix", "artist": "Kyle Watson", "bpm": 128.0, "seconds": 318}
@@ -21,7 +24,7 @@ SWATCHES = {"coral": "#ff2f4a", "gas": "#4a1cff", "lamp": "#ffd07a", "dawn": "#3
 KNOBS = {"tube": Knob(1.0, 0, 1.4), "ball": Knob(1.0, 0, 1.4)}
 PADS = {"strike": Pad("fire", "coral"), "kick ball": Pad("fire", "lamp"), "door": Pad("hold", "dawn")}
 FLOOR = (5, 1, 0, 4)  # the floor corners in the order the ball rolls round them
-OVERHEAD = (3, 7)
+HOMES = ((3, 7), (1, 5), (1, 3), (3, 7))  # overhead, fallen, propped in the corner, hung up again
 
 
 def setup(cube):
@@ -30,7 +33,7 @@ def setup(cube):
     tiles = cube.rng.random((14, 24)).astype(np.float32)
     return {"hero": Hero("bass", 80, 260), "score": Score(), "at": Place(cube), "shards": Walkers(cube, 9),
             "corner": corner, "tubes": {p: [0.0, 0.0] for p in pairs}, "sign": [3, 7], "tiles": tiles,
-            "spin": 0.0, "roll": 0.0, "goal": 0, "ball": 0.0, "door": 0.0, "lift": 0.0, "dance": 0.0, "swap": 0,
+            "spin": 0.0, "roll": 0.0, "goal": 0, "ball": 0.0, "door": 0.0, "lift": 0.0, "dance": 0.0, "swap": 0, "slats": 0.0,
             "xyz": np.array(cube.xyz, np.float32), "tired": 0,
             "square": np.square(cube.xyz).sum(1, keepdims=True).astype(np.float32)}
 
@@ -66,6 +69,7 @@ def render(f, rgb):
     storm, calm = s.storm > 0.5, s.drive < 0.5
     act = (s.scene + s.drops - 1) % 4 if storm and s.drops else -1
     fresh = s.since < 16
+    home = HOMES[min(s.drops, 3)]
     door_drop, last_dance = s.drops == 2, s.drops >= 3
 
     def ease(name, to, slow):  # beats
@@ -82,7 +86,7 @@ def render(f, rgb):
     a, b = (st["corner"][FLOOR[(leg + j) % 4]] for j in (0, 1))
     at = (a + (b - a) * (st["ball"] - leg)) * 0.86
     at = at * (1 - st["lift"])  # up off the floor to where it used to hang
-    few = 0.10 + 0.05 * calm + 0.13 * storm + 0.10 * (act == 2) + 0.12 * st["lift"]
+    few = 0.10 + 0.05 * calm + 0.10 * storm + 0.09 * (act == 2) + 0.09 * st["lift"]
     tiles, skin = beams(st, at, 0.6 * (1 - st["lift"]) + 0.15, few)
     power = (0.42 + 0.25 * calm + 0.3 * storm) * (1 + 0.5 * ear.thump * storm)
     if s.opened < 32 and not s.drops and not calm:
@@ -98,8 +102,19 @@ def render(f, rgb):
         tiles = tiles * ~body
         rim = (np.abs(gap - 0.115) < 0.012) * (g.y < 0.6)
         rgb += c["coral"] * (rim * 0.9)[:, None]
-    rgb += c["lamp"] * (tiles * power * alive * k["ball"])[:, None]
     rgb += c["lamp"] * (skin * (0.55 + 0.45 * ear.thump) * alive * k["ball"])[:, None]
+
+    # Risen, it throws two sheets of light that turn against each other: coral where they cross
+    if last_dance and storm and (s.since < 12 or act == 2):
+        turn = st["spin"] * 9
+        thick = 0.30 if s.since < 1 else 0.15
+        one = inside(slab(turned(st["xyz"], yaw=turn, pitch=1.05, at=at), thick), 0.012)
+        two = inside(slab(turned(st["xyz"], yaw=-0.7 * turn + 1.9, pitch=-0.75, at=at), thick), 0.012)
+        both = one * two
+        sheet = (c["lamp"] * (one - both)[:, None] + c["exit"] * (two - both)[:, None]
+                 + c["coral"] * (1.4 * both)[:, None])
+        tiles = tiles * (1 - np.maximum(one, two))
+        rgb += sheet * ((1.15 if s.since < 12 else 0.6) * (0.55 + 0.45 * max(ear.thump, s.since < 1)))
 
     # --- the door: a wedge of dawn from one post --------------------------------------
     late = s.drops >= 1 and calm and s.calm > 8
@@ -112,9 +127,29 @@ def render(f, rgb):
         # The door stands behind one corner, so the light spreads as it crosses the floor
         turn = np.arctan2(g.z + 1.25, g.x + 1.25) - np.pi / 4
         edge = np.abs(turn + 0.75 - st["door"] * 3.2) - st["door"] * 3.2
-        wedge = inside(np.maximum(edge, g.y - 0.55), 0.015)
+        flung = door_drop and s.since < 4
+        wedge = inside(np.maximum(edge, g.y - (0.95 if flung else 0.55)), 0.015)
+        cross = np.minimum(tiles, wedge)
+        # Through the blinds: hard bars of dawn walking away from the door. Flung open, it's one solid sheet
+        st["slats"] = (st["slats"] + way * beats * (0.25 if storm else 0.125)) % 1.0
+        if not flung:
+            away = np.hypot(g.x + 1, g.z + 1) + g.y
+            wedge = wedge * ((away * 2.2 - st["slats"]) % 1.0 < 0.42)
         rim = np.clip(1 - np.abs(edge) / 0.05, 0, 1) * (g.y < 0.55)
-        rgb += c["dawn"] * (wedge * (0.35 + 0.25 * storm) + 0.5 * rim)[:, None]
+        rgb += c["dawn"] * (wedge * (1.25 if flung else 0.5 + 0.2 * storm) + 0.5 * rim)[:, None]
+        rgb += c["coral"] * (cross * 0.9 * alive)[:, None]
+        tiles = tiles - cross
+
+    rgb += c["lamp"] * (tiles * power * alive * k["ball"])[:, None]
+
+    # --- the first drop's blast, a hard round front running out from where the tube landed
+    if s.drops == 1 and s.since < 5:
+        far = np.sqrt(np.square(st["xyz"] - np.array([0, -1.2, 1.2], np.float32)).sum(1))
+        front = 1.45 + 0.75 * max(0.0, s.since - 0.75)
+        hole = front - (1.45 if s.since < 0.75 else 0.55 * np.exp(-0.3 * s.since))
+        blast = inside(np.maximum(far - front, hole - far), 0.015)
+        rgb *= (1 - blast)[:, None]
+        rgb += c["coral"] * (blast * 1.4 * np.exp(-0.16 * s.since))[:, None]
 
     # --- the first drop's broken glass --------------------------------------------------
     if s.drop:
@@ -133,7 +168,7 @@ def render(f, rgb):
     tubes = st["tubes"]
     if h.note or f.pad["strike"].pressed:
         st["tired"] += 1
-        fill = 1.0 if storm else (0.42, 1.0, 0.3, 0.75)[st["tired"] % 4]  # it doesn't always catch
+        fill = 0.55 + 0.45 * h.pitch if storm else (0.42, 1.0, 0.3, 0.75)[st["tired"] % 4]  # it doesn't always catch
         if act == 0:  # the sign bends on to the next edge, never straight back
             old, now = st["sign"]
             ways = [now ^ d for d in (4, 2, 1) if now ^ d != old]
@@ -143,17 +178,17 @@ def render(f, rgb):
             st["swap"] += 1
             hit = [((3, 7), (0, 4)), ((2, 6), (1, 5))][st["swap"] % 2]
         else:
-            hit = [OVERHEAD]
+            hit = [home]
         for p in hit:
             tubes[p][:] = 1.0, fill
     if s.drop:
         for one in tubes.values():
             one[0] = 0.0
-        tubes[(1, 5)][:] = 1.0, 1.0
+        tubes[home][:] = 1.0, 1.0
     for p, one in tubes.items():
         live = one[0]
         one[0] *= np.exp(-beats / (1.7 if act == 0 else 0.9 if act == 3 else 1.3))
-        idle = 0.16 * alive if p == OVERHEAD and act not in (0, 3) else 0.0
+        idle = 0.16 * alive if p == home and act not in (0, 3) else 0.0
         if live < 0.03 and not idle:
             continue
         idx, along = f.cube.route(*p)

@@ -6,10 +6,11 @@
 2. GHOST LIGHT. An empty theatre leaves one bulb burning. That's the breakdown: one small warm bulb
    carried slowly round a dark frame, with a cold blue follow spot looking for it.
 3. THE CALL. When the weight lands, four breakers go clunk, clunk, clunk, clunk, a bank of lamps each half beat.
+   The first drop throws whole borders at random, the second climbs from the floor, smaller calls go by corner.
    Then each eight bars calls one type: moving heads (hard beams from the top corners that snap to a new
    aim and burn where they cross), strips (three gel circuits stepping along the borders), spots (two
    iris circles that hunt apart and meet), wash (one gelled side, cut by barn doors).
-4. ALL ON. After the second drop the types are called in pairs, with the audience blinders in the corners.
+4. ALL ON. After the second drop the types are called in changing pairs, with the audience blinders in the corners.
 """
 import numpy as np
 
@@ -44,13 +45,22 @@ def setup(cube):
     return {
         "hero": Hero("lead", 300, 900), "score": Score(), "at": at, "xyz": np.asarray(cube.xyz, np.float32),
         "lamp": lamp, "lens": lens.astype(np.float32), "cell": cell, "middle": middle, "across": across, "patch": patch,
-        "bank": np.array([np.argsort(np.argsort(cube.rng.random(12)))[i // LAMPS] % 4 for i in range(12 * LAMPS)]),
+        "bank": banks(cube, middle),
         "rail": np.abs(at.y) > 0.8, "heads": heads,
         "far": np.stack([np.square(cube.xyz - a).sum(axis=1) for a in heads]).astype(np.float32),
         "heat": np.zeros(12 * LAMPS), "breaker": 0, "aim": np.tile([0.0, -1.0, 0.0], (4, 1)),
         "clunk": 9.0, "banks": 4, "calls": 0, "beats": 0, "rest": 0.0, "quick": 0.0, "usual": 0.0, "aims": np.arange(4), "house": 0.0, "walk": 0.0, "doors": 0.0,
-        "blind": 0.0, "flare": 0.0, "step": 0, "side": 0,
+        "blind": 0.0, "flare": 0.0, "patching": 0, "order": 0, "step": 0, "side": 0,
     }
+
+
+def banks(cube, middle):
+    """Which of the four breakers each lamp hangs on: whole edges at random, then by height, then by corner."""
+    mixed = np.argsort(cube.rng.random(12))[np.arange(12 * LAMPS) // LAMPS] % 4
+    y = middle[:, 1]
+    climb = np.where(y < -0.8, 0, np.where(y > 0.8, 3, np.where(y < 0.1, 1, 2)))
+    turn = np.floor((np.arctan2(middle[:, 2], middle[:, 0]) / (np.pi / 2) + 0.5)).astype(int) % 4
+    return np.stack((mixed, climb, turn))
 
 
 def tungsten(h):
@@ -80,7 +90,14 @@ def moving_heads(f, m, rgb, k):
 
 
 def strips(f, m, rgb, k):
-    on = (m["cell"] + m["step"] + 2 * (m["at"].y > 0)) % 3 == 0
+    # The gels run against each other, and each time strips are called they are patched another way
+    way = np.where(m["at"].y > 0, 1, -1)
+    if m["patching"] == 0:
+        on = (m["cell"] - way * m["step"]) % LAMPS < 2
+    elif m["patching"] == 1:  # closing in to the middle of each border and opening again
+        on = np.abs(m["cell"] - LAMPS // 2) == (2, 1, 0, 1)[m["step"] % 4]
+    else:  # whole borders in turn
+        on = (m["at"].edge + m["step"] // 2) % 3 == 0
     up, rail = m["at"].y > 0, m["rail"]
     for part, gel in ((rail & up, "straw"), (rail & ~up, "congo"), (~rail, "rose")):
         rgb += (on & part)[:, None] * (m["lens"] * k)[:, None] * f.colour[gel]
@@ -135,6 +152,7 @@ def render(f, rgb):
     m["rest"] = 0.0 if heavy or landed else m["rest"] + beats
     if (landed and m["clunk"] > 16) or f.pad["breakers"].pressed:
         m.update(clunk=0.0, banks=0, beats=0, calls=m["calls"] + 1)
+        m["order"] = (max(s.drops, 1) - 1) % 2 if s.drop else 2  # each big drop is thrown another way
     m["clunk"] += beats
     m["beats"] += ear.beat
     m["walk"] += beats
@@ -146,9 +164,13 @@ def render(f, rgb):
 
     # --- the filaments --------------------------------------------------------
     heat = m["heat"]
-    heat *= np.exp(-beats / 1.1)
+    heat *= np.exp(-beats / (2.2 if m["clunk"] < 1.6 else 0.8))  # the breakers hold, then the rig takes over
     while m["banks"] < 4 and m["clunk"] >= 0.5 * m["banks"]:
-        heat[m["bank"] == m["banks"]] = 1.0
+        bank = m["bank"][m["order"]]
+        heat[bank == m["banks"]] = 1.0
+        if m["banks"] == 0:  # the first one takes its neighbour with it, and the corner lamps
+            heat[bank == 1] = 1.0
+            m["blind"] = 1.0
         m["banks"] += 1
     if h.note and alive > 0.2:
         i = m["patch"][(m["breaker"] * 3) % len(m["patch"])]
@@ -174,9 +196,10 @@ def render(f, rgb):
     up = house * alive * f.knob["beam"] * np.clip((m["clunk"] - 1.6) / 0.4, 0, 1) * (0.8 + 0.2 * ear.thump)
     if up > 0.01:
         first = (scene + 2 * (m["calls"] // 3)) % 4
+        m["patching"] = int(scene // 4 + m["calls"]) % 3
         CALLS[first](f, m, rgb, up)
         if m["calls"] >= 3:  # later on they're called in pairs
-            CALLS[(first + 2) % 4](f, m, rgb, 0.75 * up)
+            CALLS[(first + 1 + m["calls"] % 3) % 4](f, m, rgb, 0.75 * up)
 
     # --- the ghost light, when the house is empty -----------------------------
     ghost = (1 - house) * np.clip((m["clunk"] - 2) / 2, 0, 1)
@@ -186,8 +209,8 @@ def render(f, rgb):
         gap = np.linalg.norm(m["xyz"] - bulb.astype(np.float32), axis=1)
         x, z = ring(m["walk"] / 16 + 0.9 + 0.7 * np.sin(m["walk"] / 9))
         spot = np.array([x, bulb[1] / 1.28, z], np.float32) * 1.28
-        rgb += (inside(ball(m["xyz"] - spot, 0.55), 0.03) * 0.55 * ghost)[:, None] * c["congo"]
-        rgb += (inside(gap - 0.22, 0.04) * ghost * (0.75 + 0.25 * h.level))[:, None] * c["lamp"]
+        rgb += (inside(ball(m["xyz"] - spot, 0.62), 0.03) * 0.8 * ghost)[:, None] * c["congo"]
+        rgb += (inside(gap - 0.28, 0.03) * ghost * (0.75 + 0.25 * h.level))[:, None] * c["lamp"]
 
     # --- the blinders ---------------------------------------------------------
     m["blind"] *= np.exp(-beats / 0.8)

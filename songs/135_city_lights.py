@@ -9,7 +9,7 @@ slip road loops round the corner in sodium orange for as long as it's sung.
 3. Drop: the road opens at one corner in white and the opposite corner in red, and rush hour crosses.
    Then a six-edge ring road, two wheels turning against each other, and stop-start traffic.
 4. Second drop: a flyover. Two tilted decks, one white, one red, wheel through each other
-   over the ring road, and only show where they cut the frame. A third drop crosses again first,
+   over the ring road, broad as they land, and only show where they cut the frame. A third drop crosses again first,
    and the flyover comes after it.
 """
 import numpy as np
@@ -95,7 +95,9 @@ def render(f, rgb):
     # --- the tape: what's heard now leaves the end of the road, and the past drives away along it ---
     if s.drop:
         m["white"][:], m["red"][:] = 0, 0
-        slip = np.arange(int(m["gone"] * FINE) - int(0.7 * FINE), int(m["gone"] * FINE) + 1) % LONG
+        # the ring is twice as long a road, so it needs a longer convoy to land as hard
+        convoy = 2.4 if _which(s, 0) == "ring" else 0.7
+        slip = np.arange(int(m["gone"] * FINE) - int(convoy * FINE), int(m["gone"] * FINE) + 1) % LONG
         m["white"][slip] = m["red"][slip] = 1  # already on the road as the beat lands
         m["car"] = m["tail"] = 0.9  # a convoy
         m["junctions"].clear()
@@ -144,13 +146,13 @@ def render(f, rgb):
     if second and s.storm > 0.3 and s.scene % 2 == s.drops % 2:
         for way, tone in ((1, "head"), (-1, "tail")):
             p = turned(f.cube.xyz, yaw=way * m["turn"], pitch=way * 0.62)
-            deck = skin(slab(p, 0.0), 0.16)
+            deck = skin(slab(p, 0.0), 0.16 + 0.34 * np.exp(-s.since / 1.5))
             rgb += c[tone] * (deck * s.storm * alive * (0.45 + 0.55 * ear.thump))[:, None]
 
     # --- the city beyond, only when the traffic thins out ---
     if floating > 0.02:
-        window = (at.grain > 0.982) * (0.5 + 0.5 * np.sin(f.t * (0.5 + at.lane) + 80 * at.grain))
-        rgb += c["night"] * (window * floating * alive * 1.2)[:, None]
+        window = (at.grain > 0.97) * (0.5 + 0.5 * np.sin(f.t * (0.5 + at.lane) + 80 * at.grain))
+        rgb += c["night"] * (window * floating * alive * 1.8)[:, None]
 
     # Everything makes way for the voice
     rgb *= (1 - 0.5 * h.shine) * s.light

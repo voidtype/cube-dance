@@ -5,8 +5,10 @@ is played on the other two sides.
 Intro: just the keys and a little slate-blue rain that rings on the ground. Verses: the cube is a
 clock on its side, a hand ticking round front and back once a beat, leaving blue hours behind it.
 Breakdown: the hand becomes a pendulum, hung from the top, that climbs the posts as it swings.
-The beat before a chorus the clock stops. Then it all falls down: three red brackets, a storey each
-on three different corners, drop to the floor one after another and the fourth corner stays dark.
+The beat before a chorus the clock stops. Then it all falls down: red towers stand on
+three corners, white-hot for an instant, and drop to the floor one after another. The fourth corner stays
+dark. In the first chorus they're stairs, in the second two tall ones and a stump, in the
+third two tall ones and a middling one.
 After that whole sides of the cube tip like giant dominoes, slamming flat on the beat, while the
 clock's weight swings from corner to corner as a blue ball. Only where ball and domino overlap is
 there ivory. Each slam knocks amber sparks loose that skid along the frame and stop. One domino in
@@ -42,7 +44,7 @@ def setup(cube):
         "tip": [np.arctan2(1 - v, y + 1.0001) / (np.pi / 2) for v in (z, x, -z, -x)],
         "tilt": np.zeros(KEYS), "heat": np.zeros(KEYS), "ember": np.zeros(KEYS), "next": 0, "quiet": 9.0,
         "tick": 0, "hand": 0.125, "wake": np.zeros(TICKS), "clock": 0.0, "pend": 0.0, "drip": 0.0,
-        "ripple": 9.0, "side": 0, "fell": 9.0, "slam": 0.0, "heap": 0.0, "snap": 0.0, "stop": 1.0, "crash": 99.0,
+        "ripple": 9.0, "side": 0, "shown": 0.0, "fell": 9.0, "slam": 0.0, "heap": 0.0, "snap": 0.0, "stop": 1.0, "crash": 99.0,
         "woken": 0.0, "first": 0.0, "age": 0.0, "turn": 1,
         "xyz": cube.xyz.astype(np.float32), "pair": (np.abs(x) > np.abs(z)).astype(int),
         "where": np.zeros(KEYS, int), "sparks": Walkers(cube, 5),
@@ -146,7 +148,8 @@ def render(f, rgb):
         s["heap"] = 1.0
     s["slam"] *= np.exp(-beats / 0.45)
     s["heap"] *= np.exp(-beats / 3.0)
-    size = max(storm, float(f.pad["topple"].held))
+    s["shown"] = 1.0 if f.pad["topple"].pressed else max(0.0, s["shown"] - beats / 6)
+    size = max(storm, min(1.0, 2.5 * s["shown"]))
     struck = np.zeros(g.n)  # where a domino is, for the ball to hit
     if size > 0.01 and s["crash"] > 1.8:
         lean = min(1.0, max(0.0, s["fell"]) / long) ** 2.4
@@ -169,18 +172,21 @@ def render(f, rgb):
         rgb += c["slate"] * ((0.80 * solid * (1 - struck) + 0.45 * skin(weight, 0.07)) * shown)[:, None]
         rgb += c["ivory"] * (solid * struck * shown)[:, None]
     if s["crash"] < 2.0:
-        # Three storeys, each a hard bracket on its own corner. The lowest gives way first.
+        # Three towers of hard storeys, each on its own corner. They stand for half a beat, then give way.
         t = s["crash"]
+        hot = np.exp(-t / 0.35)
         rgb *= min(1.0, t / 2) ** 2
         for j in range(3):
-            fallen = max(0.0, t - 0.15 - 0.45 * j)
-            base = max(0.0, 0.04 + 0.31 * j - 1.1 * fallen**2)
-            landed = base == 0.0
+            fallen = max(0.0, t - 0.5 - 0.35 * j)
+            top = ((0.36, 0.69, 1.02), (1.02, 0.36, 1.02), (1.02, 0.69, 1.02))[act - 1][j] - 1.3 * fallen**2
+            landed = top < 0.10
+            top = max(top, 0.10)
             mine = g.quarter == (j + m.drops) % 4
-            tall = 0.10 if landed else 0.34
-            block = np.clip((g.up - base) * 40 + 1, 0, 1) * np.clip((base + tall - g.up) * 40, 0, 1) * mine
-            rgb += (c["amber"] if landed else c["rust"]) * (block * alive)[:, None]
-            edge = np.clip(1.6 - np.abs(g.up - base) * 30, 0, 1) * mine * (not landed)
+            storeys = np.abs((top - g.up) / 0.33 % 1 - 0.5) < 0.41  # they come down in one piece
+            block = np.clip((top - g.up) * 40, 0, 1) * mine * (storeys | landed)
+            tone = c["amber"] if landed else c["rust"] * (1 - 0.7 * hot) + c["ivory"] * 0.7 * hot
+            rgb += tone * (block * alive)[:, None]
+            edge = np.clip(2.2 - np.abs(g.up - top + 0.03) * 40, 0, 1) * mine * (not landed)
             rgb += c["ivory"] * (edge * alive * 0.9)[:, None]
     if size > 0.01:
         # Sparks, knocked loose by each slam, skid along the frame and stop
@@ -188,7 +194,7 @@ def render(f, rgb):
         dots = s["sparks"].light(0.22).max(axis=1)
         rgb += (c["amber"] * (0.35 + 0.65 * s["heap"]) * size) * dots[:, None]
 
-    rgb *= (1 - (0.50 - 0.12 * storm) * h.shine) * m.light * (0.05 + 0.95 * s["stop"])
+    rgb *= (1 - (0.50 - 0.12 * storm) * h.shine * min(1.0, s["crash"] / 2)) * m.light * (0.05 + 0.95 * s["stop"])
 
     # --- the piano: every note tips the next key
     s["quiet"] += beats

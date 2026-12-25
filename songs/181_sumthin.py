@@ -26,13 +26,13 @@ CORNERS = (6, 1, 3, 4, 7, 0, 2, 5)
 
 
 def setup(cube):
-    x, y, z = cube.xyz.T
+    x, y, z = cube.xyz.T.astype(np.float32)
     return {"hero": Hero("lead", 300, 1100), "score": Score(fade=False), "at": Place(cube),
             "x": x, "h": y + 1.3, "z": z,
             "facing": np.arctan2(y, x) / (2 * np.pi), "flat": np.arctan2(z, x) / (2 * np.pi),
             "rim": np.abs(y) > 1.12, "sheet": 0.0, "goal": 0, "turn": 0.0, "push": 0.0, "needle": 0.0,
             "bells": [], "blown": 0, "kick": 0.0, "speck": np.zeros(cube.n, np.float32), "last": 9.0,
-            "scene": -1, "landed": 99.0, "disc": -1}
+            "scene": -1, "landed": 99.0, "disc": -1, "togo": 99.0}
 
 
 def sleeves(s, c, rgb, amount, only=False, reach=3.6):
@@ -50,7 +50,8 @@ def sleeves(s, c, rgb, amount, only=False, reach=3.6):
         near = max(0.0, 1 - abs(off))
         half = 0.055 + 0.07 * near + 0.11 * find
         lit = inside(np.abs(gap) - half, 0.015) * min(1.0, reach - abs(off))
-        rgb += (lit * amount * (0.55 + 0.45 * near + 0.5 * find))[:, None] * c[PRINTS[i % 8]]
+        px = np.flatnonzero(lit)
+        rgb[px] += (lit[px] * amount * (0.55 + 0.45 * near + 0.5 * find))[:, None] * c[PRINTS[i % 8]]
 
 
 def record(s, c, rgb, amount, which, since):
@@ -64,11 +65,15 @@ def record(s, c, rgb, amount, which, since):
     else:  # flat on the platter, the lower one a quarter turn behind
         angle, where = s["flat"] - s["turn"] - 0.25 * (s["h"] < 1.3), s["rim"]
     spot = angle % 1.0
-    open_ = 0.14 + 0.10 * np.exp(-since / 2.5)  # flung wide as it lands, then it settles
+    fresh = float(np.exp(-max(0.0, since - 1) / 2))
+    open_ = 0.14 + 0.10 * fresh  # flung wide as it lands, then it settles
     one = inside(np.abs(spot - 0.25) - open_, 0.006)
     two = inside(np.abs(spot - 0.75) - open_ * 0.6, 0.006)
-    glow = amount * where * min(1.3, 0.6 + 0.4 * s["kick"] + 0.7 * np.exp(-since / 2))
-    rgb += (one * glow)[:, None] * c[a] + (two * glow)[:, None] * c[b]
+    glow = amount * where * min(1.3, 0.6 + 0.4 * s["kick"] + 0.7 * fresh)
+    for part, ink in ((one, c[a]), (two, c[b])):
+        bold = ink + (ink / ink.max() - ink) * fresh  # wet ink: the same colour at full strength
+        px = np.flatnonzero(part * where)
+        rgb[px] += (part[px] * glow[px])[:, None] * bold
 
 
 def render(f, rgb):
@@ -83,6 +88,9 @@ def render(f, rgb):
     s["last"] += beats
     s["landed"] += beats
     s["kick"] *= np.exp(-beats / 0.8)
+    # The hook can come round again too soon for the score to call it a drop. It still gets a new record.
+    again = s["togo"] < 0.5 and sc.togo > 90 and sc.since > 8 and not f.discontinuity
+    s["togo"] = sc.togo
     # --- hands: a kick flicks a sleeve, a snare drags the record back
     if (ear.kick or ear.beat) and s["last"] > 1.4 or f.pad["flick"].pressed:
         s["goal"], s["last"], s["kick"] = s["goal"] + 1, 0.0, 1.0
@@ -97,7 +105,7 @@ def render(f, rgb):
     # The crate shows between hooks. While a record plays only the gold sleeve still passes.
     if playing:
         # a long hook changes the record every eight bars, landing it again
-        if sc.drop or sc.scene != s["scene"]:
+        if sc.drop or again or sc.scene != s["scene"]:
             s["scene"], s["landed"], s["disc"] = sc.scene, 0.0, s["disc"] + 1
         record(s, c, rgb, 1.05 * alive, s["disc"], s["landed"])
         sleeves(s, c, rgb, 0.7 * alive, only=True)

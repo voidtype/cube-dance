@@ -8,7 +8,9 @@ the glasses are: worn, tipped down the nose, turned to the next side, one lens w
 
 Intro: night, a single rim drawing itself, and glints on nothing. Breakdown: the shades lift off and the
 bare sun goes down. First drop: the shades slam down over a blazing sun. Second drop is the reverse shot:
-the world is black and the sunset burns only inside the lenses, one sun sliding out of step in each.
+the world is black and the sunset burns only inside the lenses, one sun sliding out of step in each. In between, a
+smaller sun circles the cube and turns violet wherever it passes behind the glass, two sparks run round
+the rims, and from the second round of scenes on the slits lean over.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -52,6 +54,9 @@ def render(f, rgb):
     intro = st["shows"] == 0 and not raging and not resting
     reverse_shot = st["shows"] >= 2 and st["shows"] % 2 == 0 and raging
     scene = s.scene % 4 if raging else 0
+    orbit = scene == 2 and not reverse_shot  # the sun leaves the middle and circles the cube
+    late = raging and s.scene >= 4
+    blaze = raging and st["gap"] < 1.5  # the first beat of an act: no slits, all heat
 
     # --- where the glasses are -------------------------------------------------
     goal_turn = np.pi / 2 * (s.scene // 2 % 2 if raging else 0)
@@ -67,7 +72,7 @@ def render(f, rgb):
     if resting or f.pad["lift"].active:
         goal[:] = 2.6
     if slammed:
-        st["lens"][:] = 2.8
+        st["lens"][:] = 0.45 if st["shows"] % 2 == 0 else 2.8
     st["lens"] += (goal - st["lens"]) * (1 - np.exp(-beats / (0.45 if raging else 3.0)))
     right = u > 0
     mid = np.where(right, st["lens"][1], st["lens"][0]) - 0.13 * st["knock"] * raging
@@ -91,14 +96,28 @@ def render(f, rgb):
         cy = 0.15 - 1.9 * st["set"]
         ball = np.sqrt(u * u + (y - cy) ** 2 + 0.35 * (w - 0.5) ** 2) - 1.52 - 0.12 * ear.thump
         size = 1.5
+    if orbit:
+        way = np.pi / 4 * (ear.beats + f.audio.beat % 1.0)  # once round in two bars
+        cy, size = 0.25, 1.05
+        ball = np.sqrt((x - 1.15 * np.cos(way)) ** 2 + (z - 1.15 * np.sin(way)) ** 2 + (y - cy) ** 2) - 1.05
     high = ramp(y, cy - size, cy + size)
-    slit = (y / 0.8 + st["fall"]) % 1.0 > 0.62 - 0.38 * high  # fatter gaps lower down
-    sun = (ball < 0) & slit
-    sun = sun & (glass if reverse_shot else ~glass)
+    lean = 0.45 * u if late else 0.0
+    slit = ((y + lean) / 0.8 + st["fall"]) % 1.0 > 0.62 - 0.38 * high  # fatter gaps lower down
+    if blaze:
+        slit = np.abs(y - cy) < 9.0
+        high = np.maximum(high, 0.75)
+    sun = (ball < 0) & (slit | orbit)
+    behind = sun & glass
+    if blaze and reverse_shot:
+        sun = glass  # both lenses full of fire
+    elif not orbit:
+        sun = sun & (glass if reverse_shot else ~glass)
     hue = high[:, None]
     tint = np.where(hue > 0.5, c["neon"] + (c["sun"] - c["neon"]) * (2 * hue - 1),
                     c["dusk"] + (c["neon"] - c["dusk"]) * 2 * hue)
-    power = (0.7 + 0.3 * ear.thump if raging else 0.5) * (1 - 0.25 * h.shine)
+    if orbit:
+        tint = np.where(behind[:, None], c["dusk"], tint)
+    power = 1.15 if blaze else (0.7 + 0.3 * ear.thump if raging else 0.5) * (1 - 0.25 * h.shine)
     rgb += tint * (sun * power * st["burn"] * f.knob["sun"] * alive)[:, None]
 
     # --- the rim, the only part of the black you can see -------------------------
@@ -111,6 +130,12 @@ def render(f, rgb):
     slam = np.exp(-st["gap"] / 2.0)
     rim_power = 0.35 + 0.35 * st["knock"] if raging else 0.4
     rgb += (c["rim"] + (c["glint"] - c["rim"]) * slam) * (rim * min(1.0, rim_power + slam) * alive)[:, None]
+    if raging and not blaze:  # two sparks run round each rim, and meet at the bridge once a bar
+        spin = np.arctan2(y - mid, np.abs(u) - 0.84)
+        run = np.pi / 2 * ((ear.beats + f.audio.beat) % 4.0 if f.audio.beat < 1 else ear.beats % 4)
+        off = np.abs((np.abs(spin) - np.abs(np.pi - run) + np.pi) % (2 * np.pi) - np.pi)
+        spark = rim & (off < 0.2)
+        rgb[spark] = c["sun"] * alive
     rgb *= s.light
 
     # --- reflections: the riff ---------------------------------------------------

@@ -59,7 +59,7 @@ def render(f, rgb):
     st["kick"] = 1.0 if ear.beat else st["kick"] * np.exp(-beats / 0.45)
     st["snap"] = 1.0 if ear.snap and st["snap"] < 0.2 else st["snap"] * np.exp(-beats / 0.5)
     storm, second = s.storm, s.drops > 0 and s.drops % 2 == 0
-    raging = storm > 0.45 and s.drops > 0
+    raging = storm > 0.45 and s.drops > 0 and s.togo > 24
     third = s.drops > 0 and s.drops % 3 == 0
     second = second and not third
     act = s.scene % 4 if s.drops else min(3, s.opened // 16)
@@ -87,6 +87,8 @@ def render(f, rgb):
     depth, across = (x, -z) if second else (z, x)
     if raging and scene == 3:  # the screen turns up on the next wall every two bars
         depth, across = ((z, x), (x, -z), (-z, x), (-x, z))[int(s.since) // 8 % 4]
+    elif s.drops and not raging and act >= 2:  # it has seen you: between the drops it tries the far side wall
+        depth, across = -x, z
     if ear.beat:
         st["film_to"] += 1.0
         st["aim"] += 1
@@ -120,13 +122,23 @@ def render(f, rgb):
     if not raging:
         add((y > 0.88) * (np.abs(x) > 0.88) * (x * (1 if ear.beats % 4 < 2 else -1) > 0), "dusk", 0.9 * st["snap"] * drive)
     rgb *= 1 - 0.35 * h.shine
+    # The house lights go down before the feature
+    hush = float(np.clip((24 - s.togo) / 4, 0, 1)) if not raging else 0.0
+    rgb *= 1 - 0.7 * hush
 
     # --- the drop: the wall between you and the film falls in ------------------------------
     if s.since < 5:
         gone, brick = s.since / 4, st["brick"][int(second)]
         left = (depth > 0.88) * (brick > gone)
         fresh = (depth > 0.88) * (np.abs(brick - gone) < 0.07)
-        add(left, "velvet", 0.8)
+        add(left, "velvet", 1.0)
+        # what was on it pours out along the long rails towards you, and drains away
+        pour = 1.15 * min(1.0, 0.55 + s.since) * np.clip((4 - s.since) / 2.5, 0, 1)
+        long_rail = (np.abs(across) > 0.88) & (np.abs(y) > 0.88) & (depth <= 0.88)
+        add(long_rail * (1 - depth < pour), "velvet", 1.0)
+        add(long_rail * (np.abs(1 - depth - pour) < 0.09), "silver", 1.2)
+        # the first frame burns white, then the red is left
+        add((depth > 0.88) * (brick > 0.35), "silver", 0.75 * np.exp(-max(0.0, s.since - 0.75) / 0.4))
         add(fresh, "silver", 1.4)
 
     rgb *= s.light
@@ -149,7 +161,7 @@ def render(f, rgb):
         add(way, "exit", 0.75 * lull * s.light)
 
     # --- the hero: what's on the screen -----------------------------------------------------
-    loud = s.hero_light * alive * (0.6 + 0.6 * h.shine)
+    loud = s.hero_light * alive * (0.6 + 0.6 * h.shine) * (1 - 0.35 * hush)
     white, red = eye(depth, across, y, st["open"], st["gaze"], 0.16)
     rgb *= (1 - 0.85 * (depth > 0.88) * h.shine * min(1.0, s.since / 4))[:, None]
     add(white, "silver", 1.1 * loud)

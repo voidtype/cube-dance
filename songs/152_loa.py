@@ -52,7 +52,7 @@ def setup(cube):
         "dust": (0.45 + 0.55 * at.grain).astype(np.float32),
         "red": np.zeros(cube.n, np.float32), "violet": np.zeros(cube.n, np.float32),
         "clock": 0.0, "spin": 0.0, "way": 1.0, "jolt": 0.0, "tip": 0.0, "kicks": 0, "hits": np.zeros(2),
-        "ghost": 0.0, "wax": 0.62, "snaps": 0, "since": 999.0, "drops": 0, "away": 0.0,
+        "ghost": 0.0, "wax": 0.62, "snaps": 0, "since": 999.0, "drops": 0, "away": 0.0, "hush": 1.0,
     }
 
 
@@ -160,14 +160,22 @@ def render(f, rgb):
             rgb += (met * fury * 0.8)[:, None] * c["chalk"]
         # the drop: fire along the chalk from the corners to the crossroads, then up through it
         if since < 6:
-            run = 0.45 + since / 2
-            lit = np.clip(1 - (run - st["arm"]) / 0.9, 0, 1) * (st["arm"] < run)
-            where = st["floor"] | (st["high"] > 0.87) if second else st["floor"]
+            # It has most of the way done on the first beat, behind a white-hot front
+            run = 0.62 + since / 2
+            lit = np.clip(1.25 - (run - st["arm"]) / (0.68 if drops > 1 else 0.9), 0, 1) * (st["arm"] < run)
+            front = np.abs(st["arm"] - run + 0.07) < 0.07
+            roof = high > 0.87
+            where = st["floor"] | roof if drops > 1 else st["floor"]
             rgb *= 1 - 0.7 * float(np.clip(2.5 - since, 0, 1))
             rgb += (lit * where)[:, None] * c["flame"] * 1.3
-            rise = (since - 0.3) / 1.6
-            post = np.clip(1 - np.abs(high - rise) / np.where(high < rise, 0.5, 0.1), 0, 1) * ~st["floor"] * (rise > 0)
+            rgb += (front * where)[:, None] * c["chalk"]
+            # up the posts too, and from the third drop on it falls to meet itself halfway
+            tall = np.minimum(high, 1 - high) * 1.6 if drops > 2 else high
+            tail = 0.22 if drops > 2 else 0.3 if drops > 1 else 0.5  # dark between the fires, so it stays a drawing
+            rise = 0.22 + since / 1.8
+            post = np.clip(1.3 - np.abs(tall - rise) / tail, 0, 1) * (tall < rise) * ~st["floor"] * ~(roof & where)
             rgb += post[:, None] * c["blood"]
+            rgb += (post * (tall > rise - 0.07) * 0.8)[:, None] * c["chalk"]
 
     rgb *= s.light
 
@@ -189,7 +197,9 @@ def render(f, rgb):
         tip[lights] = np.maximum(tip[lights], head)
     st["pens"] = [p for p in st["pens"] if p[1] < 1.9]
     drawn = st["chalk"] * st["chalk"] * st["dust"] * (0.5 + 0.4 * h.level)
-    hand = np.maximum(drawn, tip) * float(s.hero_light * alive * np.clip(since / 2 - 1, 0.15, 1))
+    # The hand goes faint for the last sixteen beats before a drop, so the fire has a dark to land in
+    st["hush"] += ((0.45 if s.togo < 16.5 else 1.0) - st["hush"]) * (1 - np.exp(-beats / 0.7))
+    hand = np.maximum(drawn, tip) * float(st["hush"] * s.hero_light * alive * np.clip(since / 2 - 1, 0.15, 1))
     rgb *= (1 - 0.8 * np.minimum(1, hand))[:, None]
     rgb += hand[:, None] * c["chalk"]
     np.clip(rgb, 0, 1, out=rgb)

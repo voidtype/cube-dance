@@ -6,12 +6,16 @@ and spent days stay behind as faint blue carbon copy. The snare crosses out the 
 Pages: whole tilted sheets see-saw down through the cube, white on one side and carbon on the
 other. In a breakdown that is all there is. In the drop each kick knocks them down a notch.
 Stamp: every note of the hook slams one face of the cube in wet magenta, with NEVER cut
-round its rim in morse, and the ink soaks away until the next.
+round its rim in morse, and the ink dries to carbon blue
+under the next.
 The drop is one page torn in two in the dark: a ragged white diagonal splits, the white half flies
 up, its carbon copy down, and a tilted magenta stamp block bangs from corner to opposite corner on
-the kicks, leaving a blue outline where it was. The second is the calendar run backwards: two
-magenta halves fly in from the far corners to mend the page, across a leaning carbon beam that turns
-a notch a kick and flares white only where the paper cuts it.
+the kicks, leaving a blue outline where it was. Between the choruses the month is rubbed out: a full
+blue calendar loses a day a kick to a white eraser, while two blocks step round the rails.
+The second drop is the calendar run backwards: a white half and a magenta half slam into opposite
+corners and swap ink on every kick as they close in to mend the page, across a leaning carbon beam
+that turns a notch a kick and changes colour where the paper cuts it. The last act brings that beam
+back through a single magenta sheet, white only where they meet.
 """
 import numpy as np
 
@@ -61,7 +65,7 @@ def setup(cube):
         "loop": rim(x, z) / 4, "rail": ~at.post & (np.abs(y) > 0.86), "ragged": ragged,
         "slant": (x + 0.9 * y + 0.5 * z) / 2.4, "cross": np.asarray(cube.diagonals),
         "pages": [], "stamps": [], "next": 0, "day": -1, "thump": 0.0, "snap": 0.0, "scroll": 0.0,
-        "wait": 0.0, "rip": 999.0, "bang": 0, "reel": np.zeros(4), "swap": 0, "end": 0.0,
+        "wait": 0.0, "rip": 999.0, "bang": 0, "reel": np.zeros(4), "swap": 0, "end": 0.0, "rub": 0.0, "gone": -1,
     }
 
 
@@ -79,7 +83,17 @@ def render(f, rgb):
     undone = s.drops >= 2  # the calendar runs backwards
     ending = f.track and f.track.phrase and f.track.phrase.kind == "outro"
     st["end"] += (bool(ending) - st["end"]) * (1 - np.exp(-beats / 2))
-    storm, drive = s.storm * (1 - st["end"]), s.drive  # the end is bare days again
+    # Between the choruses, and after the last one: the month is rubbed out
+    rubbing = bool(f.track and f.track.phrase and f.track.phrase.kind not in ("chorus", "intro", "outro")
+                   and s.drops and s.since > 20)
+    st["rub"] = 0.0 if s.drop else st["rub"] + (rubbing - st["rub"]) * (1 - np.exp(-beats / 0.7))
+    if not rubbing:
+        if st["rub"] < 0.02:  # not while it fades, or the whole month would flash back
+            st["gone"] = -1
+    elif ear.beat:
+        st["gone"] += 1
+    rub = st["rub"] * (1 - st["end"])
+    storm, drive = s.storm * (1 - st["end"]) * (1 - rub), s.drive  # the end is bare days again
     paper, ink = (c["never"], c["paper"]) if undone and storm > 0.3 else (c["paper"], c["never"])
     calm = 1 - drive
     scene = ((2, 1, 0, 3) if undone else (0, 1, 2, 3))[s.scene % 4]
@@ -99,7 +113,7 @@ def render(f, rgb):
     day = max(0, st["day"]) % 32
 
     # --- days: a kick marks one, a bar is a row, eight bars are a month ----------------------
-    plain = drive * (1 - storm)
+    plain = drive * (1 - storm) * (1 - rub)
     if plain > 0.02 and st["day"] >= 0:
         number = st["row"] * 4 + g.quarter
         box = g.post * (st["cell"] > 0.12) * (st["cell"] < 0.88)
@@ -111,6 +125,21 @@ def render(f, rgb):
             week = np.abs(st["loop"] * 4 - (day % 4 + 0.5)) < 0.42
             rgb += c["carbon"] * (st["rail"] * week * (g.y < 0) * (0.2 + 0.7 * thump) * plain)[:, None]
 
+    # --- the eraser: a full blue month, a day less every kick, a clean gap where it has been -----
+    if rub > 0.02:
+        month, turn = divmod(max(0, st["gone"]), 32)
+        number = st["row"] * 4 + g.quarter
+        number = 31 - number if month % 2 == 0 else number  # from the ground up, then from the top
+        box = g.post * (st["cell"] > 0.12) * (st["cell"] < 0.88)
+        full = 1.0 if month == 0 else 0.45
+        rgb += c["carbon"] * (box * (number > turn) * 0.6 * full * rub)[:, None]
+        rgb += c["paper"] * (box * (number == turn) * (0.35 + 0.65 * thump) * rub * alive)[:, None]
+        step = (st["gone"] % 16) / 16
+        for high, where in ((True, step), (False, -step)):  # one above, one below, the other way round
+            gap = np.abs((st["loop"] - where - 1 / 32 + 0.5) % 1.0 - 0.5)
+            block = st["rail"] * (g.y > 0 if high else g.y < 0) * (gap < 1 / 36)
+            rgb += (c["paper"] if high else c["never"]) * (block * (0.2 + 0.6 * thump) * rub * alive)[:, None]
+
     # --- pages: whole sheets, see-sawing down ------------------------------------------------
     st["wait"] -= beats
     leaf = day == 0 and ear.beat and st["day"] > 0
@@ -121,7 +150,7 @@ def render(f, rgb):
         st["pages"] = st["pages"][-2:] + [[0.0, f.cube.rng.random() * 6.28, np.cos(spin), np.sin(spin)]]
     hurry = 1 + 1.5 * max(0.0, 1 - s.togo / 24)
     fall = 1.1 * thump if storm > 0.5 else 0.115 * hurry
-    show = k["pages"] * alive * (1 - 0.65 * st["end"]) * (1.0 * calm + (0.75 if scene == 0 else 0.42) * storm + 0.6 * plain)
+    show = k["pages"] * alive * (1 - 0.65 * st["end"]) * (1.0 * calm + (0.75 if scene == 0 else 0.42) * storm + 0.6 * plain) * (1 - 0.65 * rub)
     for page in st["pages"]:
         page[0] += beats * fall * (1 + 0.5 * np.sin(2 * page[1]))
         page[1] += beats * way * (1.5 if storm > 0.5 else 0.75)
@@ -141,7 +170,15 @@ def render(f, rgb):
         there = st["word"][((st["loop"] + st["scroll"]) * size).astype(int) % size] * (g.y > 0)
         back = st["word"][((st["loop"] - st["scroll"]) * size).astype(int) % size] * (g.y < 0)
         rgb += c["carbon"] * (st["rail"] * there * 0.5 * calm * alive)[:, None]
-        if scene == 3:  # and shouted, one way above and the other below
+        if scene == 3 and undone:  # the beam again, through one magenta sheet: white where they meet
+            step = ear.beats - thump
+            beam = inside(crate(turned(f.cube.xyz, np.pi / 4 - step * np.pi / 8, 0.95), 0.55, 3.0, 0.55))
+            sheet = np.clip((0.13 - np.abs(st["slant"] + st["ragged"] - 0.55 * np.sin(step * np.pi / 8))) * 25, 0, 1)
+            rgb += c["carbon"] * (beam * (1 - sheet) * (0.35 + 0.5 * thump) * storm)[:, None]
+            rgb += c["never"] * (sheet * (1 - beam) * 0.9 * storm)[:, None]
+            rgb += c["paper"] * (sheet * beam * 1.1 * storm)[:, None]
+            rgb += c["paper"] * (st["rail"] * there * (1 - sheet) * (1 - beam) * storm * (0.15 + 0.5 * thump))[:, None]
+        elif scene == 3:  # and shouted, one way above and the other below
             rgb += paper * (st["rail"] * (there + back) * storm * (0.22 + 0.55 * thump))[:, None]
 
     # --- the storm's other rooms ---------------------------------------------------------------
@@ -162,7 +199,7 @@ def render(f, rgb):
             line = 1.2 - 0.6 * (ear.beats % 4 + 1 - thump)
             left = line + 0.3 * u + st["ragged"][idx] - v
             left = -left if undone else left
-            rgb[idx] += paper * (np.clip(left * 9, 0, 1) * 0.42 * storm)[:, None]
+            rgb[idx] += (c["never"] if undone else c["carbon"]) * (np.clip(left * 25, 0, 1) * 0.75 * storm)[:, None]
             rgb[idx] += c["paper"] * (np.exp(-np.square(left / 0.08)) * 0.9 * storm)[:, None]
         # Carbon paper underneath, pressed by the kick
         rgb += c["carbon"] * (g.corner * (g.y < 0) * 0.55 * thump * storm)[:, None]
@@ -178,14 +215,19 @@ def render(f, rgb):
         far = min(1.0, jump / 7)
         off = 0.80 * (1 - far) if undone else 1.15 * far
         tear = st["slant"] + st["ragged"]
-        upper, lower = (np.clip((0.12 - np.abs(tear - side * off)) * 25, 0, 1) for side in (1, -1))
-        if undone:  # a carbon beam, white only where the paper goes through it
+        slam = np.exp(-rip / 1.1)  # the first beat is the biggest, and then it tightens
+        wide = 0.14 + 0.30 * slam if undone else 0.12 + 0.12 * slam
+        upper, lower = (np.clip((wide - np.abs(tear - side * off)) * 25, 0, 1) for side in (1, -1))
+        if undone:  # a carbon beam, and two halves that swap ink on the kick
             shape = crate(turned(f.cube.xyz, np.pi / 4 + jump * np.pi / 8, 0.95), 0.65, 3.0, 0.65)
             beam = inside(shape)
-            sheet = np.maximum(upper, lower)
-            rgb += c["never"] * (sheet * 0.75 * fade)[:, None]
-            rgb += c["carbon"] * (beam * (0.5 + 0.7 * thump) * fade)[:, None]
-            rgb += c["paper"] * (beam * sheet * 1.2 * fade)[:, None]
+            white, pink = (upper, lower) if st["bang"] % 2 == 0 else (lower, upper)
+            pink = pink * (1 - white)
+            across = beam * pink + (1 - beam) * white  # where the beam cuts a sheet, the ink turns over
+            stained = beam * white + (1 - beam) * pink
+            rgb += c["carbon"] * (beam * (1 - np.maximum(white, pink)) * (0.45 + 0.6 * thump) * fade)[:, None]
+            rgb += c["paper"] * (across * (0.75 + 0.3 * thump) * fade)[:, None]
+            rgb += c["never"] * (stained * (0.75 + 0.35 * thump) * fade)[:, None]
         else:
             rgb += c["paper"] * (upper * 0.95 * fade)[:, None]
             rgb += c["carbon"] * (lower * (1 - upper) * 1.1 * fade)[:, None]
@@ -216,6 +258,8 @@ def render(f, rgb):
         cut = word  # only the letters print
         solid = np.maximum(cut, hit * storm * (not torn))  # only a chorus has the whole pad hit
         glow = (solid * wet * k["stamp"] * alive * s.hero_light * gone * (1.5 if newest else 0.4) * (0.55 + 0.45 * max(storm, drive)) * (1 - 0.4 * st["end"]))
-        rgb[idx] = rgb[idx] * (1 - 0.8 * wet * (not torn)) + (ink + (c["paper"] - ink) * (0.30 * hit**3)) * glow[:, None]
+        # Ink dries: white to magenta, then what's left of the last print is carbon
+        tint = c["carbon"] * 1.5 if not newest else ink if wet > 0.5 else c["never"]
+        rgb[idx] = rgb[idx] * (1 - 0.8 * wet * (not torn)) + (tint + (c["paper"] - tint) * (0.30 * hit**3)) * glow[:, None]
     f.light("stamp", c["never"], 0.2 + 0.8 * h.shine)
     f.light("rip", c["paper"], 0.2 + 0.8 * max(0.0, 1 - s.togo / 16))

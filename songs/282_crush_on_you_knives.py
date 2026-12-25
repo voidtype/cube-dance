@@ -66,6 +66,9 @@ def render(f, rgb):
     calm = s.drive < 0.5 and not storm and s.calm > 3
     act = (s.scene + 2 * (s.drops - 1)) % 4 if s.drops else 0
     late = s.drops > 1 and s.drops % 2 == 0
+    # A drop lands on a whole, hot heart that then splits. Before the next one it holds its breath.
+    land = float(np.clip((3.0 - s.since) / 1.5, 0, 1)) if storm else 0.0
+    hush = 0.45 + 0.55 * float(np.clip((s.togo - 14) / 14, 0, 1)) if s.since > 8 else 1.0
     st["spin"] += step * (-1 if f.reverse else 1) * (0.05 if calm else 0.25)
 
     # --- which post, and how much of the heart is drawn -------------------------------
@@ -80,6 +83,10 @@ def render(f, rgb):
     left, right = st["hearts"][c0]
     tone_l = c["bruise"] if late else c["crush"]
     tone_r = c["blood"] if storm else c["crush"]
+    if land > 0:
+        tone_l = tone_l + (c["crush"] - tone_l) * land
+        hot = 0.15 * land * np.exp(-s.since / 2.5)
+        tone_l, tone_r = (t + (c["steel"] - t) * hot for t in (tone_l, tone_r))
 
     # --- knives: the drop's own, then one for each bass note ------------------------------
     if s.drop:
@@ -131,12 +138,13 @@ def render(f, rgb):
         else:
             body[0], body[1] = halves[0] * beat_l, halves[1] * (0.35 + 0.65 * lub)
         # split: the crack at the cleft and the point opens on every stab
-        crack = 0.22 + 0.5 * np.exp(-st["gap"] / 0.6) + 0.5 * np.exp(-s.since / 3)
+        crack = (0.22 + 0.5 * np.exp(-st["gap"] / 0.6)) * (1 - land) + 0.5 * s.since / 3 * np.exp(1 - s.since / 3)
+        body = np.maximum(body, halves * land)
         for k, u in enumerate((left, right)):
             if act == 3:
                 u = u if mine else other[k]
             # it beats by shrinking: each half clenches towards its own post, one after the other
-            squeeze = 0.45 + 0.85 * (thump if k == 0 or act == 3 else lub)
+            squeeze = max(1.5 * land, 0.9 + 0.6 * (thump if k == 0 or act == 3 else lub))
             body[k] *= np.abs(u - 1.5) < min(1.5 - 0.6 * crack, squeeze)
         for at in st["holes"]:
             body *= np.square(xyz - at).sum(axis=1) > 0.05
@@ -169,7 +177,7 @@ def render(f, rgb):
         rgb += c["steel"] * (inside(np.abs(p[:, 1]) - 0.06) * (0.35 + 0.65 * bass.level) * alive)[:, None]
     rgb += tone_l * (body[0] * alive)[:, None]
     rgb += tone_r * (np.where(body[0] > 0.01, 0, body[1]) * alive)[:, None]
-    rgb *= s.light
+    rgb *= s.light * hush
 
     # --- the knives, on top of everything ---------------------------------------------------------------
     for one in st["knives"]:
@@ -183,7 +191,7 @@ def render(f, rgb):
         back = tip - along
         blade, grip = (back > 0) & (back < 0.42), (back > 0.47) & (back < 0.68)
         rgb[idx] *= ((back < -0.04) | (back > 0.72))[:, None]
-        light = fade * alive * s.hero_light * (1.0 if storm else 0.8)
+        light = fade * alive * s.hero_light * (1.0 if storm else 0.8) * hush
         rgb[idx] += (c["steel"] * blade[:, None] + c["grip"] * grip[:, None]) * light
     if s.since < 1.5:  # the first cut throws sparks out of the point of the heart
         spark = (np.abs(g.gaps[:, c0] - 0.9 * s.since) < 0.07) * (1 - s.since / 1.5)
