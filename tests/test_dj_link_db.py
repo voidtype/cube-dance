@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import socket
 import struct
+from types import SimpleNamespace
 import threading
 import time
 
@@ -482,3 +483,30 @@ def test_overview_is_scaled_to_the_loudest_part_of_the_track(color, loudest):
 
     assert height(300) == 51  # the loud half fills the panel
     assert height(100) == pytest.approx(height(300) * (loudest // 2) / loudest, abs=2)
+
+
+def test_a_deck_that_has_not_let_us_in_says_what_to_press(monitor, monkeypatch, capsys):
+    now = [10.0]
+    monkeypatch.setattr(dj_link.time, "monotonic", lambda: now[0])
+    monitor._announce, monitor._shut_since, monitor._told = True, {}, set()
+
+    def look(*players):
+        return monitor._hint(SimpleNamespace(players={p.number: p for p in players}))
+
+    def deck(n, status):
+        return PlayerState(number=n, name="CDJ-3000", address=f"10.0.0.{n}", last_seen=now[0], status_at=status)
+
+    assert look(deck(2, 0.0), deck(3, 10.0)) == ""  # it may still be answering
+    now[0] = 15.0
+    assert "press SOURCE" in look(deck(2, 0.0), deck(3, 15.0))
+    look(deck(2, 0.0), deck(3, 15.0))
+    out = capsys.readouterr().out
+    assert out.count("[link] Deck 2") == 1 and "Deck 3" not in out and "unencrypted" in out
+    now[0] = 16.0
+    assert look(deck(2, 16.0), deck(3, 16.0)) == ""
+    assert "Deck 2 is connected" in capsys.readouterr().out
+    monitor._announce = False
+    now[0] = 30.0
+    assert look(deck(2, 0.0)) == ""  # it was let in a moment ago
+    now[0] = 34.0
+    assert "--dj-link-announce" in look(deck(2, 0.0))

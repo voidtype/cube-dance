@@ -53,11 +53,16 @@ class Deck:
         return self.number, self.source, self.title, self.artist, detail
 
 
+# With no deck to show there's only room for one line. Whether we announce ourselves: text
+SHORT_HINT = {True: "Press SOURCE on the CDJ, allow unencrypted", False: "For song names, add --dj-link-announce"}
+
+
 @dataclass(frozen=True)
 class Snapshot:
     decks: tuple[Deck, ...] = ()
     status: str = ""
     simulated: bool = False
+    hint: str = ""  # what to do about decks that send only beats
 
 
 def _number(value) -> float | None:
@@ -330,6 +335,10 @@ class DirectLinkMonitor:
     _following: int | None = None
     _phrases = None
 
+    _announce = False
+    _shut_since: dict[int, float] = {}
+    _told: set[int] = set()
+
     def __init__(
         self,
         *,
@@ -356,6 +365,9 @@ class DirectLinkMonitor:
             if fetch_metadata
             else None
         )
+        self._announce = announce
+        self._shut_since: dict[int, float] = {}
+        self._told: set[int] = set()
         self._cached = Snapshot(status="Connecting to Pro DJ Link")
         self._until = 0.
         self._zoomed = frozenset()
@@ -427,8 +439,9 @@ class DirectLinkMonitor:
             return Snapshot(status=f"UDP ports unavailable ({ports}); close Beat Link Trigger or use --dj-link")
         if snap.packet_count == 0:
             return Snapshot(status="Waiting for Pro DJ Link UDP packets (50000-50002)")
+        hint = self._hint(snap)
         if snap.stale:
-            return Snapshot(status="Pro DJ Link UDP feed stalled")
+            return Snapshot(status=hint and SHORT_HINT[self._announce] or "Pro DJ Link UDP feed stalled", hint=hint)
 
         params = snap.to_blt_params()
         bundles: dict[int, object] = {}
@@ -469,6 +482,8 @@ class DirectLinkMonitor:
 
         self._bundles = dict(bundles)
         parsed = parse_params(params)
+        if hint:
+            parsed = replace(parsed, status=parsed.status and SHORT_HINT[self._announce], hint=hint)
         if not bundles:
             return parsed
         decks = tuple(
@@ -476,6 +491,29 @@ class DirectLinkMonitor:
             for d in parsed.decks
         )
         return replace(parsed, decks=decks)
+
+    def _hint(self, snap) -> str:
+        """What to press when a deck is there but tells us nothing. The Terminal hears once a deck.
+
+        A CDJ-3000 on firmware 3.64 sends only beats until someone lets this computer in on its screen.
+        """
+        now = time.monotonic()
+        here = {n: p for n, p in snap.players.items() if 1 <= n <= 6 and p.name and now - p.last_seen < 5}
+        shut = {n for n, p in here.items() if not p.status_fresh(now, 5.0)}
+        self._shut_since = {n: self._shut_since.get(n, now) for n in shut}
+        for n in sorted(self._told & (here.keys() - shut)):
+            self._told.discard(n)
+            print(f"[link] Deck {n} is connected.")
+        shut = {n for n in shut if now - self._shut_since[n] >= 4}  # a deck answers within a second or so
+        if not shut:
+            return ""
+        if not self._announce:
+            return "For song names, start with\n--dj-link-announce"
+        for n in sorted(shut - self._told):
+            self._told.add(n)
+            print(f"[link] Deck {n} isn't sharing its song yet. On that CDJ: press SOURCE, "
+                  "then allow the unencrypted (insecure) connection for cube-dance.")
+        return "On the CDJ: press SOURCE, then allow the\nunencrypted (insecure) connection"
 
     @staticmethod
     def _track_key(snap, pstate):

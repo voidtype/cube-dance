@@ -119,7 +119,7 @@ def draw_panel(snapshot: Snapshot) -> Image.Image:
     img = _background(len(snapshot.decks), snapshot.simulated, row_height).copy()
     draw = ImageDraw.Draw(img)
     if not snapshot.decks:
-        draw.text((16, _HEADER + 4), snapshot.status, font=_FONT(14), fill=_MUTED)
+        draw.text((16, _HEADER + 4), snapshot.status, font=_FONT(14), fill=_WHITE if snapshot.hint else _MUTED)
     for i, deck in enumerate(snapshot.decks):
         y = _HEADER + i * row_height
         timing = []
@@ -137,9 +137,9 @@ def draw_panel(snapshot: Snapshot) -> Image.Image:
         if deck.waveform is not None:
             img.alpha_composite(deck.waveform, (_WAVE_X, y + _WAVE_Y))
         else:
-            # A CDJ-3000 on firmware 3.64 sends only beats until someone accepts this computer on its screen
-            blank = "Press SOURCE on the deck, accept cube-dance" if deck.state == "BEAT" else "Waveform unavailable"
-            draw.text((_WIDTH // 2, y + 104), blank, font=_FONT(13), fill=_MUTED, anchor="mm")
+            hint = snapshot.hint if deck.state == "BEAT" else ""
+            draw.multiline_text((_WIDTH // 2, y + 104), hint or "Waveform unavailable", font=_FONT(13),
+                                fill=_WHITE if hint else _MUTED, anchor="mm", align="center")
         if row_height > _ROW:
             img.alpha_composite(_info_strip(deck.info), (0, y + _ROW))
     return img

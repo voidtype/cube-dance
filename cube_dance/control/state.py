@@ -32,6 +32,7 @@ class ControlState:
     focus_deck: int = 0  # selected channel/deck (bottom-row button or fader touch)
     pads: list[bool] = field(default_factory=lambda: [False] * 16)
     pad_glow: list[float] = field(default_factory=lambda: [0.0] * 16)  # UI glow per pad
+    knobs_found: bool = False  # a controller just told us where its knobs are; nobody turned them
     colour_page: bool = False
     colour_delta: int = 0
     gestures: deque = field(default_factory=deque)

@@ -107,13 +107,17 @@ class MidiInput:
                 self.active = self.output_active = False
                 for port in (incoming, outgoing):
                     self._close(port)
-                for n in self._down:
-                    self.state.release_pad(n % 4, n // 4)
-                self._down.clear()
-                if self._type_since is not None:
-                    self.state.colour_page = False
-                    self._type_since = None
+                self._let_go()
             self._stop.wait(1)
+
+    def _let_go(self):
+        """Release whatever was held when the controller went away."""
+        for n in self._down:
+            self.state.release_pad(n % 4, n // 4)
+        self._down.clear()
+        if self._type_since is not None:
+            self.state.colour_page = False
+            self._type_since = None
 
     def _handle(self, msg):
         s = self.state
@@ -143,18 +147,21 @@ class MidiInput:
         elif 16 <= n < 20 and value:
             s.focus_deck = n - 16
         elif 20 <= n < 20 + len(BUTTONS):
-            key = BUTTONS[n - 20]
-            if key == "TYPE":
-                if value:
-                    self._type_since = time.monotonic()
-                    s.colour_page = True
-                elif self._type_since is not None:
-                    s.colour_page = False
-                    if time.monotonic() - self._type_since < 0.28:
-                        s.toggle("TYPE")
-                    self._type_since = None
-            elif value:
-                s.toggle(key)
+            self._button(BUTTONS[n - 20], value)
+
+    def _button(self, key, value):
+        s = self.state
+        if key == "TYPE":
+            if value:
+                self._type_since = time.monotonic()
+                s.colour_page = True
+            elif self._type_since is not None:
+                s.colour_page = False
+                if time.monotonic() - self._type_since < 0.28:
+                    s.toggle("TYPE")
+                self._type_since = None
+        elif value:
+            s.toggle(key)
 
     def _pad(self, n, value):
         if value and n not in self._down:

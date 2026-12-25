@@ -244,7 +244,9 @@ Study [Snake](../cube_dance/presets/snake.py) for routes, [Impulse](../cube_danc
 
 Each column plays one deck. Select it with the bottom button, mix with its fader and shape it with the knobs. In Colour mode pick a target across the top, then press any of the 12 colours below. Turn the encoder for more targets. Return to Play to perform. QUANT queues hits to a kick or phase wrap with a 0.6 second fallback. Holds and colour changes are immediate.
 
-The browser uses the virtual controller. Native MIDI expects a single Kontrol F1 in MIDI mode with the following **custom** Controller Editor assignments. Hardware verification is pending.
+Plug a real F1 into the computer and it works by itself, lights included: no Native Instruments software, and you can plug it in or out at any time. The Terminal says `[f1] Traktor Kontrol F1 connected`. Close Traktor and Controller Editor first, as they use it too. Nothing jumps when it connects. A fader takes over as soon as you move it, and a knob once it reaches the value on screen.
+
+The browser uses the virtual controller. An F1 in MIDI mode also works, through Controller Editor with the following **custom** assignments. That way hasn't been tried on real hardware.
 
 | Control | Input on channel 1 |
 | --- | --- |

@@ -235,8 +235,8 @@ uv run cube-dance --audio track.wav     # C for the F1; faders mix, pads trigger
 | **CAPTURE** | Blackout (kill output). |
 | **BROWSE** | Reset the selected channel's knobs to the preset defaults. |
 
-A real F1 over MIDI feeds the same state (CC → knobs/faders, notes 0–15 → pads, others →
-buttons); exact numbers depend on your Controller-Editor mapping.
+A real F1 plugged in over USB works by itself, with no Native Instruments software. See
+[Operating the F1](docs/programs.md#operating-the-f1).
 
 **Legacy preset controls** — a preset module declares its knobs and pad triggers
 (arbitrary factories that return a transient `Element`):
@@ -284,7 +284,7 @@ and camera movement freezes while it's up). Its **knobs and faders are click-dra
 style), **buttons are grey and light when clicked**, a **7-segment display** shows the
 focused deck's preset, and the **browse encoder** (scroll over it) changes it. The control
 roles are defined in **Phase 5** above (faders = deck volumes, knobs = global modulators).
-A connected real F1 feeds the same controls over MIDI (best-effort).
+A real F1 plugged in over USB does the same, with its lights following.
 
 ## Status: Phase 2 — cube-aware, dynamic & stereo
 
@@ -477,7 +477,8 @@ MadMapper: 170 RGB pixels per universe, last two channels unused.
 **Before leaving home, with internet:** run `uv sync` after any update, then start the show once.
 
 **Decks.** CDJ-3000s on firmware 3.64 work, but each one has to accept this computer first. Start Cube Dance with
-`--dj-link-announce`, press SOURCE on the deck, and accept the "Unencrypted connection" warning for cube-dance. Do it on
+`--dj-link-announce`, press SOURCE on the deck, and allow the unencrypted (insecure) connection for cube-dance. The app reminds you on
+screen and in the Terminal for each deck that still needs it. Do it on
 every deck, and check again after restarting Cube Dance. Until then the panel shows only the tempo, song programs don't
 load, and the lights follow the sound. 3.64 can't be downgraded, and AlphaTheta
 [withdrew it](https://alphatheta.com/en/information/important-notice-second-update-on-our-response-to-the-pro-dj-link-vulnerability/)

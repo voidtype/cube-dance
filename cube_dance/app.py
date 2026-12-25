@@ -19,6 +19,7 @@ from .audio import AudioSource
 from .audio.mix import DeckMix, MixSource
 from .config import CubeConfig
 from .control import ControlMap, ControlState
+from .control.f1_usb import F1Usb
 from .control.midi import MidiInput
 from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
 from .songmatch import SongPrograms
@@ -126,6 +127,8 @@ class CubeWindow(mglw.WindowConfig):
         self.show_controls = False
         self.midi = MidiInput(self.controls)
         self.midi.start()
+        self.f1_usb = F1Usb(self.controls)
+        self.f1_usb.start()
 
         self.mix_panel = None
         self._mix_pressed = False
@@ -396,7 +399,8 @@ class CubeWindow(mglw.WindowConfig):
         # Soft takeover (pickup): switching decks must NOT snap a deck's params to the
         # knob positions (a real F1's knobs can't move). Each deck holds its own values;
         # a knob re-engages only once it crosses the deck's stored value, then drives it.
-        if changed_focus or preset_changed:
+        if changed_focus or preset_changed or c.knobs_found:
+            c.knobs_found = False
             self._reset_pickup()
 
         browse = bool(c.buttons.get("BROWSE"))  # BROWSE press -> reset deck knobs to preset defaults
@@ -469,10 +473,11 @@ class CubeWindow(mglw.WindowConfig):
         self.visual.update(self.model, t, features)
         if isinstance(self.visual, DeckMixer):
             now = time.monotonic()
-            if now-self._last_feedback >= .05 and (self.show_controls or self.midi.active):
+            if now-self._last_feedback >= .05 and (self.show_controls or self.midi.active or self.f1_usb.active):
                 self._last_feedback = now
                 cells = self.visual.surface.cells()
                 self.midi.display(cells)
+                self.f1_usb.display(cells)
                 if self.show_controls:
                     c = self.controls
                     snapshot = (cells,c.focus_deck,c.p,c.colour_page,tuple(c.knobs),tuple(c.faders),
@@ -654,6 +659,7 @@ class CubeWindow(mglw.WindowConfig):
         if self.audio is not None:
             self.audio.close()
         self.midi.close()
+        self.f1_usb.close()
 
     def on_mouse_press_event(self, x: int, y: int, button: int) -> None:
         if button == self._left and self.link_hud and self._link_snapshot and not self.wnd.mouse_exclusivity:
