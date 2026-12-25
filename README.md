@@ -396,7 +396,7 @@ orbit):
 | Scroll                          | zoom   |
 
 **Always available:** `R` reset view · `V` record clip · `C` F1 controls · `N` cycle the
-focused deck's preset · `H` toggle help · `Esc` quit.
+focused deck's preset · `H` toggle help · `0` blackout · `Esc` quit (twice while driving LEDs).
 With audio: `K` play/pause · `J` restart. With no audio: `P` pause/resume the placeholder
 pattern.
 
@@ -472,16 +472,53 @@ fixtures = ["*-2"]
 A pixel never spans two universes unless `split_pixels = true`. That matches
 MadMapper: 170 RGB pixels per universe, last two channels unused.
 
-To drive the real cube while the show runs, add the controller's address:
+### The night
+
+**Before leaving home, with internet:** run `uv sync` after any update, then start the show once.
+
+**Decks.** AlphaTheta is encrypting PRO DJ LINK, and Cube Dance only reads the plain kind. CDJ-3000 firmware 3.64
+(10 December 2026) was the first for that deck and was withdrawn on 18 December
+([notice](https://alphatheta.com/en/information/important-notice-second-update-on-our-response-to-the-pro-dj-link-vulnerability/)).
+Ask the hirer which firmware each deck has, use decks below 3.64, and don't update them. If one already has it, try it
+before the night, and look for an "Unencrypted connection" screen on every deck. Without LINK the lights still follow
+the sound, but song programs don't load. Set the decks to players 1-4, matching their mixer channels.
+
+**Network with no router.** Turn Wi-Fi off. Give the laptop's Ethernet port the fixed address `169.254.10.1`, mask
+`255.255.0.0`, and the LED controller `169.254.10.2` with the same mask. Leave the decks and mixer on automatic, and
+check with `ping 169.254.10.2`. Try this at home with the real controller first.
+
+**First light.** A dim rainbow for five seconds:
 
 ```bash
-uv run cube-dance --live --dj-link-udp --dj-link-announce --song-programs songs --genre-looks --sacn CONTROLLER_IP
+uv run --no-sync cube-dance --sacn-test 169.254.10.2 --led-brightness 0.2
 ```
 
-Without `--sacn` or `--artnet` the show only plays on screen. Frames go out 40 times a second from their
-own thread, so a stalled window or an unplugged cable doesn't stop them. `--led-brightness 0.5` dims
-the LEDs. Try `--sacn-test CONTROLLER_IP` first: it sends a rainbow for five seconds. If the lights are
-one universe out, add `--sacn-universe-offset 1`.
+If the lights are one universe out, add `--sacn-universe-offset 0` or `2`. sACN has no universe 0, so the map's universes
+0-70 go out as 1-71 unless you say otherwise. In the controller's settings, turn "hold last frame" off, so a dead laptop
+leaves the cube dark.
+
+**Power.** Full white on every LED could draw about 670 A at 5 V if each colour takes 20 mA. Ask what the supplies are
+rated for and set `--led-max-amps`. It dims only the frames that would go over, and counts the whole cube, not each supply.
+
+**The show.** Find the sound input with `--list-audio-inputs` and check it with `--input-test --input-device "NAME"`. Then:
+
+```bash
+uv run --no-sync cube-dance --live --input-device "NAME" --dj-link-udp --dj-link-announce --dj-link-bind 169.254.10.1 --song-programs songs --genre-looks --sacn 169.254.10.2
+```
+
+On a Mac, `start-the-night.command` does the same with the settings at the top of the file. It keeps the display
+awake and starts the show again if it stops by itself. Keep the laptop plugged in with the lid open. On Windows, set
+Screen and Sleep to Never.
+
+While it runs:
+
+- `0` turns the cube dark, and `0` again brings it back.
+- `Esc` twice quits and turns the lights off.
+- The screen says so if there is no sound, or if the LEDs aren't being sent.
+
+Without `--sacn` or `--artnet` the show only plays on screen. Frames go out 40 times a second from their own thread, so a
+stalled window or an unplugged cable doesn't stop them. `--led-brightness 0.5` dims the LEDs, and `--led-interface en7`
+(Mac) keeps them off Wi-Fi.
 
 **Not confirmed on the rig yet:** colour order, outputs and addresses, which vertex
 number is which corner, strip directions, and the order of strips on a corner face.

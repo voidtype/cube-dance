@@ -7,6 +7,7 @@ unplugged cable is retried until it's back.
 
 from __future__ import annotations
 
+import atexit
 import threading
 import time
 
@@ -22,34 +23,39 @@ class LedOutput:
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="led-output", daemon=True)
         self._thread.start()
+        atexit.register(self.close)  # Ctrl-C and crashes skip the window's own close
 
     def show(self, colors: np.ndarray) -> None:
         """Send this frame next. Copies it, so the caller can carry on drawing."""
         self._latest = np.array(colors, dtype=np.float32)
 
     def _run(self) -> None:
-        due, said = time.monotonic(), 0.0
+        due, said, told = time.monotonic(), float("-inf"), False
         while not self._stop.is_set():
             frame = self._latest
             if frame is not None:
                 try:
                     self.sink.send_frame(frame)
                     self.frames += 1
-                    if self.error:
+                    if told:
+                        told = False
                         self._say("[leds] sending again")
                     self.error = ""
                 except Exception as exc:  # nothing on the network may ever stop the show
                     now = time.monotonic()
-                    if not self.error or now - said > 10:
+                    if now - said > 10:
                         self._say(f"[leds] can't send, still trying: {exc}")
-                        said = now
+                        said, told = now, True
                     self.error = str(exc) or type(exc).__name__
             due = max(due + 1 / self.fps, time.monotonic())
-            self._stop.wait(max(0.0, due - time.monotonic()) if not self.error else 0.25)
+            self._stop.wait(max(0.0, due - time.monotonic()))
 
     def close(self) -> None:
         """Stop, and leave the cube dark."""
+        if self._stop.is_set():
+            return
         self._stop.set()
+        atexit.unregister(self.close)
         self._thread.join(2.0)
         try:
             for _ in range(3):  # UDP can lose one

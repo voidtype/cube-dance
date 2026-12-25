@@ -92,6 +92,7 @@ class LiveAudioInput:
     def __init__(self, sr: int | None = None, device=None, gain: float = 1.0,
                  buffer_seconds: float = 4.0, request_channels: int = 2) -> None:
         self.device = device
+        self.name = "input"  # what the computer calls it, once open
         if sr is None:  # match the device's native rate (e.g. 48 kHz) -> no silent mismatch
             sr = self._query_default_sr(device)
         self.sr = int(sr)
@@ -198,6 +199,13 @@ class LiveAudioInput:
             try:
                 self._device.open(sd.InputStream, callback, samplerate=rate, channels=ch,
                                   dtype="float32", device=device, latency="low")
+                try:
+                    name = sd.query_devices(self._device.stream.device)["name"]
+                except Exception:  # noqa: BLE001 - only a label
+                    name = str(device if device is not None else "default input")
+                if name != self.name:
+                    self.name = name
+                    print(f"[audio] listening to {name}")
                 return
             except Exception:
                 if ch == 1:

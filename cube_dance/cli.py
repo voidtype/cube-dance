@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import signal
+import socket
 import sys
 
 from .dj_link import DEFAULT_PORT
@@ -121,10 +123,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     out.add_argument("--artnet", default=None, metavar="HOST", help="The same over ArtNet.")
     p.add_argument("--led-brightness", type=float, default=1.0, metavar="0-1",
-                   help="Dim the real LEDs sent with --sacn or --artnet (default 1).")
+                   help="Dim the real LEDs, in the show and the tests (default 1).")
+    p.add_argument("--led-interface", default="", metavar="NAME",
+                   help="macOS: send LED data only through this network port, e.g. en7, never over Wi-Fi.")
+    p.add_argument("--led-max-amps", type=float, default=0.0, metavar="AMPS",
+                   help="Dim any frame that would draw more than this, at 20 mA per colour (default 0: no limit).")
     p.add_argument(
-        "--sacn-universe-offset", type=int, default=0,
-        help="Add this to every sACN universe number (E1.31 reserves universe 0; try 1 if the controller expects it).",
+        "--sacn-universe-offset", type=int, default=None,
+        help="Add this to every sACN universe number. Default: 1 if the LED map uses universe 0, which sACN reserves; otherwise 0.",
     )
     p.add_argument("--artnet-seconds", dest="out_seconds", type=float, default=5.0,
                    help="Duration of --artnet-test / --sacn-test (default 5).")
@@ -215,18 +221,42 @@ def main(argv: list[str] | None = None) -> int:
         print(format_report(mapping, issues))
         return 1 if any(i.severity == "error" for i in issues) else 0
 
+    if not 0 <= ns.led_brightness <= 1:
+        parser.error("--led-brightness goes from 0 to 1")
+    if not ns.led_max_amps >= 0:
+        parser.error("--led-max-amps can't be negative")
+    if ns.led_interface and sys.platform != "darwin":
+        parser.error("--led-interface only works on macOS")
+    led = dict(interface=ns.led_interface, config_path=ns.map_config, brightness=ns.led_brightness, max_amps=ns.led_max_amps)
+
+    def make_leds(host, sacn):
+        from .hardware.artnet import make_sink
+        from .hardware.sacn import make_sacn_sink
+
+        try:
+            sink = (make_sacn_sink(host, universe_offset=ns.sacn_universe_offset, **led) if sacn
+                    else make_sink(host, **led))
+        except socket.gaierror:
+            parser.error(f"can't find the LED controller {host!r}")
+        used = [u + getattr(sink, "universe_offset", 0) for u in sink.layout.universes]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:  # connect() picks the network, sends nothing
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            try:
+                if ns.led_interface:
+                    s.setsockopt(socket.IPPROTO_IP, 25, socket.if_nametoindex(ns.led_interface))
+                s.connect((sink.host, sink.port))
+                via = f"leaving from {s.getsockname()[0]}"
+            except OSError as exc:
+                via = f"no way to reach it yet ({exc})"
+        print(f"[leds] {sink.host}, universes {used[0]}-{used[-1]}, {via}")
+        return sink
+
     if ns.artnet_test or ns.sacn_test:
         if ns.sacn_test:
-            from .hardware.sacn import make_sacn_sink
-
             host, proto, port = ns.sacn_test, "sACN", 5568
-            sink = make_sacn_sink(host, config_path=ns.map_config,
-                                  universe_offset=ns.sacn_universe_offset)
         else:
-            from .hardware.artnet import make_sink
-
             host, proto, port = ns.artnet_test, "ArtNet", 6454
-            sink = make_sink(host, config_path=ns.map_config)
+        sink = make_leds(host, bool(ns.sacn_test))
         print(f"{proto} → {host}:{port} — {sink.n_leds} LEDs across "
               f"{len(sink.layout.universes)} universes; rainbow for {ns.out_seconds:g}s…")
         if sink.layout.straddling:
@@ -294,21 +324,16 @@ def main(argv: list[str] | None = None) -> int:
 
     sink = None
     if ns.sacn or ns.artnet:
-        if not 0 <= ns.led_brightness <= 1:
-            parser.error("--led-brightness goes from 0 to 1")
-        if ns.sacn:
-            from .hardware.sacn import make_sacn_sink
-
-            sink = make_sacn_sink(ns.sacn, config_path=ns.map_config, brightness=ns.led_brightness,
-                                  universe_offset=ns.sacn_universe_offset)
-        else:
-            from .hardware.artnet import make_sink
-
-            sink = make_sink(ns.artnet, config_path=ns.map_config, brightness=ns.led_brightness)
+        sink = make_leds(ns.sacn or ns.artnet, bool(ns.sacn))
         print(f"[leds] sending {sink.n_leds} lights to {sink.host} over {'sACN' if ns.sacn else 'ArtNet'}, "
               f"{len(sink.layout.universes)} universes")
     elif ns.live:
         print("[leds] this only plays on screen. Add --sacn CONTROLLER_IP to drive the real cube.")
+
+    if sink is not None:
+        for name in ("SIGTERM", "SIGHUP"):  # end through sys.exit so the cube goes dark
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
 
     from .app import run
 
@@ -320,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
         track_controls_path=ns.track_controls, genre_looks=ns.genre_looks,
         song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
-        led_sink=sink,
+        led_sink=sink, map_config=ns.map_config,
     )
     return 0
 

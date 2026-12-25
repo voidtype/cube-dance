@@ -122,14 +122,18 @@ class DmxSink:
         *,
         gamma: float = 2.2,
         brightness: float = 1.0,
+        max_amps: float = 0.0,
+        interface: str = "",
         sock: socket.socket | None = None,
     ) -> None:
         self.layout = DmxLayout(mapping)
         self.white = mapping.config.output.white
-        self.host = host
+        self.host = socket.gethostbyname(host)  # once, not for every packet
         self.port = port or self.PORT
         self.gamma = gamma
         self.brightness = brightness
+        self.max_amps = max_amps
+        self.interface, self._bound = interface, False
         self._seq: dict[int, int] = {}
         self._owns_sock = sock is None
         self._sock = sock or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -152,6 +156,9 @@ class DmxSink:
             raise ValueError(f"colors must be ({self.layout.n_leds}, 3), got {tuple(colors.shape)}")
         white = colors.min(axis=1, keepdims=True) if self.white == "min" else np.zeros((len(colors), 1), np.float32)
         rgbw8 = encode(np.concatenate([colors, white], axis=1), self.gamma, self.brightness)
+        amps = rgbw8.sum(dtype=np.int64) / 255 * 0.02  # 20 mA per colour at full
+        if self.max_amps and amps > self.max_amps:
+            rgbw8 = (rgbw8 * (self.max_amps / amps)).astype(np.uint8)
         out: dict[int, bytes] = {}
         for p in self.layout.plans:
             buf = np.zeros(p.length, dtype=np.uint8)
@@ -172,8 +179,18 @@ class DmxSink:
     def send_frame(self, colors: np.ndarray) -> int:
         """Pack and send one frame; returns the number of universes sent."""
         packets = self.pack(colors)
+        if self.interface and not self._bound:  # macOS: never let the LEDs move to Wi-Fi
+            self._sock.setsockopt(socket.IPPROTO_IP, 25, socket.if_nametoindex(self.interface))  # IP_BOUND_IF
+            self._bound = True
+        failed = None
         for packet in packets.values():
-            self._sock.sendto(packet, (self.host, self.port))
+            try:
+                self._sock.sendto(packet, (self.host, self.port))
+            except OSError as exc:  # one lost packet mustn't cost the rest of the frame
+                failed = exc
+        if failed is not None:
+            self._bound = False  # a replugged adapter gets a new number
+            raise failed
         return len(packets)
 
     def blackout(self) -> None:
@@ -200,7 +217,9 @@ class DmxSink:
         import time
 
         n = self.layout.n_leds
-        threading.Timer(duration + 5.0, lambda: os._exit(0)).start()  # hard failsafe
+        guard = threading.Timer(duration + 5.0, lambda: os._exit(1))  # hard failsafe
+        guard.daemon = True
+        guard.start()
 
         frames = 0
         period = 1.0 / fps
@@ -218,5 +237,6 @@ class DmxSink:
                 frames += 1
                 time.sleep(period)
         finally:
+            guard.cancel()
             self.blackout()
         return frames

@@ -115,15 +115,19 @@ class sACNSink(DmxSink):
         host: str,
         port: int | None = None,
         *,
-        universe_offset: int = 0,
+        universe_offset: int | None = 0,
         priority: int = 100,
         source_name: str = _DEFAULT_SOURCE,
         cid: bytes = _CID,
         gamma: float = 2.2,
         brightness: float = 1.0,
+        max_amps: float = 0.0,
+        interface: str = "",
         sock: socket.socket | None = None,
     ) -> None:
-        super().__init__(mapping, host, port, gamma=gamma, brightness=brightness, sock=sock)
+        super().__init__(mapping, host, port, gamma=gamma, brightness=brightness, max_amps=max_amps, interface=interface, sock=sock)
+        if universe_offset is None:  # E1.31 has no universe 0: move the map up if it uses it
+            universe_offset = int(0 in self.layout.universes)
         self.universe_offset = universe_offset
         self.priority = priority
         self.source_name = source_name

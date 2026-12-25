@@ -67,7 +67,7 @@ def night(tmp_path):
         (tmp_path / f"{name.replace(' ', '_').lower()}.py").write_text(SHOW % (name, artist))
     now = SimpleNamespace(track=None)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
-                          _last_recalled_track=None, _auto_track=None, _song_look=None, _last_focus=0, genre_looks=True,
+                          _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _last_focus=0, genre_looks=True,
                           songs=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None),
                           audio=SimpleNamespace(sound_live=True), _on_air_track=lambda: now.track, _reset_pickup=lambda: None)
     for name in ("_load_song_program", "_after_auto_load", "_maybe_recall_track_controls"):
@@ -120,3 +120,75 @@ def test_controls_saved_over_a_songs_show_bring_that_show_back(night):
     CubeWindow._bind_active_track_controls(night)
     night.play("Copper Wire", "Vera")
     assert night.play("Night Swim", "Luke") == "night_swim"
+
+
+def test_a_new_song_replaces_the_last_one_wherever_it_is_showing(night):
+    night.play("Night Swim", "Luke")
+    night.controls.faders[0], night.controls.faders[1] = 0.85, 0.3
+    night.controls.focus_deck = 1  # touching a fader moves the focus
+    night.play("Copper Wire", "Vera")
+    assert night.visual.preset_name[0] == "copper_wire" and night.visual.preset_name[1] != "copper_wire"
+    night.play("Something Else", "Nobody")
+    assert night.visual.preset_name[0] == "deep"
+
+
+def test_a_saved_genre_look_does_not_undo_changes_after_a_gap(night):
+    night.play("Any", "Body", "House")
+    CubeWindow._bind_active_track_controls(night, as_genre=True)
+    night.play("Other", "Body", "House")
+    night.controls.faders[0], night.controls.buttons["CAPTURE"] = 0.4, True
+    night.play(None)
+    night.play("Other", "Body", "House")
+    assert night.controls.faders[0] == 0.4 and night.controls.buttons["CAPTURE"]
+
+
+def test_sacn_skips_the_reserved_universe_unless_told_not_to():
+    def universes(**k):
+        wire = Wire()
+        make_sacn_sink("10.0.0.9", sock=wire, **k).send_frame(np.ones((MODEL.n, 3), np.float32))
+        return [int.from_bytes(p[113:115], "big") for p in wire.sent]
+
+    assert universes(universe_offset=None) == list(range(1, 72))
+    assert universes(universe_offset=0)[0] == 0
+
+
+def test_one_refused_packet_does_not_cost_the_rest_of_the_frame():
+    class Full(Wire):
+        def sendto(self, data, where):
+            if data[113:115] == b"\0\x05":
+                raise OSError("No buffer space available")
+            super().sendto(data, where)
+
+    wire = Full()
+    with pytest.raises(OSError):
+        make_sacn_sink("10.0.0.9", universe_offset=1, sock=wire).send_frame(np.ones((MODEL.n, 3), np.float32))
+    assert len(wire.sent) == 70
+
+
+def test_the_power_limit_dims_only_what_goes_over():
+    amps = lambda sink, level: sum(sum(p[126:]) for p in sink.pack(np.full((MODEL.n, 3), level, np.float32)).values()) / 255 * 0.02
+    free, tight = (make_sacn_sink("10.0.0.9", max_amps=a, sock=Wire()) for a in (0, 150))
+    assert amps(free, 1.0) > 600
+    assert 140 < amps(tight, 1.0) <= 150
+    assert amps(tight, 0.3) == amps(free, 0.3)
+
+
+def test_ctrl_c_or_a_crash_still_turns_the_cube_off(tmp_path):
+    import subprocess
+    import sys
+
+    code = f"""
+import sys, time, numpy as np
+from cube_dance.hardware.live import LedOutput
+from cube_dance.hardware.sacn import make_sacn_sink
+class Wire:
+    last = None
+    def sendto(self, data, where): Wire.last = max(data[126:]); open({str(tmp_path / 'last')!r}, 'w').write(str(Wire.last))
+sink = make_sacn_sink('10.0.0.9', sock=Wire())
+out = LedOutput(sink); out.show(np.ones((sink.n_leds, 3), np.float32))
+while not out.frames: time.sleep(0.01)
+raise RuntimeError('the window broke')
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert "the window broke" in done.stderr
+    assert (tmp_path / "last").read_text() == "0"
