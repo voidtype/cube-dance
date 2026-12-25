@@ -176,3 +176,20 @@ def test_sandstorm_lights_return_when_the_dj_loops_before_the_drop():
     # The loop never gets nearer than two beats, so it dips but never goes out and stays out
     looping = out[(out[:, 0] > 100) & (out[:, 0] < 128)]
     assert np.median(looping[:, 2]) > 0.1
+
+
+@pytest.mark.parametrize("level,quiet", [(0.1, 0), (0.3, 16)])
+def test_another_track_is_weighed_afresh_but_its_quiet_intro_stays_quiet(level, quiet):
+    ear, wave = Listener(), np.sin(np.arange(1024) * 0.05)[:, None] * np.ones((1, 2))
+
+    def play(seconds, loud, name):
+        for _ in range(int(seconds * 60)):
+            audio = SimpleNamespace(buckets_l=None, bass=0.5, mid=0.2, treble=0.2, wave=wave * loud)
+            ear.hear(SimpleNamespace(audio=audio, dt=1 / 60, t=0.0, discontinuity=False,
+                                     track=SimpleNamespace(id=name, rate=1.0, bpm=120, phrase=None, next_phrase=None, next_phrase_in=None)))
+        return ear.drive
+
+    assert play(30, 0.3, "a") > 0.95
+    if quiet:  # it comes in with a breakdown
+        assert play(quiet, 0.06, "b") < 0.1
+    assert play(35, level, "b") > 0.95  # and is at full weight soon, even if mastered much quieter
