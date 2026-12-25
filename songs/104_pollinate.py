@@ -1,15 +1,17 @@
 """Pollen season, for InsideInfo's Pollinate. The corners are flowers, the bass is what shakes them.
 
 Flowers: a few corners bloom, each with a black eye, a gold ring of anthers and hard-edged petals reaching
-down its three arms. Every bass note flexes the petals and knocks a puff of gold specks off the anthers.
+down its three arms. Every bass note throws one arm out long, gold-tipped, and knocks specks off the anthers.
 Pollen: the specks fly along the frame, slow down, ride a turning wind and stick, dim, where they land.
 Every eight bars the corners that caught the most become the next flowers, in the colour of the parent, so
 the bass really does decide where the garden grows.
 The air starts almost clean, and there is more of it about with every act.
-Intro: one stem draws itself up a post to a single flower. Breakdown: bee's-eye view. The flowers shut to
-ultraviolet bullseyes and the loose pollen floats. Drop: the flowers burst, and round shells of gold swell
-from each of them and cut through one another. Later in it a lone bee
-turns up, and every drop after brings another. A bee is two fat gold bands with ice-white wings between and
+Intro: one stem draws itself up a post to a single flower. Breakdown: bee's-eye view. Each flower is the
+middle of ultraviolet rings that reach across the frame, each bass note lights the next ring out, and where
+two flowers' rings cross they turn pink. They crowd together as the drop comes near. Drop: one beat of huge
+solid petals, which then tear loose from the corners, and round shells of gold swell after them, ice white
+where they cut through one another. The second garden is of striped flowers that breathe shells in pairs.
+Later in a drop a lone bee turns up, and every drop after brings another. A bee is two fat gold bands with ice-white wings between and
 a dark gap around it. It walks from flower to flower, and each landing throws a shell of its own.
 """
 import numpy as np
@@ -48,6 +50,7 @@ def setup(cube):
         "bloom": np.eye(8)[6], "open": np.zeros(8), "hue": np.zeros(8), "tint": np.zeros(8),
         "dust": np.zeros(8), "from": np.zeros(8), "flex": np.zeros(3), "arm": 0, "beats": 0.0,
         "shells": [], "act": -1, "stem": 0.0, "bees": [[6, 1, 0.0], [1, 0, 0.5], [4, 2, 0.8]], "swarm": 0.0, "crop": 14.0,
+        "bang": 99.0, "breath": 0.0, "ring": 0, "lit": 0.0, "sight": 0.0,
     }
 
 
@@ -120,6 +123,8 @@ def render(f, rgb):
         st["shells"].clear()
         st["stem"], st["act"], st["bloom"], st["crop"] = 0.0, -1, np.eye(8)[6], 14.0
         st["stuck"][:] = True
+        st["bang"], st["sight"] = 99.0, 0.0
+    st["bang"] += beats
     calm = s.drive < 0.5 and s.since > 20
     second = s.drops >= 2
     alive = min(1.0, 3 * f.energy)
@@ -132,6 +137,7 @@ def render(f, rgb):
             st["act"] = s.scene
         st["shells"] += [[i, 0.0, 1.0] for i in np.flatnonzero(st["bloom"])]
         st["open"][st["bloom"] > 0] = 1.6
+        st["bang"] = st["breath"] = 0.0
         puff(st, 60, 1.3)
     elif s.scene != st["act"]:
         if st["act"] >= 0 and s.opened >= 24:
@@ -142,10 +148,12 @@ def render(f, rgb):
     st["tint"] += (st["hue"] - st["tint"]) * (1 - np.exp(-beats))
 
     # --- the bass shakes it ----------------------------------------------------
-    st["flex"] *= np.exp(-beats / 0.35)
+    st["flex"] *= np.exp(-beats / 0.5)
+    st["lit"] *= np.exp(-beats / 1.2)
     if h.note:
         st["arm"] = (st["arm"] + 1) % 3
-        st["flex"][st["arm"]] = 1.0
+        st["flex"][st["arm"]] = st["lit"] = 1.0
+        st["ring"] = (st["ring"] + 1) % 5
         puff(st, int((3 if calm else 5 + 5 * s.storm) * f.knob["pollen"]), 0.25 if calm else 0.6 + 0.5 * h.pitch)
     crop = 40 if calm else 14 + min(40, s.opened / 3) + (90 if second else 70) * s.storm
     st["crop"] += (crop - st["crop"]) * (1 - np.exp(-beats / (0.5 if crop > st["crop"] else 8)))
@@ -164,30 +172,73 @@ def render(f, rgb):
     flying = specks(st, ~st["stuck"] & loose, 1 if calm else 2)
     rgb += lying[:, None] * c["pollen"] * (0.16 + 0.25 * ear.thump * s.drive) * alive
 
-    # shells: only where the frame cuts the skin of each growing ball
+    # deep in a chorus the flowers breathe: one at a time, and in the second garden two at once
+    if s.storm > 0.7 and s.since > 32:
+        st["breath"] += beats
+        if st["breath"] > (4 if second else 8) and ear.beat:
+            st["breath"] = 0.0
+            homes = np.flatnonzero(st["bloom"])
+            st["shells"] += [[i, 0.0, 1.0] for i in rng.permutation(homes)[:2 if second else 1]]
+
+    # shells: only where the frame cuts the skin of each growing ball, white where two cut each other
+    cuts, gold = np.zeros(len(near), np.int8), np.zeros(len(near), np.float32)
     for shell in st["shells"]:
         shell[1] += beats * 0.42 * shell[2]
         r = shell[1]
-        edge = np.abs(st["gaps"][:, shell[0]] - r) < 0.035 + 0.035 * r
-        rgb[edge] = c["pollen"] * max(0.0, 1 - r / 1.75) ** 0.7
+        edge = np.abs(st["gaps"][:, shell[0]] - r) < 0.026 + 0.026 * r
+        cuts += edge
+        gold[edge] = np.maximum(gold[edge], max(0.0, 1 - r / 1.75) ** 0.6)
+    skin = cuts > 0
+    rgb[skin] = gold[skin, None] * c["pollen"]
+    rgb[cuts > 1] = c["wing"]
     st["shells"] = [x for x in st["shells"] if x[1] < 1.7][-8:]
     rgb *= s.light
 
     # --- the hero: petals and what comes off them -------------------------------
-    reach = (0.10 + 0.25 * st["open"][near]) * (0.82 + 0.40 * st["flex"][st["axis"]] + 0.10 * h.level)
+    reach = (0.10 + 0.25 * st["open"][near] + 0.05 * s.storm) * (0.70 + 0.85 * st["flex"][st["axis"]])
+    reach = np.minimum(reach, 0.44)
     live = st["open"][near] > 0.06
-    glow = (0.45 + 0.55 * h.level) * s.hero_light * alive
-    if calm:  # what a bee sees: rings
-        rings = live & (dist < reach * 1.4) & ((dist / 0.055 - st["beats"] * 0.12) % 1 < 0.45)
-        rgb += rings[:, None] * c["ultraviolet"] * (0.35 + 0.65 * h.level) * s.hero_light * alive
+    glow = (0.6 + 0.4 * h.level) * s.hero_light * alive
+    st["sight"] += ((min(1.0, s.calm / 96) if calm else 0.0) - st["sight"]) * (1 - np.exp(-beats / 2))
+    bang = st["bang"]
+    if calm and bang >= 2:  # what a bee sees: rings round every flower, crowding together as time runs on
+        seen, bright = np.zeros(len(near), np.int8), np.zeros(len(near), np.float32)
+        far, gap = 0.36 + (0.8 if s.drops else 0.5) * st["sight"], 0.24 - 0.10 * st["sight"]
+        for i in np.flatnonzero(st["bloom"]):
+            d = st["gaps"][:, i]
+            lap = d / gap
+            ring = lap.astype(np.int8)
+            on = (d < far) & (lap - ring > 0.72)
+            seen += on
+            bright = np.maximum(bright, on * np.where(ring == st["ring"] % max(1, int(far / gap)), 0.35 + 0.65 * st["lit"], 0.35))
+        glow = s.hero_light * alive
+        rgb += (bright * glow)[:, None] * c["ultraviolet"]
+        rgb[seen > 1] = c["petal"] * (0.35 + 0.65 * h.level) * glow
+    elif bang < 2:  # the burst: one beat of whole petals, then they tear loose from the corner and fly out
+        homes = np.flatnonzero(st["bloom"])
+        gaps = st["gaps"][:, homes]
+        own, off = homes[gaps.argmin(axis=1)], gaps.min(axis=1)
+        long = 0.53 if second else 0.64
+        petal = (off > 0.055 + 0.55 * max(0.0, bang - 1)) & (off < long)
+        if bang < 1:
+            rgb *= 0.0
+        rgb[petal] = np.where(st["hue"][own[petal], None] > 0.5, c["iris"], c["petal"])
+        # dipped in gold to half way, and in the second garden striped with it. White where two petals cross
+        rgb[petal & ((np.abs(off - 0.19) < 0.055) | (off > 0.32) if second else off > 0.25)] = c["bee"]
+        rgb[petal & ((gaps < long).sum(axis=1) > 1)] = c["wing"]
     else:
         petal = live & (dist > 0.105) & (dist < reach)
         mix = st["tint"][near][:, None]
         rgb[live & (dist < reach + 0.05)] *= 0.15
+        if second:  # striped flowers, the stripes creeping outwards
+            mix = np.abs(mix - ((dist / 0.13 - st["beats"] * 0.25) % 1 < 0.45)[:, None])
         rgb += petal[:, None] * (c["petal"] * (1 - mix) + c["iris"] * mix) * glow
+        struck = petal & (dist > reach - 0.045) & (st["flex"][st["axis"]] > 0.25)
+        rgb[struck] = c["bee"] * s.hero_light * alive
         anther = live & (dist > 0.055) & (dist < 0.088)
         rgb += anther[:, None] * c["pollen"] * (0.35 + 0.65 * st["flex"].max()) * s.hero_light
-    rgb[flying > 0] = c["pollen"] * (0.55 if calm else 1.0) * s.hero_light * alive
+    if bang > 1:
+        rgb[flying > 0] = c["pollen"] * (0.55 if calm else 1.0) * s.hero_light * alive
 
     # --- the bees ---------------------------------------------------------------
     want = f.pad["bees"].held or (second or s.scene >= 4 and s.drops) and s.storm > 0.5 and s.since > 4

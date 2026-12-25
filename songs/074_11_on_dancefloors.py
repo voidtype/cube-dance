@@ -5,11 +5,17 @@ of mirrors and the roof at dawn.
 
 Four ideas:
   the lamps  Three dancers wear round push-on lamps, always the same warm white. Each note of the lead
-             clicks on the next dancer's lamp in another corner. They're the one thing in every room.
+             clicks on the next dancer's lamp in another corner, and its beam shoots off down one edge.
+             They're the one thing in every room.
   the door   A hard sheet hinged on a post. The new room exists only on the side it has passed.
-  corridor   In a breakdown the room is a thin glow from next door, and the dancers wander the frame.
-  the drop   The door is kicked in, and for eleven beats it's a new room every beat, all eleven in a
-             row. From the second drop a wall splits the cube: two rooms play at once, side by side.
+  corridor   In a breakdown every room goes dark. All that's left is a blade of coloured light from a
+             door ajar, feeling its way round the walls, and the dancers wandering the frame.
+  the drop   The door is kicked in: one whole side of the cube, solid, in the dark. It flies round its
+             post and slams on the next side, and then it's a new room every beat, all eleven in a row.
+The choruses: first a door between two rooms slams to and fro on the bar. After the second drop, which
+kicks in two doors from opposite posts, a wall splits the cube and two rooms play side by side. Eight
+bars at a time, twice over, then it's a trapdoor from the ceiling and a revolving door with a room in
+each of two quarters, then the slamming doors in a pair. Each new one starts with one dark beat.
 The second time round the building every room is upside down and in the next room's colours.
 """
 import numpy as np
@@ -19,7 +25,7 @@ from cube_dance.songkit import Hero, Score, Walkers, ball, box, cone, inside, sk
 
 API = 1
 SONG = {"title": "11 On Dancefloors", "artist": "", "bpm": 139.98, "seconds": 285}
-SWATCHES = {"lamp": "#ffe2a8", "door": "#fff6e6"}
+SWATCHES = {"lamp": "#ffe2a8", "door": "#fff6e6", "exit": "#ff1030", "both": "#00ffd0"}
 KNOBS = {"lamps": Knob(1.0, 0, 1.4), "rooms": Knob(1.0, 0.1, 1.3)}
 PADS = {"next room": Pad("fire", "door"), "corridor": Pad("hold", "lamp")}
 # Two lights for each room
@@ -41,6 +47,8 @@ def strip_light(g, p, u, n, k, r):
     x, y, z = p.T
     which = np.where(np.abs(x) > np.abs(z), np.where(x > 0, 0, 2), np.where(z > 0, 1, 3))
     tube_on = (y > 1.12) & (np.minimum(np.abs(x), np.abs(z)) < 0.95)
+    if g["wild"]:  # in a chorus the tubes hang down the posts too
+        tube_on = tube_on | (np.abs(y) < 0.95) & (np.minimum(np.abs(x), np.abs(z)) > 1.0)
     warm = 0.55 + 0.45 * (np.sin(u * 5.1) * np.sin(u * 3.3) > -0.55)
     return tube_on * (which == n // 4 % 4) * warm, tube_on * (which == (n // 4 + 2) % 4) * (0.35 + 0.65 * k) * 1.6
 
@@ -89,7 +97,7 @@ def heads(g, p, u, n, k, r):
     for i in range(4):
         sx, sz = (-1, 1)[i & 1], (-1, 1)[i >> 1]
         lean = 0.75 + 0.45 * np.sin(step * 1.9 + i * 1.57)
-        beam = inside(cone(turned(p, step * 0.8 + i * 1.57, np.pi - lean, 0, (sx * 0.65, 1.5, sz * 0.65)), 0.24))
+        beam = inside(cone(turned(p, step * 0.8 + i * 1.57, np.pi - lean, 0, (sx * 0.65, 1.5, sz * 0.65)), 0.36 if g["wild"] else 0.24))
         if i % 3:
             b = np.maximum(b, beam)
         else:
@@ -147,6 +155,9 @@ def setup(cube):
     return {"hero": Hero("lead", 330, 1200), "score": Score(), "lane": lane, "lace": np.array(cube.diagonals),
             "p": (p, p * np.array([1, -1, -1], np.float32)), "gaps": lamps, "walk": Walkers(cube, 3),
             "room": 0, "was": 0, "beats": 0, "n": 0, "u": 0.0, "door": 9.0, "swing": 2.0, "hinge": 0, "run": 0,
+            "wild": False, "party": 0.0, "burst": 9.0, "act": 0, "count": 0, "slit": 0.0, "post": 0,
+            "beam": [[tuple(np.array(v) for v in cube.route(c, c ^ b)) for b in (4, 2, 1)] for c in range(8)],
+            "way": np.zeros(3, int), "age": np.full(3, 9.0),
             "on": np.zeros(3), "spot": np.array([7, 2, 4]), "who": 0, "away": 0.0, "rest": 999.0, "kicked": 0}
 
 
@@ -156,6 +167,25 @@ def show(g, i, k, r):
     a, b = ROOMS[i % 11](g, g["p"][lap % 2], g["u"], g["n"], k, r)
     c = RIGS[(i + lap) % 11]
     return a[:, None] * c[0] + b[:, None] * c[1]
+
+
+def hinged(p, post):
+    """How far each light is round a door on this post (0 on one side of the cube, 1 on the next), and its reach."""
+    sx, sz = ((-1, -1), (1, -1), (1, 1), (-1, 1))[post % 4]
+    qx, qz = 1.42 - sx * p[:, 0], 1.42 - sz * p[:, 2]  # from the hinge, both grow into the cube
+    return np.arctan2(qz, qx) / (np.pi / 2), np.hypot(qx, qz)
+
+
+def leaf(angle, reach, at, half):
+    """A solid door standing at this angle."""
+    return np.abs(angle - at) * reach * (np.pi / 2) < half
+
+
+def kick_in(g):
+    """The door flies: solid for most of a beat, round its post, slam. The rooms wait behind it."""
+    g["burst"], g["run"] = 0.0, 11
+    g["post"] = (3 if g["kicked"] > 1 else 2, 1, 2)[g["act"] % 3]  # each door has its own way to go
+    enter(g, 0.45)
 
 
 def enter(g, swing):
@@ -172,19 +202,31 @@ def render(f, rgb):
     if f.discontinuity:
         g["on"][:] = 0
         g["door"], g["run"], g["beats"] = 9.0, 0, 0
-        g["rest"], g["kicked"] = 999.0, 0
+        g["rest"], g["kicked"], g["burst"], g["act"], g["count"] = 999.0, 0, 9.0, 0, 0
+        g["party"] = 0.0
+        g["age"][:] = 9.0
     g["u"] += step
     g["door"] += step
+    g["burst"] += step
+    song = f.track.phrase if f.track else None
+    full = s.ear.drive > (0.35 if g["wild"] else 0.6) and (song.kind == "chorus" if song else True)
+    full = g["kicked"] > 0 and (full or g["rest"] < 16) or not g["kicked"] and s.storm > 0.6
+    g["party"] += (full - g["party"]) * (1 - np.exp(-step / (0.3 if full else 3)))
+    g["wild"] = g["party"] > 0.5  # a chorus is on
     if s.ear.beat:
         g["n"] += 1
+        g["count"] += 1
         g["beats"] += 1
     # Which room
     g["rest"] += step
     if s.drop and g["rest"] > 64:  # a drop inside a chorus isn't a new one
         g["kicked"] += 1
-        g["rest"] = 0.0
-        g["run"] = 11
-        enter(g, 0.45)
+        g["rest"], g["act"], g["count"] = 0.0, 0, 0
+        kick_in(g)
+    elif g["kicked"] >= 2 and g["wild"] and s.ear.beat and g["count"] >= 64:  # a long chorus moves on
+        g["act"] += 1
+        g["count"] = 0
+        kick_in(g)
     elif g["run"] and s.ear.beat:
         g["run"] -= 1
         enter(g, 0.45 if g["run"] else 2.0)
@@ -194,25 +236,71 @@ def render(f, rgb):
     # The room, and the one before it until the door has gone past
     k, r = float(s.ear.thump), float(min(1, s.ear.rumble))
     p = g["p"][0]
-    sx, sz = ((-1, -1), (1, -1), (1, 1), (-1, 1))[g["hinge"]]
-    qx, qz = 1.42 - sx * p[:, 0], 1.42 - sz * p[:, 2]  # from the hinge, both grow into the cube
-    angle = np.arctan2(qz, qx) / (np.pi / 2)
+    angle, reach = hinged(p, g["hinge"])
     swung = min(1, g["door"] / g["swing"]) ** (0.6 if g["swing"] < 1 else 1.3)
     now = show(g, g["room"], k, r)
-    if g["kicked"] >= 2 and s.storm > 0.5 and not g["run"]:  # two rooms and the wall between
+    door = f.colour["door"]
+    if g["kicked"] and g["wild"] and not g["run"]:  # two rooms at once
         other = show(g, g["room"] + 5, k, r)
-        lean = p[:, 0] * np.cos(g["u"] * np.pi / 32) + p[:, 2] * np.sin(g["u"] * np.pi / 32)
-        now = np.where((lean > 0)[:, None], now, other) * (np.abs(lean) > 0.12)[:, None]
-        now += (np.abs(lean) < 0.05)[:, None] * f.colour["door"] * 0.7
+        style = 2 if g["kicked"] == 1 else g["act"] % 3
+        if style == 2:  # a door between them, thrown to and fro on the bar
+            stops = (1.0, 0.5, 0.12, 0.5)
+            bar = int(g["u"] // 4)
+            at = stops[bar % 4] + (stops[(bar + 1) % 4] - stops[bar % 4]) * ease((g["u"] % 4 - 3.3) / 0.7)
+            now = np.where((angle < at)[:, None], now, other * (1.0 if g["kicked"] > 1 else 0.5))
+            shut = leaf(angle, reach, at, 0.17 if g["kicked"] > 1 else 0.13)
+            if g["kicked"] > 1:  # and its twin from the opposite post
+                twin = leaf(*hinged(p, g["hinge"] + 2), at, 0.17)
+                now[twin] = f.colour["exit"]
+                now[shut & twin] = f.colour["both"]
+                shut = shut & ~twin
+            now[shut] = door * 0.9
+        else:
+            turn = np.pi / 32 * g["u"]
+            if style == 1:  # shoved round a bit over a quarter turn every bar
+                turn = 1.96 * (g["u"] // 4 + ease(g["u"] % 4 / 1.5)) + 0.4
+            lean = p[:, 0] * np.cos(turn) + p[:, 2] * np.sin(turn)
+            if style == 1:
+                cross = p[:, 2] * np.cos(turn) - p[:, 0] * np.sin(turn)
+                now = np.where((lean > 0)[:, None], now, other) * (lean * cross > 0)[:, None]
+                now[np.minimum(np.abs(lean), np.abs(cross)) < 0.15] = door * 0.9
+            else:
+                now = np.where((lean > 0)[:, None], now, other) * (np.abs(lean) > 0.2)[:, None]
+                now[np.abs(lean) < 0.14] = door * 0.9
     if swung < 1:
         now = np.where((angle < swung)[:, None], now, show(g, g["was"], k, r) * (1.0 if g["run"] else 0.6))
-    away = float(s.calm > 4 or f.pad["corridor"].held)
-    g["away"] += (away - g["away"]) * (1 - np.exp(-step / 2))
-    level = (0.6 + 0.4 * max(min(1, s.drive), s.storm)) * (1 - 0.6 * g["away"])
-    rgb += now * (level * f.knob["rooms"] * (1 - 0.35 * h.shine))
-    if swung < 1:
-        edge = np.abs(angle - swung) * np.hypot(qx, qz) < (0.09 if g["run"] else 0.07)
-        rgb += edge[:, None] * f.colour["door"] * 0.9
+    away = float(s.calm > 4 and not g["wild"] or f.pad["corridor"].held)
+    g["away"] += (away - g["away"]) * (1 - np.exp(-step / 1.5))
+    now *= (0.6 + 0.4 * max(min(1, s.drive), g["party"])) * (1 - g["away"])
+    if swung < 1 and g["burst"] > 2:
+        now[leaf(angle, reach, swung, 0.14 if g["run"] else 0.11)] = door * 0.9 * (1 - g["away"])
+    if g["away"] > 0.02:  # a door ajar somewhere: one blade of light, sliding round the walls
+        g["slit"] += step
+        at = 0.5 - 0.42 * np.cos(g["slit"] * np.pi / 16)
+        a, _ = RIGS[(g["room"] + g["room"] // 11) % 11]
+        now[leaf(angle, reach, at, 0.10 + 0.10 * r) & (reach > 0.5)] = a * g["away"]
+    else:
+        g["slit"] = 0.0
+    if g["kicked"] >= 2 and g["wild"] and g["count"] == 63:
+        now *= 0.08  # one dark beat before the next door goes
+    now *= f.knob["rooms"] * (1 - 0.35 * h.shine * (g["burst"] > 2))
+    if g["burst"] < 2:  # the kick itself, with nothing lit beyond it
+        fly = ease((g["burst"] - 0.6) / 0.6)
+        if g["act"] % 3 == 1:  # a trapdoor: from the ceiling, down on to a wall
+            q = np.stack((p[:, 0], p[:, 2], -p[:, 1]), 1)
+        else:
+            q = p
+        angle, reach = hinged(q, g["post"])
+        first = leaf(angle, reach, fly, 0.42)
+        now *= (angle < fly)[:, None] * (0.5 if g["burst"] > 1.2 else 0.0)
+        if g["kicked"] >= 2 and g["act"] % 3 != 1:  # two doors, the far one only its top half
+            second = leaf(*hinged(q, g["post"] + 2), fly, 0.42) & (p[:, 1] > 0)
+            now[second] = f.colour["exit"]
+            now[first] = door
+            now[first & second] = f.colour["both"]
+        else:
+            now[first] = door
+    rgb += now
     rgb *= s.light
 
     # The dancers' lamps, last
@@ -223,6 +311,8 @@ def render(f, rgb):
         free = [c for c in range(8) if c not in g["spot"] and (c >> 1 & 1) == (h.pitch > 0.45)]
         free = free or [c for c in range(8) if c not in g["spot"]]
         g["spot"][i] = free[(g["n"] + g["who"] * 3) % len(free)]
+        g["way"][i], g["age"][i] = (g["n"] + i) % 3, 0.0
+    g["age"] += step
     keep = np.exp(-step / 0.8)
     for i in range(3):
         g["on"][i] = max(g["on"][i] * keep, 0.8 * h.level if h.on and i == g["who"] else 0)
@@ -231,8 +321,15 @@ def render(f, rgb):
     for i in range(3):
         if g["on"][i] > 0.03:
             discs = np.maximum(discs, (g["gaps"][:, g["spot"][i]] < 0.42) * g["on"][i] * (1 - 0.7 * g["away"]))
+        if g["age"][i] < 1.1:  # its beam, a hard bar running off to the next corner
+            on, far = g["beam"][g["spot"][i]][g["way"][i]]
+            head = 0.3 + 0.9 * g["age"][i]
+            lit = on[(far < head) & (far > head - 0.3)]
+            discs[lit] = np.maximum(discs[lit], 0.9 * (1 - 0.6 * g["away"]))
     if g["away"] > 0.02:
         discs = np.maximum(discs, g["walk"].light(0.26).max(axis=1) * g["away"] * (0.45 + 0.55 * h.level))
+    if g["burst"] < 1.2:
+        discs *= 0.0  # nobody's in front of the door when it goes
     discs = (discs * s.hero_light * min(1, f.knob["lamps"]))[:, None]
     rgb *= 1 - discs
     rgb += discs * f.colour["lamp"] * max(1, f.knob["lamps"])

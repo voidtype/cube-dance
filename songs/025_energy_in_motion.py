@@ -6,17 +6,20 @@ white-headed charge down one of the four WIRES to the far side. In the intro the
 and die on the way, a bit further along every four bars. THE VALLEY is the opposite face: a street of
 amber windows, and each charge that arrives switches the next house on.
 
-The drop opens the gate: a hard-sided block of water bursts out of the turbine, crosses the cube and
-the houses come on where it lands. Between drops the gates shut and it floats: a still reservoir
-surface tilts and rises while the last few houses burn down.
-Drop one runs left to right. Drop two has a turbine at both ends, and the charges collide mid-wire in
-an arc. Drop three stands the dam up: the turbine is the roof, water falls down the posts, the valley
-is the floor. Every eight bars the grid does another job: charges, a long screw turning through all
+Before a drop the blades choke down to white slivers racing round, then one dark breath. The drop opens
+the gate: a solid hard-sided block of water stands on the turbine from its first instant, crosses the
+cube, and the houses come on where it lands. Between drops the gates shut and it floats: a still
+reservoir surface tilts and rises, and the drowned town's lamp drifts under it, cut off dead level.
+Drop one runs left to right. Drop two has a turbine at both ends, cold water against hot current, and
+the charges collide mid-wire in an arc. Drop three stands the dam up: the turbine is the roof, water
+falls down the posts one after another, the valley is the floor.
+Through the choruses the sluice lets tilted sheets of water go, and later the valley sends amber ones
+back: where the two cross, the frame burns white. Every eight bars the grid does another job: charges, a long screw turning through all
 the wires, three-phase current, or night traffic in the lit valley.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, Walkers, skin, slab, turned
+from cube_dance.songkit import Hero, Place, Score, Walkers, ball, skin, slab, turned
 
 API = 1
 SONG = {"title": "01 - Energy In Motion (A.M.C Remix)", "artist": "", "bpm": 174, "seconds": 183}
@@ -48,7 +51,8 @@ def _dam(p, kind):
         spot = (quarter + np.clip(side + 1, 0, 1.999) / 2) * HOUSES / 4
         house, place = np.where(far, spot.astype(int), 0), spot % 1
     window = far & (np.abs(place - 0.5) < 0.33)
-    return {"u": u.astype(np.float32), "ang": ang.astype(np.float32), "wire": wire, "on": corner & (np.abs(u) <= 1.1),
+    return {"line": (p[:, WAYS[kind][0]] * (-1 if kind == 2 else 1)).astype(np.float32),
+            "a": a.astype(np.float32), "b": b.astype(np.float32), "u": u.astype(np.float32), "ang": ang.astype(np.float32), "wire": wire, "on": corner & (np.abs(u) <= 1.1),
             "rotor": (u < -0.70) & (big > 0.70), "house": house, "window": window}
 
 
@@ -58,7 +62,8 @@ def setup(cube):
     return {"hero": Hero("bass"), "score": Score(fade=False), "at": at, "xyz": cube.xyz.astype(np.float32),
             "dams": [_dam(p, i) for i in range(3)], "cars": Walkers(cube, 7), "order": cube.rng.permutation(HOUSES),
             "spin": 0.0, "push": 0.0, "phase": 0.0, "charges": [], "lit": np.zeros(HOUSES), "next": 0, "sent": 0,
-            "gap": 9.0, "gate": 99.0, "arc": np.zeros(4), "rest": 0.0, "level": 0.2, "sway": 0.0, "wide": 0.0, "age": 0.0}
+            "gap": 9.0, "gate": 99.0, "arc": np.zeros(4), "rest": 0.0, "level": 0.2, "sway": 0.0, "wide": 0.0, "age": 0.0,
+            "sheet": 99.0, "lean": 1.0}
 
 
 def render(f, rgb):
@@ -66,7 +71,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     if f.discontinuity:
         st["charges"].clear()
-        st["lit"][:], st["arc"][:], st["gate"] = 0, 0, 99.0
+        st["lit"][:], st["arc"][:], st["gate"], st["sheet"] = 0, 0, 99.0, 99.0
     beats = 0.0 if f.freeze else f.dt / s.span
     way = -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
@@ -85,6 +90,7 @@ def render(f, rgb):
     act = min(3, int(st["age"] // 16))
     scene = -1 if first else ((0, 1, 2, 3), (0, 3, 1, 2), (0, 2, 3, 1))[(s.drops - 1) % 3][s.scene % 4]
     hush = 1.0 if s.togo > 1.6 else 0.0  # a held breath before the gate goes up
+    choke = float(np.clip((s.togo - 2) / 14, 0, 1))  # the gates close down on the blades before a drop
     st["wide"] += ((scene == 1) - st["wide"]) * (1 - np.exp(-beats / 0.4))
 
     # --- the bass throws a charge ---------------------------------------------------
@@ -97,14 +103,14 @@ def render(f, rgb):
             st["charges"] = st["charges"][-9:] + [[st["sent"] * way % 4, -1.0]]
     st["push"] *= np.exp(-beats / 0.45)
     st["spin"] = (st["spin"] + way * beats * f.knob["flow"] * alive
-                  * (0.045 + 0.17 * st["push"] * (0.6 + 0.4 * run)) * (1 - 0.6 * rest)) % 1.0
+                  * (0.045 + 0.17 * st["push"] * (0.6 + 0.4 * run)) * (1 - 0.6 * rest) * (2.6 - 1.6 * choke)) % 1.0
     st["phase"] = (st["phase"] + way * beats * f.knob["flow"] * (0.25 + 0.3 * st["push"])) % 12.0
 
     # --- the turbine: hard blades, with a white leading edge -------------------------------
-    count = (2, 3, 3, 4)[act] if first else 4 if s.drops >= 3 else 3
+    count = (1, 2, 3, 3)[act] if first else 4 if s.drops >= 3 else 3
     twist = 0.42 * (u + 1) * st["wide"]
     turn = ((st["spin"] - dam["ang"] - twist) * count) % 1.0
-    duty = 0.17 * count if first else 0.44
+    duty = (0.13 * count if first else 0.44) * choke
     blade = turn < duty
     tip = turn < 0.07 * count / 3
     where = dam["rotor"] * (1.0 if scene != 3 else 0.25)
@@ -128,6 +134,22 @@ def render(f, rgb):
         cars = st["cars"].light(0.17)
         rgb += c["foam"] * (cars[:, :4].max(axis=1) * run)[:, None]
         rgb += c["tail"] * (cars[:, 4:].max(axis=1) * run * 1.2)[:, None]
+
+    # --- sheets of water let go down the valley, and amber ones sent back --------------------
+    every = 4 if s.drops >= 3 else 8
+    if not first and rest < 0.3 and s.since > 6 and s.since // every != (s.since - beats) // every:
+        st["sheet"], st["lean"] = 0.0, -st["lean"]
+    st["sheet"] = min(99.0, st["sheet"] + beats)
+    if st["sheet"] < 3.8 and rest < 0.5:
+        there = -1.7 + 0.92 * st["sheet"]
+        cold = there - dam["line"] - 0.5 * st["lean"] * dam["a"]
+        sheet = np.abs(cold) < 0.24
+        rgb[sheet] = c["deep"] * 0.5 + c["water"] * 0.55
+        rgb[sheet & (cold < -0.13)] = c["foam"]
+        if s.drops >= 2 or s.scene >= 2:
+            hot = np.abs(there + dam["line"] - 0.5 * st["lean"] * dam["b"]) < 0.24
+            rgb[hot] = c["lamp"]
+            rgb[hot & sheet] = c["foam"]
 
     # --- the charges, the brightest thing ------------------------------------------------
     reach = (-0.45, 0.0, 0.45, 0.8)[act] if first else 1.0
@@ -167,21 +189,34 @@ def render(f, rgb):
         a = 2 * np.pi * st["sway"]
         water = turned(st["xyz"], yaw=a, pitch=0.30 * np.cos(a * 0.7), at=(0, -1.2 + 2.4 * st["level"], 0))
         rgb += c["water"] * (skin(slab(water, 0.0), 0.16) * rest * (0.55 + 0.45 * h.level))[:, None]
-        under = (water[:, 1] < -0.1) * ((water[:, 1] * 2.6 + 9 - st["sway"] * 4) % 1.0 < 0.22)
-        rgb += c["deep"] * (under * rest * 0.55)[:, None]
+        # The drowned town: a lamp drifting round below, lit only as far up as the water
+        deep_at = (1.25 * np.cos(a * 1.5), -1.5 + 2.0 * st["level"], 1.25 * np.sin(a * 1.5))
+        town = ball(st["xyz"] - np.asarray(deep_at, np.float32), 0.85)
+        drowned = (town < 0) & (water[:, 1] < -0.16)
+        rgb += c["lamp"] * (drowned * rest * (0.3 + 0.4 * h.level))[:, None]
+        rgb += c["foam"] * ((town < 0) * (np.abs(water[:, 1]) < 0.12) * rest * 0.8)[:, None]
     elif first:
         st["level"] = 0.12
 
     # --- the gate opens -------------------------------------------------------------------
     if gate < 5:
-        front = -1.0 + 1.35 * gate  # across in a beat and a half
-        back = -1.0 + 1.35 * max(0.0, gate - 1.0)
-        wet = (u < front) & (u > back)
-        rgb *= np.where(u < front, 0.25 + 0.15 * gate, 0.0)[:, None] if gate < 1.6 else min(1.0, 0.45 + 0.12 * gate)
-        ribs = (u * 3 - gate * 4 + wire * 0.25) % 1.0 < 0.55
-        rgb += c["deep"] * (wet * ribs * 1.0)[:, None]
-        rgb += c["water"] * (wet * ribs * 0.35)[:, None]
-        rgb += c["foam"] * ((np.abs(u - front) < 0.11) * 1.3)[:, None]
+        kind = max(0, s.drops - 1) % 3
+        # Already standing on the turbine when the beat lands. The third falls a post at a time.
+        front = (-0.35, -0.6, -0.55)[kind] + 1.15 * gate
+        edge = front - (0.28 * wire if kind == 2 else 0.0)
+        back = -1.1 + 1.3 * max(0.0, gate - 0.9)
+        wet = (u < edge) & (u > back)
+        rgb *= np.where(u < edge, 0.25 + 0.15 * gate, 0.0)[:, None] if gate < 1.6 else min(1.0, 0.45 + 0.12 * gate)
+        if gate > 1.0:  # solid for a beat, then it breaks up
+            wet &= (u * 3 - gate * 4 + wire * 0.25) % 1.0 < 0.62
+        if kind == 1:
+            wet &= (dam["ang"] * 8) % 1.0 < 0.72
+        hot = wet & (dam["line"] > 0) if kind == 1 else np.zeros(len(u), bool)
+        rgb[wet] = c["deep"] * 0.35 + c["water"] * 0.85
+        rgb[hot] = c["lamp"] * 0.9 + c["tail"] * 0.1
+        if kind != 1 and gate < 1.0:  # the blades, cut white through the block
+            rgb[wet & blade] = c["foam"]
+        rgb[np.abs(u - edge) < 0.11] = c["foam"]
         if front > 0.9:  # the streets come on outwards from the middle
             order = np.argsort(np.argsort(st["order"]))
             come = order < (front - 0.9) * 16

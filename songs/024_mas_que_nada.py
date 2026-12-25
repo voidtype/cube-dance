@@ -4,11 +4,14 @@ and each end is a goal.
 The voice is the star. Every syllable, someone on the terrace pulls a striped green and gold scarf taut: it
 snaps open from the middle, white-hot, next to the one before. High notes go to the upper tier, and after a
 breath the opposite stand answers. The intro turns on the floodlights one by one over a dark pitch. In the verses
-a white ball is passed from corner to corner, with a touch on each drum, or two stands hop in turn. A chorus is a
+a white ball is passed from corner to corner, with a touch on each drum, or two stands hop in turn. Later verses add a
+gold ball that mirrors it across the ground. A chorus is a
 goal: the ball flies into a top corner of a stark white goalmouth and drags the net out behind it on a slant, then
-drops down the post. Then the crowd's wave goes round in blocks, with empty seats between. The next goal is at the
-other end, with a gold wave and a green one that meet and lock. The third nets in blue and unfurls the flag: a gold
-diamond rocking in one end, the blue globe rolling round the other, and darkness between them.
+drops down the post. Then the crowd's wave goes round in blocks, with empty seats between, and the floodlights swing
+gold and green beams over the stands, white where they cross. The next goal is at the other end, with a gold wave and a
+green one that meet and lock. The bridge is an empty ground: one blue beam searching the dark. The third goal is the
+flag itself, thrown open the length of the pitch with the blue globe bursting out of the net, white where it cuts the
+gold. The last one goes in at both ends at once, and all four floodlights sweep the ground.
 """
 
 import numpy as np
@@ -33,12 +36,18 @@ def setup(cube):
     lap = (side + (along + 1) / 2) % 4
     seat = np.floor(lap * 3).astype(int) % SEATS
     level = np.abs(g.y) > 0.8
+    # The floodlights on top, the first two in opposite corners, and where every light is as seen from each
+    top = [np.asarray(q, np.float32) for q in cube.corner_xyz if q[1] > 0]
+    lamps = sorted(top, key=lambda q: (q[0] * q[2] < 0, q[0]))
+    rays = [cube.xyz.astype(np.float32) - q for q in lamps]
     return {
         "hero": Hero("voice", 300, 1000), "score": Score(fade=False), "at": g, "xyz": cube.xyz.astype(np.float32),
         "lap": lap, "seat": np.where(level, seat + SEATS * (g.y > 0), 2 * SEATS), "u": np.abs(lap * 3 % 1 - 0.5) * 2,
         "stripe": (np.floor(np.abs(lap * 3 % 1 - 0.5) * 5 + 0.5).astype(int) % 2).astype(bool),
+        "mown": (np.floor((cube.xyz.sum(1) + 4) * 3.1).astype(int) % 2).astype(bool),
         "block": (np.floor(lap * 6).astype(int) % 2).astype(bool),
         "floods": [g.gaps[:, i] < 0.17 for i, c in enumerate(cube.corner_xyz) if c[1] > 0],
+        "lamps": lamps, "rays": rays, "far": [np.square(q).sum(1) for q in rays], "sweep": 0.0,
         "corner": np.asarray(cube.corner_xyz),
         "age": np.full(2 * SEATS + 1, 99.0), "glow": np.zeros(2 * SEATS + 1), "place": 1, "quiet": 0.0,
         "goals": 0, "scored": 99.0, "phrase": None, "wave": 0.0, "from": 0, "to": 4, "pass": 0.0, "touch": 0.0,
@@ -84,9 +93,11 @@ def render(f, rgb):
     shot = 99.0
     if song and song.next_phrase and song.next_phrase.kind == "chorus" and song.next_phrase_in is not None and goal > 16:
         shot = song.next_phrase_in / s.span
-    end = 1 if (v["goals"] - (shot > 4)) % 4 in (0, 3) else -1  # which goal, or the one the next ball flies to
+    end = 1 if (v["goals"] - (shot > 4)) % 2 == 0 else -1  # which goal, or the one the next ball flies to
     act = s.scene
-    dim = 1 - 0.45 * h.shine  # the ground makes room for the voice
+    v["sweep"] += beats / 16
+    dim = 1 - 0.3 * h.shine  # the ground makes room for the voice
+    crowd = min(1.0, f.knob["crowd"] * 1.25) * dim
 
     def paint(mask, colour, much=1.0):
         np.maximum(rgb, mask[:, None] * (colour * much), out=rgb)
@@ -102,22 +113,37 @@ def render(f, rgb):
             paint(dot(xyz, at, 0.2), c["chalk"])
             paint(dot(xyz, at - [0, 0, np.sign(z) * 0.35], 0.22), c["gold"], 0.4)
     elif goal < 12:
-        net(v, c, g, xyz, goal, end, c["globe"] if v["goals"] % 3 == 0 else c["grass"], paint)
-    elif chorus:
-        kind = (v["goals"] - 1) % 3
-        if v["goals"] and kind == 2:
-            flag(v, c, xyz, s, beats, paint, f.knob["crowd"] * dim)
+        if v["goals"] % 5 == 3:
+            unfurl(v, c, g, xyz, goal, end, paint)
         else:
-            wave(v, c, g, beats, kind == 1, paint, f.knob["crowd"] * dim)
+            net(v, c, g, xyz, goal, end, c["grass"], paint)
+            if v["goals"] % 5 == 0:  # the last one goes in at both ends
+                net(v, c, g, xyz, goal, -end, c["globe"], paint)
+    elif chorus:
+        # What the ground does after each goal, eight bars at a time
+        plan = (("wave", "beams", "stands", "wave"), ("duel", "beams"), ("flag",), ("duel", "wave"), ("all",))
+        plan = plan[(max(1, v["goals"]) - 1) % 5]
+        kind = plan[int(goal // 32) % len(plan) if goal < 999 else act % len(plan)]
+        if kind == "flag":
+            flag(v, c, xyz, s, beats, paint, crowd)
+        elif kind == "stands":
+            stands(v, c, g, paint, crowd, 0.55)
+        elif kind in ("beams", "all"):
+            beams(v, c, 4 if kind == "all" else 2, paint, crowd)
+        else:
+            wave(v, c, g, beats, kind == "duel", paint, crowd)
     elif song.phrase.kind == "intro" if song else not s.drops and s.opened < 64:
         lights_on(v, c, s, beats, paint, dim * alive)
         if s.opened >= 24:
             ball(v, c, xyz, ear, beats, paint, 0.9 * dim * alive)
+    elif song.phrase.kind == "bridge" if song else act % 3 == 2:
+        search(v, c, paint, dim)
     elif act % 2:
-        stands(v, c, g, paint, f.knob["crowd"] * dim)
+        stands(v, c, g, paint, crowd, 0.2)
     else:
         ball(v, c, xyz, ear, beats, paint, dim)
     rgb *= alive
+    hush = 0.15 if shot < 1 else 1.0  # nobody sings as the ball goes in
 
     # --- the voice: scarves -------------------------------------------------------
     v["age"] += beats
@@ -135,8 +161,8 @@ def render(f, rgb):
     scarf = (v["u"] < open_) & (glow > 0.12)
     hot = np.exp(-age / 0.7)[:, None]
     dye = np.where(v["stripe"][:, None], c["grass"], c["gold"])
-    look = (dye + (c["chalk"] - dye) * hot) * (np.clip(glow * 1.3, 0, 1) * f.knob["scarves"])[:, None]
-    rgb[scarf] = look[scarf] * s.hero_light
+    look = (dye + (c["chalk"] - dye) * hot) * (np.clip(glow * 2, 0, 1) * f.knob["scarves"])[:, None]
+    rgb[scarf] = look[scarf] * (s.hero_light * hush)
     np.clip(rgb, 0, 1, out=rgb)
 
 
@@ -162,21 +188,76 @@ def ball(v, c, xyz, ear, beats, paint, much):
     light = dot(xyz, at, 0.27 + 0.06 * v["hop"])
     v["trail"] *= np.exp(-beats / 4)
     np.maximum(v["trail"], light, out=v["trail"])
-    paint(v["trail"] * (v["trail"] > 0.12), c["grass"], much)
+    # The way it came is mown into the grass in hard stripes that drop out one after another
+    paint((v["trail"] > 0.15) & v["mown"], c["grass"], much)
     if v["touch"] > 0.1:
         paint(dot(xyz, a, 0.6), c["gold"], v["touch"] * much)
+    if v["goals"] >= 2:  # later verses: a gold ball answers from the opposite corner of the ground
+        paint(dot(xyz, -at, 0.34 + 0.12 * v["hop"]), c["gold"], much)
     paint(light, c["chalk"], much)
 
 
-def stands(v, c, g, paint, much):
+def stands(v, c, g, paint, much, seated):
     """Opposite stands hop in turn, two beats each, arms up from the lower rail."""
     turn = v["hops"] // 2 % 2
     who = (np.abs(g.x) if turn else np.abs(g.z)) > 0.88
     sign = (g.x if turn else g.z) * (1 if v["hops"] // 4 % 2 else -1) > 0
-    high = g.up < 0.2 + 0.5 * v["hop"]
+    high = g.up < seated + 0.5 * v["hop"]
     crowd = who & sign & high
     paint(crowd & v["block"], c["gold"], much)
     paint(crowd & ~v["block"], c["grass"], much)
+
+
+def beam(v, k, lap, spread):
+    """What floodlight k lights when it points at a place on the edge of the pitch, lap 0 to 4 round it."""
+    side, u = int(lap % 4) % 4, 1.3 * (2 * (lap % 1) - 1)
+    x, z = ((u, 1.3), (1.3, -u), (-u, -1.3), (-1.3, u))[side]
+    aim = np.array([x, -1.3, z], np.float32) - v["lamps"][k]
+    aim /= np.sqrt(np.square(aim).sum())
+    out = v["rays"][k] @ aim
+    wide = 0.06 + spread * np.maximum(out, 0)
+    return (out > 0.3) & (v["far"][k] - out * out < wide * wide)
+
+
+def beams(v, c, count, paint, much):
+    """The floodlights swing hard beams over the ground, one lap in sixteen beats, white where two of them cross."""
+    spread = 0.24 + 0.08 * v["hop"]
+    lit = np.zeros(len(v["trail"]), int)
+    for k in range(count):
+        lap = v["sweep"] * 4 * (-1 if k % 2 else 1) + (0, 1, 2, 3)[k]
+        on = beam(v, k, lap, spread)
+        lit += on
+        paint(on, c[("gold", "grass", "globe", "gold")[k]], much)
+        paint(v["floods"][k], c["chalk"], much * (0.4 + 0.6 * v["hop"]) * (count == 2 and k < 2))
+    paint(lit > 1, c["chalk"], much)
+
+
+def search(v, c, paint, much):
+    """The empty ground: one lamp's blue beam goes slowly along the seats, with a hot core."""
+    lap = v["sweep"] * 2
+    paint(beam(v, 0, lap, 0.2), c["globe"], much)
+    paint(beam(v, 0, lap, 0.07), c["chalk"], much)
+
+
+def unfurl(v, c, g, xyz, goal, end, paint):
+    """The flag, thrown open from the goalmouth the length of the pitch, and the globe rolling out through it."""
+    depth = 1 - g.z * end
+    reach = 2.2 * (1 - np.exp(-goal * 5))
+    size = 1.3 + 0.45 * np.exp(-goal / 4) + 0.12 * v["hop"]
+    d = np.abs(xyz[:, 0]) + np.abs(xyz[:, 1]) - size
+    gold = (d < 0) & (depth < reach)
+    paint(gold, c["gold"])
+    paint((d > 0.09) & (d < 0.24) & (depth < reach), c["grass"])
+    left = 1 if v["goals"] // 2 % 2 else -1
+    far = np.clip(goal / 12, 0, 1)
+    at = np.array([1.3 * left, 1.3, 1.3 * end * (1 - 2 * far)], np.float32)
+    gap = np.sqrt(np.square(xyz - at).sum(1)) - (0.75 + 0.15 * v["hop"])
+    globe = gap < 0
+    paint(globe & ~gold, c["globe"])
+    paint(globe & gold | (np.abs(gap) < 0.05), c["chalk"])
+    mouth = (depth < 0.07) & (g.up > 0.1) & ((np.abs(g.x) > 0.9) | (g.up > 0.9))
+    if goal < 3:
+        paint(mouth & ~globe, c["chalk"], 1 - goal / 3)
 
 
 def wave(v, c, g, beats, two, paint, much):
@@ -186,7 +267,7 @@ def wave(v, c, g, beats, two, paint, much):
     v["wave"] = (v["wave"] + beats / 4) % 4
     for i, at in enumerate([v["wave"], 1 - v["wave"]] if two else [v["wave"]]):
         off = np.abs((v["lap"] - at + 2) % 4 - 2)
-        tall = (1.25 + 0.15 * v["hop"]) * np.clip(1 - (off / 0.62) ** 2, 0, 1)
+        tall = (1.25 + 0.15 * v["hop"]) * np.clip(1 - (off / 0.75) ** 2, 0, 1)
         up = (g.up < tall) & (tall > 0.08) & (v["block"] == (i == 0))
         paint(up, c["grass"] if i else c["gold"], much)
         paint(up & (g.up > tall - 0.14), c["chalk"], much)
@@ -204,14 +285,15 @@ def net(v, c, g, xyz, goal, end, dark, paint):
     mesh = (depth < reach) & (depth > 0.28)  # clear of the posts
     cord = (depth * 3 - goal * 0.5) % 1
     fade = np.clip((12 - goal) / 2, 0, 1)
-    paint(mesh & (cord < 0.36), c["gold"])
-    paint(mesh & (cord > 0.5) & (cord < 0.8), dark)
+    burst = np.exp(-goal / 1.5)  # the cords are thickest, and the ball biggest, as it hits
+    paint(mesh & (cord < 0.36 + 0.12 * burst), c["gold"])
+    paint(mesh & (cord > 0.5) & (cord < 0.8 + 0.18 * burst), dark)
     paint((np.abs(depth - reach) < 0.07) & (reach > 0.15), c["chalk"])
     paint(mouth, c["chalk"], fade * (0.45 + 0.55 * v["hop"]))
     # and the ball itself, held in the cloth until it drops down the post
     fall = np.clip((goal - 4) / 4, 0, 1) ** 2
     at = np.array([1.3 * left, 1.3 - 2.6 * fall, 1.3 * end * (1 - fly * (goal < 4))])
-    paint(dot(xyz, at, 0.34), c["chalk"], fade)
+    paint(dot(xyz, at, 0.34 + 0.5 * burst), c["chalk"], fade)
 
 
 def flag(v, c, xyz, s, beats, paint, much):

@@ -6,15 +6,18 @@ The intro stocks one shelf at a time, a spine a beat. In the drop a corner deals
 edges, one a beat, and they stack up at the far ends; then notes are riffled like a bill counter, sheets
 hinged on one edge; then two reels turn on facing sides with tape running between them.
 The breakdown is the locked door: a cold combination dial ticking to and fro, bolts in the posts.
-The first chorus bursts the shelves open from one corner, in tape colours. The drop after the breakdown
-bursts from two corners at once in banknote green and gold and goes straight to the bill counter, and later
-drops take turns between the reels and the deal.
+Before a drop the light drains into one corner. Then each drop throws a solid block for one beat, cracks it
+into spines on the next, and sends the pieces flying. The first is a corner of shelves in tape colours. Out
+of the breakdown it's two corners, banknote green against gold. The next is a tilted brick of cash with a
+paper band round it, thumbed open into layers. The last is two giant cassettes ramming into each other,
+white where they overlap; those two then keep swapping places, a jerk a beat, and in the late choruses the
+bill counter turns from two hinges at once.
 """
 
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, box, inside, turned
 
 API = 1
 SONG = {"title": "Tapes & Money", "artist": "TEED", "bpm": 127, "seconds": 220}
@@ -25,8 +28,10 @@ PADS = {"burst": Pad("fire", "orange"), "cash": Pad("hold", "note")}
 TAPES, CASH = ("orange", "teal", "pink", "yellow"), ("note", "yellow", "mint", "note")
 SLOTS = 10
 # What each drop goes through, eight bars at a time
-ACTS = (("deal", "riffle", "reels", "deal", "reels", "riffle"), ("riffle", "reels", "deal", "riffle"),
-        ("reels", "deal", "riffle", "reels"))
+ACTS = {"corner": ("deal", "riffle", "reels", "deal", "reels", "riffle"),
+        "pair": ("riffle", "reels", "deal", "riffle"),
+        "brick": ("swap", "riffle", "deal", "reels"),
+        "crash": ("swap", "riffle", "reels", "swap")}
 
 
 def setup(cube):
@@ -54,7 +59,8 @@ def setup(cube):
         "count": -1, "shelf": np.zeros(12 * SLOTS), "white": np.zeros(12 * SLOTS), "tray": 0.0, "band": 0.0,
         "full": 0, "stock": np.zeros(12 * SLOTS), "stocked": 0, "cards": [], "dealer": 0, "dealt": 0,
         "sheets": [], "hinge": 0, "tape": 0.0, "dial": 0.0, "dial_to": 0.0, "burst": 9.0, "thump": 0.0,
-        "locked": False, "paid": False, "tapes": 0,
+        "locked": False, "paid": False, "tapes": 0, "cash": 0,
+        "show": "corner", "xyz": np.stack((g.x, g.y, g.z), 1).astype(np.float32) * 1.3,
     }
 
 
@@ -76,10 +82,11 @@ def render(f, rgb):
     s["locked"] = s["locked"] or sc.calm > 10
     if sc.drop:
         s["paid"], s["locked"] = s["locked"], False
-        s["tapes"] += not s["paid"]
+        s["cash" if s["paid"] else "tapes"] += 1
+        s["show"] = (("brick", "pair") if s["paid"] else ("crash", "corner"))[s["cash" if s["paid"] else "tapes"] % 2]
     cash = f.pad["cash"].held or s["paid"]
     tint = np.array([c[n] for n in (CASH if cash else TAPES)])
-    acts = ACTS[1] if s["paid"] else ACTS[0 if s["tapes"] % 2 else 2]
+    acts = ACTS[s["show"]]
     act = "vault" if sc.drive < 0.4 else "stock" if not sc.drops else acts[int(sc.scene) % len(acts)]
     level = alive * k["vault"] * (0.78 + 0.45 * thump) * (1 - 0.25 * h.shine)
 
@@ -119,7 +126,9 @@ def render(f, rgb):
         if ear.beat:
             if ear.beats % 8 == 0:
                 s["hinge"] = (s["hinge"] + 1) % 4
-            s["sheets"] += [[-0.0, s["hinge"], ear.beats % 4], [-0.5, s["hinge"], (ear.beats + 1) % 4]]
+            # Late on, every other sheet turns on the hinge across the cube, against the first
+            other = (s["hinge"] + 2) % 4 if sc.drops > 2 else s["hinge"]
+            s["sheets"] += [[-0.0, s["hinge"], ear.beats % 4], [-0.5, other, (ear.beats + 1) % 4]]
     for sheet in s["sheets"]:
         sheet[0] += beats
     s["sheets"] = [one for one in s["sheets"] if one[0] < 2.2][-10:]
@@ -142,6 +151,18 @@ def render(f, rgb):
         run = (s["u"] * 2.5 - s["tape"] * 0.5) % 1.0 < 0.22
         rgb += tint[3] * (~side * run * ((g.y > 0) == (g.z > 0)) * level * 0.9)[:, None]
 
+    # --- the swap: two cassettes on opposite arms, a jerk a beat, white as they pass through each other
+    if act == "swap":
+        step = s["tape"] // 1 + min(1.0, (s["tape"] % 1) / 0.35)
+        there = []
+        for turn, up in ((step * np.pi / 8, 0.6), (np.pi * 0.75 - step * np.pi / 8, -0.6)):
+            at = (1.45 * np.cos(turn), up, 1.45 * np.sin(turn))
+            there.append(inside(box(turned(s["xyz"], turn, at=at), 0.75, 0.9, 1.35)))
+        both = there[0] * there[1]
+        for one, hue in zip(there, (0, 1) if cash else (2, 1)):
+            rgb += tint[hue] * (one * (1 - both) * (0.75 + 0.25 * spine) * level)[:, None]
+        rgb += c["paper"] * (both * level * 1.2)[:, None]
+
     # --- the locked door: a dial that ticks to and fro, and bolts that draw back as the drop comes
     if act == "vault":
         if s["tape"] // 2 != (s["tape"] - beats) // 2:
@@ -153,19 +174,18 @@ def render(f, rgb):
         ticks = (g.y > 0.9) * ((g.around * 20) % 1.0 < 0.22)
         rgb += c["steel"] * (ticks * alive * 0.35)[:, None]
         bolt = 0.42 * np.clip((sc.togo - 2) / 14, 0, 1)
-        rgb += c["yellow"] * (g.post * (np.abs(g.y) < bolt) * spine * alive * 0.45)[:, None]
+        rgb += c["yellow"] * (g.post * (np.abs(g.y) < bolt) * spine * alive * 0.3)[:, None]
 
     # --- the door goes: spines light and go out again in a shell flying from the corner
     if sc.drop or f.pad["burst"].pressed:
         s["burst"] = 0.0
         s["dealt"] = 0
     s["burst"] += beats
+    if sc.togo < 4 and sc.calm <= 10:  # the light drains into the corner the drop will come out of
+        rgb *= (s["gap"][0][cell] < 0.25 + sc.togo * 0.3)[:, None]
     if s["burst"] < 7:
-        rgb *= min(1.0, s["burst"] / 6)
-        d = np.minimum(s["gap"][0], s["gap"][7]) if s["paid"] else s["gap"][0]
-        behind = (s["burst"] % 2) * 1.15 + 0.5 - d  # a new shell every two beats
-        shell = np.where(behind > 0, np.clip(1.7 - behind * 3.0, 0, 1), 0) * min(1.0, (7 - s["burst"]) / 2)
-        rgb += tint[s["deck"][cell]] * (spine * shell[cell] * 1.5 * alive)[:, None]
+        rgb *= 0.0 if s["burst"] < 2 else max(0.0, s["burst"] - 4) / 3
+        blast(s, rgb, tint, c, alive)
     rgb *= sc.light
 
     # --- the count, always on top
@@ -185,13 +205,55 @@ def render(f, rgb):
         n = s["count"] % (12 * SLOTS)
         power = k["count"] * alive * sc.hero_light
         here = g.edge == n // SLOTS
-        rgb[here] *= 0.15  # the shelf being counted is cleared of everything else
+        if sc.light < 0.6 and sc.calm <= 10:
+            power *= sc.light
+        rgb[here] *= 0.15 if s["burst"] > 1 else 1.0  # the shelf being counted is cleared of everything else
         lit = spine * s["shelf"][cell]
         hot = s["white"][cell]
-        rgb += tint[s["deck"][cell]] * (lit * (1 - hot) * 0.85 * power)[:, None]
+        # Behind the locked door the tapes have lost their colour
+        ink = c["steel"] * 1.2 if act == "vault" else tint[s["deck"][cell]]
+        rgb += ink * (lit * (1 - hot) * 0.85 * power)[:, None]
         rgb += c["paper"] * (spine * hot * 1.4 * power)[:, None]
         tray = (s["axis"] == s["edge_axis"][n // SLOTS]) & (s["slot"] == n % SLOTS) & ~here
         rgb += c["paper"] * (tray * spine * s["tray"] * 0.9 * power)[:, None]
         rgb += c["paper"] * ((g.edge == s["full"]) * s["band"] * power)[:, None]
     f.light("burst", c["orange"], 0.2 + 0.8 * thump)
     f.light("cash", c["note"], 1.0 if cash else 0.3)
+
+
+def blast(s, rgb, tint, c, alive):
+    """The drop. One beat of solid block, one beat cracked into spines, then five of flying pieces."""
+    b, show, cell, spine, xyz = s["burst"], s["show"], s["cell"], s["spine"], s["xyz"]
+    crack = 1.0 if b < 1 else spine
+    fade = min(1.0, (7 - b) / 1.5) * alive * 1.2
+    out = max(0.0, b - 2)
+    if show in ("corner", "pair"):
+        near = [s["gap"][0], s["gap"][7]] if show == "pair" else [s["gap"][0]]
+        for n, d in enumerate(near):
+            if b < 2:
+                lit = d < (0.96 if show == "pair" else 1.12)
+                ink = tint[(1, 0)[n]] if show == "pair" else tint[np.array((3, 2, 0, 1))[s["axis"]]]
+                rgb += ink * (lit[cell] * crack * fade)[:, None]
+            else:  # a new shell every two beats, two corners a beat apart, hard front and tail
+                behind = ((out + n) % 2) * 1.0 + 0.3 - d
+                shell = (behind > 0) & (behind < (0.36 if show == "pair" else 0.55))
+                rgb += tint[s["deck"][cell]] * (shell[cell] * spine * fade)[:, None]
+    elif show == "brick":
+        jerk = b // 1 + min(1.0, b % 1 / 0.3) - 1 if b >= 1 else 0.0
+        p = turned(xyz, 0.35, 0.0, 0.5 + jerk * np.pi / 8)
+        band = np.abs(p[:, 0]) < 0.38
+        # The stack of notes, then the same stack thumbed open into ever wider layers
+        lit = np.abs(p[:, 1]) < 0.72 + 0.06 * out
+        if b >= 1:
+            gap = 0.24 + 0.05 * out
+            lit = lit & (np.abs(p[:, 1] / gap % 1 - 0.5) < 0.34 - 0.03 * out)
+        rgb += np.where(band[:, None], c["paper"], np.where((p[:, 0] > 0)[:, None], tint[0], tint[1])) * (lit * fade)[:, None]
+    else:
+        push = 1 - (1 - min(b, 1.0)) ** 3
+        reach = 0.65 * push - 0.1 - 0.22 * out
+        one = inside(box(turned(xyz, 0.0, 0.0, 0.15, (reach - 1.3, 0.95, 0.0)), 1.3, 0.95, 1.7))
+        two = inside(box(turned(xyz, 0.0, 0.0, -0.15, (1.3 - reach, 0.0, 1.3)), 1.3, 1.8, 1.4))
+        both = one * two
+        rgb += tint[2] * (one * (1 - both) * crack * fade)[:, None]
+        rgb += tint[1] * (two * (1 - both) * crack * fade)[:, None]
+        rgb += c["paper"] * (both * fade * 1.2)[:, None]

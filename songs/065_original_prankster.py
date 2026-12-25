@@ -259,6 +259,7 @@ def render(f, rgb):
                 _add(rgb, c[name], streak * (quarter == n) * show)
             _add(rgb, c["chalk"], wheel * show)
 
+    v["hang"] = (v.get("hang", 0.0) + 0.6 * f.dt * hush) % 1.0
     for swing, much in () if decked else riders:
         if raging:  # one half each
             sides = pipe["half"] if (scene % 2 == 1) == (much == 1) else 1 - pipe["half"]
@@ -287,7 +288,7 @@ def render(f, rgb):
         # hanging at the lip he spins, and the lacing in those corners goes round with him
         hang = np.clip((abs(spot) - 0.80) * 6, 0, 1) * (1 - 0.5 * speed)
         if hang > 0.02:
-            spin = np.cos(v["turn"] * 2 - TAU * (0.5 * v["roll"] + 0.6 * f.t * hush)) > 0.25
+            spin = np.cos(v["turn"] * 2 - TAU * (0.5 * v["roll"] + v["hang"])) > 0.25
             _add(rgb, c["cyan" if slow > 0.5 else ink], spin * g.corner * pipe["lip"] * (pipe["side"] * spot > 0)
                  * hang * sides * much * show * 0.95)
     if not (decked or rival or solo or slow > 0.4) and hush < 0.5:

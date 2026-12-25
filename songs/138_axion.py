@@ -3,13 +3,18 @@
 The field is a violet lattice of short dashes along a few edges. Something flies through it: a hole
 opens in the dashes, they crowd up on either side, and close again behind it. That's the intro, and
 the calm parts, where it circles slowly and the lattice breathes round nothing.
-Each growl of the bass is a ripple: a thin hard shell let go from where the particle was at that
-moment, magenta when the bass is closed and icy when it opens, so the crossing arcs show its path.
-When the weight first lands one shell bursts from it, and from then on it outruns its own ripples: it bolts across and drags a sharp wake behind it, a cone
-that only shows where it cuts the frame, and the growl pries the cone open.
-In the chorus there are two, on collision course. Where their wakes overlap, dark matter turns
-into light at last: solid pieces of a green that is kept back until then. Snares throw off a
-pair of photons that run apart along one edge, pale before the chorus and green in it.
+Each growl of the bass is a ripple: one bold hard band let go from where the particle was at that
+moment, magenta when the bass is closed and icy when it opens, with the last ones fading ahead of it.
+When the weight first lands, one icy corner bursts. From then on it outruns its own ripples: it
+bolts across, or drops straight down, and drags a hard wake that lights the lattice inside it
+magenta. The growl pries the wake open.
+When the weight goes, a detector looks for it: a sheet turns slowly through the cube. Ahead of it
+there's only the faint lattice, behind it only the ripples.
+The chorus is black, then two opposite corners go solid green and their shells run into each other.
+Now there are two particles on collision course, and where their wakes overlap, dark matter turns
+into light at last. Eight bars on they have caught each other and circle as a pair, and each growl
+swells them until they touch, in green. Snares throw off a pair of photons that run apart along
+one edge, pale before the chorus and green ever after.
 """
 
 import numpy as np
@@ -34,7 +39,7 @@ def setup(cube):
         "routes": [cube.route(*w) for w in ways], "corner": np.asarray(cube.corner_xyz, float),
         "path": 0, "go": 0.0, "flights": [], "ripples": [], "pairs": [],
         "full": 0.0, "wait": 9.0, "clock": 0.0, "bang": 99.0, "bang_gap": None,
-        "chorus": 0.0,
+        "chorus": 0.0, "met": 0.0, "bound": 0.0, "lull": 0.0, "ran": 0.0, "open": 0.4,
         "loud": 0.0, "usual": 0.0, "most": 1e-3, "arrived": False, "big": 0.0, "long": 0.0, "solo": False,
     }
 
@@ -44,8 +49,19 @@ def gap(xyz, p):
     return np.sqrt(np.einsum("ij,ij->i", v, v))
 
 
-def launch(m, rng):
-    """A straight shot from the middle of one side's edge, across, and out near the far corner."""
+def band(d, half):
+    """A hard-sided band this far either side of a surface."""
+    return inside(np.abs(d) - half, 0.012)
+
+
+def launch(m, rng, fall):
+    """A straight shot from the middle of one side's edge, across, and out near the far corner,
+    or straight down (or up) beside one post."""
+    if fall:
+        way = np.array([0, -2.6 if rng.random() < 0.6 else 2.6, 0])
+        x, z = m["corner"][rng.integers(0, 8)][[0, 2]] * 0.72
+        m["flights"].append({"from": np.array([x, -way[1] / 2, z]), "way": way, "q": -0.05})
+        return
     a = rng.integers(0, 8)
     c, d = m["corner"][a], m["corner"][a ^ (4, 2, 1)[rng.integers(0, 3)]]
     start = c + (d - c) * rng.uniform(0.25, 0.75)
@@ -71,7 +87,7 @@ def render(f, rgb):
     if f.discontinuity:
         for name in ("flights", "ripples", "pairs"):
             m[name].clear()
-        m.update(full=0.0, bang=99.0, chorus=0.0, wait=9.0, arrived=False, big=0.0, long=0.0, usual=0.0, loud=0.0, most=1e-3)
+        m.update(full=0.0, bang=99.0, chorus=0.0, met=0.0, bound=0.0, lull=0.0, ran=0.0, wait=9.0, arrived=False, big=0.0, long=0.0, usual=0.0, loud=0.0, most=1e-3)
     alive = min(1.0, 4 * f.energy)
     m["clock"] += beats * (-1 if f.reverse else 1)
     heavy = ear.drive > 0.75 and f.energy > 0.2 and s.opened >= 4
@@ -91,9 +107,20 @@ def render(f, rgb):
     m["big"] += (goal - m["big"]) * (1 - np.exp(-beats / 1.5))
     big = float(m["big"])
     song = f.track.phrase if f.track and f.track.phrase else None
-    two = bool(song and song.kind == "chorus" or not song and s.drops) and heavy or f.pad["collide"].active
+    two = bool(song and song.kind == "chorus" or not song and s.drops and s.since < 64) and heavy or f.pad["collide"].active
     m["chorus"] += (two - m["chorus"]) * (1 - np.exp(-beats / 0.5))
     both = float(m["chorus"])
+    # Eight bars into a chorus the two of them are caught in each other's orbit
+    m["met"] = max(0.0, m["met"] + (beats if two else -2 * beats))
+    m["bound"] += ((m["met"] > 32 and both > 0.3) - m["bound"]) * (1 - np.exp(-beats / 0.3))
+    bound = float(m["bound"])
+    m["ran"] += beats * (big > 0.4 and not two)
+    # The weight has gone again: the search
+    lost = m["arrived"] and big < 0.4 and not two and f.energy > 0.1
+    m["lull"] += (lost - m["lull"]) * (1 - np.exp(-beats / 1.0))
+    lull = float(m["lull"])
+    # Black for the last beat before a chorus, unless the deck is looping there
+    hush = 1.0 if getattr(s, "_looped", False) else float(np.clip((s.togo - 1.1) / 0.15, 0, 1))
 
     # --- the thing itself, which is only ever a position ------------------------
     m["go"] += beats / 8
@@ -113,14 +140,19 @@ def render(f, rgb):
     p[axis] = -1.45 + 2.9 * go
     if s.drop or jump:
         m["bang"], m["solo"] = 0.0, not s.drop
-        m["bang_gap"] = np.minimum(gap(xyz, p), gap(xyz, p if m["solo"] else -p))  # a drop has one from each side
+        near = m["corner"][int(np.argmin(np.linalg.norm(m["corner"] - p, axis=1)))]
+        m["bang_gap"] = gap(xyz, near), gap(xyz, -near)  # a chorus has one from each side
+        m["flights"].clear()
+        m["ripples"].clear()
+        m["wait"] = 0.0
     m["bang"] += beats
 
     # --- wakes ------------------------------------------------------------------
     m["wait"] += beats
-    if full > 0.5 and (ear.beat and m["wait"] > (3.4 if big > 0.4 else 7.4) or m["wait"] > 9):
+    fall = big > 0.4 and not two and m["ran"] // 32 % 2 == 1  # every other eight bars they rain down
+    if full > 0.5 and bound < 0.5 and lull < 0.5 and (ear.beat and m["wait"] > (1.4 if fall else 3.4 if big > 0.4 else 7.4) or m["wait"] > 9):
         m["wait"] = 0.0
-        launch(m, rng)
+        launch(m, rng, fall)
     for fl in m["flights"]:
         fl["q"] += beats / 2.6
     m["flights"] = [fl for fl in m["flights"] if fl["q"] < 1.75]
@@ -138,7 +170,15 @@ def render(f, rgb):
     dash = (moved / 0.29 % 1.0 < 0.34).astype(np.float32)
     lit = np.isin(g.edge, edges)
     near = np.exp(-np.square(r / 0.75))
-    world = dash * (lit * (0.30 + 0.7 * near) * (1 - 0.55 * full) + (~lit) * near * 0.5) * (r > hole * 0.8)
+    if lull > 0.02:  # the detector's sheet, on a slow turn and a tilt
+        a, tip = 2 * np.pi * m["clock"] / 32, 0.55 * np.sin(2 * np.pi * m["clock"] / 52)
+        n = np.array([np.cos(a) * np.cos(tip), np.sin(tip), np.sin(a) * np.cos(tip)], np.float32)
+        sheet = xyz @ n + 0.35 * float(np.sin(2 * np.pi * m["clock"] / 20))
+        ahead = inside(-sheet)
+        lit = np.maximum(lit, lull * ahead)
+    world = dash * (lit * (0.30 + 0.7 * near) * (1 - 0.55 * full) + (1 - lit) * near * 0.5) * (r > hole * 0.8)
+    if lull > 0.02:
+        world *= (1 - lull * (1 - ahead)) * (1 - 0.35 * lull)
     rgb += (world * alive * k["field"])[:, None] * c["field"]
     # The crowded edge of the hole glows
     lip = skin(r - hole, 0.07) * (0.35 + 0.65 * ear.thump) * (0.4 + 0.6 * lit)
@@ -148,61 +188,91 @@ def render(f, rgb):
     if (ear.snap and full > 0.4 and len(m["pairs"]) < 3) or f.pad["photons"].pressed:
         close = [np.linalg.norm((m["corner"][a] + m["corner"][b]) / 2 - p) for a, b in m["ways"]]
         m["pairs"].append([int(np.argsort(close)[rng.integers(0, 6)]), 0.0])
-    spark = c["ice"] + (c["photon"] - c["ice"]) * np.float32(both)  # green only once they collide
+    spark = c["ice"] + (c["photon"] - c["ice"]) * np.float32(max(both, s.drops > 0))  # green once they have collided
     for pair in m["pairs"]:
         pair[1] += beats / 1.5
         idx, along = m["routes"][pair[0]]
-        light = inside(np.abs(np.abs(along - 0.5) - 0.5 * pair[1]) - 0.035, 0.008)
+        light = inside(np.abs(np.abs(along - 0.5) - 0.5 * pair[1]) - 0.05, 0.008)
         rgb[idx] += (light * (0.6 + 0.4 * both))[:, None] * spark
     m["pairs"] = [q for q in m["pairs"] if q[1] < 1.05]
     rgb *= s.light
 
     # --- the growl: ripples let go where it was ----------------------------------------
     if h.note and f.energy > 0.05 or f.pad["ripple"].pressed:
-        m["ripples"].append({"gap": gap(xyz, p), "r": 0.1, "hue": float(h.pitch)})
-        m["ripples"] = m["ripples"][-4:]
+        m["ripples"].append({"gap": gap(xyz, p), "r": 0.1, "hue": float(np.clip(0.5 + 5 * (h.pitch - m["open"]), 0, 1))})
+        m["ripples"] = m["ripples"][-3:]
+    m["open"] += (h.pitch - m["open"]) * (1 - np.exp(-beats / 24)) * h.on
     crest = np.zeros(cube.n, np.float32)
     ice = np.zeros(cube.n, np.float32)
     for i, w in enumerate(reversed(m["ripples"])):
         w["r"] = float(w["r"] + beats * (0.75 + 0.35 * full))
-        fade = float(np.clip(1.25 - w["r"] / 3.2, 0, 1))
-        size = 0.05 + 0.07 * (level if i == 0 else 0.3)
-        shell = skin(w["gap"] - w["r"], size) * fade
-        if i == 0:  # the note still sounding throws a second, tighter ring
-            shell = np.maximum(shell, 0.8 * level * skin(w["gap"] - w["r"] * 0.62, 0.05))
+        fade = float(np.clip(1.3 - w["r"] / 2.6, 0, 1))
+        if i == 0:  # the note still sounding is wide, and swells with the growl
+            shell = band(w["gap"] - w["r"], 0.05 + (0.09 + 0.06 * lull) * level) * fade * (0.6 + 0.4 * level)
+        else:
+            shell = band(w["gap"] - w["r"], 0.03) * fade * 0.4
         crest = np.maximum(crest, shell * (1 - w["hue"]))
         ice = np.maximum(ice, shell * w["hue"])
     m["ripples"] = [w for w in m["ripples"] if w["r"] < 3.9]
-    power = float(k["ripples"] * s.hero_light * alive * (1 - 0.35 * full))
+    power = float(k["ripples"] * s.hero_light * alive * (1 - 0.35 * full * (1 - lull)) * (1 - 0.7 * bound))
     crest, ice = crest * power, ice * power
+    if lull > 0.02:  # only what the sheet has already passed can be heard, and the growl thickens it
+        behind = 1 - lull * ahead
+        line = band(sheet, 0.045 + 0.10 * level) * lull * alive * s.hero_light
+        crest *= behind
+        ice = np.maximum(ice * behind, line * (0.3 + 0.6 * level))
 
     # --- the wake, and what happens where two of them meet ------------------------------
-    spread = 0.28 + 0.6 * level
+    spread = 0.26 + 0.44 * level
     for fl in m["flights"]:
         fade = float(full * (0.4 + 0.6 * max(big, both)) * k["wake"] * s.hero_light * min(1, (1.75 - fl["q"]) / 0.4))
         d1 = cone_skin(xyz, fl, spread, fl["q"])
-        crest = np.maximum(crest, skin(d1, 0.07 + 0.10 * big) * fade * (0.55 + 0.45 * level))
+        fade *= 1 - bound
+        half = 0.06 + 0.10 * big
+        rim = 0.55 + 0.45 * level
+        wake = np.maximum(band(d1 + half, half) * rim, inside(d1) * (0.22 + 0.55 * dash) * big)
+        crest = np.maximum(crest, wake * fade)
         if both > 0.03:
             other = {"from": -fl["from"], "way": -fl["way"] * np.array([1, -1, 1])}
             other["from"] = fl["from"] * np.array([-1, 1, -1])
             d2 = cone_skin(xyz, other, spread, fl["q"])
-            ice = np.maximum(ice, skin(d2, 0.07 + 0.10 * big) * fade * both * (0.55 + 0.45 * level))
+            ice = np.maximum(ice, band(d2 + half, half) * fade * both * rim)
             deep = np.maximum(d1, d2)
-            meet = inside(np.abs(deep + 0.17) - 0.17, 0.015) * fade * both
+            meet = band(deep + 0.22, 0.22) * fade * both
             crest *= 1 - meet
             ice *= 1 - meet
             rgb *= (1 - meet)[:, None]
             rgb += (meet * (0.45 + 0.55 * max(ear.thump, level)))[:, None] * c["photon"]
+    # --- caught: two great bubbles circle each other, and light is made where they overlap ----
+    if bound > 0.02:
+        a = 2 * np.pi * m["clock"] / 16
+        u = np.array([np.cos(a), 0.7 * np.sin(a * 0.75), np.sin(a)])
+        u *= 0.8 / np.linalg.norm(u)
+        size = 1.86 + 0.40 * level
+        one, other = gap(xyz, u) - size, gap(xyz, -u) - size
+        meet = inside(np.maximum(one, other), 0.012) * band(xyz @ (u / 0.8).astype(np.float32), 0.10 + 0.45 * level) * bound * s.hero_light
+        shown = bound * s.hero_light * k["wake"]
+        crest = np.maximum(crest, band(one + 0.07, 0.07) * shown) * (1 - meet)
+        ice = np.maximum(ice, band(other + 0.07, 0.07) * shown) * (1 - meet)
+        rgb *= (1 - meet)[:, None]
+        rgb += (meet * (0.5 + 0.5 * level))[:, None] * c["photon"]
     rgb += crest[:, None] * c["crest"] + ice[:, None] * c["ice"]
+    rgb *= hush
 
-    # --- the drop: it's caught. A great shell from either side, darkness inside,
-    # and they close on each other ------------------
-    if m["bang"] < 4:
-        far = m["bang_gap"]
-        front = 0.55 + m["bang"] * 0.85
-        rgb *= np.where(far < front, 0.25 + 0.75 * min(1, m["bang"] / 4), 1.0)[:, None].astype(np.float32)
-        for j, name in enumerate(("photon", "crest", "field")):
-            band = inside(np.abs(far - front + 0.46 * j) - 0.15, 0.015)
-            tone = c["ice" if m["solo"] and name == "photon" else name]
-            rgb += (band * min(1.0, 4 - m["bang"]))[:, None] * tone
+    # --- the drop: they hit. Two opposite corners go solid, all else black, then each lets go of
+    # a shell, and where those run through each other it's green again. The first arrival is one corner. ----
+    if m["bang"] < 4.5:
+        t = m["bang"]
+        one, other = m["bang_gap"]
+        rgb *= float(np.clip((t - 1) / 2.5, 0.04, 1))
+        if t < 1:
+            far = one if m["solo"] else np.minimum(one, other)
+            rgb += inside(far - 1.5 - 0.25 * t, 0.012)[:, None] * c["ice" if m["solo"] else "photon"]
+        else:
+            front, out = 1.75 + 0.8 * (t - 1), min(1.0, 4.5 - t)
+            a = band(one - front + 0.3, 0.3) * out
+            b = band(other - front + 0.3, 0.3) * out * (not m["solo"])
+            both_lit = a * b
+            rgb += (a - both_lit)[:, None] * c["crest"] + (b - both_lit)[:, None] * c["ice"]
+            rgb += both_lit[:, None] * c["photon"]
     np.clip(rgb, 0, 1, out=rgb)

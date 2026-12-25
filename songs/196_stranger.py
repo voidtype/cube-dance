@@ -1,19 +1,21 @@
 """A stranger on a train platform. One top corner is a face: warm coral, and it never moves.
-Every syllable opens its eyes wider and sends one ring down the three edges that meet there.
-Everything else is trains: cold lit windows with hard sides, rushing past in a set of carriages.
+Every syllable opens its eyes wider and sends a ring down the edges that meet there: one edge at a time
+in the intro, all three in the drop. Everything else is trains: cold lit windows with hard sides.
 
 Intro: an empty platform, only its yellow line and a red signal that swaps ends with the kick.
 Verse: one slow train low on the far side, a window a beat, then the empty gap behind it.
-Breakdown: the train has gone. A reflection of the face hangs in one drifting pane of glass, and
-before the drop two headlamps come down the line.
-First drop: the express. Trains tear past the face in opposite directions, near and far, then
-cross on the other axis, then stop dead with the doors sliding on each beat.
-Second drop: now you're aboard. Tunnel lamps whip by as leaning hoops, and there's a second face in the
-opposite corner, looking back. The two take turns, and a train runs between them.
+Breakdown: the train has gone. A pane of glass turns like a slow revolving door with the face's
+reflection in it; later there are two panes, and they go yellow where they cross.
+First drop: the express slams in broadside, a whole side at once, and tears away with its red tail. Then
+trains in opposite directions, two carriages that cut through each other and go yellow where they meet,
+doors sliding on the beat, and at the end the night train: only the gaps between its windows are lit.
+Second drop: now you're aboard. A second face opens in the far corner and the two stares burst out
+until they meet, then tunnel lamps whip by as leaning hoops while the faces take turns.
+Third drop: two trains collide around one post and pass through each other, and the hoops cross.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, skin, turned
+from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Stranger (with KillaGraham and Sam Dew)", "artist": "Skrillex", "bpm": 127.99, "seconds": 289}
@@ -35,11 +37,16 @@ def setup(cube):
         "low": (x, (y < 0.1) & (z < 0)), "near": (x, (y < 0.1) & (z > 0)),
         "high": (-x, (y > 0.1) & (z < 0)),
         "cross": (z, (y < 0.1) & (x < 0)), "over": (-z, (y > 0.1) & (x < 0)),
+        # Escalators, full height: the steps climb the posts as they cross the rails
+        "up": (0.7 * (x + y), z > 0.9), "down": (0.7 * (z - y), x < -0.9),
     }
+    # The three edges that meet at a face, so a syllable can take just one
+    off = np.abs(p - cube.corner_xyz[me]), np.abs(p + cube.corner_xyz[me])
+    arms = [[(np.delete(o, j, axis=1) < 0.4).all(axis=1) for j in range(3)] for o in off]
     return {"hero": Hero("voice", 280, 1250), "score": Score(), "at": Place(cube), "p": p,
             "tracks": tracks, "me": far(cube.corner_xyz[me]), "you": far(-cube.corner_xyz[me]),
-            "go": 0.0, "pace": 0.0, "rings": [], "turn": 0, "kick": 0.0, "eyes": [0.0, 0.0],
-            "drift": 0.0, "stop": 0.0, "beats": 0, "tunnel": 0.0}
+            "go": 0.0, "pace": 0.0, "rings": [], "turn": 0, "count": 0, "kick": 0.0, "eyes": [0.0, 0.0],
+            "drift": 0.0, "stop": 0.0, "beats": 0, "tunnel": 0.0, "arms": arms}
 
 
 def train(track, go, open_=0.62, cars=3, gap=2):
@@ -52,6 +59,41 @@ def train(track, go, open_=0.62, cars=3, gap=2):
     last = np.floor(u / CAR) % (cars + gap) == cars - 1
     tail = side & last & (np.abs(seat - 3.5) < 0.2)
     return window, tail, np.floor(u / CAR) % 2 == 0
+
+
+def carriages(p, go, ratio=1.0):
+    """Two full-height trains on sides that share a post: one along x, one along z."""
+    out = []
+    for along, side in ((p[:, 0], p[:, 2] > 0.9), (-p[:, 2], p[:, 0] < -0.9)):
+        u = go * ratio - along / PITCH
+        out.append(side & (u % CAR < 2.6))
+    return out
+
+
+def arrive(rgb, p, st, c, kind, t):
+    """The first two beats of a drop, t in beats. Each kind of drop has its own."""
+    x, y, z = p.T
+    if kind == 0:  # the express, broadside: a whole side, then its red tail wipes it away
+        rear = -1.7 + 3.4 * max(0.0, t - 0.45) / 0.8
+        rgb[(z > 0.9) & (x > rear)] = c["tube"]
+        rgb[(z > 0.9) & (np.abs(x - rear) < 0.2)] = c["tail"]
+    elif kind == 1:  # two stares burst out of opposite corners and go yellow where they meet
+        r = 2.15 + 1.5 * t
+        thick = max(0.6, 1.5 - t)
+        a, b = ((gap < r) & (gap > r - thick) for gap in (st["me"], st["you"]))
+        rgb[a] = c["face"]
+        rgb[b] = c["blush"]
+        for gap, on in ((st["me"], a), (st["you"], b)):
+            rgb[on & (gap > r - 0.35)] = c["tube"]  # each has a white-hot front
+        rgb[a & b] = c["line"]
+    else:  # two trains hit each other around one post, then each goes on through
+        a = (z > 0.9) & (x > -1.7 + 3.0 * max(0.0, t - 0.4)) & (x < 0.75 + 2.0 * t)
+        b = (x < -0.9) & (z < 1.7 - 3.0 * max(0.0, t - 0.4)) & (z > -0.75 - 2.0 * t)
+        rgb[a] = c["glass"]
+        rgb[b] = c["blush"]
+        rgb[a & b] = c["line"]
+        for on, lead in ((a, x - 0.75 - 2.0 * t), (b, -z - 0.75 - 2.0 * t)):
+            rgb[on & (lead > -0.6)] = c["tube"]
 
 
 def render(f, rgb):
@@ -78,7 +120,8 @@ def render(f, rgb):
     st["go"] += way * st["pace"] * beats
     st["tunnel"] += way * beats * 0.5 * k["speed"]
     st["drift"] += way * beats / 16
-    go, bright = st["go"], np.zeros(g.n, np.float32)
+    go, p = st["go"], st["p"]
+    landing = s.since < 1.5
 
     def put(name, power, shift=0.0, ratio=1.0, open_=0.62, cars=3, gap=2):
         window, tail, odd = train(st["tracks"][name], go * ratio + shift, open_, cars, gap)
@@ -90,37 +133,59 @@ def render(f, rgb):
     empty = s.opened < 24 and not s.drops
     quiet = drive < 0.5 and not raging
     line = (g.y < -0.9) & (g.z > 0.9)
-    if raging and aboard:
-        # Tunnel lamps: leaning hoops that whip past, one every other beat
-        q = turned(st["p"], 0.0, 0.0, np.pi / 2 + (0.35 if scene % 2 else -0.35))
+    if raging and landing:
+        arrive(rgb, p, st, c, (s.drops - 1) % 3 if s.drops else 0, s.since)
+        rgb *= min(1.0, k["windows"])
+    elif raging and aboard:
+        # Tunnel lamps: leaning hoops that whip past, one every other beat. On the last ride they cross.
+        last = s.drops % 2 == 1
+        hoops = []
         for i in range(2):
+            lean = (0.4 if scene % 2 else -0.4) * (-1 if last and i else 1)
+            way_ = -1 if last and i else 1
             where = ((st["tunnel"] + i / 2) % 1) * 5.0 - 2.5
-            rgb += c["tunnel"] * (skin(q[:, 1] - where, 0.26) * glow * 1.2)[:, None]
-        put(("near", "cross", "low", "over")[scene], glow * 0.8, ratio=(1, -1)[scene % 2], cars=4, gap=1)
-        if scene >= 2:
-            put(("high", "near")[scene - 2], glow * 0.6, 7, ratio=-0.5, cars=4, gap=1)
+            d = (p[:, 0] * np.cos(lean) + p[:, 1] * np.sin(lean)) * way_ - where
+            hoops.append(np.abs(d) < 0.32)
+            rgb[hoops[i]] = c["blush" if last and i else "tunnel"] * min(1.0, 1.2 * glow)
+            rgb[hoops[i] & (d > 0.14)] = c["tube"] * min(1.0, 1.1 * glow)  # a hard bright front
+        rgb[hoops[0] & hoops[1]] = c["line"]
+        put(("near", "cross", "low", "over")[scene], glow, ratio=(1, -1)[scene % 2], cars=4, gap=1)
+        if scene or last:
+            put(("high", "high", "high", "near")[scene], glow * 0.8, 7, ratio=-0.5, cars=4, gap=1)
+    elif raging and s.scene % 5 == 4:
+        # The night train: the rails glow pink and the windows go by as holes in them
+        for name, way_ in (("near", 1), ("high", -1)):
+            along, side = st["tracks"][name]
+            hole = np.abs((go * way_ - along / PITCH) % 1 - 0.5) < 0.3
+            rgb[side & ~hole] += c["blush"] * glow
+            rgb[side & ~hole & ((go * way_ - along / PITCH) % CAR < 1)] = c["tube"] * glow
+    elif raging and scene == 2:
+        # Two carriages cut through each other at the post they share
+        one, two_ = carriages(p, go)
+        rgb[one] = c["glass"] * glow
+        rgb[two_] = c["tunnel"] * min(1.0, 1.3 * glow)
+        rgb[one & two_] = c["line"]
+    elif raging and scene == 1 and not stopped:
+        # Down to the platforms: one escalator climbs, the one beside it goes the other way
+        for name, tint in (("up", "line"), ("down", "tube")):
+            along, side = st["tracks"][name]
+            u = go - along / PITCH
+            rgb[side & (u % 1 < 0.42) & (u % 5 < 4)] = c[tint] * glow
     elif raging:
         doors = 0.25 + 0.65 * kick if stopped else 0.62
-        if scene != 2:
-            put("near", glow * 1.1, open_=doors, cars=4, gap=1)
-        if scene != 2:
-            put("high", glow * 0.9, 6, ratio=(1, -1)[scene % 2], open_=1.0 - doors if stopped else 0.62, cars=4, gap=1)
-        if scene == 2:
-            put("cross", glow, cars=4, gap=1)
-            put("over", glow * 0.9, 9, cars=4, gap=1)
-        # The blast of the express arriving: its headlamp crosses in the first beat
-        if s.since < 1.5:
-            lamp = skin(g.x * 1.3 + 1.8 - 3.6 * s.since, 0.5)
-            rgb += c["tube"] * lamp[:, None]
+        put("near", glow * 1.1, open_=doors, cars=4, gap=1)
+        put("high", glow * 0.9, 6, open_=1.0 - doors if stopped else 0.62, cars=4, gap=1)
     elif quiet:
-        # A pane of glass drifts along the far side with the face's reflection in it
-        pane = np.abs(g.x - 1.25 * np.sin(2 * np.pi * st["drift"])) < 0.3
-        far_side = g.z < -0.8
-        rgb[pane & far_side] += c["glass"] * (0.65 * max(alive, 0.4))
-        rgb[pane & far_side & (g.y > 0)] += c["blush"] * (0.3 + 0.7 * h.level)
-        other = np.abs(g.z + 1.25 * np.sin(2 * np.pi * st["drift"])) < 0.2  # and a fainter pane, side on
-        rgb[other & (g.x < -0.8)] += c["tunnel"] * 0.6
-        rgb[line] += c["line"] * (0.3 * max(alive, 0.4))
+        # A pane of glass turns like a revolving door, the face's reflection in its upper half
+        power = 0.75 * max(alive, 0.4) * min(1.0, 0.25 + s.togo / 20)  # it dims as the train comes
+        turn = 2 * np.pi * st["drift"]
+        pane = np.abs(p[:, 0] * np.cos(turn) + p[:, 2] * np.sin(turn)) < 0.17
+        rgb[pane] = c["glass"] * power
+        rgb[pane & (g.y > 0)] = c["blush"] * (power * (0.3 + h.level))
+        if s.drops:  # later there's a second one the other way, off centre
+            other = np.abs(p[:, 0] * np.cos(1.5 * turn) - p[:, 2] * np.sin(1.5 * turn) - 0.5) < 0.13
+            rgb[other] = c["tunnel"] * power
+            rgb[other & pane] = c["line"] * power
         if s.togo < 16:
             # Two headlamps come down the line
             near = 1 - s.togo / 16
@@ -145,7 +210,8 @@ def render(f, rgb):
         who = st["turn"] if two else 0
         st["eyes"][who] = 1.0
         st["eyes"][1 - who] = max(st["eyes"][1 - who], 0.5)  # the other one blinks back
-        st["rings"] = st["rings"][-4:] + [[0.0, who, h.pitch]]
+        st["rings"] = st["rings"][-4:] + [[0.0, who, h.pitch, None if raging else st["count"] % 3]]
+        st["count"] += 1
     st["eyes"] = [e * np.exp(-beats / 0.6) for e in st["eyes"]]
     for who, gap in enumerate((st["me"], st["you"])):
         if who and not two:
@@ -160,5 +226,9 @@ def render(f, rgb):
         gap = st["you"] if ring[1] else st["me"]
         fade = max(0.0, 1 - ring[0] / 2) * k["face"] * s.hero_light
         tint = c["blush"] + (c["line"] - c["blush"]) * float(np.clip(ring[2], 0, 1))
-        rgb += tint * (skin(gap - 0.35 - 0.95 * ring[0], 0.16) * fade * 1.1)[:, None]
+        ink = np.clip((0.13 - np.abs(gap - 0.35 - 0.95 * ring[0])) * 25, 0, 1) * (fade * 1.1)
+        if ring[3] is not None:
+            ink = ink * st["arms"][ring[1]][ring[3]]
+        on = np.flatnonzero(ink)
+        rgb[on] += tint * ink[on, None]
     st["rings"] = [r for r in st["rings"] if r[0] < 2]

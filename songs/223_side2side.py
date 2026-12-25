@@ -3,20 +3,26 @@
 The ball is the song's voice: every note is a racket hit that sends a lime streak side to side, or
 volleys it back in mid-air. The crowd sits along the top rails as pale heads, and their lit sides
 turn to follow the ball, a wave of them at a time. Four chalk ticks at mid-rail are the net.
-Intro: a dark court, the ball bounced before the serve, then a lonely rally. Breakdown: one long lob
-climbs a post, floats over the top and falls the other side, with its shadow crossing the floor.
-First drop: an ace. A giant ball smashes through, and the clay court itself seesaws under the
-rally, chalk lines on its sides. Later the linesman calls: one hard edge, OUT. Second drop: the
-night session. The court is electric blue, and the replay camera swings a tilted sheet around
-while the ball leaves frozen prints of its flight.
+Intro: a dark, empty court. The crowd takes its seats one by one while the ball is bounced, then a
+lonely rally. Before each drop everything goes dark but one ball tossed up a post.
+First drop: an ace. A giant lime ball smashes through the left side and paints clay below its flight,
+and the return wipes it off again. Then the clay court seesaws under the rally, becomes the half that
+must hit next, a doubles match in two corners, and two courts crossing with chalk where they meet.
+Breakdown: the Hawk-Eye review. One long lob climbs a post along a dotted path, and thin violet
+planes scan the frame with it. Where two of them cross it's OUT, in red.
+Second drop: the night session. The ball is smashed down from the roof and an electric blue shock
+runs out from the floor, then tilted camera sheets swing round and the ball leaves frozen prints.
+Match point: a wall jumps to whoever must hit next while the camera sheet slices through it.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, ball, inside, skin, slab, turned
+from cube_dance.songkit import Hero, Place, Score, ball, inside, skin, turned
 
 API = 1
 SONG = {"title": "Side2Side", "artist": "Subsonic, Aleya Mae", "bpm": 174, "seconds": 223}
 SWATCHES = {"ball": "#c8ff00", "clay": "#ff4a08", "hard": "#1238ff", "chalk": "#fff2dc",
             "crowd": "#ff9a78", "out": "#ff0030", "shade": "#5a3cff"}
+CLAY, NIGHT = (0, 1, 2, 3, 1, 2), (0, 3, 1, 2, 4, 4)  # a new formation every eight bars
+SEATED = np.array([4, 7, 1, 8, 3, 0, 6, 2, 5])  # who sits down first
 LANES = ((-1, 1), (-1, -1), (1, 1), (1, -1))  # (y, z) of the four rails the ball can fly along
 
 
@@ -30,14 +36,27 @@ def setup(cube):
         over.append((side & ((g.y > 0.88) | (np.abs(g.x) > 0.93)), u.astype(np.float32)))
     seat = (g.x + 1) * 4.5  # nine seats on each top rail
     return {
-        "hero": Hero("voice", 280, 1000), "score": Score(fade=False), "at": g, "xyz": np.asarray(cube.xyz),
+        "hero": Hero("voice", 280, 1000), "score": Score(fade=False), "at": g, "xyz": np.asarray(cube.xyz, np.float32),
         "lane": lane, "over": over, "stand": lane[2] | lane[3], "seat": seat % 1.0,
         "row": np.floor(seat) / 9, "net": (np.abs(g.x) < 0.05),
         "x": -1.0, "way": 1, "on": 0, "fly": False, "idle": 9.0, "hit": 0.0, "hits": 0, "spot": np.zeros(3),
         "gaze": np.zeros(24), "trail": [], "lob": 0.0, "lobs": 0, "floaty": 0.0, "bounce": 9.0,
         "level": 0.0, "peak": 1e-3, "match": 0.0, "since": 999.0, "aces": 0, "gap": 99.0, "verse": 0.0, "rest": 0.0,
         "call": 0.0, "called": 0, "tilt": 0.0, "turn": 0.0, "print": 0.0, "dark": 1.0, "count": 0,
+        "togo": 99.0, "arrived": 0.0, "review": 0.0, "early": SEATED[np.clip(np.floor(seat), 0, 8).astype(int)] + 2.0 * (g.z < 0),
     }
+
+
+def lay(rgb, light, colour):
+    """Add light in one colour, touching only the lights that get any."""
+    at = np.flatnonzero(light)
+    rgb[at] += np.asarray(light[at], np.float32)[:, None] * np.asarray(colour, np.float32)
+
+
+def sheet(p, half, axis=1, at=0.0, **turn):
+    """A flat sheet across one axis, turned, then moved along x."""
+    normal = turned(np.eye(3, dtype=np.float32), **turn)[:, axis]
+    return np.abs(p @ normal - np.float32(at * normal[0])) - half
 
 
 def follow(f, s, ear, beats, span):
@@ -75,6 +94,7 @@ def follow(f, s, ear, beats, span):
     if song and song.next_phrase and song.next_phrase_in is not None:
         if song.next_phrase.kind in ("chorus", "bridge") and song.phrase.kind not in ("chorus", "bridge"):
             togo = song.next_phrase_in / span
+    s["togo"] = togo if s["since"] > 16 else 99.0
     goal = np.clip((togo - 1) / 5, 0, 1) if togo < 6 and s["since"] > 16 else 1.0
     s["dark"] += (goal - s["dark"]) * (1 - np.exp(-f.dt / 0.04))
     return drop
@@ -88,13 +108,14 @@ def render(f, rgb):
     beats = f.dt / span
     if f.discontinuity:
         s["trail"].clear()
-        s.update(match=0.0, since=999.0, aces=0, gap=99.0, verse=0.0, rest=0.0, floaty=0.0, dark=1.0, fly=False, x=-1.0, way=1, count=0)
+        s.update(match=0.0, since=999.0, aces=0, gap=99.0, verse=0.0, rest=0.0, floaty=0.0, dark=1.0, fly=False, x=-1.0, way=1, count=0,
+                 arrived=0.0, review=0.0)
     drop = follow(f, s, ear, beats, span)
     match = s["match"]
     alive = min(1.0, 4 * f.energy)
     night = s["aces"] > 1
     court = c["hard"] if night else c["clay"]
-    scene = int(s["since"] // 32) % 4 if s["since"] < 999 else 0
+    scene = (NIGHT if night else CLAY)[int(s["since"] // 32) % 6 if s["since"] < 999 else 0]
 
     # --- the rally ---
     s["idle"] += beats
@@ -137,42 +158,90 @@ def render(f, rgb):
     delay = np.abs(s["row"] - (0.0 if way > 0 else 1.0))
     face = s["gaze"][(delay * 20).astype(int)]
     head = s["stand"] & (np.abs(s["seat"] - 0.5 - 0.3 * face) < 0.17)
-    rgb += (head * (0.6 * alive * (1 - 0.6 * match)))[:, None] * c["crowd"]
-    rgb += (s["net"] * (0.25 + 0.35 * ear.thump * (1 - match)) * alive)[:, None] * c["chalk"]
+    s["arrived"] = 99.0 if s["aces"] else s["arrived"] + ear.beat / 8
+    head = head & (s["early"] < s["arrived"])
+    lay(rgb, (head * (1 - floaty * bool(s["aces"])) * (0.6 * alive * (1 - 0.6 * match))), c["crowd"])
+    lay(rgb, (s["net"] * (0.25 + 0.35 * ear.thump * (1 - match)) * alive), c["chalk"])
 
     # --- the court ---
     if match > 0.02:
         s["tilt"] += (0.62 * x - s["tilt"]) * (1 - np.exp(-beats / 0.45))
         s["turn"] = (s["turn"] + beats / 32 * 2 * np.pi) % (2 * np.pi)
         glow = match * (0.6 + 0.4 * ear.thump)
-        if night and scene % 2 == 0:  # the replay camera swings round a tilted sheet
-            d = slab(turned(s["xyz"], yaw=s["turn"], pitch=0.75), 0.17)
-        elif scene % 2 == 0:  # the court seesaws towards whoever has the ball
-            d = slab(turned(s["xyz"], roll=s["tilt"]), 0.3)
-        else:  # only the half of the player who must hit it, as a hard-sided block
+        other = None
+        if scene == 0 and night:  # the replay camera swings round a tilted sheet
+            d = sheet(s["xyz"], 0.2, yaw=s["turn"], pitch=0.75)
+        elif scene == 0:  # the court seesaws towards whoever has the ball
+            d = sheet(s["xyz"], 0.3, roll=s["tilt"])
+        elif scene == 1:  # only the half of the player who must hit it, as a hard-sided block
             d = np.maximum(-(g.x * np.sign(way) - 0.62), np.abs(g.y) - (0.98 if night else 0.62)) * 1.3
-        rgb += (inside(d) * glow)[:, None] * court
-        rgb += (skin(d if scene % 2 else np.abs(d + 0.02), 0.045) * 0.55 * match)[:, None] * c["chalk"]
+        elif scene == 2:  # doubles: one plays low at the front, the partner high at the back
+            d = np.maximum(np.maximum(0.3 - g.x * way, 0.3 - g.z), g.y - 0.25) * 1.3
+            other = np.maximum(np.maximum(0.3 + g.x * way, 0.3 + g.z), -0.25 - g.y) * 1.3
+        elif scene == 4:  # match point: a wall in front of whoever must hit it, and the sheet cuts through
+            d = 0.62 - g.x * way
+            other = sheet(s["xyz"], 0.24, yaw=2 * s["turn"], pitch=0.8)
+        elif night:  # two cameras, swinging against each other
+            d = sheet(s["xyz"], 0.2, yaw=s["turn"], pitch=0.75)
+            other = sheet(s["xyz"], 0.14, yaw=-s["turn"], pitch=-0.9)
+        else:  # two courts cross, and the ball rocks them like scissors
+            d = sheet(s["xyz"], 0.22, roll=0.35 + s["tilt"])
+            other = sheet(s["xyz"], 0.16, roll=s["tilt"] - 0.75)
+        here = inside(d)
+        lay(rgb, (here * glow), court)
+        lay(rgb, (skin(d, 0.045) * 0.55 * match), c["chalk"])
+        if other is not None:
+            there = inside(other)
+            both = here * there
+            meet = both > 0
+            rgb[meet] *= (1 - both[meet] * match)[:, None]
+            lay(rgb, ((there - both) * glow), (c["shade"] if night else c["out"]))
+            lay(rgb, (both * match), c["chalk"])
         # A line call: one edge of the far baseline, twice in eight bars
         if ear.beat and score.ear.beats % 16 == 15:
             s["call"], s["called"] = 1.0, s["called"] + 1
         s["call"] *= np.exp(-beats / 1.2)
         end = 1 if s["called"] % 2 else -1
         line = (np.abs(g.x - end) < 0.1) & (np.abs(g.y + 1) < 0.12)
-        rgb += (line * s["call"] * match)[:, None] * (c["shade"] if night else c["out"])
+        lay(rgb, (line * s["call"] * match), (c["shade"] if night else c["out"]))
 
-    # --- the ace: a giant ball straight through the cube, clay or paint in its wake ---
+    # --- the review: planes scan the frame with the lob, one more every eight bars ---
+    s["review"] = s["review"] + beats if floaty > 0.5 and s["aces"] else 0.0
+    if s["review"] > 0:
+        strength = floaty * (0.55 + 0.45 * h.level)
+        scan = inside(sheet(s["xyz"], 0.07, 0, 1.2 * lob_x, roll=0.3))
+        lay(rgb, (scan * strength), c["shade"])
+        if s["review"] > 32:
+            cross = inside(sheet(s["xyz"], 0.07, 0, -1.2 * lob_x, yaw=0.5, roll=-0.5))
+            lay(rgb, (cross * strength * (1 - scan)), c["shade"])
+            called = scan * cross
+            rgb[called > 0] = 0
+            lay(rgb, (called * floaty), c["out"])
+
+    # --- the drop: a giant ball, at its biggest and brightest on the first beat ---
     if s["since"] < 4:
-        rgb *= np.clip(s["since"] / 3 - 0.2, 0.05, 1)
-        for k in range(2):  # and the return
-            go = (s["since"] - 2 * k) / 1.8
-            if 0 <= go < 1:
-                at = (-2.1 + 4.2 * go) * (1 - 2 * k)
-                d = ball(s["xyz"] - np.array([at, 0.5 - 1.0 * go, 0], np.float32), 1.55)
-                rgb += skin(d, 0.13)[:, None] * c["ball"]
-                rgb += (inside(d) * 0.55)[:, None] * court
+        t, side = s["since"], 1 if s["aces"] % 4 < 2 else -1
+        rgb *= 0.0 if t < 3 else t - 3
+        if night:  # smashed down from the roof, and the shock runs out over the court
+            hit = ball(s["xyz"] - np.array([0.35 * side, 1.35 - 2.7 * max(0.0, t - 0.7) / 0.8, 0], np.float32), 1.7)
+            shock = ball(s["xyz"] - np.array([0.35 * side, -1.3, 0], np.float32), 1.5 * (t - 1.1))
+            paint = inside(np.abs(shock + 0.45) - 0.45) * (t > 1.1)
+            giant = inside(hit) * (t < 1.5)
+        else:  # an ace through the side, clay below its flight. The return takes the clay away
+            if t < 2:
+                at, r = -0.95 + 1.75 * max(0.0, t - 0.5), 1.45
+            else:
+                at, r = 2.0 - 2.0 * (t - 2), 1.05
+            hit = ball(s["xyz"] - np.array([at * side, 0.45 - 0.35 * t if t < 2 else -0.3, 0], np.float32), r)
+            low = g.y < -0.1 - 0.35 * g.x * side
+            paint = (low & (s["xyz"][:, 0] * side < at)).astype(np.float32)
+            giant = inside(hit)
+        lay(rgb, (paint * (1 - giant) * 0.9), court)
+        lay(rgb, giant, c["ball"])
+        lay(rgb, (skin(hit, 0.12) * (giant > 0)), c["chalk"])
 
-    rgb *= s["dark"]
+    if s["dark"] < 0.999:
+        rgb *= s["dark"]
 
     # --- the ball, on top of everything ---
     hero = np.zeros(g.n, np.float32)
@@ -190,7 +259,7 @@ def render(f, rgb):
         gap = np.sqrt((g.x - px)**2 + (g.y - py)**2 + (g.z - pz)**2)
         ring = np.clip(1.5 - np.abs(gap - 0.75 * min(1, s["idle"] * 1.6)) / 0.07, 0, 1) * s["hit"]  # the strings ring
         racket = (np.abs(g.x - px) < 0.12) & (np.abs(g.z - pz) < 0.2) & (abs(px) > 0.95)  # the post it was hit from
-        hero = np.maximum(np.maximum(rally, 0.8 * ring), racket * s["hit"]) * (1 - floaty) * alive
+        hero = np.maximum(np.maximum(rally, 0.8 * ring), racket * np.clip(1.5 * s["hit"] - 0.25, 0, 1)) * (1 - floaty) * alive
     if floaty > 0.02:
         on, way_up = s["over"][s["lobs"] // 2 % 2]
         late = (way_up - u) if back else (u - way_up)
@@ -198,7 +267,10 @@ def render(f, rgb):
         lob = on * np.where(late > -size, np.clip(1 - late / (0.10 + 0.22 * h.shine), 0, 1), 0)
         hero = np.maximum(hero, lob * floaty * (0.65 + 0.35 * h.level))
         under = (g.y < -0.88) & (np.abs(g.x - lob_x) < 0.16 + 0.14 * h.level)
-        rgb += (under * 0.55 * floaty * s["dark"])[:, None] * c["shade"]
+        if s["aces"]:  # the path still to come, in dots
+            dots = on & (late < -size) & (way_up * 26 % 1 < 0.3)
+            lay(rgb, (dots * 0.5 * floaty * s["dark"]), c["chalk"])
+        lay(rgb, (under * 0.55 * floaty * s["dark"]), c["shade"])
     # At night the camera keeps prints of where it has been
     if night and match > 0.3:
         s["print"] += beats
@@ -212,8 +284,15 @@ def render(f, rgb):
             rgb[dot] = np.maximum(rgb[dot], c["shade"] * max(0.0, 1 - p[2] / 3))
     else:
         s["trail"].clear()
-    hero *= max(0.25, s["dark"])
-    rgb *= (1 - 0.85 * np.minimum(1, hero))[:, None]
-    rgb += hero[:, None] * c["ball"]
-    rgb += (np.clip(hero - 0.8, 0, 1) * 1.2)[:, None] * c["chalk"]
+    hero *= s["dark"]
+    if 0.5 < s["togo"] < 5:  # the toss: the only light left, gone just before the racket meets it
+        up = min(1.0, (5 - s["togo"]) / 3.5)
+        side = 1 if s["aces"] % 2 else -1
+        high = -0.75 + 1.4 * up * (2 - up)
+        toss = (np.abs(g.x - side) < 0.2) & (g.z > 0.8) & (np.abs(g.y - high) < 0.12)
+        hero = np.maximum(hero, toss * min(1.0, 3 * alive))
+    on = np.flatnonzero(hero)
+    rgb[on] *= (1 - 0.85 * np.minimum(1, hero[on]))[:, None]
+    lay(rgb, hero, c["ball"])
+    lay(rgb, (np.clip(hero - 0.8, 0, 1) * 1.2), c["chalk"])
     np.clip(rgb, 0, 1, out=rgb)

@@ -6,7 +6,10 @@ Intro: one strip of bubble wrap on a dark frame, and each hit bursts a blister. 
 Breakdown: loose cling film, one thin fold sliding through the air, then drawn in tight round a corner.
 First drop: two thumbs trade blows across the cube; then the plastic is pulled out along the edges like gum and
 snaps back; then whole patches of wrap burst. Second drop: a roll of film winds round the cube on the skew while
-the thumb tears bites out of it, and the pulls come from both ends at once.
+the thumb tears bites out of it, and the pulls come from both ends at once. Third: two stiff sheets cross through
+the cube like polarisers, pink and blue, and burn yellow where they cut each other; every new bass note twists them.
+Each drop opens the pack its own way: the edges tear, then two fists punch in from opposite corners, then the folded
+sheet springs open like scissors.
 """
 import numpy as np
 
@@ -49,15 +52,27 @@ def setup(cube):
             "full": np.ones(12 * CELLS, np.float32), "burst": np.full(12 * CELLS, 9.0, np.float32),
             "edge_of": np.repeat(np.arange(12), CELLS), "order": np.array(ROW),
             "rank": np.argsort(ROW), "thumb": 0, "deep": 0.0, "speed": 0.0, "pops": [], "turn": 0.0,
-            "slack": 0.0, "hits": 0, "snap": 9.0, "let": 9.0, "acts": 0, "low": 0.0, "clock": 0.0}
+            "slack": 0.0, "hits": 0, "snap": 9.0, "let": 9.0, "acts": 0, "low": 0.0, "clock": 0.0,
+            "twist": 0.0, "aim": 0.0}
 
 
 def fringes(far, r, tight, c, rgb, gain, orders):
     """A black dent of radius r with hard bands of strain colour round it."""
     d = (far - r) / tight
-    for i, (name, g) in enumerate(STRAIN[:orders]):
-        band = np.clip((0.40 - np.abs(d - 0.5 - i)) * 9, 0, 1)
-        rgb += (band * g * gain)[:, None] * c[name]
+    at = np.flatnonzero((d > 0) & (d < orders))
+    d = d[at]
+    dye = np.array([c[name] * g for name, g in STRAIN], np.float32) * gain
+    rgb[at] += dye[d.astype(int)] * np.clip((0.40 - np.abs(d % 1.0 - 0.5)) * 9, 0, 1)[:, None]
+
+
+def sheets(q, c, rgb, half, gape, gain):
+    """Two stiff sheets hinged on one skewed line: pink, blue, and yellow where they cut each other."""
+    yaw = 0.6 + 2 * q["turn"] + q["twist"]
+    a, b = (np.abs(turned(q["pts"], yaw, 0.5, 0.75 + way * gape)[:, 1]) for way in (1, -1))
+    one, two = a < half, b < half
+    rim = one & (a > half - 0.08) & ~two | two & (b > half - 0.08) & ~one
+    dye = np.array([c["petrol"] * 0, c["pink"], c["petrol"], c["acid"], c["film"]], np.float32) * gain
+    rgb += dye[np.where(rim, 4, one + 2 * two)]
 
 
 def render(f, rgb):
@@ -79,8 +94,9 @@ def render(f, rgb):
     q["low"] = min(q["low"], s.storm)
     q["clock"] += beats
     part, storm, second = int(q["clock"] // 32), s.storm, q["acts"] >= 2
+    act = (q["acts"] - 1) % 3 if q["acts"] else 0
     calm = float(np.clip(s.calm / 6, 0, 1)) * (1 - storm)
-    scene = ((part + 3) % 4 if second else part % 3) if storm > 0.4 else -1
+    scene = ((0, 1, 2), (3, 0, 1, 2), (4, 1, 3, 0))[act][part % (3 if act == 0 else 4)] if storm > 0.4 else -1
     q["turn"] += way * beats * (0.03 + 0.09 * storm)
     q["snap"] = 0.0 if big or f.pad["pop"].pressed else q["snap"] + beats
 
@@ -91,6 +107,7 @@ def render(f, rgb):
     if go:
         q["let"] = 0.0
     pressed = h.level * (h.on or h.level > 0.5) * (0.45 + 0.65 * h.pitch) * (q["let"] > 0.15)
+    pressed = max(pressed, 0.45 * storm * alive * (q["let"] > 0.15))      # in a chorus the thumb never quite lifts
     pressed = max(pressed, float(f.pad["press"].held))
     if ear.kick:                              # a kick leans on it
         q["speed"] += 3.5 * (q["deep"] > 0.1)
@@ -99,6 +116,8 @@ def render(f, rgb):
             q["pops"] = q["pops"][-2:] + [[0.0, q["thumb"]]]
         q["deep"] = q["speed"] = 0.0
         q["thumb"] = q["thumb"] ^ (7 if ear.beats % 4 < 2 else (5, 6, 3)[ear.beats % 3])
+        q["aim"] += 0.45 if ear.beats % 4 < 2 else -0.2
+    q["twist"] += (q["aim"] - q["twist"]) * (1 - np.exp(-beats / 0.15))
     step = min(beats, 0.25) / 4
     for _ in range(4):
         q["speed"] += step * (190 * (pressed - q["deep"]) - 13 * q["speed"])
@@ -155,12 +174,15 @@ def render(f, rgb):
             tape = np.clip((0.15 + 0.05 * ear.thump - np.abs(lap - 0.5)) * 30, 0, 1)
             seam = np.clip((0.03 - np.abs(np.abs(lap - 0.5) - 0.17)) * 90, 0, 1)
             rgb += (tape * 0.6 * storm)[:, None] * c["petrol"] + (seam * storm)[:, None] * c["film"]
+        if scene == 4 and q["snap"] >= 2:     # crossed sheets, twisted on by each new note
+            sheets(q, c, rgb, 0.17 + 0.06 * ear.thump, 0.8, storm)
         if scene == 1:                        # gum: pulled out of a corner along its edges, then let go
             ends = (q["thumb"], q["thumb"] ^ 7) if second else (q["thumb"],)
             for e in ends:
                 d, reach = q["pull"][e], 0.98 * min(1.0, deep * k["stretch"])
                 thin = np.clip((reach - d) * 25, 0, 1)
-                rgb += (thin * 0.6 * storm)[:, None] * (c["pink"] * (1 - 0.6 * reach) + c["acid"] * 0.6 * reach)
+                neck = d > 0.62 * reach       # it whitens to yellow where it's pulled thinnest
+                rgb += (thin * ~neck * 0.8 * storm)[:, None] * c["pink"] + (thin * neck * 0.8 * storm)[:, None] * c["acid"]
                 rgb += (np.clip(1.6 - np.abs(d - reach) / 0.05, 0, 1) * (reach > 0.08) * storm)[:, None] * c["film"]
     rgb *= s.light
 
@@ -180,15 +202,24 @@ def render(f, rgb):
         rgb += (ring * np.clip(1.3 - pop[0] / 1.3, 0, 1) * show * (0.35 + 0.65 * storm))[:, None] * c["film"]
     q["pops"] = [p for p in q["pops"] if p[0] < 1.6]
 
-    # --- the drop: the pack bursts. Every edge splits in the middle and the torn ends whip to the corners
-    if q["snap"] < 4:
-        gap = min(1.0, q["snap"] / 2.0) ** 0.7
-        tear = 1 - g.arm                      # 0 mid-edge, 1 in the corner
-        if q["snap"] < 2:
-            rgb *= 0.12                       # nothing else shows while it tears
-        lip = np.clip(1.5 - np.abs(tear - gap) / 0.06, 0, 1) * np.clip(2 - q["snap"], 0, 1)
-        hot = np.clip(1.5 - np.abs(tear - gap - 0.16) / 0.07, 0, 1) * np.clip(2 - q["snap"], 0, 1)
-        rgb += lip[:, None] * c["film"] + hot[:, None] * c["pink"]
-        rest = (tear > gap + 0.26) * np.clip(2 - q["snap"], 0, 1)
-        rgb += (rest * 0.45)[:, None] * c["petrol"]
+    # --- the drop: the pack bursts, a new way each time, and nothing else shows for two beats ------------
+    if q["snap"] < 2:
+        t = q["snap"] / 2
+        rgb *= 0.08
+        if act == 0:                          # every edge splits in the middle and the torn ends whip to the corners
+            gap, tear = t ** 0.7, 1 - g.arm   # 0 mid-edge, 1 in the corner
+            d = tear - gap
+            for lo, hi, name in ((-0.05, 0.10, "film"), (0.10, 0.27, "pink"), (0.27, 0.36, "acid")):
+                rgb += ((d >= lo) & (d < hi))[:, None] * c[name]
+            rgb += ((tear > 0.66) & (d >= 0.36))[:, None] * c["petrol"]
+        elif act == 1:                        # two fists from opposite corners, yellow where they go through each other
+            r = 1.15 + 1.75 * t ** 0.7
+            a, b = r - far[q["thumb"]], r - far[q["thumb"] ^ 7]
+            both = (a > 0) & (b > 0)
+            for d in (a, b):
+                for lo, hi, name in ((0, 0.16, "film"), (0.16, 0.55, "pink"), (0.70, 1.15, "petrol")):
+                    rgb += ((d >= lo) & (d < hi) & ~both)[:, None] * c[name]
+            rgb += both[:, None] * c["acid"]
+        else:                                 # the folded sheet springs open
+            sheets(q, c, rgb, 0.62 - 0.36 * t, 0.12 + 0.68 * (1 - (1 - t) ** 3), 1.0)
     f.light("press", c["pink"], 0.2 + 0.8 * min(1.0, deep))

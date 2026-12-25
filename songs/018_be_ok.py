@@ -4,13 +4,16 @@ Faces.    Four guests, each with a colour and a cut of eye: gold almonds, crimso
           rounds, violet slits. The voice is the hero: whoever has the floor opens a mouth on every
           syllable, while the others look sideways at them. A new breath passes the word on.
 Intro.    Black. One pair of eyes opens and glances on the beat, then the guest across the room.
-Dissolve. In the breakdown the faces crumble into gold dust, and one mouth goes on singing.
-Drop 1.   The mask comes off: the whole cube wears tilted gold and crimson
-          bands, and an edge slides them off to show the faces underneath.
-          Then they swap partners, eyes stepping one way round and mouths the other, so nobody
-          keeps their own smile. Later scenes hide and reveal them behind a turning mask.
-Drop 2.   The heads roll. Each face tumbles a quarter turn at a time, eyes over mouth, against its
-          neighbour. Later the room thins out and two tumbling guests face each other across a dark room.
+Whisper.  When the word passes on, a bright dot runs round the bottom rail from mouth to mouth.
+Dissolve. In the breakdown the faces crumble into gold dust, and one mouth goes on singing. After the
+          first unmasking a violet veil, one thin tilted line, sinks through the room and lights the dust.
+Drop 1.   The mask comes off: broad gold bands with thin crimson trim stand still for a beat, then an
+          edge slides them off to show the faces underneath. They swap partners, eyes stepping one way
+          round and mouths the other, so nobody keeps their own smile. Then a mask turns over them.
+Verses.   Two guests hide behind fans that snap open slat by slat over a post, the top and down again.
+Drop 2.   The heads roll. A tilted five-bladed pinwheel, mostly gold, clicks round on the beat while its
+          blades fold away. Each face tumbles a quarter turn at a time, eyes over mouth, against its
+          neighbour. Then two masks, gold and jade, turn against each other and go ivory where they cross.
 """
 import numpy as np
 
@@ -34,11 +37,14 @@ def setup(cube):
                     np.where(at.z > 0, 1 - at.x / 2, 3 + at.x / 2))
     big = np.maximum(np.abs(at.x), np.abs(at.z))
     wall = np.flatnonzero(big > 0.91)
+    posts = np.flatnonzero(at.post)
     return {"hero": Hero("voice", 300, 900), "score": Score(), "at": at, "whole": (flat % 4).astype(np.float32),
             "wall": wall, "ring": (flat % 4)[wall].astype(np.float32), "height": at.y[wall].astype(np.float32), "xyz": np.asarray(cube.xyz, np.float32),
             "open": np.zeros(4), "gaze": np.zeros(4), "say": np.zeros(4), "wide": 0.5,
             "talk": 0, "words": 0, "eyes": 0.0, "eyes_to": 0, "roll": np.zeros(4), "roll_to": np.zeros(4),
-            "wink": np.zeros(4), "dust": 0.0, "fall": 0.0, "blade": 9.0, "turn": 0.0, "look": 0, "blink": 0.0}
+            "wink": np.zeros(4), "dust": 0.0, "fall": 0.0, "blade": 9.0, "turn": 0.0, "look": 0, "blink": 0.0,
+            "fan": 0.0, "whisper": 9.0, "from": 0.0, "hop": 0, "veil": 0.0, "wind": 0.0,
+            "posts": posts, "post_ring": (flat % 4)[posts], "post_up": at.y[posts]}
 
 
 def on_square(q, inset):
@@ -89,6 +95,12 @@ def mouth(st, j, shift, roll, width, smile=0.0):
     return idx, np.clip((half - away) * 22, 0, 1) * (rim > 0.89)
 
 
+def paint(rgb, colour, amount):
+    """Add a colour, touching only the lights that are on."""
+    on = np.flatnonzero(amount)
+    rgb[on] += np.asarray(colour) * amount[on][:, None]
+
+
 def render(f, rgb):
     st, c, k = f.state, f.colour, f.knob
     h, g = st["hero"], st["at"]
@@ -98,27 +110,29 @@ def render(f, rgb):
     way = -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
-        st["blade"], st["dust"] = 9.0, 0.0
+        st["blade"], st["dust"], st["whisper"] = 9.0, 0.0, 9.0
         st["say"][:] = 0
         st["wink"][:] = 0
 
     def ease(now, to, slow):  # slow in beats
         return now + (to - now) * (1 - np.exp(-beats / slow))
 
-    dancing = s.storm > 0.5
+    dancing = s.storm > 0.7
     second = s.drops >= 2
     scene = s.scene % 3
     waltz = dancing and not second and scene != 1
     tumble = dancing and second and scene != 1
-    hiding = dancing and scene == 1
 
     # --- who has the floor -----------------------------------------------------
     quiet = s.calm > 6 or f.pad["dissolve"].held
+    hiding = (s.drops > 0 or dancing) and not quiet and scene == 1
+    fans = s.drops > 0 and not quiet and not dancing and not hiding and s.togo > 8
     if h.note:
         st["words"] += 1
         if st["words"] >= (9 if quiet else 5):  # a breath's worth, then someone else
             st["words"] = 0
-            st["talk"] = (st["talk"] + (2 if s.scene % 2 == 0 else 1)) % 4
+            st["from"], st["hop"], st["whisper"] = st["talk"] - st["eyes"], 2 if s.scene % 2 == 0 else 1, 0.0
+            st["talk"] = (st["talk"] + st["hop"]) % 4
         st["say"][st["talk"]] = 1.0
         st["wide"] = 1.0 - 0.75 * float(np.clip(h.pitch, 0, 1))  # high is a small o, low a broad ah
     st["say"] *= np.exp(-beats / 0.7)
@@ -159,6 +173,8 @@ def render(f, rgb):
         there[talk] = 1.0
         if s.drops:  # after the first unmasking somebody listens from across the room
             there[(talk + 2) % 4] = 0.7
+    elif fans:
+        there[[1 - (n // 16) % 2, 3 - (n // 16) % 2]] = 1.0
     elif waltz or hiding:
         there[:] = 1.0
     elif tumble:
@@ -193,22 +209,61 @@ def render(f, rgb):
         st["eyes_to"] = 4 * round(st["eyes_to"] / 4)
     seen = np.ones(g.n, np.float32)
     off = st["blade"]
-    if off < 4.5:
-        lean = -0.7 if second else 0.7
-        p = turned(st["xyz"], yaw=0.6, roll=lean)[:, 1] * (-1 if second else 1)
-        front = -1.75 + 4.0 * min(1.0, off / 4) ** 1.2
+    first = max(0.0, 1 - off)  # the first beat is the brightest
+    if off < 4.5 and not second:
+        p = turned(st["xyz"], yaw=0.6, roll=0.7)[:, 1]
+        front = -1.95 + 4.2 * np.clip((off - 1) / 3.2, 0, 1) ** 1.2  # a beat to stare, then it slides
         seen = np.where(p < front, 1.0, 0.0)
-        # Ahead of the edge the whole cube wears the mask: broad crimson and gold bands
-        band = ((p - front) / 0.62) % 2
-        on = (p > front) * (0.75 + 0.25 * ear.thump)
-        rgb += c["gold"] * (on * (band < 0.62))[:, None] + c["crimson"] * (on * (band > 1) * (band < 1.5))[:, None]
+        # Ahead of the edge the whole cube wears the mask: broad gold bands, thin crimson trim
+        band = ((p + 0.3) / 1.15) % 1
+        on = (p > front) * max(first ** 0.3, 0.7 + 0.3 * ear.thump)
+        paint(rgb, c["gold"] + (c["ivory"] - c["gold"]) * 0.45 * first, on * (band < 0.46))
+        paint(rgb, c["crimson"], on * (band > 0.62) * (band < 0.76))
+    elif off < 4.5:
+        # Five blades round a tilted axis. They click round on the beat and fold away
+        p = turned(st["xyz"], yaw=0.8, pitch=0.75)
+        click = int(off) + min(1.0, 5 * (off % 1))
+        blade = (np.arctan2(p[:, 0], p[:, 2]) / (2 * np.pi) * 5 - way * 0.5 * click) % 5
+        wide = 0.60 * (1 - np.clip((off - 1) / 3.4, 0, 1))
+        which, on = blade.astype(int) % 5, (blade % 1 < wide) * max(first ** 0.3, 0.7 + 0.3 * ear.thump)
+        seen = np.where(on > 0, 0.0, 1.0 if off > 1 else 0.0)
+        paint(rgb, c["gold"] + (c["ivory"] - c["gold"]) * 0.45 * first, on * (which % 2 == 0))
+        paint(rgb, c["jade"], on * (which == 1))
+        paint(rgb, c["crimson"], on * (which == 3))
     elif hiding:
         st["turn"] += beats * way * (np.pi / 8)
         p = turned(st["xyz"], yaw=st["turn"], roll=0.45 if not second else -0.45)
-        seen = np.where(p[:, 0] > 0.15, 0.0, 1.0)  # it hides whoever is under it
-        rgb += c["gold"] * (skin(p[:, 0] - 0.15, 0.16) * (0.7 + 0.3 * ear.thump))[:, None]
-        lace = (p[:, 0] > 0.15) & (np.abs((p[:, 1] / 0.62) % 1 - 0.5) < 0.16)
-        rgb += c["crimson"] * (lace * 0.8)[:, None]
+        under = p[:, 0] > 0.15
+        lace = np.abs((p[:, 1] / 0.62) % 1 - 0.5) < 0.18
+        beat = 0.7 + 0.3 * ear.thump
+        if second and dancing:  # another mask turns the other way, and they go ivory where they cross
+            q = turned(st["xyz"], yaw=2.2 - 1.5 * st["turn"], roll=0.6)
+            other = q[:, 0] > 0.3
+            both = under & other
+            paint(rgb, c["jade"], (other & ~under & (np.abs((q[:, 1] / 0.62) % 1 - 0.5) < 0.18)) * 0.9)
+            paint(rgb, c["jade"], skin(q[:, 0] - 0.3, 0.16) * ~under * beat)
+            paint(rgb, c["ivory"], both & lace)
+            seen = np.where(under | other, 0.0, 1.0)
+            under = under & ~other
+        else:
+            seen = np.where(under, 0.0, 1.0)  # it hides whoever is under it
+        paint(rgb, c["gold"], skin(p[:, 0] - 0.15, 0.18) * beat)
+        paint(rgb, c["crimson"], (under & lace) * 0.9)
+
+    # --- fans, opening and folding a slat at a time ---------------------------------
+    st["fan"] += beats
+    if fans:
+        far = int(2 * st["fan"]) % 18
+        for j in ((n // 16) % 2, (n // 16) % 2 + 2):
+            at, u, v = window(st, j, 0)
+            slat = np.clip((np.arctan2(u, v + 1.15) / np.pi + 0.5) * 9, 0, 8.99)
+            if s.scene % 2:
+                slat = 8.99 - slat
+            i = slat.astype(int)
+            shown = (i < far) & (i >= far - 9) & (slat % 1 < 0.62)
+            tip = shown & (i == far - 1)
+            rgb[at] += c[GUESTS[j]] * (shown * ~tip * alive * k["faces"] * (0.55 + 0.45 * ear.thump))[:, None]
+            rgb[at] += c["ivory"] * (tip * alive * k["faces"])[:, None]
 
     # --- the guests -----------------------------------------------------------------
     calm_talk = h.shine * (0.25 if dancing else 0.5)
@@ -222,28 +277,55 @@ def render(f, rgb):
         lid *= 1 - 0.55 * dust
         speaking = j == talk
         roll = st["roll"][j]
-        at, e = eyes(st, j, st["eyes"], roll, lid, st["gaze"][j], 1.25 if dancing else 1.12)
+        at, e = eyes(st, j, st["eyes"], roll, lid, st["gaze"][j], 1.5 if dancing else 1.12)
         rgb[at] += c[name] * (e * seen[at] * keep[at] * k["faces"] * alive * pulse * (1 if speaking else 1 - calm_talk))[:, None]
         # Nobody keeps their own smile: mouths go round the other way
-        lips = 0.22 + (0.55 if dancing else 0.0)
+        lips = 0.22 + (0.85 if dancing else 0.0)
         smile = 0.9 * ear.thump * dancing
-        if dancing or act >= 1 and not quiet:
+        if here > 0.02 and (dancing or act >= 1 and not quiet):
             at, m = mouth(st, j, -st["eyes"], roll, lips, smile)
             rgb[at] += c[name] * (m * seen[at] * here * k["faces"] * alive * (0.95 if dancing else 0.65)
                               * (1 - calm_talk))[:, None]
         say = st["say"][j]
         if say > 0.03:
-            at, m = mouth(st, j, -st["eyes"], roll, 0.25 + (0.4 + 0.6 * st["wide"]) * say, 0.5 * st["wide"] * say)
+            at, m = mouth(st, j, -st["eyes"], roll, 0.2 + (0.35 + 1.1 * st["wide"]) * say, 0.5 * st["wide"] * say)
             voice[at] += (c["ivory"] * 0.6 + c[name] * 0.4) * (m * min(1.0, 1.4 * say))[:, None]
 
+    st["whisper"] += beats
+    if st["whisper"] < 1.5:
+        go = st["whisper"] / 1.5
+        behind = (st["from"] + st["hop"] * go - st["ring"] + 0.5) % 4 - 0.5  # sides behind the dot
+        rail = st["height"] < -0.86
+        voice[st["wall"]] += c["ivory"] * ((np.abs(behind) < 0.07) & rail)[:, None]
+        voice[st["wall"]] += c[GUESTS[talk]] * (((behind >= 0.12) & (behind < 0.2) | (behind >= 0.26) & (behind < 0.31)) & rail)[:, None]
+
+    if waltz and off >= 4.5:
+        # Ribbons wind down the posts, one more guest's every eight beats
+        st["wind"] = (st["wind"] + beats * way * 0.5) % 1.0
+        side = (st["post_ring"] - 0.5) % 4
+        who = np.round(side).astype(int) % 4
+        stripe = (st["post_up"] * 1.6 + 0.5 * who + (side - who + 2) % 4 * 1.2 + st["wind"]) % 1 < 0.42
+        for j in range(min(4, int(s.since / 8) + 1)):
+            on = st["posts"][stripe & (who == (j * 3) % 4)]
+            rgb[on] += c[GUESTS[(j + 2) % 4]] * (0.9 * alive * k["faces"] * (0.6 + 0.4 * ear.thump))
+
     if dust > 0.02:
+        veil = np.zeros(g.n, np.float32)
+        if s.drops:
+            st["veil"] = (st["veil"] + beats * way / 16) % 1.0
+            p = turned(st["xyz"], yaw=st["fall"] * 1.5, roll=0.5)[:, 1] - 1.9 + 3.8 * st["veil"]
+            veil = (np.abs(p) < 0.055).astype(np.float32)
+            paint(rgb, c["violet"], veil * dust * alive)
+            # The dust it has just touched is still glowing
+            glow = (p > 0.055) & (p < 0.45) & (g.grain < 0.22)
+            paint(rgb, c["ivory"], glow * dust * k["dust"] * alive * 0.8)
         # Motes rise off the face in short dashes, and hang there
         lift = (g.up * 1.2 - st["fall"] * (0.6 + 0.8 * g.lane) + g.lane * 7) % 1.0
         mote = (lift < 0.05) * (0.5 + 0.5 * np.sin(6.28 * (g.lane * 3 + st["fall"] * 2)))
-        rgb += c["gold"] * (mote * dust * k["dust"] * alive * 0.9)[:, None]
+        paint(rgb, c["gold"], mote * dust * k["dust"] * alive * 0.9)
         near = np.abs((st["whole"] - talk + 2) % 4 - 2) < 0.54
         spark = (g.grain * 9 + st["fall"] * 3) % 1 < 0.10
-        rgb += c[GUESTS[talk]] * (spark * near * g.corner * dust * k["dust"] * alive * 0.7)[:, None]
+        paint(rgb, c[GUESTS[talk]], spark * near * g.corner * dust * k["dust"] * alive * 0.7)
 
     rgb *= s.light
     rgb += voice * (k["voice"] * alive * s.hero_light)

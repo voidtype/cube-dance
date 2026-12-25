@@ -6,11 +6,13 @@ The bassline is the engine: every growl shoves the turntable. The voice is the s
 syllable a photographer in one corner fires a white flash, and the chrome throws it straight back along
 two edges, cyan one way and magenta the other, so nobody gets the picture.
 
-The intro is a pair of headlights circling an empty floor, then one thin line of trim, then the panels.
-In a breakdown the engine is off: a hairline horizon breaks into glints that slip round the body and only the flashbulbs
-work. The drop opens the gullwing doors, two hard sheets of light parting from the middle with the car
-behind them. Then it turns, takes a tunnel of lamps, drifts on two wheels, and a long body swings right
-through the frame. The second drop lifts the bonnet instead, and starts with the drift.
+The intro is a pair of headlights circling an empty floor, then the trim is drawn upwards from the sills: one
+thin line low down, then to the waist, then to the roof. In a breakdown the engine is off: a hairline horizon
+breaks into glints that slip round the body and only the flashbulbs work. Every drop opens the car another way:
+gullwing doors parting to opposite corners, the bonnet, scissor doors swinging down from the roof, and last two
+sheets of light that cross and burn white where they cut each other. Behind them it turns, takes a tunnel of
+lamps, drifts on two wheels, and swings a long body through the frame. Late in the song a second car turns
+the other way and the two flare white where they overlap, and the wheels spin, five spokes against three.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -23,6 +25,10 @@ KNOBS = {"panels": Knob(1.0, 0.0, 1.4), "flashbulbs": Knob(1.0, 0.0, 1.4), "torq
 PADS = {"flash": Pad("fire", "flash"), "doors": Pad("fire", "magenta")}
 
 
+# What each chorus drives through, eight bars at a time: turntable, tunnel, drift, long body, two cars, wheels
+ROUTES = ((0, 1, 2, 3), (2, 3, 1, 0), (5, 4, 1, 3), (4, 5, 3, 0))
+
+
 def setup(cube):
     at = Place(cube)
     out = cube.xyz / np.linalg.norm(cube.xyz, axis=1, keepdims=True)
@@ -33,9 +39,11 @@ def setup(cube):
         "voice": Hero("voice", 300, 1000), "engine": Hero("bass"), "score": Score(), "at": at,
         "xyz": cube.xyz.astype(np.float32), "out": out.astype(np.float32),
         "lap": (side + 0.5 + along / 2) % 4, "floor": at.y < -0.86,
+        "wheel": (np.arctan2(at.y, at.z) / TAU).astype(np.float32),
+        "hinge": np.arctan2(np.abs(at.x), at.y + 1.05).astype(np.float32),
         "ways": [[cube.route(c, c ^ d) for d in (4, 2, 1)] for c in range(8)],
         "yaw": 0.1, "goal": 0.1, "beats": 0.0, "kick": 0.0, "flashes": [], "shot": 0, "door": 99.0,
-        "bonnet": False,
+        "opening": 0,
     }
 
 
@@ -78,7 +86,7 @@ def render(f, rgb):
 
     s["door"] += step
     if score.drop or f.pad["doors"].pressed:
-        s["door"], s["bonnet"] = 0.0, score.drops % 2 == 0
+        s["door"], s["opening"] = 0.0, max(0, score.drops - 1) % 4
 
     cyan, pink, white = np.zeros((3, at.n), np.float32)
     calm = min(1.0, score.calm / 4) * (1 - drive)
@@ -91,14 +99,15 @@ def render(f, rgb):
         tail = (behind > 0.9) & (behind < 1.7)
         pink += s["floor"] * tail * lamps * 0.55 * (1 - (behind - 0.9) / 0.9)
     # --- the panels
-    scene = (score.scene + (2 if score.drops and score.drops % 2 == 0 else 0)) % 4
+    scene = ROUTES[max(0, score.drops - 1) % 4][score.scene % 4]
+    pace = 0.35 * yaw / TAU  # the engine carries the reflections on from panel to panel
     if storm > 0.35:
         glow = alive * k["panels"] * (0.62 + 0.38 * engine.level)
         if scene == 0:      # on the turntable
             turn, high = mirror(s, yaw)
-            cyan += glow * strip(turn, 0.12, 0.07)
-            pink += glow * strip(turn, 0.62, 0.07)
-            white += 0.8 * glow * strip(turn, 0.21, 0.012)
+            cyan += glow * strip(turn, 0.12 + pace, 0.085)
+            pink += glow * strip(turn, 0.62 + pace, 0.085)
+            white += 0.9 * glow * strip(turn, 0.225 + pace, 0.014)
         elif scene == 1:    # through a tunnel, lamps bending over the roof
             bend = at.z + 0.45 * np.square(at.x) - 0.3 * at.y
             lamp = (bend / 1.5 + beats / 2) % 1.0
@@ -108,8 +117,21 @@ def render(f, rgb):
             white += 0.9 * glow * ((lamp > 0.16) & (lamp < 0.195))
         elif scene == 2:    # drifting on two wheels
             turn, high = mirror(s, 1.3 * yaw, 0.35 * np.sin(beats * TAU / 16), 0.75)
-            cyan += glow * (strip(turn, 0.1, 0.05) + strip(turn, 0.27, 0.022))
-            pink += glow * (strip(turn, 0.6, 0.05) + strip(turn, 0.77, 0.022))
+            cyan += glow * (strip(turn, 0.1 - pace, 0.05) + strip(turn, 0.27 - pace, 0.022))
+            pink += glow * (strip(turn, 0.6 - pace, 0.05) + strip(turn, 0.77 - pace, 0.022))
+        elif scene == 4:    # two cars turning against each other, white where one is inside the other
+            tip = 0.4 * np.sin(beats * TAU / 16)
+            one = box(turned(s["xyz"], 0.6 * yaw, 0.0, tip), 2.4, 0.7, 0.62)
+            two = box(turned(s["xyz"], 0.8 - 0.6 * yaw, 0.0, 0.5 - tip), 2.4, 0.7, 0.62)
+            cyan += glow * (one < 0) * (two >= 0)
+            pink += glow * (two < 0) * (one >= 0)
+            white += glow * (np.maximum(one, two) < 0)
+        elif scene == 5:    # the wheels, five spokes against three, and a glint along the axle
+            spin = 1.3 * yaw / TAU
+            cyan += glow * (at.x > 0.86) * ((5 * (s["wheel"] - spin)) % 1.0 < 0.42)
+            pink += glow * (at.x < -0.86) * ((3 * (s["wheel"] + spin)) % 1.0 < 0.36)
+            glint = 0.8 * np.sin(beats * TAU / 8)
+            white += glow * s["floor"] * (at.z > 0.8) * (np.abs(at.x - glint) < 0.1)
         else:               # a long body swings through the frame, lit where it's cut
             p = turned(s["xyz"], 0.7 * yaw, 0.0, 0.35 * np.sin(beats * TAU / 16))
             d = box(p, 2.4, 0.62, 0.62)
@@ -120,29 +142,53 @@ def render(f, rgb):
     elif drive > 0.3:       # the reveal: a line of trim, then a panel, then its other flank
         act = score.opened // 32
         turn, high = mirror(s, yaw)
-        glow = alive * k["panels"] * (0.5 + 0.5 * engine.level) * min(1.0, 0.4 + score.opened / 24)
+        glow = alive * k["panels"] * (0.45 + 0.55 * engine.level) * min(1.0, 0.4 + score.opened / 24)
+        if not score.drops:  # drawn up from the sills
+            glow = glow * (at.y < (-0.86, -0.86, 0.0, 2.0)[min(act, 3)])
         if act >= 1:
-            cyan += glow * strip(turn, 0.12, 0.018 if act < 2 else 0.05)
+            cyan += glow * strip(turn, 0.12 + pace, 0.022 if act < 3 else 0.035)
         if act >= 2:
-            pink += glow * strip(turn, 0.62, 0.018 if act < 3 else 0.05)
+            pink += glow * strip(turn, 0.62 + pace, 0.022 if act < 3 else 0.035)
     if calm > 0.02:         # engine off: the horizon tips round the body
         turn, high = mirror(s, 0.6 * yaw, 0.7 * np.sin(beats * TAU / 32), beats * TAU / 64)
         line = np.clip((0.035 - np.abs(high)) / 0.015, 0, 1) * alive * calm * 0.75
         half = np.sin(TAU * turn) > 0
         cyan += line * half
         pink += line * ~half
-    # --- the doors: nothing but two sheets parting, and the car behind them
+    # --- the doors: nothing but two hard sheets of light, and the car behind them
     if s["door"] < 4:
-        far = np.abs(at.y if s["bonnet"] else at.x)
-        side = (at.y if s["bonnet"] else at.x) > 0
-        edge = 1.15 * (s["door"] / 4) ** 0.6
-        shown = far < edge
+        way, far_open = s["opening"], (s["door"] / 4) ** 0.6
+        rim = 0.04 + 0.16 * np.exp(-2 * s["door"])  # white-hot on the first beat, then a thin edge
+        if way == 0:        # gullwings: one leaf takes the front, the other the back
+            far, edge = np.abs(at.x), 1.15 * far_open
+            shown = far < edge
+            door = (far >= edge) & (far < edge + 0.8 - 0.4 * far_open)
+            right, left = door & (at.x > 0) & (at.z > -0.3), door & (at.x <= 0) & (at.z < 0.3)
+            seam = (np.abs(far - edge) < rim) & (far < 0.8)
+        elif way == 1:      # the bonnet lifts off the floor pan
+            far, edge = np.abs(at.y), 1.15 * far_open
+            shown = far < edge
+            door = (far >= edge) & (far < edge + 0.7 - 0.36 * far_open)
+            right, left = door & (at.y > 0), door & (at.y <= 0)
+            seam = (np.abs(far - edge) < rim) & (far < 0.8)
+        elif way == 2:      # scissor doors, hinged at the sills, coming down from the roof
+            edge = 1.7 * far_open
+            shown = s["hinge"] < edge
+            door = (s["hinge"] >= edge) & (s["hinge"] < edge + 0.62)
+            right, left = door & (at.x > 0), door & (at.x <= 0)
+            seam = np.abs(s["hinge"] - edge) < rim
+        else:               # two sheets cross the car, white where they cut each other
+            go = np.clip((s["door"] - 1) / 2, 0, 1)
+            go = go * go * (3 - 2 * go)
+            across, down = 1.9 * go - 0.95, 0.95 - 1.9 * go
+            right, left = np.abs(at.x - across) < 0.32, np.abs(at.y - down) < 0.32
+            seam = right & left
+            shown = (at.x < across - 0.32) & (at.y > down + 0.32)
         for part in (cyan, pink, white):
             part *= shown
-        door = (far >= edge) & (far < edge + 0.34)
-        cyan += door * side
-        pink += door * ~side
-        white += (np.abs(far - edge) < 0.035) * (far < 0.8) * 1.0  # not a whole white side as it leaves
+        cyan += right & ~seam
+        pink += left & ~seam
+        white += seam
     rgb += np.minimum(cyan, 1)[:, None] * c["cyan"]
     rgb += np.minimum(pink, 1)[:, None] * c["magenta"]
     rgb += np.minimum(white, 1)[:, None] * c["flash"]

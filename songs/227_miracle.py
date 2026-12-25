@@ -3,11 +3,13 @@ drawn shape (a doorway, a hexagon crystal, a star on one corner, a Z), until the
 
 The voice is the glass: a gold ball blown larger by higher notes, seen only where the frame cuts its skin,
 and it leans about like something held in two hands. Each syllable makes it ring. In the intro a few flakes
-come down and draw one thin line, and more snow joins every eight bars. In a breakdown the snow hangs and
-turns slowly in the dark, and as the drop comes the globe is tipped over, so it all falls up to the ceiling.
+come down and draw one thin line, and more snow joins every eight bars. In a breakdown the glass leans right
+over to one side and only the snow inside it is lit, the rest hangs in the dark; as the drop comes the globe
+is tipped over, so it all falls up to the ceiling.
 On the drop the globe is shaken: all the snow is flung from wall to wall, one wall a beat, then swirls up
-and settles as a shape nobody has seen yet. The second drop is flung corner to corner, in rose, and settles
-as mirrored pairs. Every eight bars there's another shake and another shape.
+and settles as a shape nobody has seen yet, broken into sleds that run along it, one push a beat. The second
+drop is flung corner to corner, in rose, and settles as mirrored pairs, and a second, blue glass answers the
+gold one from the far side. Where glass cuts through snow it goes white. Every eight bars there's another shake and another shape.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -67,6 +69,9 @@ def setup(cube):
         "hero": Hero("voice", 300, 1300), "score": Score(), "cell": edge * BINS + (along * BINS).astype(int),
         "xyz": np.array(cube.xyz, np.float32),
         "one": [spread(x, N)[mix] for x in SHAPES], "two": [spread(x, N)[mix] for x in PAIRS],
+        "rail1": [(spread(x, 3000), sum(len(q.split()) - 1 for q in x)) for x in SHAPES],
+        "rail2": [(spread(x, 3000), sum(len(q.split()) - 1 for q in x)) for x in PAIRS],
+        "rank": (mix + 0.5) / N, "run": 0.0, "step": 0.0,
         "floor": spread(floor, N)[mix], "line": spread(["--+ +-+"], N)[mix],
         "p": spread(floor, N)[mix].copy(), "v": np.zeros((N, 3), np.float32),
         "seed": rng.random((N, 4)).astype(np.float32), "turn": 0.0, "many": 0.1,
@@ -95,8 +100,20 @@ def star(corner, seed):
     """Every flake in one corner, a third along each of its edges."""
     out = np.tile(corner * H, (N, 1)).astype(np.float32)
     k = (seed[:, 0] * 3).astype(int)
-    out[np.arange(N), k] *= 1 - 1.5 * seed[:, 1]
+    out[np.arange(N), k] *= 1 - 1.95 * seed[:, 1]
     return out
+
+
+def sleds(rail, rank, run, each):
+    """The same shape cut into bars with equal gaps, `each` to an edge, pushed `run` edges along it."""
+    places, legs = rail
+    x = rank * legs * each
+    x = (np.floor(x) + 0.5 * (x % 1)) / each + run
+    return places[(x % legs / legs * len(places)).astype(int) % len(places)]
+
+
+def skin(gap, r, ring):
+    return np.clip(1.6 - np.abs(gap - r) / (0.035 + 0.045 * ring), 0, 1)
 
 
 def render(f, rgb):
@@ -141,7 +158,7 @@ def render(f, rgb):
     # --- where the snow wants to be ---
     p, flung = st["p"], 8.0 if st["big"] else 2.0
     st["turn"] += beats * (0.30 if floating else 0.75) * (-1 if f.reverse else 1)
-    air = floating or flung <= shook < flung + 6
+    air = floating or flung <= shook < flung + 4
     if air:
         a = st["turn"] * (0.7 + 0.6 * seed[:, 1]) + 6.283 * seed[:, 0]
         r = 1.45 + 0.4 * seed[:, 2]
@@ -161,10 +178,28 @@ def render(f, rgb):
             goal = wall(SIDES[[0, 1, 2, 3, 1, 0, 3, 2][k]], seed)
         quick = 0.07 + 0.10 * seed[:, 2]  # the light flakes arrive after the heavy ones
     else:
-        shapes = st["two"] if late else st["one"]
-        goal = shapes[st["shape"] % len(shapes)] if st["drops"] else (st["line"], *st["one"][2::-1])[act]
-        quick = 0.4 + 1.6 * (goal[:, 1] / (2 * H) + 0.5) + 0.4 * seed[:, 2]  # from the ground up
+        if st["drops"]:  # a quarter of an edge on every beat, so the shape itself is always running
+            rails = st["rail2"] if late else st["rail1"]
+            st["step"] += 0.25 * bool(ear.beat)
+            st["run"] = ease(st["run"], st["step"], 0.12)
+            goal = sleds(rails[st["shape"] % len(rails)], st["rank"], st["run"], 1 + st["shape"] % 2 * 0.5)
+            quick = np.full(N, 0.1 + 1.2 * max(0.0, 1 - (shook - flung - 4) / 4 if st["big"] else 0.0))
+        else:
+            goal = (st["line"], *st["one"][2::-1])[act]
+            quick = 0.4 + 1.6 * (goal[:, 1] / (2 * H) + 0.5) + 0.4 * seed[:, 2]  # from the ground up
     p += (goal - p) * (1 - np.exp(-beats / quick))[:, None].astype(np.float32)
+
+    # --- where the glass is ---
+    if h.note:
+        st["ring"] = 1.0
+    st["ring"] *= np.exp(-beats / 0.6)
+    st["size"] = ease(st["size"], np.clip(h.pitch, 0, 1), 0.25)
+    t = st["turn"]
+    lean = np.array([np.sin(t * 0.7), 0.5 * np.sin(t * 0.43), np.cos(t * 0.7)]) * (0.85 if floating else 0.42)
+    st["lean"] = ease(st["lean"], lean, 0.5)
+    away = st["xyz"] - st["lean"].astype(np.float32)
+    gap = np.sqrt(np.einsum("ij,ij->i", away, away))
+    r = 1.62 + 0.42 * st["size"] + 0.10 * st["ring"]
 
     # --- draw the flakes: hard little bars on the edge each is nearest ---
     edge, along, off = bars(p)
@@ -173,33 +208,33 @@ def render(f, rgb):
     shown = shown * (twinkle if air else 0.75 + 0.25 * twinkle)
     line = np.zeros(12 * BINS + 2)
     spot = edge * BINS + (along * BINS).astype(int)
-    for step in (-1, 0, 1):
+    for step in (range(-3, 4) if floating else (-1, 0, 1)):
         np.maximum.at(line, np.clip(spot + step, edge * BINS, edge * BINS + BINS - 1), shown)
     snow = line[st["cell"]].astype(np.float32)
+    if floating:  # only the snow inside the glass is lit
+        snow *= np.where(gap < r, 1.0, 0.16 + 0.84 * st["flip"] ** 2).astype(np.float32)
     shut = 1.0 if shook < flung else 0.0
     white = max(shut, 0.85 * st["snap"] * s.drive, 0.12 * (not st["drops"]))
     cold = c["ice"] * 0.9 + (c["rose"] - c["ice"] * 0.9) * st["rose"]
+    if not st["drops"]:  # held back in blue until the first shake
+        cold = c["deep"] + (c["ice"] - c["deep"]) * 0.45
     if floating:
         cold = c["deep"] + (c["ice"] - c["deep"]) * (0.35 + 0.65 * st["flip"])
     pale = c["snow"] + (c["rose"] - c["snow"]) * 0.7 * st["rose"] * shut
     tone = cold + (pale - cold) * white
-    push = (0.45 + 0.55 * st["kick"]) if not floating else 0.6 + 0.4 * st["flip"]
+    push = (0.6 + 0.4 * st["kick"]) if not floating else 0.6 + 0.4 * st["flip"]
     push = max(push, 0.95 * shut)
     rgb += snow[:, None] * (tone * push * alive * f.knob["snow"] * (1 - 0.4 * h.shine * (1 - shut)))
     rgb *= s.light
 
     # --- the voice: a ball of gold glass, there only where the frame cuts it ---
-    if h.note:
-        st["ring"] = 1.0
-    st["ring"] *= np.exp(-beats / 0.6)
-    st["size"] = ease(st["size"], np.clip(h.pitch, 0, 1), 0.25)
-    t = st["turn"]
-    lean = np.array([np.sin(t * 0.7), 0.5 * np.sin(t * 0.43), np.cos(t * 0.7)]) * 0.42
-    st["lean"] = ease(st["lean"], lean, 0.5)
-    away = st["xyz"] - st["lean"].astype(np.float32)
-    gap = np.sqrt(np.einsum("ij,ij->i", away, away))
-    r = 1.62 + 0.42 * st["size"] + 0.10 * st["ring"]
-    glass = np.clip(1.6 - np.abs(gap - r) / (0.035 + 0.045 * st["ring"]), 0, 1)
+    glass = skin(gap, r, st["ring"])
     loud = min(1.0, h.level * h.shine * 1.2) * (0.6 + 0.4 * st["ring"]) * f.knob["glass"] * alive * s.hero_light
     rgb *= (1 - glass * min(1.0, loud))[:, None]
-    rgb += glass[:, None] * (c["gold"] * loud)
+    cut = (glass * np.clip(2 * snow, 0, 1))[:, None]  # white where it cuts through the snow
+    rgb += glass[:, None] * loud * (c["gold"] + (c["snow"] - c["gold"]) * cut)
+    if late and not floating:  # the answer from the far side
+        far = st["xyz"] + st["lean"].astype(np.float32)
+        other = skin(np.sqrt(np.einsum("ij,ij->i", far, far)), r, st["ring"]) * (1 - glass)
+        rgb *= (1 - other * min(1.0, loud))[:, None]
+        rgb += other[:, None] * (c["ice"] * loud)

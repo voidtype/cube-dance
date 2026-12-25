@@ -8,13 +8,15 @@
    White light only where they overlap. The snare chinks two facing corners.
 4. The swirl. The cube is one glass being rolled in the hand: a tilted waterline circles the posts.
 
-The intro and verse are one thin pour in a dark room. The breakdown is a still, bottle-green glass
-with slow beads. The first drop is a cork: rings burst from one top corner and a shaken spray whips
-across the cube. For the second, two bottles go off across each other, and rose runs over all sides.
+The verse is one thin pour in a dark room. The breakdown is a still glass: one waterline that lifts
+and sinks with her voice over a little bottle green. Each drop is its own party trick. First a cork: a
+solid jet from one top corner. Then a toast: a gold glass and a rose one crash together, white where
+they overlap, wine jumping up the sides. Then two bottles across each other, and after that every scene
+comes back doubled, with her pearls raining down from the rim. The room goes dark for a beat before each new round.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, ball, cone, inside, skin, turned
+from cube_dance.songkit import Hero, Place, Score, ball, inside, turned
 
 API = 1
 SONG = {"title": "Moving Too Fast - Radio Edit", "artist": "Artful Dodger/Romina Johnson", "bpm": 127.09, "seconds": 238}
@@ -22,6 +24,11 @@ SWATCHES = {"gold": "#ff9c12", "amber": "#c94a00", "pearl": "#fff1cf", "rose": "
 KNOBS = {"bubbles": Knob(1.0, 0, 1.5), "pour": Knob(1.0, 0, 1.5)}
 PADS = {"cork": Pad("fire", "pearl"), "rose": Pad("toggle", "rose")}
 FEET = (0, 1, 5, 4)  # the floor corners, going round
+
+
+def half_of(x, z):
+    """True on the two sides round one post, cut on the diagonal."""
+    return (x + z > 0).astype(np.float32)
 
 
 def setup(cube):
@@ -44,13 +51,14 @@ def setup(cube):
     over = np.where(top, arm, np.where(floor, 3 - arm, 2 - up))
     over[~top & ~floor & (arm < 0.75)] = 99
     paths = []
-    for i, foot in enumerate(FEET):
-        up_post = cube.route(foot, foot | 2)
-        rails = [cube.route(foot | 2, FEET[(i + j) % 4] | 2) for j in (1, -1)]
-        paths.append((up_post, rails))
+    for start, end in ((0, 2), (2, 0)):  # four ways up and over the top, then four down and over the floor
+        for i, foot in enumerate(FEET):
+            post = cube.route(foot | start, foot | end)
+            rails = [cube.route(foot | end, FEET[(i + j) % 4] | end) for j in (1, -1)]
+            paths.append((post, rails))
     return {"hero": Hero("voice", 300, 1300), "score": Score(), "at": at, "flows": flows, "over": over.astype(np.float32),
             "paths": paths, "pearls": [], "count": 0, "again": 0.0, "clock": 0.0, "chink": 0.0, "pair": 0, "pop": 99.0,
-            "sway": 0.0, "corks": 0, "party": 0.0, "still": 0.0, "xyz": cube.xyz.astype(np.float32), "beads": cube.rng.random(cube.n).astype(np.float32)}
+            "sway": 0.0, "corks": 0, "party": 0.0, "still": 0.0, "lull": 0.0, "surface": 0.0, "half": half_of(x, z), "xyz": cube.xyz.astype(np.float32), "beads": cube.rng.random(cube.n).astype(np.float32)}
 
 
 def liquid(d, head, length):
@@ -71,13 +79,17 @@ def render(f, rgb):
     alive = min(1.0, 4 * f.energy)
     # A two-step kick skips beats, so a thin bar mustn't end the party. The deck or the drop says it's on.
     chorus = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus")
+    # The decks call the middle of this song a chorus, but the beat is gone: that's the breakdown.
+    st["lull"] = 0.0 if ear.drive > 0.4 or s.drop else st["lull"] + beats
+    gone = st["lull"] > 7
     fresh = s.drop and st["party"] < 0.7  # out of a verse or a breakdown, not a lift inside a chorus
-    for name, goal in (("party", chorus or s.storm > 0.6), ("still", s.calm > 8)):
+    for name, goal in (("party", (chorus or s.storm > 0.6) and not gone), ("still", gone or s.calm > 8)):
         st[name] += (float(goal) - st[name]) * (1 - np.exp(-beats / (0.6 if goal else 2.0)))
     party, still = (float(np.clip(1.4 * st[name] - 0.2, 0, 1)) for name in ("party", "still"))
     st["corks"] += fresh
-    # The first cork is the opening hook, the next the big chorus, and after that it's rose
+    # The first cork is the opening hook, then the toast, and after that it's rose
     second = st["corks"] >= 3 or f.pad["rose"].active
+    toast = st["corks"] % 2 == 0 and st["corks"] > 0
     st["clock"] += beats
     st["sway"] += beats * (0.05 + 0.20 * s.drive)
     st["pop"] += beats
@@ -94,9 +106,14 @@ def render(f, rgb):
     busy = party * (1 - popping) * alive
     quiet = (1 - party) * still * (1 - popping) * alive
     verse = (1 - party) * (1 - still) * (1 - popping) * alive
-    scene = int(clock // 32) % 4
-    if second:
-        scene = (3, 1, 2, 0)[scene]
+    order = (2, 3, 1, 0) if second else (3, 2, 0, 1) if toast else (0, 1, 2, 3)
+    scene = order[int(clock // 32) % 4]
+    rich = second or clock >= 128  # the second round is doubled
+    # One dark beat, then the next scene opens with a jolt
+    fill = clock % 32
+    if busy > 0.5 and fill > 31:
+        busy *= 0.06
+    jolt = float(np.exp(-fill / 0.7)) if clock > 16 else 0.0
 
     # --- the pour: one ribbon in the verse, a fat one in the chorus ----------------------
     if verse > 0.02 or busy > 0.02 and scene == 0:
@@ -107,14 +124,14 @@ def render(f, rgb):
             d = st["flows"][(turn * (3 if lag else 1) + lag // 2) % 4]
             wet = liquid(d, head, 1.8 if busy > 0.3 else 1.1)
             lip = np.clip(1 - np.abs(head - 0.06 - d) / 0.07, 0, 1)
-            tone = wine if not lag else c["amber"] * 1.1
+            tone = wine if not lag else other if rich else c["amber"] * 1.1
             add(wet * k["pour"] * (0.85 * busy + 0.5 * verse) * (0.65 + 0.35 * ear.thump), tone)
             add(lip * (0.7 * busy + 0.45 * verse), c["pearl"])
     # --- the clink: two round glasses meet once a bar ------------------------------------
     if busy > 0.02 and scene == 1:
-        bar = clock % 4
+        bar = clock * (2 if rich else 1) % 4
         apart = 0.45 + 1.75 * abs(np.cos(np.pi * (bar / 4 + 0.5))) ** 0.8
-        yaw = (int(clock // 16) % 2) * np.pi / 2
+        yaw = (int(clock // 16) % 2) * np.pi / 2 + (np.pi / 4 if rich else 0)
         p = turned(xyz, yaw, 0.0, 0.25 * np.sin(clock * np.pi / 8))
         a, b = ball(p - np.float32([apart, 0, 0]), 2.0), ball(p + np.float32([apart, 0, 0]), 2.0)
         for one, tone in ((a, c["gold"]), (b, c["rose"])):
@@ -127,21 +144,36 @@ def render(f, rgb):
     if quiet > 0.02 or busy > 0.02 and scene == 2:
         roll = 2 * np.pi * st["sway"]
         lean = 0.55 * busy + 0.22 * quiet
-        level = xyz[:, 1] - lean * (xyz[:, 0] * np.cos(roll) + xyz[:, 2] * np.sin(roll))
-        level += 0.1 * quiet - 0.12 * ear.thump * busy
-        rim = inside(np.abs(level) - (0.13 * busy + 0.045))
-        add(rim * (0.95 * busy + 0.6 * quiet), wine * busy + c["gold"] * (1 - busy))
-        deep = inside(level + 0.16) * (level > (-0.6 if busy > 0.3 else -9))
-        add(deep * (0.55 * busy + 0.17 * quiet), c["bottle"])
+        tilt = xyz[:, 0] * np.cos(roll) + xyz[:, 2] * np.sin(roll)
+        # In the breakdown the surface goes where she sings, high or low
+        goal = 1.7 * (h.pitch - 0.45) if h.on else -0.5
+        st["surface"] += (goal - st["surface"]) * (1 - np.exp(-beats / (0.5 if h.on else 3.0)))
+        level = xyz[:, 1] - lean * tilt - quiet * float(np.clip(st["surface"], -0.95, 0.95))
+        level -= 0.12 * ear.thump * busy
+        rim = inside(np.abs(level) - (0.13 * busy + 0.045 + 0.04 * h.shine * quiet))
+        add(rim * (0.95 * busy + (0.5 + 0.5 * h.shine) * quiet), wine * busy + c["gold"] * (1 - busy))
+        if rich and busy > 0.3:  # a second glass rolls the other way: white where the two surfaces cross
+            against = xyz[:, 1] + lean * (xyz[:, 0] * np.cos(roll) - xyz[:, 2] * np.sin(roll))
+            rim2 = inside(np.abs(against) - 0.17)
+            add(rim2 * 0.95 * busy, other)
+            both = np.minimum(rim, rim2)
+            rgb *= 1 - both[:, None] * busy
+            add(both * 1.2 * busy, c["pearl"])
+        else:
+            deep = inside(level + 0.16) * (level > (-0.6 if busy > 0.3 else -0.5))
+            add(deep * (0.55 * busy + 0.3 * quiet) * (1 if busy > 0.3 else st["half"]), c["bottle"])
         # beads hang in the wine and drift to the surface
         bead = (st["beads"] > 0.975) * np.square(np.sin(np.pi * (st["beads"] * 90 + clock * 0.12 + g.lane)))
         add(bead * inside(level) * 0.8 * (quiet + 0.7 * busy), c["pearl"])
-    # --- running over: every side at once, on the beat --------------------------------------
+    # --- running over: one half of the tower, then the other; every side once it's doubled ----
     if busy > 0.02 and scene == 3:
         for lag, tone in ((0, wine), (2, other)):
             head = ((clock + lag) % 4) / 4 * 3.8
-            add(liquid(st["over"], head, 0.7) * 0.95 * busy, tone)
-            add(np.clip(1 - np.abs(head - 0.05 - st["over"]) / 0.05, 0, 1) * 0.7 * busy, c["pearl"])
+            side = 1.0 if rich else st["half"] if lag else 1 - st["half"]
+            add(liquid(st["over"], head, 0.7 if rich else 1.1) * side * 0.95 * busy, tone)
+            add(np.clip(1 - np.abs(head - 0.05 - st["over"]) / 0.05, 0, 1) * side * 0.7 * busy, c["pearl"])
+    if jolt > 0.02:
+        rgb *= 1 + 0.5 * jolt * busy
 
     # --- the snare chinks two facing corners, high then low ---------------------------------
     st["chink"] *= np.exp(-beats / 0.22)
@@ -154,7 +186,26 @@ def render(f, rgb):
             add(spark * st["chink"] * 0.8 * max(s.drive, party) * alive * (1 - popping), c["pearl"])
 
     # --- the cork ---------------------------------------------------------------------------
-    if popping > 0:
+    if popping > 0 and toast:
+        # The toast: they crash on the beat, rock apart and crash again. Each crash the wine tips over
+        # to the other glass, so one stands high and one low.
+        swing = abs(np.sin(np.pi * pop / 2)) ** 0.8
+        crash = int((pop + 1) // 2)
+        hit = float(np.exp(-((pop + 1) % 2 - 1) / 0.6)) if (pop + 1) % 2 >= 1 else 0.0
+        lens = 9.0
+        for way, tone in ((1, c["gold"]), (-1, c["rose"])):
+            glass = ball(xyz - np.float32([way * (1.3 + 0.95 * swing), 0, 0]), 2.42)
+            lens = np.maximum(lens, glass) if way < 0 else glass
+            high = 0.75 if (crash % 2 == 0) == (way > 0) else -0.15
+            slope = 0.45 * np.cos(np.pi * pop) * (1 - pop / 9)
+            wine_top = xyz[:, 1] - high - slope * (0.65 - np.abs(xyz[:, 0])) - 0.15 * way * xyz[:, 2]
+            full = inside(glass)
+            add(full * inside(wine_top) * popping * (0.8 + 0.4 * hit), tone)
+            add(full * inside(np.abs(wine_top) - 0.05) * popping, c["pearl"])
+        both = inside(lens)
+        rgb *= 1 - both[:, None] * popping
+        add(both * popping * (0.7 + 0.6 * hit), c["pearl"])
+    elif popping > 0:
         shots = ((6, wine), (3, other)) if second else ((6, wine),)
         for n, (mouth, tone) in enumerate(shots):
             away = g.gaps[:, mouth] * 2.6
@@ -165,44 +216,49 @@ def render(f, rgb):
             q = xyz - f.cube.corner_xyz[mouth]
             along = q @ aim.astype(np.float32)
             side = np.sqrt(np.maximum(away * away - along * along, 0))
-            reach = 5.5 * pop
+            reach = 2.0 + 6 * pop
             spray = inside(side - 0.5 * along) * (along > 0) * (along < reach)
-            foam = 0.4 + 0.6 * (np.sin(9 * away - 9 * clock * np.pi / 2) > 0)
+            foam = 1.0 if pop < 1 else 0.3 + 0.7 * (np.sin(9 * away - 9 * clock * np.pi / 2) > 0)
             add(spray * foam * popping * 0.95, tone)
             # the neck foams over: three thick arms, fatter on every kick
-            froth = 0.45 + 0.9 * min(1.0, 2 * pop) * (0.7 + 0.3 * ear.thump) - 0.09 * max(0.0, pop - 2)
+            froth = 1.05 + (0.1 if second else 0.7) * np.exp(-pop / 0.8) + 0.25 * ear.thump - 0.08 * pop
+            froth *= 0.8 if n else 1.0
             add(inside(away - froth) * popping * 1.1, tone)
             add(inside(np.abs(away - froth) - 0.05) * popping, c["pearl"])
             for late in (0, 1, 2):  # the bang, and two smaller ones
-                if pop > late:
-                    ring = inside(np.abs(away - 3.4 * (pop - late)) - (0.17 - 0.04 * late))
+                if pop > late and (n == 0 or late):
+                    ring = inside(np.abs(away - 1.75 * (late == 0) - 3.0 * (pop - late)) - (0.22 - 0.05 * late))
                     add(ring * (1.2 - 0.3 * late), c["pearl"] if late == 0 else tone)
 
     # --- the singer's bubbles -----------------------------------------------------------------
-    rgb *= s.light * (1 - 0.45 * h.shine)
+    # The room holds its breath for the last beat and a half, unless the DJ is looping it
+    hush = 0.0 if s.togo < 1.6 and s.since > 19 and not getattr(s, "_looped", False) else 1.0
+    rgb *= s.light * hush * (1 - 0.45 * h.shine * (1 - popping) * (1 - 0.8 * quiet))
     pearls = st["pearls"]
     st["again"] += beats
     if (h.note or h.on and st["again"] > 1.0) and alive > 0.2:
         st["count"] += h.note
-        if st["again"] > 0.22:
+        if st["again"] > (0.22 + 1.3 * quiet):  # in the breakdown only a few, and slow
             n = st["count"]
-            pearls.append([0.0, (n + n // 4) % 4, h.pitch, 1.0 if h.note else 0.6, n % 2])
+            # Once the wine is doubled her pearls rain down from the rim instead, trailing rose
+            down = 4 if rich and party > 0.5 and not popping else 0
+            pearls.append([0.0, (n + n // 4) % 4 + down, h.pitch, 1.0 if h.note else 0.6, n % 2])
             st["again"] = 0.0
-            if party > 0.5 and h.note and not popping:  # in the chorus its twin goes up the post across from it
-                pearls.append([-0.12, (n + n // 4 + 2) % 4, h.pitch, 0.85, n % 2])
+            if party > 0.5 and h.note and not popping and scene > 1:  # in the wild scenes a twin takes the post across
+                pearls.append([-0.12, (n + n // 4 + 2) % 4 + down, h.pitch, 0.85, n % 2])
     for one in pearls:
-        one[0] += beats * (0.35 + 0.9 * max(one[0], 0)) * (0.8 + 0.6 * one[2]) * (0.75 + 0.35 * s.drive)
+        one[0] += beats * (0.35 + 0.9 * max(one[0], 0)) * (0.8 + 0.6 * one[2]) * (0.75 + 0.35 * s.drive) * (1 - 0.55 * quiet)
     st["pearls"] = pearls = [one for one in pearls if one[0] < 1.75][-14:]
-    glow = k["bubbles"] * alive * s.hero_light
+    glow = k["bubbles"] * alive * s.hero_light * (0.4 + 0.6 * hush)
     for where, post, _, size, way in pearls:
         (idx, along), rails = st["paths"][post]
-        r = (0.055 + 0.045 * size) * f.size
+        r = (0.035 + 0.02 * size + 0.045 * size * party) * f.size  # a small pearl in the verse, a fat one in the chorus
         if where < 1 + r:
             gap = where - along
             pearl = np.clip((r - np.abs(gap)) * 40, 0, 1)
             wake = np.clip(gap * 30, 0, 1) * np.clip(1 - gap / 0.32, 0, 1) * (np.sin(along * 95) > 0.2)
             rgb[idx] *= (1 - 0.85 * pearl)[:, None]
-            rgb[idx] += ((pearl * 1.35 * glow)[:, None] * c["pearl"] + (wake * 0.7 * size * glow)[:, None] * c["gold"])
+            rgb[idx] += ((pearl * 1.35 * glow)[:, None] * c["pearl"] + (wake * 0.7 * size * glow)[:, None] * c["rose" if post > 3 else "gold"])
         if where > 1 - r:
             idx, along = rails[way]
             fade = np.clip((1.75 - where) / 0.35, 0, 1)

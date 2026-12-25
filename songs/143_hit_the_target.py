@@ -5,12 +5,16 @@ puck up the next tower, lighting the lamps under it, and it hangs there while th
 kick is the hammer on the pad at the bottom. The snare is the bell: the puck slams home and a hard
 red and cream target opens out from that top corner.
 
-Intro: one tower and a weak arm. The puck gets a third of the way, then a half, then nearly there,
-and the bell never rings. Breakdown: the crowd has gone. One puck floats down like a feather past a
-few festoon bulbs swinging on the top wire. Drop: the hammer lands, all four pucks go up in one beat
-and the bells answer with targets. Then the scenes turn over: the strikers, a gunsight hunting for a
-corner, a giant mallet swinging through the frame, and towers tipped on their sides. Each bell wins
-a lamp on the prize board along the top. The second drop is a duel, red player against teal.
+Intro: one tower, a weak arm, and the bell glowing dull red at the top, out of reach. The puck gets a
+third of the way, then a half, then nearly there, and the bell never rings. Breakdown: the crowd has
+gone. One puck floats down like a feather past a few festoon bulbs swinging on the top wire.
+First drop: the hammer lands, the whole floor goes white hot, and it flies up the towers as one huge
+puck and rings a target out of the top corner. Second drop: a duel, a red target and a teal one opening
+from opposite corners, white hot where their rings cross. Third drop: two giant hammers crossed through
+the cube, slamming shut and springing open again, and every growl after that works them.
+Between times: the strikers, a gunsight hunting for a corner, a giant mallet swinging through the frame,
+towers tipped on their sides, and in the verses a shooting gallery whose ducks go down on the snare.
+Each bell wins a lamp on the prize board along the top. After the third drop the board marches.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -21,8 +25,9 @@ SONG = {"title": "Hit the Target", "artist": "DLR/Break", "bpm": 172, "seconds":
 SWATCHES = {"red": "#ff1408", "cream": "#ffe0a8", "teal": "#00c9b0", "bulb": "#ff8a10", "hot": "#fff4e0"}
 KNOBS = {"arm": Knob(1.0, 0.5, 1.4), "target": Knob(1.0, 0.0, 1.4), "bulbs": Knob(1.0, 0.0, 1.5)}
 PADS = {"hammer": Pad("fire", "hot"), "bell": Pad("fire", "red")}
-FEET = (1, 4, 0, 5)     # bottom corners, crossing the cube each time
+FEET = (5, 1, 4, 0)     # bottom corners, the front tower first
 RUNGS = 9
+DUCKS = 8
 BOARD = 32              # prize lamps round the top wire
 
 
@@ -50,7 +55,9 @@ def setup(cube):
             "tipped": tipped, "lamp": lamp, "pucks": [], "bells": [], "turn": 0, "blows": np.zeros(4),
             "last": 0, "won": 0, "kick": 9.0, "swing": 0.0, "aim": 6, "sight": np.zeros(3), "lock": 0.0,
             "feather": 1.0, "sway": 0.0, "bell_wait": 0.0, "strong": 0.0, "side": 0, "volley": 9.0,
-            "growl": 0.0, "storm": False}
+            "growl": 0.0, "storm": False,
+            "opening": 0, "cross": np.pi / 4, "cross_to": np.pi / 4, "march": 0.0,
+            "floor": np.where(at.up < 0.07, at.around * DUCKS, -9.0), "ducks": 0.0, "shot": np.full(DUCKS, 99.0)}
 
 
 def bullseye(gap, age):
@@ -59,6 +66,19 @@ def bullseye(gap, age):
     ring = np.floor(back / 0.17)
     on = (back > 0) & (ring < 5) & (ring % 2 == 0)
     return on, ring
+
+
+def opening_target(gap, front, wide):
+    """Two rings already open on the first beat, and still growing. Which lights, and the outer ring."""
+    back = (front - gap) / 0.56
+    on = (back >= 0) & (back < 2) & (back % 1 < wide)
+    return on, on & (back < 1)
+
+
+def crossed(xyz, angle, way):
+    """Metres from each light to two sheets that tilt against each other like scissors."""
+    a, b = xyz[:, 1] * np.cos(angle), xyz[:, way] * np.sin(angle)
+    return np.abs(a - b), np.abs(a + b)
 
 
 def render(f, rgb):
@@ -71,6 +91,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["pucks"].clear(), st["bells"].clear()
         st.update(won=0, volley=9.0, feather=1.0, growl=0.0, storm=False)
+        st["shot"][:] = 99.0
         st["blows"][:] = 0
     # Growls heard lately. While the bass still talks it isn't a breakdown, whatever the kick does
     st["growl"] = st["growl"] * np.exp(-beats / 8) + h.note
@@ -80,9 +101,10 @@ def render(f, rgb):
     calm = s.calm > 5 and not talks and not storm
     show = storm or s.drops > 0 and not calm       # the stalls stay open between the drops
     second = s.drops >= 2
-    scene = int(s.scene) % 4 if show else 0
-    if show:
-        scene = ((0, 2, 3, 1) if second else (0, 1, 2, 3) if storm else (3, 0, 2, 0))[scene]
+    late = s.drops >= 3
+    # 0 strikers, 1 gunsight, 2 mallet, 3 tipped towers, 4 shooting gallery, 5 crossed hammers
+    order = (4, 0, 4, 3) if not storm else (5, 1, 2, 5, 3, 0, 5, 2) if late else (0, 2, 3, 1) if second else (0, 1, 2, 3)
+    scene = order[int(s.scene) % len(order)] if show else 0
     act = min(2, s.opened // 32) if not s.drops else 2
     st["bell_wait"] -= beats
     st["kick"] += beats
@@ -97,11 +119,16 @@ def render(f, rgb):
     if s.drop or f.pad["hammer"].pressed:
         st["volley"], st["won"] = 0.0, 0
         st["bells"].clear(), st["pucks"].clear()
-        for i in range(4):
-            throw(i, 1.0)
-        st["blows"][:] = 1.0
-        st["bell_wait"] = 0.9
+        # The third drop's crossed hammers and the second one's duel do without the towers
+        st["opening"] = (max(s.drops, 1) - 1) % 3
+        st["cross"] = st["cross_to"] = np.pi / 4
+        if st["opening"] == 0:
+            for i in range(4):
+                throw(i, 1.0)
+            st["blows"][:] = 1.0
+        st["bell_wait"] = 2.0 if st["opening"] else 0.9
     volley = st["volley"] < 2.0
+    opening = st["opening"] if volley else -1
     knock = (ear.kick or ear.beat and s.drive > 0.4) and st["kick"] > 0.6 and not calm and not volley
     # The hammer throws the puck too, if the bass hasn't just done it
     if (h.note or knock and h.since > 0.4 * s.span) and not volley and not calm:
@@ -126,8 +153,8 @@ def render(f, rgb):
         throw(i, 1.0, max(0.3, old[0][5]) if old and len(old[0]) > 5 else 0.3)
         st["bells"] = st["bells"][-1:] + [[i, 0.0]]
         st["aim"] = int((st["aim"] + (3, 5, 6)[int(f.cube.rng.integers(3))]) % 8)
-    if st["volley"] >= 0.8 and st["volley"] - beats < 0.8:
-        st["bells"] = [[0, 0.0], [1, 0.0]] if not second else [[2, 0.0], [3, 0.0]]
+    if opening == 0 and st["volley"] >= 1.0 and st["volley"] - beats < 1.0:
+        st["bells"] = [[0, 0.25]]                  # one huge target, and three dark corners
 
     # --- the fairground, long after closing ---------------------------------------
     st["sway"] += beats / 8
@@ -148,9 +175,65 @@ def render(f, rgb):
 
     # --- the prize board: a lamp for every bell ------------------------------------
     if show and st["won"]:
-        won = st["lamp"] < min(BOARD, st["won"])
-        newest = st["lamp"] == min(BOARD, st["won"]) - 1
+        lamp = st["lamp"]
+        if late:                                   # the jackpot: the lamps you've won go round
+            st["march"] += beats
+            lamp = np.where(lamp < 999, (lamp + int(st["march"] * 2)) % BOARD, 999)
+        won = lamp < min(BOARD, st["won"]) * (0.5 if late else 1)
+        newest = lamp == min(BOARD, st["won"]) - 1
         rgb += c["bulb"] * ((won * 0.42 + newest * 0.6) * k["bulbs"])[:, None]
+
+    # --- the bell nobody can reach yet ------------------------------------------------
+    if not show and not calm:
+        near = max((p[5] for p in st["pucks"] if len(p) > 5 and p[0] == 0), default=0.0)
+        rgb[f.cube.corner[FEET[0] ^ 2]] += c["red"] * ((0.42 + 0.5 * max(0.0, near) ** 2) * alive)
+
+    # --- the shooting gallery: ducks along the floor, and the snare gets one -----------
+    if show and scene == 4 and not volley:
+        st["ducks"] += beats / 8
+        st["shot"] += beats
+        spot = st["floor"] - st["ducks"]
+        duck = np.floor(spot).astype(int) % DUCKS
+        part = np.where(st["floor"] < -1, 9.0, spot % 1)
+        if ear.snap:
+            up = np.flatnonzero(st["shot"] > 90)
+            if len(up) <= 3:
+                st["shot"][:] = 99.0
+            else:
+                st["shot"][up[int(st["turn"]) % len(up)]] = 0.0
+        shot = st["shot"][duck]
+        body = (part > 0.08) & (part < 0.52)
+        head = (part >= 0.52) & (part < 0.66)
+        rgb += c["cream"] * (body * (shot > 90) * 0.75)[:, None] + c["bulb"] * (head * (shot > 90))[:, None]
+        wide = np.abs(part - 0.37) < 0.30 * (1 - shot / 1.2)      # it goes red and shuts up small
+        rgb += c["red"] * (wide * (shot < 1.2))[:, None]
+
+    # --- two giant hammers crossed through the cube, worked by the bass ------------------
+    if opening == 2 or show and scene == 5 and not volley:
+        if opening == 2:                           # open, slam shut on the next beat, open again
+            st["cross_to"] = np.pi / 4 if st["volley"] < 0.75 or st["volley"] > 1.5 else 0.0
+        elif h.note:
+            st["cross_to"] += np.pi / 4
+        st["cross"] += (st["cross_to"] - st["cross"]) * (1 - np.exp(-beats / 0.13))
+        one, two = crossed(xyz, st["cross"], 0 if int(s.scene) % 2 else 2)
+        blow = np.clip(1 - st["volley"] / 0.7, 0, 1) if opening == 2 else 0.0
+        half = 0.15 + 0.30 * blow
+        one_core, two_core = one < 0.15, two < 0.15
+        one, two = one < half, two < half
+        both = one & two | (one_core | two_core) & (blow > 0)
+        rgb += c["red"] * (one & ~both)[:, None] + c["teal"] * (two & ~both)[:, None]
+        rgb += c["hot"] * both[:, None]
+
+    # --- the duel: two targets from opposite corners, white hot where they cross ----------
+    if opening == 1:
+        front = 0.95 + 0.42 * st["volley"]
+        wide = 0.24 + 0.24 * np.clip(1 - st["volley"] / 0.8, 0, 1)     # fat, then sharp
+        a = FEET[0] ^ 2
+        mine, edge = opening_target(g.gaps[:, a], front, wide)
+        yours, rim = opening_target(g.gaps[:, a ^ 7], front, wide)
+        hot = mine & yours | (edge | rim) & (st["volley"] < 0.6)
+        out = np.clip((2.0 - st["volley"]) * 4, 0, 1)
+        rgb += (c["red"] * (mine & ~hot)[:, None] + c["teal"] * (yours & ~hot)[:, None] + c["hot"] * hot[:, None]) * out
 
     # --- a gunsight that hunts for the next corner -----------------------------------
     if show and scene == 1 and not volley:
@@ -158,12 +241,15 @@ def render(f, rgb):
         st["sight"] += (goal - st["sight"]) * (1 - np.exp(-beats / 0.28))
         near = np.zeros(g.n, np.float32)
         for j in range(3):
-            near = np.maximum(near, np.abs(xyz[:, j] - st["sight"][j]) < 0.12)
-        rgb += c["teal"] * (near * 0.95)[:, None]
+            near = np.maximum(near, np.abs(xyz[:, j] - st["sight"][j]) < (0.13 if late else 0.10))
+        rgb += c["cream" if late else "teal"] * (near * 0.95)[:, None]
         gap = g.gaps[:, st["aim"]]
         band = np.floor(gap / 0.105)
         eye = (band < 5) * (band % 2 == 0)
         rgb += c["red"] * (eye * (0.45 + 0.55 * ear.thump))[:, None]
+        if late:                                   # the other player aims at the far corner
+            band = np.floor(g.gaps[:, st["aim"] ^ 7] / 0.105)
+            rgb += c["teal"] * ((band < 5) * (band % 2 == 0) * (0.45 + 0.55 * ear.crack))[:, None]
 
     # --- the giant's mallet: up slowly, down on the kick ------------------------------
     if show and scene == 2 and not volley:
@@ -186,7 +272,7 @@ def render(f, rgb):
         bell[1] += beats
         i, age = bell
         on, band = bullseye(g.gaps[:, FEET[i] ^ 2], age)
-        fade = np.clip(1.9 - age, 0, 1) * k["target"] * (1.0 if volley else (1.0, 0.45, 0.0, 1.0)[scene])
+        fade = np.clip(1.9 - age, 0, 1) * k["target"] * (1.0 if volley else (1.0, 0.0, 0.0, 1.0, 0.6, 0.0)[scene])
         mine = c["teal"] if second and i % 2 else c["red"]
         rgb += (on * fade)[:, None] * np.where((band == 2)[:, None], c["cream"], mine)
         rgb[f.cube.corner[FEET[i] ^ 2]] += c["hot"] * (np.exp(-age / 0.22) * k["target"])
@@ -206,12 +292,16 @@ def render(f, rgb):
     else:
         towers = st["tipped"] if show and scene == 3 else st["duel"] if second else st["towers"]
     keep = []
-    if scene in (1, 2) and not volley:             # one player at a time beside the big props
+    if opening == 0 and st["volley"] < 1.25:           # the huge puck: a sheet as wide as the cube
+        rise = np.clip((st["volley"] - 0.3) / 0.6, 0, 1)
+        y = 1 - (1 - rise) ** 2
+        rgb += c["hot"] * (np.abs(g.up - y) < 0.12)[:, None]
+    if scene in (1, 2, 4, 5) and not volley:             # one player at a time beside the big props
         st["pucks"] = st["pucks"][-1:]
     for p in st["pucks"]:
         i, age, high, base, held = p[:5]
         newest = p is st["pucks"][-1]
-        quick = 0.8 if volley else 0.14 if base > 0 else 0.42
+        quick = 0.9 if volley else 0.14 if base > 0 else 0.42
         if not (held and age >= quick and newest and h.on and age < 9):
             age += beats
             if age > quick + 0.05:
@@ -219,7 +309,8 @@ def render(f, rgb):
         elif held:
             age = max(age, quick)
         if age < quick:
-            y = base + (high - base) * (1 - (1 - age / quick) ** 2)
+            rise = max(0.0, age - 0.3) / 0.6 if volley else age / quick       # the big one sits a moment
+            y = base + (high - base) * (1 - (1 - rise) ** 2)
         else:                                          # and gravity has it back
             y = high - 0.6 * (age - quick) ** 2
         p[1], p[4] = age, held
@@ -228,7 +319,7 @@ def render(f, rgb):
             continue
         keep.append(p)
         gone = np.clip(1.5 - 0.75 * max(0.0, age - quick), 0, 1)
-        for idx, along, lamp, paint in ((towers[i], towers[i ^ 1]) if second and storm and not volley
+        for idx, along, lamp, paint in ((towers[i], towers[i ^ 1]) if second and storm and not late and not volley
                                         else (towers[i],)):
             under = lamp * (along < y)
             rgb[idx] *= (1 - 0.8 * gone * (along < y + 0.1))[:, None]

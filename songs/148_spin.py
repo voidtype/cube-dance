@@ -4,16 +4,20 @@ colour (Maxwell's colour top): red and mustard make orange, cobalt and mint make
 
 1. The flick. In the intro one stripe hangs on a dark cube and every kick flicks it round. Friction
    stops it again, and the foot of the top wanders the floor as one hot dot.
-2. The whip. The drop is a white cord that unwinds up the cube in three turns, and the hoops are
-   left spinning behind its tip. Snares knock the axle and the whole top lurches, then rights itself.
+2. The whip. The first drop slaps two hard blades of red and mustard across opposite corners, and
+   on the next beat cobalt and mint take the other two. Then a white cord unwinds up the cube in
+   three turns and leaves the hoops spinning behind its tip. Snares knock the axle and the whole top lurches, then rights itself.
 3. The growl. The bass (the hero) is a cream hoop round the axle. Each note throws it to a new height
    and a louder growl makes it fatter. The painted hoops duck for it.
 4. The wobble. In a breakdown the hoops fall apart into stripes and the top leans over, until one
-   thin rim rolls round like a dropped coin.
+   thin rim rolls round like a dropped coin: the longer it lasts the flatter it lies and the faster
+   the cream spark at its low point races round, dragging a mint tail.
 
-The first drop is one top: upright hoops, then a coin rolling on its edge, then stripes that seem to
-stand still and creep backwards. The second drop is a duel: two tops circle each other, spinning
-opposite ways, and jump apart on the snare.
+The first drop is one top: upright hoops, a coin on its edge, stripes that stand still and creep
+backwards, then a gyroscope, two rings that flare cream where they cross. The second time round the
+hoops climb the axle beat by beat and a second coin rolls against the first. The second drop is a
+duel: two fat tops, one red and one cobalt, collide with cream where they overlap, are thrown to
+opposite corners on the next beat, and circle each other spinning opposite ways.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -30,7 +34,8 @@ TAU = 2 * np.pi
 def setup(cube):
     return {"hero": Hero("bass"), "score": Score(), "at": Place(cube), "xyz": cube.xyz.astype(np.float32),
             "speed": 0.0, "turn": 0.0, "lean": 0.1, "roll": 0.0, "knock": 0.0, "knock_v": 0.0, "whip": 9.0,
-            "hoop": 0.0, "side": 1, "orbit": 0.0, "apart": 0.0, "foot": 0.0, "wag": 0.0, "duck": 0.0}
+            "hoop": 0.0, "side": 1, "orbit": 0.0, "apart": 0.0, "foot": 0.0, "wag": 0.0, "duck": 0.0,
+            "raging": False, "step": 0.0}
 
 
 def axle(xyz, lean, roll, foot=(0.0, 0.0, 0.0)):
@@ -51,6 +56,39 @@ def paint(angle, count, turn, blur, one, two):
     return a[:, None] * one + b[:, None] * two
 
 
+def tin(angle, count, turn, one, two):
+    """Solid tin in one paint with hard stripes of another."""
+    return np.where(((angle * count - turn) % 1.0 < 0.3)[:, None], two, one)
+
+
+def spinning_top(xyz, a, reach, base, spread, lean, roll):
+    """A solid top standing on its point, `reach` metres out from the middle in direction `a`."""
+    high, ang, p = axle(xyz, lean, roll, (reach * np.cos(a), -1.45, reach * np.sin(a)))
+    wide = np.sqrt(np.maximum((p * p).sum(1) - high * high, 0))
+    return high, ang, inside(wide - (base + spread * high)) * np.clip(high * 9, 0, 1)
+
+
+def slap(st, g, xyz, second, c):
+    """The first two beats of a drop, before the cord has gone past."""
+    late = st["whip"] >= 0.35  # the second beat
+    out = np.zeros((len(xyz), 3), np.float32)
+    if not second:
+        # Two blades on opposite corners, a quarter turn on and in the other paints on beat two
+        d = (g.around * 2 + 0.14 * (g.up - 0.5) - 0.25 - 0.5 * late + 0.5) % 1.0 - 0.5
+        half = (g.around + 0.07 * (g.up - 0.5) - 0.25 * late) % 1.0 < 0.5
+        one, two = (c["cobalt"], c["mint"]) if late else (c["red"], c["mustard"])
+        out += np.where(half[:, None], one, two) * (np.abs(d) < 0.23)[:, None]
+        out[(np.abs(d) < 0.23) & (d > 0.17)] = c["cream"]
+        return out
+    # Two fat tops collide, then stand thrown apart in opposite corners
+    a = np.pi / 4
+    shape = (1.45, 0.2, 0.45) if late else (0.95, 0.3, 0.69)
+    left, right = (spinning_top(xyz, a + k * np.pi, *shape, 0.0, 0.0)[2] for k in (0, 1))
+    out += left[:, None] * c["red"] + right[:, None] * c["cobalt"]
+    out[(left > 0.5) & (right > 0.5)] = c["cream"]
+    return out
+
+
 def render(f, rgb):
     st, c, g, h = f.state, f.colour, f.state["at"], f.state["hero"]
     s = st["score"].follow(f, h)
@@ -65,10 +103,11 @@ def render(f, rgb):
         st[name] += (to - st[name]) * (1 - np.exp(-beats / length))
 
     # --- the physics of a top ---------------------------------------------------
-    raging = s.storm > 0.6
+    st["raging"] = raging = s.storm > (0.3 if st["raging"] else 0.6)  # a fill doesn't stop the top
     calm = min(1.0, s.calm / 24)
+    settle = min(1.0, max(0.0, s.calm - 24) / 80) if s.drops else 0.0  # a dropped coin going flat
     if s.drop or f.pad["whip"].pressed:
-        st["whip"], st["speed"] = 0.0, 3.0
+        st["whip"], st["speed"] = -0.15, 3.0
     st["whip"] = min(99.0, st["whip"] + beats / 2)
     if ear.beat and not raging:
         st["speed"] = min(0.62, st["speed"] + 0.5)
@@ -81,13 +120,14 @@ def render(f, rgb):
     st["turn"] += way * beats * st["speed"]
     st["wag"] -= way * beats * 0.12
     blur = float(np.clip((st["speed"] - 0.65) / 1.2, 0, 1))
-    duel = raging and s.drops >= 2 and s.scene % 3 != 2
-    scene = s.scene % 3
-    coin = raging and not duel and scene == 1
-    still = raging and not duel and scene == 2
-    lean = 0.75 if coin else 0.16 if raging else 0.12 + 0.75 * calm
+    second = s.drops >= 2
+    acts = ("duel", "gyro", "still", "duel", "coin") if second else ("hoops", "coin", "still", "gyro")
+    act = acts[s.scene % len(acts)] if raging else ""
+    again = s.scene >= len(acts)  # the second time round each act grows
+    coin = act == "coin"
+    lean = 0.75 if coin else 0.16 if raging else 0.12 + 0.75 * calm - 0.6 * settle
     ease("lean", max(lean, 1.1 * f.pad["topple"].held), 1.5)
-    st["roll"] += way * beats * TAU * (1 / 4 if coin else 1 / 8 if raging else 1 / 16)
+    st["roll"] += way * beats * TAU * (1 / 4 if coin else 1 / 8 if raging else 1 / 16 + settle / 4)
     tilt = st["lean"] * f.knob["wobble"] + 0.5 * st["knock"]
     ease("duck", float(h.on), 0.15)
     world = 1 - 0.5 * st["duck"]
@@ -96,39 +136,53 @@ def render(f, rgb):
     # The whip's tip: three turns from the floor to the top, over two beats
     climb = (g.up * 3 - g.around) % 1.0  # how far off the cord each light is
     tip = st["whip"] * 1.25
-    made = np.clip((tip - g.up) * 12, 0, 1) if tip < 1.3 else 1.0
+    made = (g.up < tip).astype(np.float32) if tip < 1.3 else 1.0
 
     # --- the painted top -----------------------------------------------------------
     red, mustard, cobalt, mint, cream = (c[k] for k in ("red", "mustard", "cobalt", "mint", "cream"))
-    if duel:
-        st["orbit"] += way * beats / 16
+    if act == "duel":
+        st["orbit"] += way * beats / (8 if again else 16)
         ease("apart", 0.0, 1.0)
         if ear.snap:
             st["apart"] = 0.35
+        bodies = []
         for k, (one, two) in enumerate(((red, mustard), (cobalt, mint))):
             a = TAU * (st["orbit"] + k / 2)
-            r = 0.72 + st["apart"]
-            foot = (r * np.cos(a), -1.45, r * np.sin(a))
-            high, ang, p = axle(xyz, 0.22 + 0.4 * abs(st["knock"]), a * 3 + k * np.pi, foot)
-            wide = np.sqrt(np.maximum((p * p).sum(1) - high * high, 0))
-            body = inside(wide - (0.16 + 0.42 * high)) * np.clip(high * 9, 0, 1)
+            high, ang, body = spinning_top(xyz, a, 0.72 + st["apart"], 0.3, 0.66 if again else 0.56,
+                                           0.22 + 0.4 * abs(st["knock"]), a * 3 + k * np.pi)
             # turned rings cut into the tin, spinning opposite ways
-            rings = ((high * 1.6 + 0.2) % 1.0 < 0.72)
-            colour = paint(ang, 3, (1 - 2 * k) * st["wag"] * 5, 0.45 if scene else 0.8, one, two)
-            rgb += colour * (body * rings * made * world)[:, None]
-    elif still:
+            body = body * ((high * 1.6 + 0.2 - (1 - 2 * k) * st["wag"] * 2 * again) % 1.0 < 0.72)
+            rgb += tin(ang + 0.12 * high, 3, (1 - 2 * k) * st["wag"] * 5, one, two) * body[:, None]
+            bodies.append(body)
+        rgb[(bodies[0] > 0.5) & (bodies[1] > 0.5)] = cream  # tin on tin
+    elif act == "still":
         # Wagon wheel: the hoops freeze into stripes that creep backwards, each half its own way
-        top = along > 0
         lit = np.abs(np.abs(along) - 0.95) < 0.5
-        both = np.where(top[:, None], paint(angle, 4, st["wag"] * 2, 0, red, mustard),
-                        paint(angle, 4, -st["wag"] * 2, 0, cobalt, mint))
-        rgb += both * (lit * world * made)[:, None]
+        rgb += np.where((along > 0)[:, None], paint(angle, 4, st["wag"] * 2, 0, red, mustard),
+                        paint(angle, 4, -st["wag"] * 2, 0, cobalt, mint)) * lit[:, None]
+    elif act == "gyro":
+        # Two rings at right angles: one lies, one stands and sweeps the posts. Cream where they cross
+        over, turned, _ = axle(xyz, tilt + 0.2 + np.pi / 2, st["roll"])
+        flat, stand = inside(np.abs(along) - 0.2), inside(np.abs(over) - 0.24)
+        rgb += tin(angle, 4, st["wag"] * 5, mint, cobalt) * flat[:, None]
+        rgb += tin(turned, 4, -st["wag"] * 5, red, mustard) * stand[:, None]
+        rgb[(flat > 0.5) & (stand > 0.5)] = cream
     elif coin:
         for mid, half, one, two in ((0.0, 0.22, red, mustard), (0.55, 0.08, cobalt, mint), (-0.55, 0.08, cobalt, mint)):
-            rgb += paint(angle, 3, st["turn"], blur, one, two) * (inside(np.abs(along - mid) - half) * made * world)[:, None]
-    elif raging:
+            if mid == 0 or not (again or second):
+                rgb += paint(angle, 3, st["turn"], blur, one, two) * inside(np.abs(along - mid) - half)[:, None]
+        if again or second:  # another coin rolls the other way
+            over, turned, _ = axle(xyz, tilt, -st["roll"])
+            other = inside(np.abs(over) - 0.2)
+            rgb += paint(turned, 3, -st["turn"], blur, cobalt, mint) * other[:, None]
+            rgb[(other > 0.5) & (np.abs(along) < 0.22)] = cream
+    elif act:
+        # Three hoops. The second time round they climb the axle, a step on every beat
+        if ear.beat:
+            st["step"] = (st["step"] + 0.215) % 2.58 if again else 0.0
         for mid, half, one, two, n in ((0.86, 0.24, red, mustard, 3), (0.0, 0.17, cobalt, mint, 4), (-0.86, 0.24, red, mustard, 3)):
-            rgb += paint(angle, n, st["turn"], blur, one, two) * (inside(np.abs(along - mid) - half) * made * world)[:, None]
+            mid = (mid + st["step"] + 1.29) % 2.58 - 1.29
+            rgb += paint(angle, n, st["turn"], blur, one, two) * inside(np.abs(along - mid) - half)[:, None]
     else:
         # One stripe on a dark top, then a second paint, and in a breakdown the leaning rim
         stage = min(3, s.opened // 32)
@@ -140,6 +194,11 @@ def render(f, rgb):
             rgb += (np.clip((0.02 * stage - d2) * 60, 0, 1) * (1 - calm) * alive)[:, None] * mustard
         rim = inside(np.abs(along) - (0.07 + 0.09 * calm)) * max(calm, 0.4 * (stage > 1)) * alive
         rgb += paint(angle, 5, st["turn"], blur, cobalt, mint) * rim[:, None]
+        if s.drops:  # the spark where the rolling rim touches down
+            behind = (st["roll"] / TAU - g.around) % 1.0
+            edge = inside(np.abs(along) - 0.16) * calm * alive
+            rgb += (edge * (behind < 0.22))[:, None] * mint
+            rgb += (edge * (behind > 0.93))[:, None] * cream
         # the foot, a hot dot wandering the floor
         st["foot"] += way * beats / 12
         a = TAU * st["foot"]
@@ -147,15 +206,20 @@ def render(f, rgb):
         spot = np.array([reach * np.cos(a), -1.3, reach * np.sin(a)], np.float32)
         dot = np.clip(1.6 - np.sqrt(np.square(xyz - spot).sum(1)) / (0.22 + 0.14 * ear.thump), 0, 1)
         rgb += (dot * alive)[:, None] * mustard
+    if raging:
+        rgb *= world
+    if tip < 1.3:
+        rgb *= made[:, None] if tip > 0 else 0.0
+        rgb += slap(st, g, xyz, second, c) * (g.up >= tip)[:, None]
     rgb *= s.light
 
     # --- the growl: a cream hoop thrown up and down the axle -----------------------------
     if h.note:
         st["hoop"] = (0.25 + 0.9 * h.pitch) * (1 if st["hoop"] <= 0 else -1)
-    if raging and not s.drop:
+    if raging and tip > 1:
         gap = np.abs(along - st["hoop"])
         half = 0.03 + 0.10 * h.level
-        hoop = inside(gap - half) * h.level * made
+        hoop = inside(gap - half) * h.level
         rgb *= (1 - inside(gap - half - 0.12) * h.shine)[:, None]  # a dark groove either side
         rgb += (hoop * s.hero_light * f.knob["growl"])[:, None] * cream
     # The cord itself, on top of everything

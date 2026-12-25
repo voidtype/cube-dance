@@ -5,14 +5,18 @@ the empty corner between them and snaps back.
 
 Intro: one lamp swinging over a dark ring, then the ropes go up and the two men walk in to
 shadow box with short arms. Breakdown: they slump on their stools under the lamp while a
-referee's count of ten climbs the post, then stand and square off. The drop is the bell, a brass shell bursting out of the
-corner they fight over. Then the rounds: jabs, long hooks round a corner, uppercuts, and against the ropes.
+referee's count of ten climbs the post, then stand and square off. The drop is one huge blow each: a solid red ball
+and a solid blue one slam together over the empty corner, brass and bone where they cut into each other, all
+else black, and the bell rings out of the dent. Then the rounds: jabs, long hooks round a corner, uppercuts that
+knock stars loose, and against the ropes. The ropes are dark until somebody hits them. In the late rounds both
+men swing at once.
 Second drop: the ring itself has been knocked loose. Its three rope levels tip over and roll
-while two huge fists, solid blocks, take turns with the arms, driven through the frame from either side.
+while two huge fists, solid blocks, take turns with the arms, driven through the frame from either side, brass
+where they catch a rope. That drop splits the cube on a slant, red from above and blue from below.
 """
 import numpy as np
 from cube_dance.program import Pad
-from cube_dance.songkit import Hero, Place, Score, box, cone, inside, skin, turned
+from cube_dance.songkit import Hero, Place, Score, Walkers, ball, box, cone, inside, skin, turned
 
 API = 1
 SONG = {"title": "Calyx & Teebee - Ruffian", "artist": "", "bpm": 172, "seconds": 252}
@@ -37,7 +41,8 @@ def setup(cube):
             "rails": rails, "along": along, "xyz": np.asarray(cube.xyz, np.float32),
             "corner": np.asarray(cube.corner_xyz), "punches": [], "hits": [], "turn": 0, "step": 0,
             "gap": 9.0, "bell": 99.0, "bell_at": 3, "bob": np.array([0.5, 0.5]), "swing": 0.0, "pluck": 0.0,
-            "side": 1, "roll": 0.0, "blocks": [9.0, 9.0], "count": 0.0, "home": 0, "warm": 0.0, "lull": 0.0, "bouts": 0, "near": [1, 1]}
+            "side": 1, "roll": 0.0, "blocks": [9.0, 9.0], "count": 0.0, "home": 0, "warm": 0.0, "lull": 0.0, "bouts": 0, "near": [1, 1],
+            "quiet": 99.0, "stars": Walkers(cube, 5), "dizzy": 0.0}
 
 
 def throw(s, kind, top, reach):
@@ -58,20 +63,24 @@ def render(f, rgb):
     men = (c["red"], c["blue"])
     if f.discontinuity:
         st["punches"].clear(), st["hits"].clear()
-        st.update(bell=99.0, pluck=0.0, count=0.0, warm=0.0, lull=0.0, bouts=0, blocks=[9.0, 9.0])
+        st.update(bell=99.0, pluck=0.0, count=0.0, warm=0.0, lull=0.0, bouts=0, blocks=[9.0, 9.0], dizzy=0.0, quiet=99.0)
     alive = min(1.0, 4 * f.energy)
-    fight = s.storm > 0.6
+    # A one-bar fill is not the end of the round: only a few beats without the drums is
+    st["quiet"] = 0.0 if ear.drive > 0.6 else st["quiet"] + beats
+    fight = s.storm > 0.6 or bool(s.drops) and st["quiet"] < 4
+    calm = min(s.calm, st["quiet"])
     # Only a real rest between rounds makes the next drop a new bout
-    st["lull"] = max(st["lull"], s.calm)
+    st["lull"] = max(st["lull"], calm)
     if s.drop:
         st["bouts"] += st["lull"] > 16
         st["lull"] = 0.0
     loose = fight and st["bouts"] >= 2 or f.pad["loose"].held
     # Down on the stool for a count or two, then they stand up again and square off
     down = s.drops and not fight
-    rest = float(np.clip((s.calm - 3) / 4, 0, 1) * np.clip((72 - s.calm) / 4, 0, 1)) if down else 0.0
+    rest = float(np.clip((calm - 3) / 4, 0, 1) * np.clip((72 - calm) / 4, 0, 1)) if down else 0.0
     st["warm"] += beats * (f.energy > 0.08)
     round_ = s.scene % 4 if fight else 0
+    late = fight and s.scene >= 4  # tired and wild: both swing at once
     act = int(st["warm"] // 20) if not s.drops else 9
     if fight:
         st["home"] = s.scene % 4  # they circle: a new pair of posts every eight bars
@@ -96,17 +105,18 @@ def render(f, rgb):
         hum = np.abs(np.sin(np.pi * (3 if round_ == 3 else 2) * st["along"][r])) < 0.22 + 0.5 * st["pluck"]
         low, high = at.y[r] < 0, at.y[r] > 0
         up = low * (ropes > 0) + high * (ropes > 2)
-        glow = up * (0.10 * twist + (0.5 if round_ == 3 else 0.22) * hum * st["pluck"]) * (1 - 0.75 * rest)
+        struck = (0.9 if round_ == 3 else 0.3) * hum * (st["pluck"] > 0.25) * st["pluck"]
+        glow = up * (struck if fight else 0.10 * twist + 0.22 * hum * st["pluck"]) * (1 - 0.75 * rest)
         rgb[r] += (glow * alive)[:, None] * c["bone"]
-        if ropes > 1:
+        if ropes > 1 and not fight:
             knot = inside(np.abs(st["xyz"][:, 1]) - 0.05) * at.post
             rgb += (knot * 0.35 * alive * (1 - 0.7 * rest))[:, None] * c["bone"]
     else:
         # Knocked loose: the three levels tip and roll as one, and jolt on the snare
         st["roll"] += beats * (0.10 + 0.25 * st["pluck"])
         p = turned(st["xyz"], 0.6 * st["roll"], 0.62 * np.sin(st["roll"]), 0.55 * np.cos(0.7 * st["roll"]))
-        for y in (-0.9, 0.0, 0.9):
-            rgb += (inside(np.abs(p[:, 1] - y) - 0.085) * (0.16 + 0.34 * st["pluck"]) * alive)[:, None] * c["bone"]
+        ring = inside(np.abs(np.abs(np.abs(p[:, 1]) - 0.45) - 0.45) - 0.085)  # three sheets, at -0.9, 0 and 0.9
+        rgb += (ring * (0.16 + 0.34 * st["pluck"]) * alive)[:, None] * c["bone"]
 
     # --- the lamp over the ring, when nobody is fighting
     lamp = (1.0 if act < 2 else 0.4 + 0.6 * rest) * (not fight) * alive
@@ -125,7 +135,9 @@ def render(f, rgb):
         i, y = st["posts"][(st["home"] + 2 * m) % 4]
         goal = 0.5 + 0.17 * st["side"] * (1 - 2 * m) if rest < 0.5 else 0.2 + 0.03 * np.sin(np.pi * st["swing"] / 4 + m)
         st["bob"][m] += (goal - st["bob"][m]) * (1 - np.exp(-beats / 0.13))
-        tall = 0.24 - 0.12 * rest
+        tall = 0.15 + 0.15 * h.level if fight else 0.24 - 0.12 * rest  # he swells with the growl
+        if round_ == 2 and st["bob"][m] > 0.4:
+            st["bob"][m] = 0.4  # crouched, loading the uppercut
         body = np.abs(y - st["bob"][m]) < tall
         rgb[i] += (body * (0.75 if fight else 0.5) * alive * (1 - 0.35 * rest))[:, None] * men[m]
 
@@ -140,19 +152,25 @@ def render(f, rgb):
     else:
         st["count"] = 0.0
     rgb *= s.light
+    if st["bell"] < 1.5:
+        rgb[:] = 0  # nothing but the two of them while the big one lands
 
     # --- the hero: every bass note is a blow
     blow = h.note or fight and ear.snap and st["gap"] > 0.9
-    if blow and st["gap"] > 0.42 and (fight or act > 2) and rest < 0.8 and st["bell"] > 0.8:
+    if blow and st["gap"] > 0.42 and (fight or act > 2) and rest < 0.8 and st["bell"] > 1.5:
         kind = "up" if round_ == 2 and fight else "jab"
         reach = 1.0 if fight and round_ != 1 else 1.85 if fight else 0.5
         if loose and s.scene % 2 == 0:  # the great fists take over from the arms
-            st["turn"] ^= 1
-            st["near"][st["turn"]] *= -1
-            st["blocks"][st["turn"]] = st["gap"] = 0.0
+            for _ in range(2 if late else 1):
+                st["turn"] ^= 1
+                st["near"][st["turn"]] *= -1
+                st["blocks"][st["turn"]] = st["gap"] = 0.0
             st["pluck"] = 1.0
         else:
-            throw(st, kind, 2 if h.pitch > 0.45 or st["step"] % 3 == 0 else 0, reach)
+            top = 2 if h.pitch > 0.45 or st["step"] % 3 == 0 else 0
+            for _ in range(2 if late else 1):
+                throw(st, kind, top, reach)
+                top = 2 - top  # one goes to the head, the other to the body
     force = s.hero_light * max(alive, 0.3)
     keep = []
     for q in st["punches"]:
@@ -168,7 +186,7 @@ def render(f, rgb):
         else:
             i, p = st["arms"][post, way, top]
             tip, fist, end = reach * out, 0.2, RING[(post + way * (2 if reach > 1.5 else 1)) % 4] + top
-        arm = (p < tip - fist) & (p > max(0.0, tip - 1.1))
+        arm = (p < tip - fist) & (p > max(0.0, tip - fist - 0.25 - 0.75 * h.level))  # the sleeve is the growl
         glove = (p <= tip + 0.03) & (p >= tip - fist) & (tip > 0.05)
         rgb[i] *= (1 - 0.9 * glove)[:, None]
         rgb[i] += ((0.6 if fight else 0.35) * force * arm)[:, None] * men[who]
@@ -178,7 +196,16 @@ def render(f, rgb):
             if reach > 0.9:
                 st["hits"].append([end, who, 0.0])
                 st["pluck"] = 1.0
+                if kind == "up":
+                    st["dizzy"] = 1.0
     st["punches"] = keep
+
+    # An uppercut knocks stars loose: dots that run off along the frame
+    st["dizzy"] = max(0.0, st["dizzy"] - beats / 6)
+    if st["dizzy"] > 0.02:
+        st["stars"].move(beats * 0.45)
+        star = (st["stars"].light(0.15) > 0.5).any(axis=1)
+        rgb[star] = c["brass"] * min(1.0, 2 * st["dizzy"]) * force
 
     # The blow lands: a hard shell leaves the corner in his colour
     for q in st["hits"]:
@@ -197,15 +224,39 @@ def render(f, rgb):
                 p = st["xyz"] - np.array([side * (2.3 - 1.35 * push), -0.65 * side, 0.65 * st["near"][m]], np.float32)
                 block = inside(box(p, 0.95, 0.72, 0.75))
                 knuckles = block * (-side * p[:, 0] > 0.6)
+                caught = block * ring
                 rgb *= (1 - block)[:, None]
                 rgb += (block * (1 - knuckles) * 0.8 * force)[:, None] * men[m]
                 rgb += (knuckles * force)[:, None] * c["bone"]
+                rgb += (caught * force)[:, None] * (c["brass"] - rgb)
+
+    # The big one: two solids slam together, hold, and are dragged apart
+    age = st["bell"]
+    if age < 4:
+        shove = 0.75 + 0.25 * min(1.0, age / 0.2) - 0.8 * np.clip((age - 1.0) / 2.6, 0, 1) ** 1.3
+        if st["bouts"] < 2:  # a ball from each man, meeting over the empty corner
+            spot = st["corner"][st["bell_at"]]
+            solids = []
+            for m in (0, 1):
+                man = st["corner"][RING[(st["home"] + 2 * m) % 4]] * (1, 0, 1)
+                solids.append(ball(st["xyz"] - (0.62 * man + 0.38 * spot).astype(np.float32), 1.6 * shove))
+        else:  # the ring is split on a slant, he comes from above and the other from below
+            lean = 1 if st["bouts"] % 2 == 0 else -1
+            u = st["xyz"] @ np.array([0.55 * lean, 0.72, 0.42], np.float32)
+            v = st["xyz"] @ np.array([0.60, 0.0, -0.80 * lean], np.float32)
+            solids = [np.maximum(1.48 - 1.6 * shove - u, -0.08 - v), np.maximum(1.48 - 1.6 * shove + u, v - 0.08)]
+        red, blue = (inside(d) for d in solids)
+        both = np.maximum(*solids)
+        dent, rim = inside(both), inside(np.abs(both) - 0.07)
+        rgb *= (1 - np.maximum(red, blue))[:, None]
+        rgb += (red * (1 - dent))[:, None] * men[0] + (blue * (1 - dent))[:, None] * men[1]
+        rgb += (dent * (1 - rim))[:, None] * c["brass"] + (dent * rim)[:, None] * c["bone"]
 
     # The bell: three brass shells, one behind the other, ringing across the cube
-    if st["bell"] < 9:
+    if 1.5 < age < 10:
         far = at.gaps[:, st["bell_at"]]
         for k, strength in enumerate((1.0, 0.7, 0.45)):
-            d = far - 0.36 * (st["bell"] - 1.5 * k)
-            if st["bell"] > 1.5 * k:
-                rgb += ((np.abs(d) < 0.085) * strength * (1 - st["bell"] / 9))[:, None] * c["brass"]
+            rung = age - 1.5 - 1.5 * k
+            if rung > 0:
+                rgb += ((np.abs(far - 0.36 * rung) < 0.085) * strength * (1 - rung / 9))[:, None] * c["brass"]
     np.clip(rgb, 0, 1, out=rgb)

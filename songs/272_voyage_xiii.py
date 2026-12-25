@@ -1,22 +1,75 @@
-"""A small ship leaves a planet, stretches the stars into lines, and arrives somewhere odd.
+"""A small ship leaves a planet, stretches the stars into lines, and crashes into somewhere odd.
 
-Intro: the copper rim of a huge planet curves through the frame and sinks away; a lone white ship hops
-between the thirteen marks of its chart, one hop for each bass note. Breakdown: engines off, only the
-chart, and one slow ship. Drop: the jump. Four hard lines draw themselves along the direction of travel,
-then tear into streaks whose length is the bass, white-blue at the nose and red-shifted at the tail,
-while kicks send square gates back past the ship. Every eight bars the course swings to another axis,
-and one leg is a slingshot round a dead star that bends the light. Then every other drop is
-a landing: an acid green striped world sits in one corner, with a pink ring that cuts the frame at a
-tilt and two moons going round it, and gravity keeps changing which corner is down. The landing after that has the colours the wrong way round.
+Intro: the banded copper limb of a huge planet sinks out of the frame while a lone white ship hops between the
+thirteen marks of its chart, one hop a note. When the bass comes in, one engine lights a single edge; when the bass
+steps up, four hard lines draw themselves one after the other, then break into dashes. Drop: out of silence an acid
+green world slams most of the way across the frame, shrinks into one corner and wears a pink ring; each bass note
+clicks its stripes round and throws a thin shell of light off it. It gains a second ring, then a black moon that
+eats it. The heavy half-time part is a dead star that swallows the lines. Breakdown: engines off, a red sheet
+turns slowly through the dark. Second drop: two worlds, green and pink, collide, white where they overlap.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, inside, skin, turned
+from cube_dance.songkit import Hero, Place, Score, inside, turned
 
 API = 1
 SONG = {"title": "Voyage XIII", "artist": "", "bpm": 0, "seconds": 190}
 SWATCHES = {"copper": "#ff6a1c", "hull": "#e8f6ff", "ion": "#2f7dff", "redshift": "#ff1e2c",
             "acid": "#8dff1a", "pink": "#ff2f9c", "deep": "#1a1466"}
-COURSE = (2, 0, 2, 1, 0)  # which way we travel in each scene; scene 2 is the dead star
+COURSE = (2, 0, 1, 2, 0)  # which way we travel on each leg
+
+
+class Weight:
+    """The bass drum and sub, not levelled, so a real drop can be told from a bass line coming in."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.low = self.mid = self.usual = self.ever = self.clock = 0.0
+        self.past, self.wait, self.first = [], 9.0, 1e9
+        self.hold = self.hush = 0.0
+        self.came = ""   # on the frame it happens: "return" after a gap, "step" up, or "boom"
+        self._last = ""
+
+    def hear(self, wave, dt):
+        self.came = ""
+        if dt <= 0 or wave is None or len(wave) < 64:
+            return self
+        mono = np.asarray(wave).mean(axis=1)
+        spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono)))) / len(mono)
+        cut = 1 + int(125 * len(mono) / 4410)
+        low, mid = (float(np.sqrt(np.square(v).sum())) for v in (spec[1:cut], spec[2 * cut:]))
+        self.clock += dt
+        self.wait += dt
+        self.low += (low - self.low) * (1 - np.exp(-dt / (0.02 if low > self.low else 0.06)))
+        self.mid += (mid - self.mid) * (1 - np.exp(-dt / 0.12))
+        self.usual += (mid - self.usual) * (1 - np.exp(-dt / 2.5))
+        known = self.clock - self.first > 3  # the first bass of all is an arrival, not a drop
+        self.ever = max(self.low, self.ever * np.exp(-dt / 300))
+        self.past = [v for v in self.past if self.clock - v[0] < 2.4] + [(self.clock, self.low)]
+        lately = max((v for t, v in self.past if self.clock - t > 0.10), default=0.0)
+        beat = [v for t, v in self.past if self.clock - t < 0.9]
+        real = self.low > 0.12 * self.ever and self.low > 0.35 * self.usual
+        steady = min(beat) / (max(beat) + 1e-5) if real or max(beat) > 0.12 * self.ever else 0.0
+        self.hold += ((steady > 0.38) - self.hold) * (1 - np.exp(-dt / 0.25))
+        if real and self.low > 0.8 * self.mid:
+            self.first = min(self.first, self.clock)
+        self.hush = 0.0 if real else self.hush + dt
+        boom = known and self.low > 1.7 * lately and self.low > 0.62 * self.ever and self.low > 2 * self.usual
+        if real and boom and (self.wait > 1.5 or self._last != "boom" and self.wait < 0.3):
+            self.came = "boom"
+        elif real and self.wait > 1.5 and self.low > 3 * max((v for t, v in self.past if 0.1 < self.clock - t < 0.9), default=9):
+            self.came = "return"
+        elif real and self.wait > 1.5 and self.hold > 0.7 and self.low > 1.28 * lately:
+            self.came = "step"
+        if self.came:
+            self._last, self.wait = self.came, 0.0
+        return self
+
+
+# Where the journey is: whether we've landed, how many legs and landings so far, beats since things happened
+FRESH = {"landed": False, "legs": 0, "voyage": 0, "wide": False, "star": False, "age": 99.0, "aged": 0.0, "held": 0.0,
+         "away": 99.0, "drums": 0.0, "peak": 0.0, "world": 0.0, "cruise": 0.0, "pull": 0.0}
 
 
 def setup(cube):
@@ -41,9 +94,10 @@ def setup(cube):
         left.discard(nxt)
     where = where[course]
     near = np.linalg.norm(p[:, None] - where[None], axis=2)
-    return {"hero": Hero("bass", 45, 260), "score": Score(), "p": p, "cols": [p[:, k].copy() for k in range(3)], "n": n, "ways": ways,
+    return {"hero": Hero("bass", 45, 260), "tune": Hero("lead", 300, 1400), "score": Score(), "weight": Weight(), "p": p, "cols": [p[:, k].copy() for k in range(3)], "n": n, "ways": ways,
             "side": side, "marks": np.clip(1.5 - near / 0.10, 0, 1).astype(np.float32), "chart": where, "mark": 0, "ship": where[0].copy(),
-            "trail": [], "climb": 0.0, "fly": 0.0, "gates": [], "long": 0.2, "turn": 0.0, "home": 0, "hop": 9.0}
+            "trail": [], "climb": 0.0, "fly": 0.0, "gates": [], "long": 0.2, "turn": 0.0, "home": 0, "hop": 9.0,
+            "shells": [], "step": 0, "stripe": 0.0, "swing": 0.0, "other": 1, **FRESH}
 
 
 def reach(cols, spot, r=0.0):
@@ -54,109 +108,178 @@ def reach(cols, spot, r=0.0):
 
 def render(f, rgb):
     m, c = f.state, f.colour
-    h, p, n, cols = m["hero"], m["p"], m["n"], m["cols"]
+    h, p, n, cols, w = m["hero"], m["p"], m["n"], m["cols"], m["weight"]
     s = m["score"].follow(f, h)
     ear = s.ear
     beats = 0.0 if f.freeze else f.dt / s.span
     way = -1 if f.reverse else 1
     alive = min(1.0, 4 * f.energy)
     if f.discontinuity:
-        m["trail"], m["gates"], m["climb"], m["hop"] = [], [], 0.0, 9.0
-    storm, calm = s.storm, 1 - s.storm
-    # Jumps and landings take turns: two jumps to get away, then every other drop is a landing
-    arrived = s.drops >= 3 and s.drops % 2 == 1
+        w.reset()
+        m.update(FRESH, trail=[], gates=[], shells=[], climb=0.0, hop=9.0)
+    if f.dt > 0:
+        m["tune"].hear(f.audio, ear, f.dt, s.span)
+    w.hear(f.audio.wave, f.dt)
+
+    # --- where we are, from the weight of the bass -------------------------------------------
+    m["age"] += beats
+    m["aged"] += beats
+    m["hop"] += beats
     m["turn"] += way * beats
     m["long"] += (h.level - m["long"]) * (1 - np.exp(-beats / 0.12))
-    if h.note:
+    gone = w.hush / s.span  # beats without any bass
+    m["held"] = m["held"] + beats if w.hold > 0.5 else 0.0
+    m["drums"] = m["drums"] + beats if w.hold < 0.5 and not gone else 0.0
+    m["away"] = 0.0 if m["landed"] else m["away"] + beats
+    m["peak"] = max(m["peak"] * np.exp(-beats / 24), w.low / (w.ever + 1e-6)) if gone < 1 else 0.0
+    if w.came == "boom" or m["drums"] > 9 and not m["landed"]:
+        if m["away"] > 20:
+            m["voyage"], m["aged"] = m["voyage"] + 1, 0.0
+        m["landed"], m["star"], m["age"], m["hop"], m["shells"] = True, False, 0.0, 9.0, []
+        m["home"], m["other"] = (1, 4) if m["voyage"] % 2 else (5, 4)
+    elif w.came == "return":
+        m["legs"], m["wide"], m["age"] = m["legs"] + 1, False, 0.0
+        m["hop"], m["home"] = 0.0, m["home"] ^ 5
+    elif w.came == "step" and not m["landed"]:
+        m["legs"], m["wide"], m["age"], m["fly"] = m["legs"] + 1, True, 0.0, 0.0
+    if m["landed"] and (gone > 5 or m["held"] > 12):
+        m["landed"], m["star"], m["age"], m["wide"] = False, gone < 5, 9.0, False  # no slam on the way out
+    if not m["landed"]:
+        m["star"] = gone < 5 and (m["star"] or m["voyage"] > 0 and m["age"] > 0.7 and m["peak"] > 0.47)
+    for name, on in (("world", m["landed"]), ("cruise", not m["landed"] and not m["star"] and gone < 1.0),
+                     ("pull", m["star"] and gone < 1.0)):
+        m[name] += (on - m[name]) * (1 - np.exp(-beats / (0.04 if on else 0.25)))
+    world_on, cruise, pull = m["world"], m["cruise"] * alive, m["pull"] * alive
+    calm = 1 - max(world_on, m["pull"])
+    if m["age"] < 3:
+        s.light = s.hero_light = 1.0  # it has landed, whatever the deck thinks
+    note = h.note if not gone else m["tune"].note
+    if note:
         m["mark"] = (m["mark"] + way) % 13
+        m["step"] += way
 
-    # --- leaving: the limb of the home planet, sinking below the frame -------------------
-    m["climb"] = min(1.0, m["climb"] + beats / 110)
-    if s.drops < 2 and calm > 0.02:
-        sink = m["climb"]
-        lean = 0.5 * np.sin(m["turn"] / 40)
-        away = reach(cols, (2.0 * np.sin(lean), -2.6 - 1.7 * sink, 1.2 * np.cos(lean)), 3.4)
-        rim = skin(away, 0.10 + 0.05 * ear.thump)
-        crust = inside(away, 0.02) * np.clip(1 + away * 1.3, 0, 1) ** 2
-        rgb += c["copper"] * ((1.0 * rim + 0.16 * crust) * calm * alive)[:, None]
+    # --- leaving: the banded limb of the home planet, sinking below the frame -------------------
+    m["climb"] = min(1.0, m["climb"] + beats / 64)
+    if m["voyage"] == 0 and m["climb"] < 1 and calm > 0.02:
+        lean = 0.6 + 0.5 * np.sin(m["turn"] / 24)
+        away = reach(cols, (1.1 * np.sin(lean), -2.9 - 1.9 * m["climb"], 1.1 * np.cos(lean)), 3.4)
+        band = (away < -0.18) * (away > -1.3) * ((away * 3.4) % 1.0 < 0.3)
+        rgb += c["copper"] * ((1.0 * (np.abs(away) < 0.06) + 0.30 * band) * calm * alive)[:, None]
 
     # --- the chart: thirteen marks, those already passed are brighter ----------------------
-    if calm > 0.02:
-        done = np.where(np.arange(13) <= m["mark"], 0.9, 0.22)
-        rgb += c["ion"] * ((m["marks"] @ done.astype(np.float32)) * calm * alive)[:, None]
+    if calm > 0.02 and not m["wide"]:
+        done = np.where(np.arange(13) <= m["mark"], 0.8, 0.12)
+        rgb += c["ion"] * ((m["marks"] @ done.astype(np.float32)) * calm * alive * (1 - 0.6 * cruise))[:, None]
+
+    # --- engines off: one thin sheet turns through the dark and only shows where it cuts the frame
+    if m["voyage"] > 0 and gone > 2 and not m["landed"]:
+        q = turned(p, m["turn"] / 14, 0.9 + 0.3 * np.sin(m["turn"] / 20), 0.0)
+        cut = (np.abs(q[:, 1]) < 0.05) * min(1.0, (gone - 2) / 4) * alive
+        rgb += c["redshift"] * cut[:, None]
 
     # --- the voyage: light pulled into lines ------------------------------------------------
-    # Between jumps one engine idles on a single edge, as strong as the bass
-    push = max(storm, 0.75 * ear.rumble * alive)
-    if push > 0.02 and (not arrived or storm < 0.3):
-        leg = s.scene % 5
-        a = COURSE[leg]
-        heading = 1 if s.scene % 2 == 0 else -1
-        u = (n[:, a] * heading + 1) / 2
-        lane = m["side"][a]
-        m["fly"] += way * beats * (0.35 + 0.55 * m["long"])
-        launch = s.drops == 0 or storm < 0.4  # until the drop only one engine is lit, and nothing comes at us
-        if s.since < 4 and not arrived:  # the jump: from points to whole lines, one after the other
-            front = np.clip(s.since * 1.5 - 0.35 * lane, 0, 1.05)
-            line = m["ways"][a] * (u < front) * (1.0 if s.since < 3 else 4 - s.since)
-            nose = m["ways"][a] * (np.abs(u - front) < 0.05)
-            rgb += c["ion"] * (1.2 * line)[:, None] + c["hull"] * (1.2 * nose)[:, None]
+    a = COURSE[m["legs"] % 5]
+    u = (n[:, a] * (1 if m["legs"] % 2 else -1) + 1) / 2
+    lane, ways = m["side"][a], m["ways"][a]
+    m["fly"] += way * beats * (0.35 + 0.55 * m["long"])
+    if cruise > 0.02:
+        if m["wide"] and m["age"] < 4.5:  # the bass steps up: four lines, one after the other
+            front = np.clip(m["age"] * 1.8 - 0.8 * lane, 0, 1.05)
+            line, nose = ways * (u < front), ways * (np.abs(u - front) < 0.05)
+            rgb += c["ion"] * (1.2 * line * cruise)[:, None] + c["hull"] * (1.2 * (nose + 0.25 * line) * cruise)[:, None]
         else:
-            if leg == 3:  # climbing: the lines wind round the frame as they go
-                behind = (m["fly"] + 0.25 * lane - u * 0.8) % 1.0
-            else:  # opposite edges together, the other pair half a length later
-                behind = (m["fly"] + 0.5 * (lane % 3 == 0) - u * 0.7) % 1.0
+            behind = (m["fly"] + 0.5 * (lane % 3 == 0) - u * 0.7) % 1.0
             length = 0.10 + 0.62 * m["long"]
-            streak = m["ways"][a] * (behind < length)
-            if launch:
-                streak = streak * (lane == s.scene % 4)
+            streak = ways * (behind < length)
+            if m["wide"]:  # then they break into dashes, finer the longer it lasts
+                cuts = 2 + min(5, int(m["age"] // 6))
+                streak = streak * ((u * cuts - 1.5 * m["fly"]) % 1.0 < 0.66)
+            else:  # one engine on one edge
+                streak = streak * (lane == m["legs"] % 4)
             old = np.clip(behind / length, 0, 1)[:, None]
-            tint = c["hull"] * np.clip(1 - 5 * old, 0, 1) + c["ion"] * np.clip(1.1 - 1.5 * old, 0, 1) \
-                + c["redshift"] * np.clip(2.0 * old - 0.7, 0, 1)
-            if leg == 2:  # the dead star swallows what comes too close, and wears a bent ring
-                hole = np.array([1.3 * np.sin(m["turn"] / 5), 0.9 * np.cos(m["turn"] / 7), 1.3 * np.cos(m["turn"] / 5)])
-                gap = reach(cols, hole, 0.75 + 0.2 * m["long"])
-                streak = streak * (gap > 0.12)
-                rgb += c["copper"] * (skin(gap, 0.11) * storm * (0.6 + 0.6 * m["long"]))[:, None]
-            rgb += tint * (streak * push * (0.8 + 0.7 * m["long"]))[:, None]
+            tint = c["hull"] * (old < 0.15) + c["ion"] * ((old >= 0.15) & (old < 0.6)) + c["redshift"] * (old >= 0.6)
+            sucked = np.clip(w.mid / (w.usual + 1e-6) * 2 - 0.8, 0.1, 1)  # the top drops out: hold your breath
+            rgb += tint * (streak * cruise * sucked * (0.7 + 0.5 * m["long"]))[:, None]
         # Gates: a square across our path, thrown back by a kick
-        if ear.kick and s.since > 3 and not launch and (not m["gates"] or m["gates"][-1] > 0.45):
+        if ear.kick and m["wide"] and m["age"] > 4 and (not m["gates"] or m["gates"][-1] > 0.45):
             m["gates"] = m["gates"][-1:] + [0.0]
         m["gates"] = [g + beats / 1.6 for g in m["gates"] if g < 1.05]
         for g in m["gates"]:
-            gate = (np.abs(1 - g - u) < 0.06) * (1 - 0.5 * g)
-            rgb += c["deep"] * (gate * storm * 2.0)[:, None] + c["ion"] * (gate * storm * 0.9)[:, None]
+            rgb += c["ion"] * ((np.abs(1 - g - u) < 0.06) * cruise * (1 - 0.5 * g))[:, None]
+
+    # --- the dead star: a black ball in a copper ring that swallows the lines ----------------------
+    if pull > 0.02:
+        v = m["turn"] / 9
+        hole = np.array([1.3 * np.sin(v), 0.9 * np.cos(v * 0.7), 1.3 * np.cos(v)])
+        gap = reach(cols, hole, 0.95 + 0.35 * m["long"])
+        pulled = (gap * 1.1 + m["turn"] * 0.5) % 1.0 < 0.36  # shells of light falling in
+        shell = pulled * (gap > 0.22) * np.clip(1.25 - gap * 0.42, 0, 1) * (ways if m["legs"] % 2 else ~ways)
+        rgb += (c["ion"] * (gap > 0.9)[:, None] + c["redshift"] * (gap <= 0.9)[:, None]) * (shell * pull * 1.1)[:, None]
+        rgb += c["copper"] * ((np.abs(gap) < 0.18) * pull * (0.7 + 0.5 * m["long"]))[:, None]
+        rgb += c["hull"] * ((np.abs(gap - 0.03) < 0.03) * pull * 0.8)[:, None]
 
     # --- somewhere odd ---------------------------------------------------------------------
-    if arrived:
-        if s.drop or ear.beat and ear.beats % 16 == 0 and storm > 0.3:
-            m["home"] = (m["home"] + 7 if ear.beats % 32 else m["home"] ^ 5) % 8
+    if world_on > 0.02:
+        act = int(m["aged"] // 32)
+        pair = m["voyage"] % 2 == 0  # the second landing is a collision
+        if ear.beat and m["age"] > 6 and ear.beats % (16 if act % 2 == 0 else 8) == 0 and m["hop"] > 6:
             m["hop"] = 0.0
-        m["hop"] += beats
-        grow = 1 - np.exp(-m["hop"] * 2.5)
+            if pair:
+                m["home"], m["other"] = m["home"] ^ m["other"], {1: 4, 4: 2, 2: 1}[m["other"]]
+            else:
+                m["home"] = (m["home"] + 7 if ear.beats % 32 else m["home"] ^ 5) % 8
+        grow = 1 - np.exp(-(m["hop"] + 0.1) * 3.5)
+        slam = 1.0 if m["age"] < 1.5 else float(np.exp(-(m["age"] - 1.5) * 0.7))
+        bare = 1.0 if gone < 0.5 else 0.0  # the bass stops: only the outlines are left
+        m["stripe"] += (m["step"] * 0.31 - m["stripe"]) * (1 - np.exp(-beats / 0.08))
+        m["swing"] += ((1 if m["step"] % 2 else -1) - m["swing"]) * (1 - np.exp(-beats / 0.15))
         here = np.asarray(f.cube.corner_xyz[m["home"]], np.float32)
-        size = (0.6 + 0.6 * m["long"] * storm + 0.35 * storm) * grow
         far = reach(cols, here)
+        if pair:
+            size = (1.5 + 0.3 * m["swing"]) * grow + 0.2 * m["long"] + 0.55 * slam
+        else:
+            size = (1.2 + 0.5 * m["long"]) * grow + 1.4 * slam
         world = far - size
-        land, halo = (c["acid"], c["pink"]) if s.drops % 4 == 3 else (c["pink"], c["acid"])
-        # Stripes that slide the wrong way round
-        stripe = ((far * 3.2 + m["turn"] * 0.25) % 1.0) < 0.62
-        lit = inside(world, 0.015) * (0.10 + 0.75 * stripe)
-        rgb += land * (lit * alive * (0.25 + 0.75 * storm))[:, None]
-        rgb += c["hull"] * (skin(world, 0.05) * storm * 0.8)[:, None]
-        # Its ring: a tilted sheet, hidden where the world is in front of it
-        q = turned(p, m["turn"] / 9, 0.75 + 0.35 * np.sin(m["turn"] / 16), 0.0)
-        ring = np.abs(q[:, 1]) < 0.07 + 0.09 * ear.thump * storm
-        rgb += halo * (ring * (world > 0.05) * alive * (0.35 + 0.75 * storm))[:, None]
-        if s.scene % 2 == 1 and storm > 0.3:  # a second ring crosses the first
-            q2 = turned(p, -m["turn"] / 7, -0.9, 0.4)
-            rgb += halo * ((np.abs(q2[:, 1]) < 0.06) * (world > 0.05) * storm * 0.8)[:, None]
-        for k in range(2):  # moons, one each way, squared off so they ride the frame
-            v = (m["turn"] / (8 + 4 * k)) * (1 - 2 * k) * 2 * np.pi / 2 + k * 2
-            o = np.array([np.cos(v), 0.75 * np.sin(v * 0.5 + k), np.sin(v)])
-            o = o / np.sort(np.abs(o))[1] * 1.25
-            o = np.clip(o, -1.25, 1.25).astype(np.float32)
-            rgb += c["hull"] * (inside(reach(cols, o, 0.26)) * alive * (0.5 + 0.4 * storm))[:, None]
+        solid = m["age"] < 2  # it hits as one hard block, then the stripes open
+        stripe = np.ones(len(p), bool) if solid else (far * 2.6 + m["stripe"]) % 1.0 < 0.6
+        body = (world < 0) * (0.06 + 0.94 * stripe)
+        edge = np.abs(world) < 0.05
+        skyline = world > 0.06  # everything that isn't a world
+        both = None
+        if pair:
+            there = np.asarray(f.cube.corner_xyz[m["home"] ^ m["other"]], np.float32)
+            far2 = reach(cols, there)
+            world2 = far2 - (1.5 - 0.3 * m["swing"]) - 0.2 * m["long"] - 0.55 * slam
+            stripe2 = np.ones(len(p), bool) if solid else (far2 * 2.6 - m["stripe"]) % 1.0 < 0.6
+            both = (world < 0) & (world2 < 0)
+            rgb += c["pink"] * ((world2 < 0) * ~both * (0.06 + 0.94 * stripe2) * bare * world_on)[:, None]
+            edge = edge | (np.abs(world2) < 0.05)
+            body = body * ~both
+            skyline = skyline & (world2 > 0.06)
+        elif act >= 2:  # a black moon crosses in front and eats it
+            v = m["turn"] / 8 * np.pi
+            dark = reach(cols, here * (1 - 0.35) + 0.9 * np.array([np.sin(v), np.cos(v), np.sin(v + 2)]), 0.75)
+            body = body * (dark > 0)
+            rgb += c["copper"] * ((np.abs(dark) < 0.05) * (world < 0.3) * world_on)[:, None]
+        rgb += c["acid"] * (body * bare * world_on)[:, None]
+        if both is not None:
+            rgb += c["hull"] * (both * bare * world_on)[:, None]
+        rgb += c["hull"] * (edge * world_on * (0.8 if bare else 0.35))[:, None]
+        # Its ring: a tilted sheet, white where it cuts through a world
+        halo = c["ion"] if pair else c["pink"]
+        width = 0.07 + 0.08 * ear.thump + 0.10 * slam
+        rings = [turned(p, m["turn"] / 9, 0.75 + 0.35 * np.sin(m["turn"] / 16), 0.0)]
+        if act >= 1:
+            rings.append(turned(p, -m["turn"] / 7, -0.9, 0.4))
+        for q in rings:
+            ring = np.abs(q[:, 1]) < width
+            rgb += halo * (ring * skyline * bare * world_on)[:, None] + c["hull"] * (ring * ~skyline * bare * 0.4)[:, None]
+        # Each bass note throws a thin shell off the world, and it runs away along the frame
+        if h.note and m["age"] > 1.5 and (not m["shells"] or m["shells"][-1] > 0.5):
+            m["shells"] = m["shells"][-2:] + [0.0]
+        m["shells"] = [g + 1.5 * beats for g in m["shells"] if g < 3.2]
+        for g in m["shells"]:
+            rgb += halo * ((np.abs(world - g) < 0.09) * skyline * world_on * (1 - g / 4))[:, None]
 
     rgb *= s.light
 
@@ -165,12 +288,13 @@ def render(f, rgb):
     m["ship"] = m["ship"] + (goal - m["ship"]) * (1 - np.exp(-beats / 0.10))
     if beats > 0:
         m["trail"] = m["trail"][-13:] + [m["ship"].copy()]
-    show = (1 - 0.85 * storm) * s.hero_light * alive
+    show = (1 - 0.35 * world_on) * s.hero_light * min(1.0, 1.5 * alive) * (m["age"] > 1 or not m["landed"])
     if show > 0.02 and m["trail"]:
-        size = 0.26 + 0.16 * h.level
+        loud = h.level if not gone else m["tune"].level
+        size = 0.24 + 0.16 * loud
         wake = np.zeros(len(p), np.float32)
         for i, spot in enumerate(m["trail"][:-1:3]):
             wake = np.maximum(wake, inside(reach(cols, spot, 0.12)) * (i + 1) / 6)
         body = inside(reach(cols, m["ship"], size))
-        rgb *= (1 - body * show)[:, None]
-        rgb += c["redshift"] * (wake * show)[:, None] + c["hull"] * (body * show * (0.8 + 0.4 * h.level))[:, None]
+        rgb *= (1 - np.maximum(body, 0.8 * (reach(cols, m["ship"], size + 0.18) < 0)) * show)[:, None]
+        rgb += c["redshift"] * (wake * show)[:, None] + c["hull"] * (body * show * (0.8 + 0.4 * loud))[:, None]

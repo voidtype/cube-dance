@@ -2,18 +2,21 @@
 
 1. The touch. Every bass note is a fingertip landing somewhere on the frame. Hard ridges run
    outward from that point to an oval edge: white-hot at the growing rim, orange while the skin
-   is warm, then blue ink that dries thin and vanishes. Pressing harder makes the ridges fatter.
+   is warm. The warmth shrinks back to the fingertip and leaves blue ink that dries thin. Pressing
+   harder makes the ridges fatter. A cold dot runs ahead along the edge to where the next one lands.
 2. Three real patterns: the whorl (a spiral), the loop (nested hairpins) and the arch (bent bars).
 3. The scanner. A thin sheet of cold light reads the glass. In the intro it's nearly alone, with
-   one blue touch at a time. In the breakdown the cube is black but covered in old prints, which
-   only show in the strip being read. In the drop each snare throws it to a new slice.
-4. The match. First drop: one giant orange thumb spreads over the cube from a single corner.
-   Second drop: a blue print and an orange one spread from opposite corners, and where their
-   ridges agree the light goes white: identified. After that every touch has a twin.
+   one blue touch at a time. In the drop each snare throws it to a new slice. In the breakdown
+   it becomes a torch: a cone swinging through a black cube, and old prints show only inside it.
+4. The match. First drop: one giant orange thumb is slammed on one corner, then lifts off as a
+   ring that runs to the far corner. Second drop: a blue print and an orange one from opposite
+   corners, and where their ridges agree the light goes white: identified. After that every
+   touch has a twin, and two solid fingertips circle the frame and merge every fourth note.
+5. The scenes: fingertips, a hand along the edges, a slipping smear, a palm flat on one face.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Score
+from cube_dance.songkit import Hero, Score, ball, cone, inside, skin, turned
 
 API = 1
 SONG = {"title": "Personal", "artist": "Aktive", "bpm": 174, "seconds": 181}
@@ -55,12 +58,20 @@ def setup(cube):
     near = []  # only the lights a normal touch can reach, to keep it quick
     for site in prints:
         near.append([(i, r[i], ridge[i]) for r, ridge in site for i in [np.flatnonzero(r < 1.75)]])
-    # Old prints for the breakdown: a few touches that never overlap much
+    # Old prints for the breakdown: the frame is covered in them
     old = np.zeros(cube.n, np.float32)
-    for site, kind in ((0, WHORL), (3, LOOP), (5, WHORL), (6, ARCH), (9, LOOP), (17, WHORL)):
+    for site, kind in ((0, WHORL), (3, LOOP), (5, WHORL), (6, ARCH), (1, LOOP), (2, WHORL), (4, ARCH), (7, LOOP)):
         r, ridge = prints[site][kind]
-        old = np.maximum(old, (r < 0.95) * (np.cos(TAU * ridge / 0.28) > -0.2))
-    return {"hero": Hero("bass"), "score": Score(), "xyz": xyz, "sites": sites, "prints": prints, "near": near, "old": old,
+        old = np.maximum(old, (r < 1.25) * (np.cos(TAU * ridge / 0.32) > -0.3))
+    # A palm covers a whole face: its lights, how far across they are, and arched ridges
+    palms = []
+    for axis, side in ((2, 1), (0, 1), (1, 1), (2, -1), (0, -1), (1, -1)):
+        i = np.flatnonzero(xyz[:, axis] * side > 1.0)
+        u, v = xyz[i, (axis + 1) % 3], xyz[i, (axis + 2) % 3]
+        palms.append((i, u + 1.35, u + 0.6 * np.exp(-v * v / 0.5) + 0.3 * v + 4.0))
+    routes = {(a, a ^ b): cube.route(a, a ^ b) for a in range(8) for b in (1, 2, 4)}
+    return {"palms": palms, "pressed": [], "routes": routes, "dot": None, "goal": 0.0, "turn": 0.0, "lull": 0.0,
+            "hero": Hero("bass"), "score": Score(), "xyz": xyz, "sites": sites, "prints": prints, "near": near, "old": old,
             "touches": [], "at": 0, "count": 0, "gap": 9.0, "read": 0.0, "slice": (1, 0.0), "slices": 0,
             "flick": 0.0, "giant": 99.0, "twin": False, "paired": False, "corner": 7, "rest": 0.0}
 
@@ -70,6 +81,11 @@ def touch(s, site, kind, size, heat=1.0, slide=None):
     del s["touches"][:-5]
 
 
+def scene_of(s, sc):
+    """0 corners, 1 a hand, 2 a smear, 3 a palm, 4 two solid fingertips."""
+    return ((0, 4, 3, 2, 4, 3) if s["paired"] else (0, 1, 3, 2, 0, 3))[sc.scene % 6]
+
+
 def press(s, sc, note_pitch):
     """One bass note, one touch. Where it lands depends on the scene."""
     n = s["count"] = s["count"] + 1
@@ -77,14 +93,26 @@ def press(s, sc, note_pitch):
     kind = (WHORL, LOOP, ARCH)[(n // 4 + sc.scene) % 3]
     if not raging:  # a single careful fingertip
         s["at"] ^= (1, 4, 2, 4)[n % 4]
+        s["dot"] = [s["at"], s["at"] ^ (1, 4, 2, 4)[(n + 1) % 4], 0.0]
+        if sc.drops:  # after the first chorus a second suspect answers from the far corner
+            touch(s, s["at"] ^ 7, LOOP, 0.8, 0.0)
         return touch(s, s["at"], (WHORL, LOOP)[n // 4 % 2], 1.0, 0.0)
-    scene = sc.scene % 4
+    scene = scene_of(s, sc)
+    if scene == 4:  # two solid fingertips take one step round the frame
+        s["goal"] += 1
+        return
+    if scene == 3:  # a flat palm, with its twin on the far side once there's a match
+        s["pressed"] = [[n % 6, 0.0, True]] + ([[(n + 3) % 6, 0.0, False]] if s["paired"] else s["pressed"][:1])
+        return
     if scene == 1:  # a hand: fingertips along one side after another
         side = (8, 11, 15, 18, 13, 9, 16, 19, 10, 12, 17, 14)
         return touch(s, side[n % 12], kind, 1.0 + 0.3 * note_pitch)
-    s["at"] ^= (1, 4, 2)[n % 3] if scene != 3 else (7, 3)[n % 2]
+    s["at"] ^= (1, 4, 2)[n % 3]
     if scene == 2:  # a finger that slips along the edge and smears
+        if s["paired"]:
+            touch(s, s["at"] ^ 7, kind, 1.05, 0.0, s["at"] ^ 7 ^ (4, 2, 1)[n % 3])
         return touch(s, s["at"], kind, 1.05, 1.0, s["at"] ^ (4, 2, 1)[n % 3])
+    s["dot"] = [s["at"], s["at"] ^ (1, 4, 2)[(n + 1) % 3], 0.0]
     touch(s, s["at"], kind, 1.25 + 0.4 * note_pitch)
     if s["paired"]:
         touch(s, s["at"] ^ 7, kind, 1.25 + 0.4 * note_pitch, 0.0)
@@ -98,6 +126,7 @@ def render(f, rgb):
     alive = min(1.0, 4 * f.energy)
     if f.discontinuity:
         s["touches"].clear()
+        s["pressed"], s["dot"] = [], None
         s["giant"] = 99.0
     s["rest"] = max(s["rest"], sc.calm if sc.opened > 40 else 0.0)  # a real breakdown came first
     raging, calm = sc.storm > 0.5, float(np.clip((sc.calm - 2) / 4, 0, 1))
@@ -110,15 +139,24 @@ def render(f, rgb):
         s["giant"], s["twin"] = 0.0, (sc.drops > 1 or s["rest"] > 10) and not thumb
         s["corner"] = (3, 1)[sc.drops % 2] if s["twin"] else 6
         s["touches"].clear()
+        s["pressed"], s["dot"] = [], None
         s["paired"], s["rest"] = s["twin"], 0.0
     huge = s["giant"] < 8
+    solid = raging and not huge and scene_of(s, sc) == 4
 
     # --- a touch for each bass note, at most two a beat
     s["gap"] += beats
     heard = h.note or ear.kick and s["gap"] > 1.9
-    if heard and alive > 0.3 and not huge and s["gap"] > (0.45 if raging else 1.9 if not calm else 3.8):
+    if heard and alive > 0.3 and s["giant"] > 7.5 and s["gap"] > (0.45 if raging else 1.9 if not calm else 7.8):
         s["gap"] = 0.0
         press(s, sc, h.pitch)
+    # The drums stopped for a bar or two inside the chorus: both hands clap the glass as they return
+    if ear.drive < 0.5:
+        s["lull"] += beats
+    elif ear.beat and ear.drive > 0.6:
+        if 3 < s["lull"] < 20 and sc.drops and sc.since > 20:
+            s["pressed"] = [[sc.scene % 6, 0.0, True], [(sc.scene + 3) % 6, 0.0, False]]
+        s["lull"] = 0.0
 
     # --- the scanner
     s["read"] += beats * (0 if f.freeze else -1 if f.reverse else 1)
@@ -130,16 +168,18 @@ def render(f, rgb):
         axis, where = s["slice"]
         gap = np.abs(xyz[:, axis] - where)
         rgb += (gap < 0.045)[:, None] * c["scan"] * (0.65 * s["flick"] * (not huge) * k["scanner"])
+    elif calm and not f.pad["scan"].active:
+        # The torch: old prints glow only inside its cone, which the voice opens
+        a = s["read"] * TAU / 32
+        beam = cone(turned(xyz, a, 1.9 + 0.45 * np.sin(a * 0.7), at=(0, 0.6, 0)), 0.75 + 0.3 * ear.voice)
+        rgb += (inside(beam) * s["old"])[:, None] * c["wet"] * (0.95 * calm * alive * k["ink"])
+        rgb += skin(beam, 0.05)[:, None] * c["scan"] * (0.8 * calm * alive * k["scanner"])
     else:
         sweep = s["read"] / 16 % 2
         tilt = 0.5 * np.sin(s["read"] / 21)
         gap = xyz[:, 1] + tilt * xyz[:, 0] - 1.75 * np.cos(np.pi * sweep)
         gap = np.abs(gap)
         rgb += (gap < 0.04)[:, None] * c["scan"] * (0.75 * alive * k["scanner"])
-        # Old prints show only where they're being read, and glow a little after the voice
-        width = 0.35 + 0.35 * ear.voice
-        seen = s["old"] * np.clip(1.3 - gap / width, 0, 1) * max(calm, 0.0)
-        rgb += seen[:, None] * c["wet"] * (0.9 * alive * k["ink"])
     rgb *= sc.light
 
     # --- prints, the hero: pressure fattens the ridges
@@ -158,29 +198,79 @@ def render(f, rgb):
             some = np.flatnonzero(np.square(xyz - at).sum(axis=1) < 2.0)
             r, ridge = print_of(xyz[some], at, t["kind"])
         reach = t["size"] * (1 - np.exp(-(age + 0.12) / (0.28 if raging else 0.7)))
-        warm = t["heat"] * np.exp(-max(0.0, age - 1.2) / 0.5)
+        # Warmth shrinks back to the fingertip with a hard side: orange or blue, never a mix
+        core = reach * np.clip(2.4 - age, 0, 1) * t["heat"]
         dry = np.clip((5 - age) / 4, 0, 1) ** 1.3
         fat = 0.1 + 0.8 * force * np.exp(-age) - 0.6 * (1 - dry)
         wave = np.cos(TAU * ridge / pitch) + fat
         lit = np.clip(4 * wave, 0, 1) * (r < reach)
         rim = np.clip(1 - np.abs(r - reach) / 0.09, 0, 1) * np.exp(-age / 0.45)
-        tint = c["hot"] * warm + (c["ink"] * 0.6 + c["wet"] * 0.4) * (1 - warm) * (k["ink"] * (0.35 + 0.65 * dry))
+        ink = (c["ink"] * 0.6 + c["wet"] * 0.4) * (k["ink"] * (0.35 + 0.65 * dry))
+        tint = np.where((r < core)[:, None], c["hot"], ink)
         edge = c["rim"] if t["heat"] else c["scan"]
         rgb[some] = np.maximum(rgb[some], (lit[:, None] * tint + rim[:, None] * edge) * (alive * sc.hero_light))
 
+    # --- the palm: one whole face, ridges wiped on from one side with a hard front
+    for q in s["pressed"]:
+        q[1] += beats
+        face, age, hot = q
+        if age > 5:
+            continue
+        i, across, ridge = s["palms"][face]
+        front = 2.8 * (1 - np.exp(-(age + 0.1) / 0.3))
+        cooled = across < 2.8 * np.clip(age - 1.5, 0, 1) if hot else np.ones(len(i), bool)
+        lit = np.clip(4 * (np.cos(TAU * ridge / (1.25 * pitch)) + 0.15 + force * np.exp(-age) - 0.25 * age), 0, 1)
+        rim = np.clip(1 - np.abs(across - front) / 0.1, 0, 1) * (age < 1.5)
+        tint = np.where(cooled[:, None], c["ink"] * 0.6 + c["wet"] * 0.4, c["hot"])
+        ink = (lit * (across < front))[:, None] * tint + rim[:, None] * c["rim"]
+        rgb[i] = np.maximum(rgb[i], ink * (alive * sc.hero_light))
+
+    # --- two solid fingertips: each note is a step, and they merge every fourth one
+    s["turn"] += (s["goal"] - s["turn"]) * (1 - np.exp(-beats / 0.22))
+    if solid:
+        p = s["turn"] * TAU / 8
+        flesh = []
+        for way, tint in ((1, c["hot"]), (-1, c["wet"])):
+            a = TAU / 8 + way * p
+            d = ball(xyz - np.array([1.45 * np.cos(a), 1.2 * np.cos(p), 1.45 * np.sin(a)], np.float32), 1.05 + 0.3 * h.level)
+            into = d < 0
+            lit = np.clip(4 * (np.cos(TAU * d / pitch) + 0.1 + force), 0, 1) * into
+            rgb[:] = np.maximum(rgb, (lit[:, None] * tint + skin(d, 0.07)[:, None] * c["rim"]) * (alive * sc.hero_light))
+            flesh.append(into)
+        rgb[flesh[0] & flesh[1]] = (0.75 * c["rim"] + 0.25) * (alive * sc.hero_light)
+
+    # --- the dot that runs to where the next fingertip will land
+    if s["dot"] and not huge:
+        s["dot"][2] += beats / 1.9
+        a, b, go = s["dot"]
+        if go < 1.25:
+            i, along = s["routes"][a, b]
+            tail = (along < go) & (along > go - 0.24)
+            head = np.abs(along - min(go, 1.0)) < 0.035
+            rgb[i[tail]] = np.maximum(rgb[i[tail]], c["scan"] * (0.45 * alive * sc.hero_light))
+            rgb[i[head]] = np.maximum(rgb[i[head]], alive * sc.hero_light)
+
     if huge:
         age = s["giant"]
-        reach = 4.7 * (1 - np.exp(-(age + 0.15) / 1.1)) * (1 if age < 5 else max(0.0, (8 - age) / 3) ** 1.5)
-        go = np.clip(1.5 * (8 - age), 0, 1) * max(alive, 0.6 * (age < 1))
+        slam = max(0.0, 1 - age / 2)  # the flesh is pressed flat: fat ridges, a white-hot middle
+        go = max(alive, 0.9 * (age < 2))
+        # It's all there on the beat, then spreads. From beat four it lifts, middle first.
+        reach = 2.9 + 1.8 * (1 - np.exp(-age / 1.5))
+        if s["twin"]:
+            reach = 2.35 + 0.18 * min(age, 5)
+        hole = 5.2 * np.clip((age - 4) / 4, 0, 1) ** 1.3
         both = None
         for side, tint in ((s["corner"], c["hot"]), (s["corner"] ^ 7, c["wet"]))[:2 if s["twin"] else 1]:
             r, ridge = s["prints"][side][WHORL]
-            far = min(reach, 2.6) if s["twin"] else reach
+            on = (r < reach) & (r >= hole)
             # Ridges crawl outward, wider than any other touch
-            wave = np.cos(TAU * (ridge / 0.46 - 0.25 * age)) - 0.25 + 0.6 * force
-            lit = np.clip(5 * wave, 0, 1) * (r < far)
-            rim = np.clip(1 - np.abs(r - far) / 0.14, 0, 1)
-            np.maximum(rgb, (lit[:, None] * tint + rim[:, None] * c["rim"]) * go, out=rgb)
+            wave = np.cos(TAU * (ridge / 0.46 - 0.25 * age))
+            lit = np.clip(5 * (wave - 0.25 + 0.6 * force + 0.8 * slam), 0, 1) * on
+            rim = np.clip(1 - np.abs(r - reach) / 0.14, 0, 1) + np.clip(1 - np.abs(r - hole) / 0.14, 0, 1) * (hole > 0)
+            shade = np.where((r < 2.2 * slam)[:, None], c["rim"] if side == s["corner"] else c["scan"], tint)
+            left = np.clip(4 * (wave - 0.6), 0, 1) * (r < hole) * (0.8 * np.clip((8 - age) / 2, 0, 1))
+            picture = lit[:, None] * shade + np.minimum(rim, 1)[:, None] * c["rim"] + left[:, None] * c["ink"]
+            np.maximum(rgb, picture * go, out=rgb)
             both = lit if both is None else both * lit
         if s["twin"]:
             rgb += both[:, None] * (0.9 * go)

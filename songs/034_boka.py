@@ -6,15 +6,18 @@
    red toy alone on a dark frame, and the others are let out one by one.
 2. Winding. In the breakdown the toys run down and stop where they are. A giant butterfly key turns
    through the cube, a notch a beat, and a steel mainspring on the posts is wound tighter and tighter.
-3. The drop. The lid of the toybox swings down through the frame, the spring lets go and every toy
-   bolts from one corner. Then the scenes change: the free-for-all, a nose to tail parade that all
-   turns about together, and the clockwork, two toothed wheels ratcheting on facing sides.
-4. The second drop. The cube itself was a toy all along: it stamps its feet left and right, its two
-   eyes blink on the snare and a great key turns in its back, with the small ones running over it.
+3. The drop. The lid of the toybox bangs shut in yellow, is thrown open through the frame, and two
+   giants climb out: a red block that rocks half an edge on each kick and a blue ball that hunts it on
+   the snares. Where one is inside the other they turn yellow. Then a nose to tail parade that all
+   turns about together, two toothed wheels ratcheting on facing sides, and the giants again, leaping.
+4. The second drop. The cube itself was a toy all along: both feet slam down with its eyes wide open,
+   then it stamps left and right, blinks on the snare and a great key turns in its back. Every eight
+   bars it learns a trick: cymbals that clap on the snare, its spring showing, somersaults, and
+   then two at a time.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import TAU, Hero, Place, Score, inside, turned
+from cube_dance.songkit import TAU, Hero, Place, Score, ball, box, inside, turned
 
 API = 1
 SONG = {"title": "Boka", "artist": "Surusinghe", "bpm": 146, "seconds": 264}
@@ -38,6 +41,34 @@ class Toy:
         self.start, self.end, self.along, self.back = self.end, self.start, 1 - self.along, None
 
 
+class Giant:
+    """A toy as big as half the cube. It goes from corner to corner in two rocking steps."""
+
+    def __init__(self, corner):
+        self.start = self.end = corner
+        self.half, self.lean, self.tilt, self.lit = False, 1, 0.0, 0.0
+        self.at = None
+
+    def step(self, rng, toward=None, leap=False):
+        self.lean, self.lit = -self.lean, 1.0
+        if self.half:  # the second step finishes the edge
+            self.start, self.half = self.end, False
+            return
+        ways = [d for d in (1, 2, 4) if toward is None or (self.start ^ toward) & d] or [1, 2, 4]
+        self.end = self.start ^ ways[int(rng.integers(len(ways)))]
+        if leap:  # straight across a side
+            self.start, self.end = self.end, self.end ^ (1, 2, 4)[int(rng.integers(3))]
+        self.half = True
+
+    def move(self, corners, beats):
+        goal = (corners[self.start] + corners[self.end]) / 2 if self.half else corners[self.start]
+        goal = goal * 0.72  # it stands a little inside the frame, so it cuts three edges at once
+        ease = 1 - np.exp(-beats / 0.09)
+        self.at = goal.copy() if self.at is None else self.at + (goal - self.at) * ease
+        self.tilt += (0.28 * self.lean - self.tilt) * ease
+        self.lit *= np.exp(-beats / 0.5)
+
+
 def setup(cube):
     routes = {}
     for a in range(8):
@@ -53,7 +84,8 @@ def setup(cube):
     return {"hero": Hero("drums"), "click": Hero("stab", 500, 2000), "score": Score(), "at": at,
             "routes": routes, "toys": toys, "sparks": [], "wound": 1.0, "turned": 0.0, "goal": 0.0,
             "coil": 0.0, "slip": 0.0, "march": 0.0, "way": 1, "stamp": [0.0, 0.0], "left": 0, "parade": False,
-            "wheel": [np.arctan2(at.y, side) / TAU for side in (at.z, at.x)], "blink": 0.0, "idle": 0.0, "let": 0}
+            "wheel": [np.arctan2(at.y, side) / TAU for side in (at.z, at.x)], "blink": 0.0, "idle": 0.0, "let": 0,
+            "giants": [Giant(5), Giant(0)], "clap": 1.0, "tip": 0.0, "tipped": 0.0}
 
 
 def spark(st, at, size=1.0):
@@ -129,12 +161,16 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
         st["sparks"].clear()
-        st.update(wound=1.0, coil=0.0, slip=0.0, idle=0.0, let=0)
+        st.update(wound=1.0, coil=0.0, slip=0.0, idle=0.0, let=0, clap=1.0, tip=0.0, tipped=0.0)
     st["idle"] = st["idle"] + beats if ear.drive < 0.45 else 0.0
     st["let"] += ear.beat
     resting = st["idle"] > 4 and s.since > 8 and (s.drops > 0 or st["let"] > 60) or f.pad["wind"].held
     second = s.drops >= 2 and s.storm > 0.3
-    scene = s.scene % 4 if s.storm > 0.4 and s.drops else 0
+    loose = s.drops > 0 or f.track is None and st["let"] > 128  # with no deck, a long build is let go too
+    scene = s.scene % 4 if s.storm > 0.4 and loose else 0
+    giants = scene == 0 and s.storm > 0.4 and loose and not second and not resting
+    trick = (s.scene + 3 * (s.drops - 2)) if second else 0
+    trick = trick if trick < 8 else 4 + trick % 4
 
     # The drop: everyone back in one corner, and off
     if s.drop:
@@ -142,19 +178,23 @@ def render(f, rgb):
             toy.start, toy.end, toy.back = 5, 5 ^ (1, 2, 4)[i % 3], None
             toy.along, toy.owed = 0.02, 1.2 + 0.32 * i
         st["wound"], st["slip"] = 1.0, 1.0
-        spark(st, cube.corner_xyz[5], 2.0)
+        spark(st, cube.corner_xyz[5], 1.6)
+        st["giants"] = [Giant(5), Giant(0)]
+        st.update(stamp=[0.0, 0.0], tip=0.0, tipped=0.0, clap=1.0)
     wild = float(s.since < 5)
 
     # --- footsteps -----------------------------------------------------------------------------
     st["wound"] += ((0.0 if resting else 1.0) - st["wound"]) * (1 - np.exp(-beats / (5.0 if resting else 0.5)))
     heard = (ear.kick, ear.snap, st["click"].note)
-    many = min(12, 1 + st["let"] // 12) if not s.drops else 12 if scene == 0 else 5
+    many = min(5, 1 + st["let"] // 20) if not s.drops else 12 if scene == 0 else 5
     if s.storm < 0.4 and s.drops:
         many = 5
     if second:
-        many = 7
+        many = 12 if trick == 7 else 3
     many = max(1, int(many * f.knob["toys"] + 0.5))
     out = toys[:many]
+    if giants and not wild:
+        out = toys[2::3]  # only the little yellow ones dare to run between them
     for toy in toys:
         toy.lit *= np.exp(-beats / 0.45)
         toy.key += beats * 0.9 * st["wound"] + toy.owed * 1.5
@@ -197,8 +237,9 @@ def render(f, rgb):
         st["goal"] += TAU / 8
     st["turned"] += (st["goal"] - st["turned"]) * (1 - np.exp(-beats / 0.07))  # a ratchet, not a motor
     rest = float(1 - st["wound"]) * alive
-    st["coil"] = min(1.0, st["coil"] + beats / 48) if resting else st["coil"] * np.exp(-beats / 0.8)
-    st["slip"] *= np.exp(-beats / 1.3)
+    st["coil"] = min(1.0, st["coil"] + beats / 48) if resting else st["coil"] * np.exp(-beats / (0.8 if s.since > 1 else 9.0))
+    if s.since > 1:  # the slam has the first beat to itself, then the spring goes
+        st["slip"] *= np.exp(-beats / 1.3)
     if rest > 0.05 and resting:
         p = turned(cube.xyz, yaw=st["turned"] + 0.4)
         out_ = np.abs(p[:, 0])
@@ -206,54 +247,92 @@ def render(f, rgb):
         wing = np.hypot(out_ - 1.25, p[:, 1])
         key = np.maximum(np.maximum(wing - 1.42, 0.6 - wing), np.abs(p[:, 2]) - 0.5)
         rgb += c["brass"] * (inside(key) * rest * 0.5)[:, None]
-    if st["coil"] > 0.02 and (resting or st["slip"] > 0.05):
+    if st["coil"] > 0.02 and s.since > 1 and (resting or st["slip"] > 0.05):
         # More turns, thinner and closer, as it's wound. When it goes, it whips round the other way.
-        turns = 1.0 + 6.0 * st["coil"]
+        turns = 1.0 + 3.5 * st["coil"]
         wire = (at.up * turns + at.around - st["turned"] / TAU + 5 * st["slip"]) % 1.0
         full = max(rest, st["slip"])
-        rgb += (c["steel"] + c["blue"] * st["slip"]) * ((wire < 0.22) * at.post * full * (0.35 + 0.65 * st["coil"]))[:, None]
+        rgb += (c["steel"] + c["blue"] * st["slip"]) * ((wire < 0.26) * at.post * (at.up < 0.12 + st["coil"] + 2 * st["slip"]) * full * (0.35 + 0.65 * st["coil"]))[:, None]
 
     # --- clockwork ---------------------------------------------------------------------------------
-    if scene in (2, 3) and not second:
+    if scene in (2, 3) and not second and not resting:
         wheel, axle = (st["wheel"][0], at.x) if scene == 2 else (st["wheel"][1], at.z)
         for sign, tint in ((1, "brass"), (-1, "steel")):
-            teeth = (wheel * 8 + sign * st["turned"] * 4 / TAU) % 1.0 < 0.42
+            teeth = (wheel * 6 + sign * st["turned"] * 4 / TAU) % 1.0 < 0.5
             face = axle * sign > 0.86
             rgb += c[tint] * (teeth * face * s.storm * (0.5 + 0.5 * ear.thump))[:, None]
 
+    # --- the giants ----------------------------------------------------------------------------------
+    if giants:
+        red, blue = st["giants"]
+        leap = s.scene >= 4
+        if beats and s.since > 0.9:
+            if ear.kick:
+                red.step(cube.rng, leap=leap)
+            if ear.snap:
+                blue.step(cube.rng, toward=red.end, leap=leap)
+                if blue.start == red.start and not blue.half and not red.half:  # got it
+                    spark(st, cube.corner_xyz[red.start], 1.3)
+        for one in (red, blue):
+            one.move(cube.corner_xyz, beats)
+        one = inside(box(turned(cube.xyz, yaw=red.tilt, roll=red.tilt, at=red.at), 1.1, 1.1, 1.1))
+        two = inside(ball(cube.xyz - blue.at, 1.22)) if s.since > 1 else 0.0 * one
+        both = one * two
+        big = s.storm
+        rgb += c["red"] * ((one - both) * big * (0.6 + 0.4 * red.lit))[:, None]
+        rgb += c["blue"] * ((two - both) * big * (0.6 + 0.4 * blue.lit))[:, None]
+        rgb += c["yellow"] * (both * big)[:, None]
+
     # --- the cube is the toy -------------------------------------------------------------------------
     if second:
-        big = s.storm * min(1.0, s.since / 1.5)
-        if ear.beat:
+        big, slam = s.storm, s.since < 1
+        cymbals, spring, tumble = trick in (1, 4, 5, 7), trick in (2, 6), trick in (3, 5, 7)
+        if ear.beat and not slam:
             st["left"] ^= 1
-        st["blink"] = 1.0 if ear.snap else st["blink"] * np.exp(-beats / 0.25)
+            if tumble and ear.beats % 4 == 0:
+                st["tip"] += np.pi / 2
+        if not tumble:  # back on its feet, the short way
+            st["tip"] = TAU * round(st["tipped"] / TAU)
+        st["tipped"] += (st["tip"] - st["tipped"]) * (1 - np.exp(-beats / 0.22))
+        ct, sn = np.cos(st["tipped"]), np.sin(st["tipped"])
+        x, y = ct * at.x + sn * at.y, ct * at.y - sn * at.x
+        st["blink"] = 1.0 if ear.snap and not slam else st["blink"] * np.exp(-beats / 0.25)
         for i, sign in enumerate((-1, 1)):
-            up = float(st["left"] == i)
+            up = float(st["left"] == i and not slam)
             st["stamp"][i] += (up - st["stamp"][i]) * (1 - np.exp(-beats / 0.10))
-            sole = -0.98 + 0.75 * st["stamp"][i]
-            foot = (np.abs(at.y - sole - 0.1) < 0.13) * (at.x * sign > 0.45)
-            rgb += c["red"] * (foot * big * (0.55 + 0.45 * (1 - st["stamp"][i])))[:, None]
-            eye = np.hypot(at.x - sign * 0.95, at.y - 0.92)
-            lid = 0.30 * (1 - 0.85 * st["blink"])
-            rgb += c["spark"] * ((eye < 0.36) * (np.abs(at.y - 0.92) < lid) * (at.z > 0.8) * big * 0.8)[:, None]
+            sole = -1.02 + 0.75 * st["stamp"][i]
+            foot = (y > sole) * (y < sole + (0.55 if slam else 0.46)) * (x * sign > (0.0 if slam else 0.3))
+            shoe = c["blue" if i and trick >= 4 and not slam else "red"]
+            rgb += shoe * (foot * big * (0.6 + 0.4 * (1 - st["stamp"][i])))[:, None]
+            eye = np.hypot(x - sign * 0.95, y - 0.92)
+            lid = 0.62 if slam else 0.34 * (1 - 0.85 * st["blink"])
+            eye = (eye < (0.62 if slam else 0.38)) * (np.abs(y - 0.92) < lid) * (at.z > 0.8)
+            rgb += c["spark"] * (eye * big)[:, None]
         # The key in its back. Its blades run out to the frame of that side
-        a = st["turned"] * (1 if scene % 2 == 0 else -1)
+        a = st["turned"] * (1 if s.scene % 2 == 0 else -1)
         blade = np.abs(at.x * np.sin(a) - at.y * np.cos(a)) < 0.30
         rgb += c["brass"] * (blade * (at.z < -0.86) * big * 0.9)[:, None]
-        if scene in (2, 3):  # and later its spring shows through its sides
-            wire = (at.up * 3 + at.around + st["turned"] / TAU * 2) % 1.0 < 0.13
-            rgb += c["blue"] * (wire * at.post * (at.up > 0.35) * big * 0.7)[:, None]
+        if spring:  # its spring shows through its sides
+            wire = (at.up * 3 + at.around + st["turned"] / TAU * 2) % 1.0 < 0.2
+            rgb += c["blue"] * (wire * at.post * (at.up > 0.35) * big * 0.9)[:, None]
+        # Two cymbals, flat sheets that shut on the snare and flare where they meet
+        st["clap"] = 0.0 if ear.snap else st["clap"] + (1 - st["clap"]) * (1 - np.exp(-beats / 0.45))
+        if cymbals:
+            apart = 0.66 * st["clap"]
+            brim = np.abs(np.abs(x) - apart) < 0.09
+            meet = np.abs(x) < 0.24 if st["clap"] < 0.3 else False
+            rgb += c["yellow"] * (brim * big)[:, None] + c["spark"] * (meet * np.ones(at.n) * big)[:, None]
 
     # --- the lid ----------------------------------------------------------------------------------------
-    if s.since < 2.2:
-        swing = min(1.0, s.since / 1.8) ** 1.3 * np.pi / 2
-        lid = turned(cube.xyz, pitch=swing, at=(0, 1.3, -1.3))
-        near = np.abs(lid[:, 1]) < 0.13
-        rgb += c["yellow"] * (near * min(1.0, 3 * (2.2 - s.since)))[:, None]
+    if s.since < 3.6 and not second:
+        open_ = min(1.0, max(0.0, s.since - 1) / 2.2)
+        lid = turned(cube.xyz, pitch=open_ ** 1.3 * np.pi / 2, at=(0, 1.3, -1.3))
+        thick = 0.48 if s.since < 1 else 0.17
+        rgb[np.abs(lid[:, 1]) < thick] = c["yellow"] * min(1.0, 3 * (3.6 - s.since))
 
     rgb *= s.light
     # --- the toys, over everything ------------------------------------------------------------------------
-    for toy in reversed(out):
+    for toy in reversed(out[:4] if s.since < 1 else out):
         lone = 1.0 if toy is toys[0] else s.light
         paint(f, st, rgb, toy, alive * (0.35 + 0.65 * st["wound"]) * lone * s.hero_light, 1.25 if many < 3 else 1.0)
     for one in st["sparks"]:

@@ -2,12 +2,14 @@
 
 The intro drills pilot holes: one edge of the frame at a time, a striped bit pecking a notch deeper
 on every beat. Then the big bit leans on a face and only scratches it. In the breakdown it's pulled
-out and coasts, corner to corner, shedding swarf; the build backs it off and it heats up. The drop
-punches it clean through and out of the far side. After that each two bars is one hole from a new
-face, hammered in beat by beat; then two bits turning against each other meet in the middle, a hammer
-drill works down the posts, and a long bit bores through the diagonal. By the second drop the steel
-has gone red hot and coolant sprays where sparks did. Every note of the lead is one bite of the
-cutting lip: a white-hot chip at the bottom of the hole, a quarter turn on from the last.
+out and coasts, corner to corner, shedding swarf; the build backs it off and it heats up. The first
+drop is one huge screw, already clean through, jolting round a notch a beat and then wrenched back
+out. After that each two bars is one hole from a new face, hammered in beat by beat; then two bits
+turning against each other meet in the middle, a hammer drill works down the posts, a long bit bores
+through the diagonal, and hole saws bite the posts out. The second drop is two screws crossing at
+right angles, one red hot and one coolant blue, taking turns like pistons and white where they cut
+through each other. Every note of the lead is one bite of the cutting lip: a white-hot chip at the
+bottom of the hole, a quarter turn on from the last.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -16,7 +18,7 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 API = 1
 SONG = {"title": "The Drill - 2015 Original", "artist": "The Drill", "bpm": 128, "seconds": 337}
 SWATCHES = {"steel": "#00bccc", "hot": "#ff5a00", "spark": "#ffc62e", "red": "#ff1418",
-            "white": "#fff2da", "coolant": "#48f0ff"}
+            "white": "#fff2da", "coolant": "#48f0ff", "azure": "#0078ff"}
 KNOBS = {"speed": Knob(1.0, 0.3, 2.0), "sparks": Knob(1.0, 0, 1.5)}
 PADS = {"punch": Pad("fire", "white"), "rev": Pad("hold", "hot")}
 
@@ -25,6 +27,8 @@ AXIS_BIT = np.array([4, 2, 1])
 SPARKS = 22
 # Which way each hole is drilled: numbers into the list of directions made in setup
 HOLES = (0, 2, 1, 3)
+FIRST = (0, 1, 2, 3, 4, 5)   # the order of the tools after an odd drop, and after an even one
+SECOND = (5, 4, 3, 1, 0, 2)
 STARTS = (0, 4, 5, 2)  # the corners the pilot holes start from
 
 
@@ -43,9 +47,10 @@ def _bit(xyz, d):
 def setup(cube):
     way = [(1, 0, 0), (0, 0, -1), (0, -1, 0), (-1, 0, 0), (1, -1, 1), (-1, -1, 1)]
     return {
+        "xyz": cube.xyz.astype(np.float32), "tops": np.asarray(cube.corner_xyz, np.float32),
         "hero": Hero("lead", 330, 1100), "score": Score(), "at": Place(cube),
         "bits": [_bit(cube.xyz, d) for d in way], "route": {(i, a): cube.route(i, i ^ int(AXIS_BIT[a])) for i in range(8) for a in range(3)},
-        "spin": 0.0, "peck": 0.0, "bite": 0, "flare": 0.0, "lip": 0, "heat": 0.0, "dust": 0.0, "burst": 9.0,
+        "spin": 0.0, "peck": 0.0, "bite": 0, "flare": 0.0, "lip": 0, "heat": 0.0, "dust": 0.0, "burst": 9.0, "plug": False,
         "hole": 0.0, "clock": 0.0, "rest": 0.0, "tip": 0.0,
         "from": np.zeros(SPARKS, int), "axis": np.zeros(SPARKS, int), "gone": np.zeros(SPARKS, np.float32),
         "pace": np.ones(SPARKS, np.float32), "age": np.full(SPARKS, 9.0, np.float32), "next": 0,
@@ -90,9 +95,11 @@ def render(f, rgb):
         st.update(flare=0.0, heat=0.0, dust=0.0, burst=9.0, rest=0.0, hole=0.0)
     beats = 0.0 if f.freeze else f.dt / s.span
     alive = min(1.0, 3 * f.energy)
-    storm, drive = s.storm, s.drive
+    # The big tools only come out for the chorus: a verse has the pilot holes to itself
+    storm, drive = float(np.clip((s.storm - 0.6) / 0.3, 0, 1)), s.drive
     if s.drop or f.pad["punch"].pressed:
         st["burst"], st["hole"] = 0.0, 0.0
+        st["plug"] = bool(f.pad["punch"].pressed or s.drops % 2)   # the crossed screws have no plug
         s_new = True
     else:
         s_new = False
@@ -128,18 +135,17 @@ def render(f, rgb):
         st["flare"] *= np.exp(-beats / 0.35)
     flare = st["flare"]
     lead = np.zeros(g.n, np.float32)         # where the hero will be drawn
-    punch = float(1 - np.exp(-st["burst"] / 0.35)) if st["burst"] < 9 else None
 
-    def lip(bit, nose, spread=0.13):
+    def lip(bit, nose, spread=0.13, deep=0.26):
         """One quarter of the cutting edge, at the bottom of the hole."""
         off = np.abs((bit[2] - st["lip"] / 4 - 0.125 + 0.5) % 1.0 - 0.5)
-        return np.clip((0.26 - np.abs(nose)) * 16, 0, 1) * np.clip((spread - off) * 40, 0, 1)
+        return np.clip((deep - np.abs(nose)) * 16, 0, 1) * np.clip((spread - off) * 40, 0, 1)
 
     def big(which, tip, level, hand=1, width=0.36):
         """Draw one full-size bit and its glowing nose. Returns metres to the nose."""
         bit = st["bits"][which]
         band, nose = flutes(bit, spin, tip, hand, width)
-        shade = 0.30 + 0.70 * np.clip(1 + nose / 1.6, 0, 1)       # brighter towards the cut
+        shade = 0.42 + 0.58 * np.clip(1 + nose / 1.6, 0, 1)       # brighter towards the cut
         rgb[:] += metal * (band * shade * level * dim)[:, None]
         cut = np.clip((0.075 - np.abs(nose)) * 30, 0, 1)
         rgb[:] += glow * (cut * level * (0.45 + 0.75 * st["peck"]) * dim)[:, None]
@@ -153,6 +159,17 @@ def render(f, rgb):
         nose = np.clip((0.045 - np.abs(along - depth)) * 60, 0, 1)
         rgb[idx] += glow * (nose * level * (0.6 + 0.8 * st["peck"]))[:, None]
         lead[idx] = np.maximum(lead[idx], np.clip((0.10 - np.abs(along - depth)) * 25, 0, 1))
+
+    def through(which, turn, tip, level, paint, edge, hand=1, width=0.36):
+        """A screw with a bright line along its cutting edge. Returns its lit part and its nose."""
+        bit = st["bits"][which]
+        t, r_, a, _ = bit
+        nose = t - (tip - 0.45 * (r_ - HALF))
+        phase = np.abs((2 * hand * a + t * 0.62 - turn) % 1.0 - 0.5)
+        band = np.clip((width / 2 - phase) * 24 + 0.5, 0, 1) * (nose < 0)
+        line = np.clip((0.035 - np.abs(phase - width / 2 - 0.05)) * 40, 0, 1) * (nose < 0)
+        rgb[:] += paint * (band * level)[:, None] + edge * (line * level)[:, None]
+        return bit, nose, band
 
     # --- the intro and outro: pilot holes, then the big bit leans on one face -------------
     bare = drive * (1 - storm) * alive * (1 - rest)
@@ -170,8 +187,8 @@ def render(f, rgb):
                     throw(st, rng, [(far, axis, 1 - depth)] * 2)
         else:
             tip = 0.18 + 0.10 * st["peck"] + (0.07 * step if act == 3 else 0)
-            bit, nose = big(HOLES[(n // 16) % 4], tip, 0.6 * bare, 1, 0.22)
-            lead = np.maximum(lead, lip(bit, nose, 0.07))
+            bit, nose = big(HOLES[(n // 16) % 4], tip, 0.55 * bare, 1, 0.22)
+            lead = np.maximum(lead, lip(bit, nose, 0.06, 0.12))
             if ear.beat:
                 w = HOLES[(n // 16) % 4]
                 throw(st, rng, rim(rng, (0, 2, 1, 0)[w], w == 0, tip / 2.6, 2))
@@ -192,13 +209,58 @@ def render(f, rgb):
 
     # --- the drop: a new hole every two bars ----------------------------------------------------
     if storm > 0.02:
-        scene = ((3, 1, 2, 0) if late else (0, 1, 2, 3))[int(s.scene) % 4]
+        even = s.drops >= 2 and s.drops % 2 == 0
+        scene = (SECOND if even else FIRST)[int(s.scene) % 6]
         step, count = n % 8, n // 8
         deep = (step + 2.0 + 0.9 * (1 - st["peck"])) / 9.4      # 0 to 1, thrust by thrust
-        level = (1.9 if late else 1.6) * storm * alive
-        if punch is not None and scene in (0, 3) and count == 0:
-            deep = 1.12 * punch                                    # clean through in a beat
-        if scene == 0:
+        level = 1.9 * storm * alive
+        flash = np.exp(-st["burst"] / 0.3)                      # white hot as it lands
+        jolt = n * 0.25 + 0.25 * (1 - st["peck"]) + 0.15 * spin   # a notch on every beat
+        if scene == 0 and count == 0 and s.since < 9:           # the first drop: clean through, then out
+            tip = 2.75 if step < 4 else 2.75 - 0.55 * (step - 3.4 - 0.6 * st["peck"])
+            paint = metal * (1 - flash) + c["white"] * flash
+            bit, nose, _ = through(0, jolt, tip + 0.8, 1.25 * storm * alive, paint, glow, 1, 0.34 + 0.04 * flash)
+            lead = np.maximum(lead, lip(bit, bit[0] - min(tip, 2.45)))
+            if ear.beat:
+                throw(st, rng, rim(rng, 0, True, 0.9, 6))
+        elif scene == 5:                                       # two screws cross at right angles, like pistons
+            both = s.since < 1.9
+            turn = 0.0 if both else st["peck"]
+            a_in, b_in = (1, 1) if both else ((1, turn) if n % 2 == 0 else (turn, 1))
+            red, blue = (c["red"], c["azure"]) if even else (c["steel"], c["hot"])
+            wide = 0.22 + 0.08 * np.exp(-s.since / 3)              # the first bar is the widest
+            level = (0.95 + 0.25 * st["peck"]) * storm * alive
+            hot = 0.5 * flash
+            _, nose, one = through(2, jolt, 0.7 + 2.8 * a_in, level, red * (1 - hot) + c["white"] * hot, c["hot"], 1, wide)
+            bit, away, two = through(0 if count % 2 == 0 else 1, jolt, 0.6 + 2.9 * b_in, level, blue, c["coolant"], -1, 0.8 * wide)
+            cross = np.minimum(one, two)[:, None]              # they light up where they cut each other
+            rgb *= 1 - cross
+            rgb += c["white"] * cross * level
+            lead = np.maximum(lead, lip(bit, bit[0] - (2.45 if b_in > 0.5 else 0.9)))
+            if ear.beat:
+                throw(st, rng, rim(rng, 1, False, 0.9, 3) + rim(rng, 0, True, 0.9, 3))
+        elif scene == 4:                                       # hole saws: two posts bitten out, wider every beat
+            bite, up = n % 4, 1 if (n // 4) % 2 == 0 else -1
+            wide = 0.70 + 0.27 * (bite + 1 - st["peck"])
+            floor = 0.7 - 0.56 * (bite + 1 - 0.8 * st["peck"])
+            high = st["xyz"][:, 1] * up
+            saws = []
+            for j, (corner, paint) in enumerate((((0, 1, 5, 4)[(n // 4) % 4], metal), ((1, 5, 4, 0)[(n // 4) % 4], glow))):
+                off = st["xyz"] - st["tops"][corner]
+                gap = np.hypot(off[:, 0], off[:, 2]) - wide
+                teeth = np.abs(((high + gap) * 1.5 + (spin if j else -spin)) % 1.0 - 0.5) < 0.36
+                saw = teeth * np.clip(0.5 - gap * 25, 0, 1) * (high > floor)
+                rgb += paint * (saw * level)[:, None]
+                rgb += c["white"] * (np.clip((0.05 - np.abs(high - floor)) * 30, 0, 1) * (gap < 0) * level * st["peck"])[:, None]
+                saws.append(np.clip(0.5 - gap * 25, 0, 1) * (high > floor))
+                if j == st["lip"] % 2:
+                    lead = np.maximum(lead, np.clip((0.13 - np.abs(gap)) * 25, 0, 1) * (high > floor))
+            both = (saws[0] * saws[1])[:, None]                # and white where the two cuts overlap
+            rgb *= 1 - both
+            rgb += c["white"] * both * level
+            if ear.beat:
+                throw(st, rng, [((0, 1, 5, 4)[(n // 4) % 4] ^ 2, 1, 0.3)] * 3)
+        elif scene == 0:
             w = HOLES[count % 4]
             bit, nose = big(w, 2.75 * deep, level)
             lead = np.maximum(lead, lip(bit, nose if deep < 0.95 else bit[0] - 2.45))
@@ -206,10 +268,10 @@ def render(f, rgb):
                 throw(st, rng, rim(rng, (0, 2, 1, 0)[w], w == 0, min(deep, 1), 4))
         elif scene == 1:                                       # two bits, turning against each other
             p, q = ((0, 3), (3, 0))[count % 2]
-            tip = 0.2 + 1.15 * deep
-            bit, nose = big(p, tip, level, 1, 0.30)
+            tip = 0.35 + 1.05 * deep
+            bit, nose = big(p, tip, level, 1, 0.38)
             lead = np.maximum(lead, lip(bit, nose))
-            bit, nose = big(q, tip, level, -1, 0.30)
+            bit, nose = big(q, tip, level, -1, 0.38)
             lead = np.maximum(lead, lip(bit, nose))
             if ear.beat:
                 throw(st, rng, rim(rng, 0, True, tip / 2.6, 2) + rim(rng, 0, False, tip / 2.6, 2))
@@ -221,10 +283,12 @@ def render(f, rgb):
             half = (n % 4 + 0.4 + 0.8 * (1 - st["peck"])) / 4.3
             for corner in pairs[(n // 4) % 2]:
                 shaft(corner, 1, half, 1.15 * level)
+            for corner in pairs[(n // 4 + 1) % 2]:             # the other two are pulled back out
+                shaft(corner, 1, 1 - half, 0.8 * level)
             # and the last hole keeps turning in the plate it was drilled in
             bit = st["bits"][2]
-            band, _ = flutes(bit, spin, 0.16, 1, 0.42, 0)
-            rgb += metal * (band * level * 0.8 * dim)[:, None]
+            band, _ = flutes(bit, spin, 0.24, 1, 0.46, 0)
+            rgb += metal * (band * level * dim)[:, None]
             if ear.beat:
                 throw(st, rng, [(a ^ 2, 1, 1 - half) for a in pairs[(n // 4) % 2]] * 2)
         else:                                                  # corner to corner, the longest hole
@@ -252,9 +316,9 @@ def render(f, rgb):
         rgb += chip * (hot * k["sparks"] * alive)[:, None]
 
     # --- through! the plug flies off the far face ---------------------------------------------------
-    if st["burst"] < 5:
+    if st["burst"] < 5 and st["plug"]:
         gone = st["burst"]
-        bit = st["bits"][4 if late else 0]
+        bit = st["bits"][0]
         ring = np.abs(bit[1] - (1.25 + 0.4 * gone)) < 0.22
         back = np.clip((bit[0] - bit[3] * 0.55) * 20, 0, 1)
         rgb += c["white"] * (ring * back * (gone > 0.4) * np.clip(1.9 - gone, 0, 1))[:, None]

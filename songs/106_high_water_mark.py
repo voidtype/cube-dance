@@ -1,13 +1,15 @@
 """Tide marks. The cube is a sea wall: black water stands in it, and whatever peaks leaves a stain.
 
 One rule at every size. The lead throws a coral drop up a post, higher for a higher note, and where
-it stops it leaves a dash. The sea heaves to the beat, and where each swing turns it leaves a rust line,
-bent the way the water was. The highest line of all, the high water mark, stays in pale salt.
+it stops it leaves a dash; where it falls back in, coral ripples run out along the water. The sea heaves
+to the beat, and where each swing turns it leaves a rust line, only on the side it climbed. The highest line of all, the high water mark, stays in pale salt.
 
 Intro: low tide, a thin line slopping round the feet and one post taking the drops. Breakdown: the sea
-drains away and only the old marks are left glowing, with a slow moonlit skin creeping back up at them.
-Drop: a bore, a hump of water taller than the cube, crosses from one side and hits the far wall, and the
-sea it leaves behind stands higher than after the last one, till the late drops go over the top rails. Every
+drains away and a moon comes out on the top rails, a sliver first, then full, pulling a blue skin of water
+up beneath it. Drop: a bore, a hump of water taller than the cube, crosses from one side and hits the far
+wall. The second is two bores head on, the third comes in over a corner, the fourth is two at right angles,
+the fifth a spout that walks round the walls; where two waters meet they turn coral. The sea each leaves
+behind stands higher than the last, till the late ones go over the top rails. Every
 eight bars the sea changes: a slop from side to side, a cross sea with two corners up and two down, a
 whirlpool with a hole in it, and a trough parted down the middle.
 """
@@ -33,7 +35,8 @@ def setup(cube):
         "ux": x / side, "uz": z / side, "saddle": x * z / side**2, "turn": np.cos(turn).astype(np.float32), "turned": np.sin(turn).astype(np.float32),
         "wide": (np.hypot(x, z) / 1.84).astype(np.float32),
         "near": [np.maximum(np.abs(x - a * side), np.abs(z - b * side)) < 0.24 for a, b in POSTS],
-        "level": -1.2, "speed": 0.0, "swing": 0.0, "seas": np.zeros(4), "phase": 0.0,
+        "out": [(np.hypot(x - a * side, z - b * side)).astype(np.float32) for a, b in POSTS],
+        "moon": 0.0, "level": -1.2, "speed": 0.0, "swing": 0.0, "seas": np.zeros(4), "phase": 0.0,
         "marks": [], "record": None, "top": -9.0, "drops": [], "count": 0, "bore": 99.0, "way": 0,
     }
 
@@ -51,7 +54,7 @@ def render(f, rgb):
 
     # --- the sea: a height for every place, never a flat one
     if s.drop or f.pad["bore"].pressed:
-        v["bore"], v["way"], v["record"], v["top"] = 0.0, v["way"] + 1, None, -9.0
+        v["bore"], v["way"], v["record"], v["top"] = 0.0, s.drops if s.drop else v["way"] + 1, None, -9.0
         v["marks"].clear()
     v["bore"] += step
     shore = SHORE[min(len(SHORE), max(1, s.drops)) - 1]
@@ -60,9 +63,10 @@ def render(f, rgb):
     elif s.drive < 0.5 and s.opened >= 8:
         goal = -1.45 + min(s.calm, 64) / 64 * 1.3  # drained, then creeping back
     else:
-        goal = -1.15 + 0.15 * min(s.opened // 32, 5)
+        goal = -1.2 + 0.17 * min(s.opened // 32, 6)
     v["level"] += (goal - v["level"]) * (1 - np.exp(-step / (3 if storm > 0.5 else 6)))
-    scene = s.scene % 4 if storm > 0.4 else 0
+    # each chorus starts on another sea, and the build turns to a cross sea halfway
+    scene = (s.scene + max(0, s.drops - 1)) % 4 if storm > 0.4 else (s.opened // 64) % 2
     v["seas"] += (np.eye(4)[scene] - v["seas"]) * (1 - np.exp(-step / 2))
     # A weight on a spring, shoved by each beat to the side it's already going
     if s.ear.beat:
@@ -84,23 +88,47 @@ def render(f, rgb):
     if part > 0.02:
         sea += part * (size * 0.9 * (np.abs(v["ux"]) * 1.7 - 0.8) + 0.5 * lean * v["uz"])
 
+    # --- the moon of a breakdown, drifting along the top rails with the water heaped up under it
+    calm = s.drive < 0.5 and s.opened >= 32 and s.calm > 4 and storm < 0.5
+    v["moon"] += (float(calm) - v["moon"]) * (1 - np.exp(-step / (4 if calm else 0.5)))
+    moon = v["moon"]
+    if moon > 0.02:
+        m = 0.8 + 0.4 * v["phase"]
+        cm, sm = np.cos(m), np.sin(m)
+        sea += 0.9 * moon * np.clip(1.6 * (cm * v["turn"] + sm * v["turned"]) - 0.6, 0, 1)
+
     # --- each time a swing turns, a line is left where it stood
     crest = float(sea.max())
     if was * v["speed"] < 0 and abs(v["swing"]) > 0.25 and awake > 0.3 and s.opened >= 16 and v["bore"] > 5:
-        v["marks"].append([sea.copy(), 0.0])
+        high = sea - v["level"]
+        stain = np.where(high > 0.35 * float(high.max()), sea, 9.0)  # only where the water climbed
+        v["marks"].append([stain, 0.0])
         del v["marks"][:-4]
         if crest > v["top"] + 0.04:
-            v["top"], v["record"] = crest, sea.copy()
+            v["top"], v["record"] = crest, stain
 
-    # --- the bore: a hump that runs across, breaks on the far wall and comes halfway back
-    b = v["bore"]
+    # --- the bore: a hump that stands for a beat, runs across, breaks on the far wall and comes halfway back
+    b, kind = v["bore"], (v["way"] - 1) % 5
+    second = None
     if b < 6:
-        u = (v["ux"], v["uz"])[v["way"] % 2] * (1 if v["way"] % 4 < 2 else -1)
-        front = -1.0 + 0.8 * b if b < 2.6 else 1.08 - 0.55 * (b - 2.6)
+        front = min(1.08, -1.0 + 1.25 * max(0.0, b - 0.9)) if b < 2.6 else 1.08 - 0.55 * (b - 2.6)
         tall = 2.9 * np.clip((6 - b) / 3.4, 0, 1)
-        sea -= 1.2 * (u > front + 0.3) * (b < 2.6)  # the water is sucked out ahead of it
-        hump = tall * np.clip(1.6 - np.abs(u - front) / 0.32, 0, 1)
-        sea += hump
+        if kind == 4:  # a spout, one wall a beat, with a thin coral one opposite
+            here = np.cos(b * np.pi / 2 + 0.3) * v["turn"] + np.sin(b * np.pi / 2 + 0.3) * v["turned"]
+            hump, ahead = np.clip((here - 0.58) / 0.08, 0, 1), here < 0.5
+            second = here < -0.975
+        else:
+            u = (-v["uz"], v["ux"], -0.5 * (v["ux"] + v["uz"]), -v["ux"])[kind]
+            broad = 2.0 if kind == 2 else 1.6  # over a corner it's wider
+            if kind == 2:
+                front = 0.85 * front + 0.12
+            hump, ahead = np.clip(broad - np.abs(u - front) / 0.32, 0, 1), u > front + 0.3
+            if kind in (1, 3):  # the other bore: half as high, full where they meet
+                w = -u if kind == 1 else v["uz"]
+                second = (np.abs(w - front) < 0.21) & (y < 1.3 - (0.9 if b < 1.7 else 2.0) * abs(b - 1.7))
+        if b < 2.6:
+            sea -= 1.2 * ahead  # the water is sucked out ahead of it
+        sea += tall * hump
     deep = sea - y
 
     dim = 1 - 0.45 * h.shine
@@ -112,12 +140,29 @@ def render(f, rgb):
     rgb[under] += c["sea"] * (glow * (0.4 + 0.25 * storm + 0.35 * thump))
     if storm > 0.05:  # light broken up on the sea floor, in slow bars
         low = np.flatnonzero(deep >= lip + body)
-        bars = np.sin(5.1 * v["x"][low] + 2.6 * v["phase"])
-        bars += np.sin(4.3 * v["z"][low] - 2.1 * v["phase"] + 1.7 * y[low])
-        rgb[low[bars > 0.95]] += c["deep"] * (0.95 * storm * glow)
-    rgb[(deep > -0.01) & (deep <= lip)] += c["foam"] * (glow * (0.6 + 0.4 * storm))
+        one = np.sin(5.1 * v["x"][low] + 2.6 * v["phase"])
+        two = np.sin(4.3 * v["z"][low] - 2.1 * v["phase"] + 1.7 * y[low])
+        rgb[low[one + two > 0.95]] += c["deep"] * (0.95 * storm * glow)
+        if s.drops > 1:  # from the second chorus on, coral where the bars cross, more each time
+            rgb[low[(one > 0) & (two > 0) & (one + two > 1.75 - 0.08 * min(s.drops, 5))]] = c["spray"] * (0.9 * storm * glow)
+    edge = c["foam"] * (1 - 0.8 * moon) + (0.7 * c["deep"] + 0.5 * c["sea"]) * moon
+    rgb[(deep > -0.01) & (deep <= lip)] += edge * (glow * (0.6 + 0.4 * storm))
     if b < 6:
-        rgb[(deep > 0) & (hump > 0.9)] += c["foam"] * (0.8 * np.clip((6 - b) / 3, 0, 1))
+        falls = np.clip((6 - b) / 3, 0, 1)
+        first = (deep > 0) & (hump > 0.9)
+        rgb[first] += c["foam"] * falls
+        if second is not None:
+            rgb[second] = np.maximum(rgb[second], c["spray" if kind == 4 else "sea"] * falls)
+            rgb[second & first] = c["spray"] * falls  # where two waters meet
+            if kind == 1 and 1.7 < b < 4:  # and the splash hangs there after they've passed
+                rgb[(np.abs(u) < 0.13) & ~first] = c["spray"] * min(1.0, 4 - b)
+    if moon > 0.02:
+        far = 1.3 / max(abs(cm), abs(sm))
+        px, pz, wane = cm * far, sm * far, 0.25 + 0.85 * min(s.calm, 40) / 40
+        flat = np.square(y - 1.15)
+        disc = np.square(v["x"] - px) + np.square(v["z"] - pz) + flat < 0.36
+        shade = np.square(v["x"] - px + sm * wane) + np.square(v["z"] - pz - cm * wane) + flat < 0.36
+        rgb[disc & ~shade] = c["foam"] * (0.85 * moon * awake)
 
     # --- the stains
     rest = 1 - storm
@@ -155,5 +200,8 @@ def render(f, rgb):
             rgb[lit] = c["spray"] * power + 0.25 * power * c["foam"] * (u < 0.3)
         if u > 0.4:
             rgb[near & (np.abs(y - peak) < 0.05)] += c["spray"] * (power * np.exp(-(u - 0.4) * 0.9))
+        if 0 < age - 1.5 < 2:  # it fell back in: two ripples run away along the water
+            run = v["out"][k] - 1.3 * (age - 1.5)
+            rgb[(np.abs(run) < 0.1) & (np.abs(deep) < 0.3)] = c["spray"] * (power * (1 - 0.35 * (age - 1.5)))
     v["drops"] = [d for d in v["drops"] if d[3] < 6]
     np.clip(rgb, 0, 1, out=rgb)

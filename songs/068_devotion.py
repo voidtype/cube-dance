@@ -5,11 +5,15 @@ frame, low notes near the floor and high ones over the heads, and they burn as l
 In a breakdown the spent ones stay lit until the whole crowd is swaying in time.
 The laser: a real fan has a source, so every beam here comes out of one point and what you see
 is where its sheets cut the frame, hard green lines with curls of smoke caught between them, and black elsewhere. In
-the intro it's one thin beam looking round the room. On the drop that beam stabs straight up and
-splits open like a hand of cards, and then the fan snaps, tilts and moves to another wall.
+the intro it's one thin beam looking round the room. On the drop it slams the whole ceiling solid
+green, with black under it and the crowd's arms up, then cracks into a hand of cards that snaps,
+tilts and moves to another wall. Every fourth scene it folds into one heavy blade swinging from the ceiling.
 The rows: orange arms shoot up out of the floor, the front row on the kick, the back row on the
-snare. Violet smoke hangs over it all. The next drop brings a red
-laser to face the green one, each with half the room, and later it's the red that opens.
+snare. Violet smoke hangs over it all. The next drop brings a red laser: two solid blades cross
+from opposite corners, white-gold where they cut each other, and scissor shut. From there each has
+half the room. If there's a third, it's the red that opens, down onto the floor.
+Embers: every note also lets one spark go, each from the next post round, and it climbs on after
+the flame has died.
 """
 
 import numpy as np
@@ -25,7 +29,8 @@ KNOBS = {"lighters": Knob(1.0, 0, 1.5), "laser": Knob(1.0, 0, 1.4), "smoke": Kno
 PADS = {"open the fan": Pad("fire", "laser"), "lighters up": Pad("hold", "flame")}
 
 # Where the laser stands: the axis its sheets run along, its place across and up, and where it aims
-LASERS = [("z", 0.0, -1.25, 0.0), ("x", 0.0, 1.25, np.pi), ("z", -1.25, -1.2, 0.78), ("x", 1.25, -1.2, -0.78)]
+LASERS = [("z", 0.0, -1.25, 0.0), ("x", 0.0, 1.25, np.pi), ("z", -1.25, -1.2, 0.78), ("x", 1.25, -1.2, -0.78),
+          ("z", -1.0, -1.0, 0.78), ("z", 1.0, -1.0, -0.78)]  # the last two stand in opposite corners
 WIDE = [1.5, 1.45, 0.82, 0.82]
 
 
@@ -60,18 +65,39 @@ def setup(cube):
         # arms: a rail is a row of people a hand apart, and each reaches a little differently
         "arm_gap": np.abs((np.where(at.post, 0, x * 3 + z * 3)) % 1.0 - 0.5) < 0.27,
         "reach": 0.75 + 0.25 * np.sin(17 * x + 11 * z), "front": z > 0,
+        "stick": np.flatnonzero(at.post), "stick_y": at.y[at.post],
+        "whose": ((at.x > 0) * 2 + (at.z > 0))[at.post],
+        "ember": np.full(4, 9.0), "life": np.zeros(4), "ember_no": 0,
         "strike": np.zeros(24), "burn": np.zeros(24), "row": 0, "jump": np.zeros(2),
         "time": 0.0, "open": 0.0, "split": 9.0, "kick_no": 0, "tilt": 0.0, "tilt_to": 0.0, "snap": 0.0, "breath": 1.0,
     }
 
 
-def beams(turn, far, aim, spread, count):
-    """The bright lines of a fan, and the lit smoke between every other pair."""
+def blade(turn, far, aim, spread):
+    """A solid wedge of light with hard sides."""
+    return np.clip(0.5 - (np.abs(turn - aim) - spread) * far / 0.04, 0, 1)
+
+
+def beams(turn, far, aim, spread, count, duty=0.0, swap=0):
+    """The bright lines of a fan, and the lit smoke between every other pair.
+
+    ``duty`` thickens the lines into slices, and at 1 they join into one solid wedge.
+    """
     place = (turn - aim + spread) / (2 * spread) * count
     line = np.clip(np.round(place), 0, count)
     metres = np.abs(place - line) * 2 * spread / count * far
     inside = (place > 0) & (place < count)
-    return np.clip(2.0 - metres / 0.045, 0, 1), inside * (np.floor(place) % 2 == 0)
+    bright = np.clip(2.0 - metres / 0.045, 0, 1)
+    if duty > 0:
+        bright = np.maximum(bright, inside * (np.abs(place - line) <= 0.5 * duty))
+    return bright, inside * (np.floor(place) % 2 == swap)
+
+
+def cross(rgb, one, two, colour, other, both):
+    """Two solids in front of everything else, with another colour where they cut each other."""
+    meet = np.minimum(one, two)
+    rgb *= (1 - 0.92 * np.clip(np.maximum(one, two), 0, 1))[:, None]
+    rgb += colour * (one - meet)[:, None] + other * (two - meet)[:, None] + both * meet[:, None]
 
 
 def render(f, rgb):
@@ -83,6 +109,7 @@ def render(f, rgb):
         m["strike"][:] = m["burn"][:] = 0
         m["jump"][:] = 0
         m["split"], m["open"] = 9.0, 0.0
+        m["life"][:] = 0
     way = 0 if f.freeze else -1 if f.reverse else 1
     m["time"] += way * step
     beat = m["time"]
@@ -113,7 +140,7 @@ def render(f, rgb):
     keen = s.drive * alive * (0.30 + 0.12 * act * (s.drops == 0) + 0.7 * storm)
     if keen > 0.01:
         up = np.where(m["front"], m["jump"][0], m["jump"][1])
-        top = (0.04 + (0.16 + 0.30 * storm) * up) * m["reach"]
+        top = (0.04 + (0.16 + 0.30 * storm + 0.22 * (m["split"] < 1)) * up) * m["reach"]
         arm = np.clip((top - g.up) * 14, 0, 1) * (m["arm_gap"] | g.post)
         tip = np.exp(-np.square((g.up - top) / 0.03)) * g.post
         rgb += c["skin"] * (arm * (0.06 + 0.9 * up) * keen)[:, None]
@@ -134,37 +161,54 @@ def render(f, rgb):
     split = m["split"]
     if storm > 0.02 or split < 8:
         power = max(storm, split < 8) * k["laser"] * alive
-        which = (0, 2, 1, 3)[scene]
-        turn, far = m["fans"][which]
-        # A single beam for half a beat, then it splits. Later it breathes over eight beats.
-        wide = np.clip((split - 0.45) / 1.6, 0, 1)
-        wide = wide * wide * (3 - 2 * wide)
-        breath = 1.0 if split < 8 else 0.68 + 0.32 * np.cos(TAU * (split - 8) / 8)
-        solo = scene == 2 and split > 8  # eight bars of one beam whipping over the heads
-        spread = WIDE[which] * f.size * max(0.012, wide * breath)
-        aim, count = m["tilt"] * wide, (7, 5, 7, 5)[scene]
-        if solo:
-            aim, spread, count = 1.2 * np.sin(TAU * split / 8), 0.02, 1
-        line, sheet = beams(turn, far, aim, spread, count)
-        beam = line * (1.0 + 0.5 * (split < 1)) + sheet * (0.05 + 0.75 * thick) * (0.55 + 0.6 * m["snap"]) * (0.3 + 0.7 * wide)
-        # The floor belongs to the hands, once the fan is open
-        heads = np.where(g.up > 0.1, 1.0, 1 - wide)
         lead, other = (c["krypton"], c["laser"]) if swapped else (c["laser"], c["krypton"])
-        if second and not solo and split > 2:
-            # Two lasers face to face. Each keeps its own half of the room, and they change ends.
-            half = (g.z if scene % 2 else g.x) * (1 if int(split / 8) % 2 else -1) > 0
-            line, sheet = beams(turn, far, -m["tilt"], WIDE[which] * (1.25 - 0.62 * breath), 4)
-            reply = line + sheet * (0.05 + 0.75 * thick) * (1.15 - 0.6 * m["snap"])
-            rgb += other * (reply * ~half * heads * power * min(1.0, split - 2))[:, None]
-            beam = beam * half
-        rgb += lead * (beam * heads * power)[:, None]
+        late = second or s.scene >= 4  # the room has warmed up
+        which = 1 if swapped and split < 4 else (0, 2, 1, 3)[scene]
+        turn, far = m["fans"][which]
+        if scene == 2 and split > 4:
+            # One heavy blade swinging from the ceiling. Later another comes up to meet it.
+            swing = np.sin(TAU * split / 8)
+            one = blade(turn, far, 0.95 * swing, 0.28 + 0.05 * m["snap"])
+            two = np.zeros(g.n)
+            if second or late:
+                turn, far = m["fans"][0]
+                two = blade(turn, far, 0.95 * np.cos(TAU * split / 8), 0.20 + 0.05 * m["snap"])
+            cross(rgb, one * power, two * power, lead, other if second else lead, c["wick"])
+        elif second and not swapped and split < 4:
+            # The second drop: from opposite corners, solid, and then they scissor shut
+            shut = np.clip((split - 1) / 2.5, 0, 1)
+            shut = shut * shut * (3 - 2 * shut)
+            one, two = (blade(*m["fans"][i], turn_to * 0.62 * shut, 0.42 - 0.30 * shut) for i, turn_to in ((4, -1), (5, 1)))
+            cross(rgb, one * power, two * power, lead, other, c["wick"])
+        else:
+            # Solid for one beat, then it cracks into cards. Later it breathes over eight beats.
+            wide = np.clip((split - 1) / 2, 0, 1)
+            wide = wide * wide * (3 - 2 * wide)
+            crack = float(np.clip(1 - (split - 1) / 2.5, 0, 1)) * (0.8 if split > 1 else 1.0)
+            breath = 1.0 if split < 8 else 0.68 + 0.32 * np.cos(TAU * (split - 8) / 8)
+            spread = f.size * (0.56 + (WIDE[which] * breath - 0.56) * wide)
+            aim, count = m["tilt"] * wide, (7, 5, 7, 5)[scene]
+            swap = int(split / 4) % 2 if late else 0
+            cards = 0.05 + 0.75 * thick + 0.5 * late  # late on the gaps fill in, one side then the other
+            line, sheet = beams(turn, far, aim, spread, count, crack, swap)
+            beam = line + sheet * np.minimum(cards, 1) * (0.55 + 0.6 * m["snap"]) * wide
+            # The floor belongs to the hands, once the fan is open
+            heads = 1.0 if which == 1 else np.where(g.up > 0.1, 1.0, 1 - wide)
+            if second and split > 2:
+                # Two lasers face to face. Each keeps its own half of the room, and they change ends.
+                half = (g.z if scene % 2 else g.x) * (1 if int(split / 8) % 2 else -1) > 0
+                line, sheet = beams(turn, far, -m["tilt"], WIDE[which] * (1.25 - 0.62 * breath), 4, 0.3, swap)
+                reply = line + sheet * np.minimum(cards, 1) * (1.15 - 0.6 * m["snap"])
+                rgb += other * (reply * ~half * heads * power * min(1.0, split - 2))[:, None]
+                beam = beam * half
+            rgb += lead * (beam * heads * power)[:, None]
     lonely = (1 - storm) * alive * k["laser"] * (split >= 8)
     if lonely > 0.02 and (act >= 1 or s.drops):  # one beam, looking round the room
         turn, far = m["fans"][0]
         aim = 1.15 * np.sin(TAU * beat / 32)
         n = 1 if hush > 0.4 or act < 2 else 2
         line, sheet = beams(turn, far, aim, 0.02 if n == 1 else 0.22, n)
-        rgb += c["laser"] * ((line + 0.25 * sheet * thick) * lonely * (0.75 - 0.35 * hush))[:, None]
+        rgb += c["krypton" if second else "laser"] * ((line + 0.25 * sheet * thick) * lonely * (0.75 - 0.35 * hush))[:, None]
 
     # --- everything makes way for a lighter ---------------------------------------------
     hero = h.shine * min(1.0, k["lighters"])
@@ -177,6 +221,8 @@ def render(f, rgb):
         m["row"] = row
         m["strike"][row * 4:row * 4 + 4] = 1.0
         m["burn"][row * 4:row * 4 + 4] = 1.0
+        m["ember_no"] = spark = (m["ember_no"] + 1) % 4
+        m["ember"][spark], m["life"][spark] = min(0.75, row * 0.4 - 1), 1.0
     now = slice(m["row"] * 4, m["row"] * 4 + 4)
     kept = m["strike"][now].copy()
     m["strike"] *= np.exp(-step / 0.6)
@@ -212,5 +258,14 @@ def render(f, rgb):
         rgb += c["flame"] * (body * power)[:, None]
         rgb += c["wick"] * (core * power * 0.8)[:, None]
         rgb += c["gas"] * (gas * power * 0.6)[:, None]
+    # --- the embers go on climbing, each post at its own pace -------------------------------
+    m["life"] *= np.exp(-step / 3)
+    m["ember"] += way * step * (0.26 - 0.12 * hush) * np.array((1.0, 1.35, 0.8, 1.15))
+    if m["life"].max() > 0.05:
+        rise = m["stick_y"] - m["ember"][m["whose"]]
+        life = m["life"][m["whose"]] * k["lighters"] * s.hero_light * m["breath"] * alive
+        head = np.clip(2 - np.abs(rise) / 0.035, 0, 1) * life
+        tail = np.clip(1 + rise / 0.35, 0, 1) * (rise < 0) * life
+        rgb[m["stick"]] += c["wick"] * head[:, None] + c["flame"] * (0.6 * tail)[:, None]
     f.light("open the fan", c["laser"], 0.25 + 0.75 * m["snap"])
     f.light("lighters up", c["flame"], 0.25 + 0.75 * hero)

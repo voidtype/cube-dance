@@ -1,12 +1,14 @@
 """A clockwork jack-in-the-box. Four ideas:
 CRANK - a brass handle ratchets round one side of the cube, a notch for each hat. The intro is only that.
 LID - a tilting sheet, hinged at the back, that rattles harder and harder and leaks light at its lip.
-SPRING - turquoise coils climb the frame, with real weight: the kick squashes them, the bass throws them.
-JACK - the hero, a big two-colour harlequin head on the spring, hopping to a new corner on bass notes and snares.
-The breakdown lets the head off its spring, to drift like a balloon while the crank slowly winds back.
-First drop: the lid flies over and Jack shoots up. Later he's stuffed back and pops again, then the box is
-kicked onto its side and its head. Second drop: two boxes face to face, and two Jacks
-hopping opposite ways round, who butt heads each time they meet.
+SPRING - a turquoise coil on the one post he stands on, with real weight: the kick squashes it, the bass throws it.
+JACK - the hero, a big two-colour harlequin head on the spring, hopping to a new corner on bass notes and snares, his two colours swapping as he lands.
+The breakdown lets the head off its spring, to drift like a balloon while the crank slowly winds back. If it
+goes on, an ivory lid presses down from above and squeezes him back into the red box.
+First drop: Jack bursts out as big as half the cube and shrinks notch by notch. Later he's stuffed back and pops
+again, the box is kicked onto its side and its head, and he starts to juggle: three balls that drop down a post,
+bounce, and are thrown along to the next. Second drop: two giants from two boxes face to face, hopping
+opposite ways round, turquoise where they overlap, and a crack of ivory each time they butt heads.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -34,7 +36,8 @@ def setup(cube):
     lap = np.where(y > 0.999, 1 + z, np.where(z > 0.999, 3 - y, np.where(y < -0.999, 5 - z, 7 + y))) / 8 % 1.0
     return {"hero": Hero("bass", 55, 260), "score": Score(), "views": views, "lap": lap,
             "face": p[:, 0] > 0.88, "crank": 0.0, "goal": 0.0, "jolt": 0.0, "air": 0.0, "drift": 0.0,
-            "h": np.zeros(2), "v": np.zeros(2), "post": 0.0, "to": 0, "lid": 0.0, "bell": 0.0, "hop": 0.0, "wait": 9.0}
+            "h": np.zeros(2), "v": np.zeros(2), "post": 0.0, "to": 0, "lid": 0.0, "bell": 0.0, "hop": 0.0, "wait": 9.0,
+            "pop": 9.0, "stuffed": False, "clash": 9.0, "met": False}
 
 
 def head(view, h, post, size):
@@ -46,6 +49,15 @@ def head(view, h, post, size):
     # An octahedron, so its tips run out along the edges like a jester's hat
     body = np.abs(du) + np.abs(dv) + np.abs(dw) < size
     return body, (du + dv * c[0] + dw * c[1]) * 1.9 % 1.0 < 0.5
+
+
+def juggled(view, beat):
+    """A ball that drops down a post and bounces for a beat, then is thrown along the rim for a beat."""
+    k, part = int(beat // 2), beat % 2
+    along = max(0.0, part - 1.0)
+    c = RIM[-k % 4] + (RIM[(-k - 1) % 4] - RIM[-k % 4]) * along
+    fall = 1.5 * (1 - (2 * part - 1) ** 2) if part < 1 else 0.0
+    return np.abs(view[0] - 0.95 + fall) + np.abs(view[1] - c[0]) + np.abs(view[2] - c[1]) < 0.42
 
 
 def render(f, rgb):
@@ -79,9 +91,16 @@ def render(f, rgb):
     st["bell"] = 1.0 if ear.snap else st["bell"] * np.exp(-beats / 0.45)
     # -- The spring: a real weight on a real spring, in beats
     stuffed = out and act == 1 and s.since % 8 > 6.4
+    st["pop"] += beats
+    if s.drop or st["stuffed"] and not stuffed and out:
+        st["pop"] = 0.0
+    st["stuffed"] = stuffed
+    # How far he has burst out: huge on the beat, then smaller a notch at a time like the clockwork
+    notch = np.floor(st["pop"] * 2) / 2
+    burst = max(0.0, 1 - notch / 2.5) * (1.0 if s.since < 4 else 0.45)
     rest = 0.22 if stuffed else 0.84 if out else 0.1
     if s.drop:
-        st["h"][:], st["v"][:] = 0.0, 5.0
+        st["h"][:], st["v"][:] = 0.35, 5.0
     for j in range(2):
         push = 0.0
         if out and not stuffed:
@@ -111,13 +130,18 @@ def render(f, rgb):
         if out:
             squash = rim - 0.22 * ear.thump
             floor = u < -0.93
+            stands = 0.875 + 0.25 * (st["post"] if j == 0 else -st["post"])
+            under = np.abs((turn - stands + 0.5) % 1.0 - 0.5) < 0.135
             if two:  # only the side of the box behind this Jack
                 floor &= (turn * 4 + 0.5 - (st["to"] if j == 0 else -st["to"])) % 4 < 1
             rgb[floor] += col["tin"] * 0.5
-            rgb[np.abs(u - squash) < 0.07] += col["tin"]
-            coil = (u > squash) & (u < 2 * h - 1)
+            rgb[(np.abs(u - squash) < 0.07) & (under | (act != 0))] += col["tin"]
+            coil = (u > squash) & (u < 2 * h - 1) & under
             phase = (u + 1) / max(2 * h, 0.2) * (3 if two else 5) + turn - 0.5 * s.since % 1.0
-            rgb[coil & (phase % 1.0 < 0.32)] += col["spring"] * (0.38 + 0.4 * ear.thump)
+            rgb[coil & (phase % 1.0 < 0.42)] += col["spring"] * (0.55 + 0.45 * ear.thump)
+            if not two:  # a fainter coil waits on the post he hops to next
+                ahead = np.abs((turn - stands - 0.25 + 0.5) % 1.0 - 0.5) < 0.115
+                rgb[(u > squash) & (u < 0.6) & ahead & (phase % 1.0 < 0.25)] += col["spring"] * 0.45
         elif not floating and s.opened > 16:
             # The box is built edge by edge through the intro
             built = min(4, 1 + (s.opened - 16) // 12) if not s.drops else 4
@@ -132,13 +156,23 @@ def render(f, rgb):
             if not out or s.since < 4 or act == 1:
                 rgb[sheet & (deep > -0.05)] += col["ivory"] * (0.55 + 0.45 * st["jolt"])
 
+    # -- A long breakdown: the lid comes down flat from above and the walls of the box light up under it
+    press = 1.3
+    if floating and s.calm > 48:
+        press = 1.0 - 1.45 * min(1.0, (s.calm - 48) / 72) + 0.07 * st["jolt"]
+        u, _, _, turn = st["views"][0]
+        rgb[np.abs(u - press) < 0.06] += col["ivory"] * (0.55 + 0.45 * st["jolt"])
+        side = (turn * 4).astype(int)
+        rgb[(u < -0.93) & (side < (s.calm - 48) // 16)] += col["tin"] * 0.6
+
     # -- The crank: one brass handle, the notches it has just passed, and its opposite weight
     if not out or act == 1:
         behind = (st["crank"] - st["lap"]) % 1.0
         near = np.minimum(behind, 1 - behind)
-        rgb[st["face"] & (near < 0.034)] += col["brass"] * 1.0
+        rgb[st["face"] & (near < 0.034)] += col["brass"] * (0.6 if floating else 1.0)
         notch = (st["lap"] * 16 % 1.0 < 0.3) & (behind < 0.32)
-        rgb[st["face"] & notch] += col["brass"] * 0.32
+        if not floating:
+            rgb[st["face"] & notch] += col["brass"] * 0.32
         if s.opened > 8:
             rgb[st["face"] & (np.abs(near - 0.5) < 0.012)] += col["ivory"] * 0.6
     np.minimum(rgb, 1.0, out=rgb)
@@ -146,17 +180,39 @@ def render(f, rgb):
 
     # -- Jack himself, on top of it all
     if out:
+        glow = 0.7 + 0.3 * max(hero.level, burst)
+        whole = []
         for j in range(2 if two else 1):
             view = st["views"][(first + 2 * j) % 4]
             h = st["h"][j] * (0.52 if two else 1.0)
-            size = (0.74 if two else 0.95) + 0.25 * hero.level
+            size = (0.8 if two else 1.1) + 0.25 * hero.level + (1.0 if two else 1.45) * burst
             if two:
                 size *= 1.0 + 0.2 * j * ear.thump
             body, pied = head(view, h, st["post"] if j == 0 else -st["post"], size)
-            glow = 0.7 + 0.3 * hero.level
+            pied ^= st["to"] % 2 == 1  # his coat turns over with every hop
             a, b = ("motley", "brass") if j == 0 else ("ivory", "tin")
+            if burst > 0.7 and not two:
+                b = "ivory"
             rgb[body & pied] = col[a] * glow
             rgb[body & ~pied] = col[b] * glow
+            whole.append(body)
+        if two:
+            both = whole[0] & whole[1]
+            rgb[both] = col["spring"] * 1.3
+            meet = np.count_nonzero(both) > 40
+            if meet and not st["met"] and burst == 0:
+                st["clash"] = 0.0
+            st["met"] = meet
+            if st["clash"] < 1.0:  # the crack runs out both ways from where they hit
+                u, _, _, turn = st["views"][first]
+                here = np.abs((turn - 0.875 - 0.25 * st["post"] + 0.5) % 1.0 - 0.5) < 0.2
+                rgb[here & (np.abs(np.abs(u) - 1.05 * st["clash"]) < 0.11)] = col["ivory"]
+        st["clash"] += beats
+        if s.scene >= 3 and not stuffed:  # juggling, the other way round from his hops
+            for i in range(3):
+                thrown = juggled(st["views"][first], s.since + i * 8 / 3)
+                rgb[thrown] = col["ivory" if i == 0 else "spring"]
+                rgb[thrown & whole[0]] = col["tin"]
         if st["bell"] > 0.05:  # bells on the snare, at the far end from his face
             u, v, w, _ = st["views"][first]
             c = RIM[(st["to"] + 2) % 4]
@@ -165,11 +221,13 @@ def render(f, rgb):
         st["drift"] += beats / 12
         d = st["drift"]
         view = st["views"][0]
-        body, pied = head(view, 0.72 + 0.26 * np.sin(d * 2.1), d, 0.7 + 0.15 * hero.level)
+        high = min(0.72 + 0.26 * np.sin(d * 2.1), (press + 0.75) / 2)
+        body, pied = head(view, high, d, 0.9 + 0.2 * hero.level)
+        body &= view[0] < press - 0.1
         rgb[body & pied] = col["motley"] * (0.5 + 0.4 * hero.level) * s.hero_light
         rgb[body & ~pied] = col["spring"] * 0.45 * s.hero_light
         # the slack spring sways far below him
         u, v, w, turn = view
-        slack = (u < -0.2 + 0.3 * np.sin(d * 2.1)) & (((u + 1) * 3 + turn - d * 0.7) % 1.0 < 0.16)
+        slack = (u < 2 * high - 1.9) & (np.abs((turn - 0.875 - 0.25 * d + 0.5) % 1.0 - 0.5) < 0.135) & (((u + 1) * 3 + turn - d * 0.7) % 1.0 < 0.22)
         rgb[slack] += col["spring"] * 0.4 * s.light
     np.clip(rgb, 0, 1, out=rgb)

@@ -8,8 +8,10 @@ the carriage leans. The train: painted carriages with hard ends and black window
 The intro is an empty tunnel, one lamp sliding by over the third rail. Before a drop two headlights
 swell at the far end. On the drop the express bursts through and out past you, its painted flanks
 filling the posts, with a doorframe flaring as each end goes through. Then the train takes the loop line,
-bending round eight edges. The second drop is rush hour: two trains pass, roof one way and floor
-the other, and later the line goes straight up the posts.
+bending round eight edges, and each station it calls at lights its corner. The second drop is rush
+hour: two trains pass, a cold one along the roof and a hot one along the floor, and later the line
+goes straight up the posts. The third is the junction: two solid carriages cross at right angles, magenta low and cyan high, and
+wherever one passes through the other the frame turns acid. It ends with one of them climbing.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -23,6 +25,9 @@ KNOBS = {"speed": Knob(1.0, 0.3, 2.0), "paint": Knob(1.0, 0.0, 1.4)}
 PADS = {"express": Pad("fire", "magenta"), "sparks": Pad("hold", "spark")}
 LOOP = (0, 1, 3, 2, 6, 7, 5, 4)  # a line through all eight stations and home again
 PAINT = ("magenta", "acid", "cyan", "orange", "violet")
+# The service after each drop, a new one every eight bars. Later drops stay on the last timetable.
+SERVICE = (("express", "loop", "platform", "junction"), ("rush", "loop", "lift", "junction"),
+           ("junction", "loop", "lift", "rush", "climb", "loop"))
 
 
 def setup(cube):
@@ -37,16 +42,19 @@ def setup(cube):
     p = xyz / 1.3
     far = np.abs(p) > 0.8  # which sides of the cube each light is on
     return {"hero": Hero("stab", 320, 1500), "score": Score(), "at": Place(cube), "p": p,
-            "line": line, "on_line": best < 0.24,
+            "line": line, "on_line": best < 0.36,
+            "station": np.linalg.norm(xyz[:, None] - spots[None], axis=2).argmin(axis=1),
+            "at_station": np.linalg.norm(xyz[:, None] - spots[None], axis=2).min(axis=1) < 0.42,
+            "stop": np.argsort(LOOP).astype(np.float32),  # where on the line each station is
             # the four edges along each axis, and the two square frames across it
             "long": [far[:, (i + 1) % 3] & far[:, (i + 2) % 3] for i in range(3)],
             "rail": far[:, 1] & (p[:, 1] < 0) & far[:, 2] & (p[:, 2] > 0),
             "roofline": far[:, 1] & (p[:, 1] > 0) & far[:, 2] & (p[:, 2] < 0),
             "blocks": cube.rng.random((64, 6)), "rng": cube.rng,
-            "go": 0.0, "lamp": 0.0, "sway": 0.0, "tags": [], "count": 0, "sparks": [], "arrive": 999.0}
+            "go": 0.0, "lamp": 0.0, "sway": 0.0, "tags": [], "count": 0, "sparks": [], "arrive": 999.0, "called": 999.0}
 
 
-def carriages(q, st, inks, length=1.7, gap=0.45):
+def carriages(q, st, inks, length=1.7, gap=0.45, rush=None):
     """Paint for a train, given how far along it each light is: hard cars, black windows."""
     whole = length + gap
     car = np.floor(q / whole).astype(int)
@@ -55,9 +63,31 @@ def carriages(q, st, inks, length=1.7, gap=0.45):
     pane = d / length * 4
     window = np.abs(pane % 1 - 0.5) < 0.13
     part = np.clip((d / length * 6).astype(int), 0, 5)
-    ink = ((car + (st["blocks"][car % 64, part] > 0.62)) % len(inks))
+    ink = car + (st["blocks"][car % 64, part] > 0.62)
+    # In the rush hour there's a cold train along the roof and a hot one along the floor
+    ink = ink % len(inks) if rush is None else np.where(rush, 2 + 2 * (ink % 2), 3 - 3 * (ink % 2))
     end = body & ((d < 0.16) | (d > length - 0.16))
     return inks[ink] * (body & ~window)[:, None], end, car
+
+
+def junction(p, go, st, c, climbing, dusk):
+    """Two solid carriages crossing. The frame shows where it cuts each one, and acid where it cuts both."""
+    first, second = go * 1.1 + 0.25, go * 0.8 + 0.35
+    if climbing:  # one goes up the front of the cube, the other passes behind it
+        a, b, low, high = p[:, 1], p[:, 0], p[:, 2] > -0.4, p[:, 2] < 0.4
+    else:
+        a, b, low, high = p[:, 0], p[:, 2], p[:, 1] < 0.4, p[:, 1] > -0.4
+    pitch, length = 2.8, 1.3
+    one = low & ((first - a) % pitch < length)
+    two = high & ((second + b) % pitch < length)
+    both = one & two
+    inks = (c["orange"], c["violet"], c["cyan"]) if dusk else (c["magenta"], c["cyan"], c["acid"])
+    out = np.zeros((len(p), 3), np.float32)
+    out[one], out[two], out[both] = inks
+    # Windows only on the skins that slide along an edge, so the posts stay solid blocks of paint.
+    pane = np.abs(((first - a) % pitch) / length * 4 % 1 - 0.5) < 0.13
+    out[one & ~two & pane & st["long"][1 if climbing else 0]] = 0
+    return out
 
 
 def render(f, rgb):
@@ -67,7 +97,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["tags"], st["sparks"] = [], []
-        st["arrive"] = 999.0
+        st["arrive"] = st["called"] = 999.0
     inks = np.array([c[n] for n in PAINT], np.float32)
     alive = min(1.0, 3 * f.energy)
     storm = s.storm * alive
@@ -77,6 +107,10 @@ def render(f, rgb):
     riding = (1 - calm) * alive
     if s.drop or f.pad["express"].pressed:
         st["arrive"], st["go"] = 0.0, 0.9  # already halfway through on the beat
+    if f.pad["express"].pressed:
+        st["called"] = 0.0
+    storm = max(storm, float(np.clip(3 - st["called"] / 2, 0, 1)))  # a train you call runs in any section
+    st["called"] += beats
     st["arrive"] += beats
     st["go"] += beats * k["speed"] * (0.45 + 0.9 * ear.thump) * (-1 if f.reverse else 1) * (not f.freeze)
     st["lamp"] = (st["lamp"] + beats / 4) % 1.0
@@ -85,37 +119,47 @@ def render(f, rgb):
 
     # --- the train -------------------------------------------------------------------------
     if storm > 0.05:
-        second = s.drops >= 2
-        scene = s.scene % 4
-        if st["arrive"] < 16:
-            scene = 0
-        kind = (("rush", "loop", "lift", "loop") if second else ("express", "loop", "express", "loop"))[scene]
+        service = SERVICE[min(max(s.drops, 1), 3) - 1]
+        scene = 0 if st["arrive"] < 16 else s.scene
+        kind = service[scene % len(service)]
         if kind == "loop":
-            paint, end, _ = carriages((go * 0.8 - st["line"]) % 8 * 1.075, st, inks, 1.55, 0.6)
-            # Eight stations of track hold four cars. Early on only two are running.
-            running = (go * 0.8 - st["line"]) % (8 if second else 4) < (6 if second else 2)
-            rgb += paint * (st["on_line"] & running)[:, None] * 0.85 * storm
+            busy = s.drops >= 2
+            head = go * 0.8
+            paint, end, _ = carriages((head - st["line"]) % 8 * 1.075, st, inks, 1.7, 0.45)
+            running = (head - st["line"]) % (8 if busy else 4) < (7 if busy else 3)
+            rgb += paint * (st["on_line"] & running)[:, None] * storm
+            # The station a train has just pulled into lights up, then shuts as it leaves.
+            late = (head - st["stop"]) % (8 if busy else 4)
+            called = st["at_station"] & (late < 0.7)[st["station"]]
+            rgb[called] = c["lamp"] * storm
+        elif kind in ("junction", "climb"):
+            rgb += junction(p, go, st, c, kind == "climb", scene > 0 and s.drops < 3) * storm
         else:
-            axis = 1 if kind == "lift" else 0 if kind == "rush" or scene == 2 else 2
+            axis = 1 if kind == "lift" else 2 if kind == "express" else 0
             way = np.where(p[:, 1] > 0, 1.0, -1.0) if kind == "rush" else np.where(p[:, 0] > 0, 1.0, -1.0) if kind == "lift" else 1.0
             q = go * 1.5 - way * p[:, axis] - 1
-            paint, end, _ = carriages(q, st, inks)
+            paint, end, _ = carriages(q, st, inks, rush=p[:, 1] > 0 if kind == "rush" else None)
             came = q > 0  # nothing ahead of the first carriage
             side = st["long"][axis]
-            if kind == "express" and scene == 2:
-                side = side & (p[:, 1] * p[:, 2] > 0)
             rgb += paint * (side & came)[:, None] * storm
-            if kind != "lift":  # its painted flanks fill the posts it is passing, with a black window band
+            d = q - np.floor(q / 2.15) * 2.15
+            car = np.floor(q / 2.15).astype(int)
+            if kind == "lift":  # two of the landings it passes light up whole as the car goes by
+                landing = ~g.post & came & (d < 1.7) & (p[:, 0] * p[:, 2] > -0.1)
+                rgb += landing[:, None] * inks[(car + 3) % len(PAINT)] * storm
+            else:  # its painted flanks fill the posts it is passing, with a black window band
                 flank = g.post & came & (np.abs(p[:, 1] - 0.3) > 0.2)
-                if scene:  # after the arrival, only the near side of the platform
-                    flank = flank & (p[:, 0] * p[:, 2] > 0)
-                d = q - np.floor(q / 2.15) * 2.15
-                car = np.floor(q / 2.15).astype(int)
+                if kind == "platform":  # one side of the platform is shut
+                    flank = flank & (p[:, 2] > 0)
                 ink = (car * 2 + (p[:, 1] < 0.1)) % len(PAINT)
+                if kind == "rush":
+                    ink = np.where(p[:, 1] > 0, 2 + 2 * (car % 2), 3 - 3 * (car % 2))
                 rgb += (flank & (d < 1.7))[:, None] * inks[ink] * storm
-            if kind != "lift":  # the doorframe a carriage end is passing through
+                # the doorframe a carriage end is passing through
                 door = end & came & ~st["long"][axis] & (np.abs(p[:, axis]) > 0.8)
                 rgb += (door * (0.9 * storm))[:, None] * c["lamp"]
+                if st["arrive"] < 3:  # the white nose of the train, bursting out through the last frame
+                    rgb[came & (q < 0.3)] = c["spark"]
 
     # --- the tunnel: a lamp going by, and the third rail -----------------------------------
     quiet = riding * (1 - storm)
@@ -146,12 +190,13 @@ def render(f, rgb):
         hang = 0.15 - 0.55 * across
         strap = g.post & (p[:, 1] > hang)
         grip = g.post & (np.abs(p[:, 1] - hang) < 0.13)
-        rgb += (strap * 0.22 * calm)[:, None] * c["lamp"] + (grip * calm)[:, None] * c["magenta"]
+        rgb += (strap * 0.15 * calm)[:, None] * c["lamp"] + (grip * calm)[:, None] * c["magenta"]
         floor = np.abs(p[:, 1] + 0.95) < 0.2
         dancer = floor & (np.abs(across - 0.55 * lean) < 0.10)
         rgb += (dancer * 0.6 * calm)[:, None] * c["violet"]
 
-    rgb *= s.light * (1 - 0.45 * h.shine * k["paint"])
+    landed = float(np.clip(st["arrive"] / 2 - 1, 0, 1))  # the arrival itself doesn't step back for the tags
+    rgb *= s.light * (1 - (0.15 + 0.25 * landed) * h.shine * k["paint"])
 
     # --- headlights down the tunnel, the last thing alight before the drop --------------------
     if s.togo < 16 and s.calm > 8:

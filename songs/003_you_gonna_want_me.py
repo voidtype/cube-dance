@@ -4,13 +4,18 @@ new pose on every stab of the riff, like someone vogueing at the glass. The othe
 1. The late reflection. At first the red half dances alone and the rest is black. Then a silver reflection
    wakes and copies each pose, one beat late.
 2. The lie. It starts to get poses wrong on purpose: upside down, or back to front. Every lie is envy green.
-3. Breath on the glass. In a breakdown the poses melt into one light looking at itself. The voice fogs the
-   middle, and the reflection wanders off when it should be looking back. A build presses both to the glass.
-4. The break. The drop snaps the pane into two blades that fly apart, red one way and silver the other,
-   through the dark. Then two tilted panes swing on the same hinge, a click a beat, the reflection a click
-   behind: they burn green only where they cut through each other. Red dots wander the frame and each has a
-   silver twin on the wrong side of the glass, a beat late. Each later scene hangs the glass another way.
-   From the second drop the mirror has stepped through: green leads and the red half has to follow.
+3. Breath on the glass. In a breakdown the poses melt into one ball of light looking at itself. The voice
+   fogs one corner of the pane, then the next, and the reflection wanders off when it should be looking
+   back. A build turns them faster and presses them to the glass, green where they touch.
+4. The break. Out of the dark, one half of the cube bursts into big hard shards and the other half breaks a
+   beat late. Every drop breaks its own way: shards; two fat sheets crossing, white where they meet; a glass
+   ceiling that falls out through the floor; a hall of mirrors, one bare square, then its
+   reflection, then slices shrinking away into the pane.
+   Then two tilted panes swing on the same hinge, a click a beat, the reflection a click behind: they burn
+   green only where they cut through each other. Red dots wander the frame and each has a silver twin on the
+   wrong side of the glass, a beat late. Each scene hangs the glass another way.
+   From the second drop the mirror has stepped through: green leads and the red half has to follow. By the
+   fifth it isn't late any more: both strike together, and nobody can say which one is the reflection.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -42,10 +47,30 @@ def _poses(u, v, w):
     ]).astype(np.float32)
 
 
+def _shards(cube, count=20):
+    """Break the cube into big pieces: which piece each light is in, metres to its crack, piece centres."""
+    xyz = cube.xyz.astype(np.float32)
+    seeds = [xyz[int(cube.rng.integers(cube.n))]]
+    gaps = [np.linalg.norm(xyz - seeds[0], axis=1)]
+    for _ in range(count - 1):  # each new piece as far as it can be from the others
+        seeds.append(xyz[int(np.min(gaps, axis=0).argmax())])
+        gaps.append(np.linalg.norm(xyz - seeds[-1], axis=1))
+    order = np.sort(np.array(gaps), axis=0)
+    return np.array(gaps).argmin(axis=0), order[1] - order[0], np.array(seeds)
+
+
+def _flare(c, age):
+    return c["glass"] * 0.75 * np.exp(-max(0.0, age) / 0.3)
+
+
 def setup(cube):
     at = Place(cube)
     ways = ((at.x, at.y, at.z), (at.z, at.y, at.x), (at.y, at.x, at.z))  # three ways to hang the glass
-    return {"hero": Hero("stab", 300, 1100), "score": Score(), "at": at, "ways": ways,
+    piece, crack, seeds = _shards(cube)
+    corner = np.linalg.norm(seeds - np.array([-1.3, 1.3, 1.3]), axis=1)
+    rank = lambda q: np.argsort(np.argsort(q)) / (len(q) - 1.0)
+    return {"piece": piece, "crack": crack, "burst": rank(corner), "fall": rank(-seeds[:, 1]),
+            "kind": 0, "look": 0.0, "struck": 0.0, "hero": Hero("stab", 300, 1100), "score": Score(), "at": at, "ways": ways,
             # poses[way][upside down + 2 * back to front][pose]
             "poses": [[_poses(u, v * a, w * b) for b in (1, -1) for a in (1, -1)] for u, v, w in ways],
             "dots": Walkers(cube, 3), "trail": [], "swing": [0.0, 0.0], "click": 0,
@@ -64,15 +89,21 @@ def render(f, rgb):
     st["clock"] += beats
     now, alive = st["clock"], min(1.0, 3 * f.energy)
     storm, through = s.storm, s.drops >= 2  # through: the mirror has stepped out and leads
-    act = 3 if s.drops else min(2, s.opened // 20)
-    way = ((s.scene + (2 if through else 0)) % 3) if s.drops and storm > 0.3 else 0
+    act = 3 if s.drops else min(2, s.opened // 24)
+    lag = 1.0 if s.drops < 5 else 0.0  # in the end the reflection isn't late any more
+    way = ((s.scene + s.drops - 1) % 3) if s.drops and storm > 0.3 else 0
     u, v, w = st["ways"][way]
     deep = np.abs(u)  # 0 at the glass, 1 at the far side
     red = u < 0
     first = ~red if through else red
     if s.drop or f.pad["shatter"].pressed:
         st["break"] = 0.0
-    st["break"] += beats
+        st["kind"] = (s.drops - 1) % 4 if s.drop else 0
+        if st["kind"] == 1:  # start at the angle where the sheets cut the most of the frame
+            st["click"], st["swing"] = 2 - int(ear.beat), [np.pi / 4, np.pi / 8]
+    else:
+        st["break"] += beats
+    b, kind = st["break"], st["kind"]
     st["float"] += (np.clip(1 - s.drive * 1.6, 0, 1) - st["float"]) * (1 - np.exp(-beats / 2))
     floating = st["float"]
     press = float(np.clip((24 - s.togo) / 24, 0, 1)) * floating  # the build pushes both sides to the glass
@@ -111,13 +142,16 @@ def render(f, rgb):
     st["trail"].append((now, st["dots"].at.astype(np.float32)))
     while len(st["trail"]) > 2 and st["trail"][1][0] < now - 1:
         del st["trail"][0]
-    amount = storm * f.knob["shards"] * float(np.clip((st["break"] - 2) * 2, 0, 1))
-    if s.drops and amount > 0.03:
-        panes = []
+    amount = storm * f.knob["shards"] * float(np.clip((b - 2) * 2, 0, 1))
+
+    def sheets(half):
         for i, way_round in ((0, 1), (1, -1)):
             a = st["swing"][i]
-            gap = np.abs(way_round * u * np.cos(a) + v * np.sin(a) + 0.35 * w)
-            panes.append(inside(gap - 0.08))
+            yield inside(np.abs(way_round * u * np.cos(a) + v * np.sin(a) + 0.35 * w) - half)
+
+    hall = s.drops and kind == 3 and s.scene == 0
+    if s.drops and amount > 0.03 and not hall and not (kind == 1 and b < 3):
+        panes = list(sheets(0.08))
         both = panes[0] * panes[1]
         power = amount * (0.5 + 0.4 * ear.thump)
         rgb += (lead * (panes[0] - both)[:, None] + copy * (panes[1] - both)[:, None]) * power
@@ -125,7 +159,7 @@ def render(f, rgb):
     if s.drops and amount > 0.03:
         shown = amount
         axis = (0, 2, 1)[way]
-        for there, tone, flip in ((st["trail"][-1][1], lead, 1), (st["trail"][0][1], copy, -1)):
+        for there, tone, flip in ((st["trail"][-1][1], lead, 1), (st["trail"][0 if lag else -1][1], copy, -1)):
             spots = there.copy()
             spots[:, axis] *= flip
             gap = st["far"][:, None] - 2 * st["xyz"] @ spots.T + np.square(spots).sum(axis=1)
@@ -134,42 +168,73 @@ def render(f, rgb):
     # --- breath on the glass ---------------------------------------------------------------------------
     st["fog"] += (h.level * floating - st["fog"]) * (1 - np.exp(-beats / 0.8))
     if floating > 0.02:
-        reach = 0.10 + 0.30 * st["fog"] * (1 - press) + 0.05 * press
-        fog = np.exp(-np.square(deep / reach)) * (0.7 + 0.3 * np.sin(5 * v + 3 * w + now * 0.6))
-        fog = np.clip(1.6 * fog - 0.6, 0, 1)  # a hard rim, not a haze
-        rgb += c["glass"] * (fog * floating * alive * (0.10 + 0.45 * st["fog"] + 0.4 * press))[:, None]
-        # Someone looks at themselves: one soft light, slowly round the red side
-        look = now * 2 * np.pi / 16
+        reach = 0.06 + 0.45 * st["fog"] * (1 - press)
+        fog = inside(deep - reach) * ((v > 0) + 2 * ((v > 0) ^ (w > 0)) == int(now / 4) % 4)  # one corner of the pane, then the next
+        rgb += c["glass"] * (fog * floating * alive * (0.12 + 0.38 * st["fog"]))[:, None]
+        # Someone looks at themselves: a ball of light goes round the red side, and one in the mirror
+        st["look"] += beats * 2 * np.pi / 16 * (1 + 3 * press)
         stray = 2.2 * np.clip(np.sin(now * 2 * np.pi / 32), 0, 1) * (1 - press) * f.knob["jealousy"]
-        for side, lag, off, tone in ((first, 0.0, 0.0, lead), (~first, 1.0, stray, copy)):
-            a = look - lag * 2 * np.pi / 16 + off
-            du = deep - (0.85 - 0.75 * press)
-            gap = np.square(du * 0.8) + np.square(v - np.sin(a)) + np.square(w - np.cos(a))
-            wrong = min(1.0, off) * (not through)
-            tone = tone + (c["envy"] - tone) * wrong
-            rgb += tone * (np.clip(1.65 * np.exp(-gap / 0.22) - 0.45, 0, 1) * side * floating * alive * 0.75)[:, None]
+        balls = []
+        for lean, late, off in ((-1 if first is red else 1, 0.0, 0.0), (1 if first is red else -1, 1.0, stray)):
+            a = st["look"] - late * (1 - press) * 2 * np.pi / 16 + off
+            y, z = np.clip(1.4 * np.sin(a), -1, 1), np.clip(1.4 * np.cos(a), -1, 1)
+            gap = np.square(u - lean * (0.9 - 0.7 * press)) + np.square(v - y) + np.square(w - z)
+            balls.append(inside(np.sqrt(gap) - 0.42 - 0.10 * h.level, 0.03))
+        touch = balls[0] * balls[1]
+        soft = floating * alive * 0.8
+        wrong = min(1.0, stray) * (not through)
+        rgb += (lead * (balls[0] - touch)[:, None] + (copy + (c["envy"] - copy) * wrong) * (balls[1] - touch)[:, None]) * soft
+        rgb += (c["glass"] if through else c["envy"]) * (touch * soft)[:, None]
 
     # --- the break ---------------------------------------------------------------------------------------
-    b = st["break"]
-    if b < 2.6:
-        rgb *= float(np.clip(b - 1.6, 0, 1))  # nothing else until the blades have gone
-        slant = 0.16 * np.sign(v) * np.sign(w) + 0.14 * v  # broken, not cut
-        for side, late, tone in ((first, 0.0, lead), (~first, 0.35, copy)):
-            out = 0.55 * max(0.0, b - late)
-            blade = inside(np.abs(deep - out - slant * min(1.0, 2 * b)) - 0.24) * side
-            rgb += (tone + c["glass"] * 0.5 * np.exp(-b / 0.2)) * blade[:, None]
+    if b < 3:
+        rgb *= float(np.clip(b - 2, 0, 1))  # nothing else until the pieces have gone
+        if kind == 1:  # two fat sheets slam across each other and thin into the swinging panes
+            one, two = sheets(0.08 + 0.50 * (1 - b / 3) ** 1.5)
+            two = two * (b > 1)
+            both = one * two
+            rgb += (lead + _flare(c, b)) * (one - both)[:, None] + (copy + _flare(c, b - 1) * 0.5) * (two - both)[:, None]
+            rgb += c["glass"] * both[:, None]
+        elif kind != 3:
+            piece = st["piece"]
+            goes = 0.75 + 1.0 * st["fall" if kind == 2 else "burst"][piece]  # when each piece drops out of the frame
+            solid = inside(0.05 + 0.10 * b - st["crack"], 0.015)
+            for side, late, tone in ((first, 0.0, lead), (~first, 1.0, copy)):
+                if not lag:  # together, every other piece
+                    side = piece % 2 == int(late)
+                if b >= late:
+                    white = (piece % 5 == 0)[:, None] * c["glass"] * 0.5
+                    lit = solid * side * (b < goes + 0.9 * late)
+                    rgb += (tone + _flare(c, b - late) * (1 - 0.5 * late) + white) * lit[:, None]
+    if hall and storm > 0.03:  # reflections of reflections, shrinking into the glass, a step a beat
+        lean = u + 0.42 * v + 0.28 * w
+        depth = np.log(np.maximum(np.abs(lean), 0.05) / 1.7) / np.log(0.42)
+        step = depth - st["swing"][0] * 4 / np.pi  # half a slice a click
+        shut = 0.28 + 0.55 * np.exp(-b / 0.8)
+        slices = ((step % 1) < shut) * (np.abs(lean) > 0.12)
+        near = (lean > 0) == through
+        if b < 2:  # it opens on one bare square, the frame of the first mirror, then its reflection
+            slices = slices * (deep < 0.72) + (deep > 0.88) * (near ^ (b >= 1))
+        there = slices * (near if b < 1 else ~near + near * (deep < 0.72) if b < 2 else 1.0) * storm * f.knob["shards"]
+        tone = np.where(near[:, None], lead + _flare(c, b * 0.6), copy + _flare(c, b - 1) * 0.5)
+        rgb += tone * (there * (1.0 if b < 2 else 0.75 + 0.25 * ear.thump))[:, None]
 
-    hero = h.shine * (1 - 0.7 * floating)
+    # The rest dims for the hero, except the break and the hall
+    hero = h.shine * (1 - 0.7 * floating) * float(np.clip(b - 2, 0, 1)) * (0.4 if hall else 1.0)
     rgb *= (1 - 0.45 * hero) * s.light
 
     # --- the poses ---------------------------------------------------------------------------------------
     acts = st["acts"]
     if not h.on and acts and acts[-1]["end"] is None:
         acts[-1]["end"] = now
-    if h.note and (not acts or now - acts[-1]["born"] > 0.2):
+    # A long note holds no pose for ever: a new one when it bends, or on the beat (one in four when calm)
+    held = h.on and acts and now - acts[-1]["born"] > 0.8 and (
+        abs(h.pitch - st["struck"]) > 0.15 and floating < 0.5 or ear.beat and (floating < 0.5 or ear.beats % 4 == 0))
+    if (h.note or held) and (not acts or now - acts[-1]["born"] > 0.2):
         if acts and acts[-1]["end"] is None:
             acts[-1]["end"] = now
         st["step"] += 1
+        st["struck"] = h.pitch
         n = st["step"]
         # It behaves, then slips once in four, then every other time
         every = 99 if act < 2 else 4 if act == 2 or storm < 0.3 else 2
@@ -179,17 +244,17 @@ def render(f, rgb):
                      "lie": (up ^ 1) + 2 * (n // every % 2) if lie else -1})
         del acts[:-12]
     calm = 1 - 0.6 * min(1.0, storm)  # keep the colours pure once it's loud
-    dim = alive * s.hero_light * (1 - 0.6 * floating)
+    dim = alive * s.hero_light * (1 - 0.6 * floating) * float(np.clip((b - 2.25) * 4, 0, 1))
     for i, one in enumerate(acts):
         end = one["end"] if one["end"] is not None else now
         end = min(end, one["born"] + 0.6)
         for late in (0, 1):
-            t = now - late - one["born"]
+            t = now - late * lag - one["born"]
             if t < 0 or late and act == 0:
                 continue
-            after = now - late - end
+            after = now - late * lag - end
             if i + 1 < len(acts):
-                after = max(after, 3 * (now - late - acts[i + 1]["born"]))  # a new pose replaces the old
+                after = max(after, 3 * (now - late * lag - acts[i + 1]["born"]))  # a new pose replaces the old
             glow = 1.15 * np.exp(-max(0.0, after) / 0.09) - 0.15
             if glow <= 0:
                 continue

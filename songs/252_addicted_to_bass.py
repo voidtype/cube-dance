@@ -6,9 +6,14 @@ The key: the acid stab is a cold key, bow, thin shaft and three bits, on one edg
 Each note throws it to another edge, and in the drop it's
 rammed into the lock, then out to the bare edge opposite, flipping ends as it goes.
 In the breakdown the cuffs hang open as thin tilted hoops, with a few links of chain between.
-First drop: the lock bursts and both cuffs click shut away from it, then slide off and lock
-somewhere else every bar. Second drop: still chained together they're thrown about, a lurch per
-kick, acid only where one passes through the other, and in turn they snap like jaws.
+After the first drop they're only felt: two unseen sheets, lit cold where they cross.
+The build: loose acid teeth run round two loops and stack up, one a beat, against the edge
+that is about to blow, while the held stab twists the key every other beat.
+First drop: both cuffs slam shut as solid acid bars with the key in the bare edge opposite, then
+the teeth are cut into them and they slide off and lock somewhere else every bar. Later they
+break into links that run against each other, then fly through each other.
+Second drop: two thick sheets, acid and rust, smash together white where they cross and shrink a
+notch per kick. Still chained they're thrown about, in turn they snap like jaws, a third joins.
 """
 
 import numpy as np
@@ -45,7 +50,7 @@ def setup(cube):
     return {"hero": Hero("stab", 300, 1500), "score": Score(), "p": p, "loop": loop, "keys": keys, "at": at,
             "corner": [tuple(np.sign(c).astype(int)) for c in cube.corner_xyz],
             "count": 0, "phase": 0.0, "hit": 0.0, "flash": 0.0, "clock": 0.0, "lurch": 0.0, "turn": 0.0,
-            "end": 0, "bit": 1, "glow": 0.0, "throw": 0, "beat": 0.0}
+            "end": 0, "bit": 1, "glow": 0.0, "throw": 0, "beat": 0.0, "tense": False, "stack": 0, "burst": 0.0}
 
 
 def cuff(st, axis, where, shut=1.0, hinge=0.0, half=0.25, gap=0.3):
@@ -72,64 +77,97 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(count=0, phase=0.0, hit=0.0, flash=0.0, glow=0.0, beat=0.0)
+        st.update(count=0, phase=0.0, hit=0.0, flash=0.0, glow=0.0, beat=0.0, tense=False, stack=0, burst=0.0)
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 4 * f.energy)
     st["clock"] += beats * way
     st["beat"] += beats
-    if ear.beat:
+    if ear.beat and s.since > 0.5:  # the drop is a beat already
         st["count"] += 1
         st["beat"], st["hit"] = 0.0, 1.0
         st["lurch"] += way
     st["hit"] *= np.exp(-beats / 0.3)
     st["flash"] *= np.exp(-beats / 0.8)
+    st["burst"] *= np.exp(-beats / 0.8)
     st["turn"] += (st["lurch"] - st["turn"]) * (1 - np.exp(-beats / 0.16))
     st["phase"] = st["turn"] * 0.5
+    # A build is a stab that never lets go. A breakdown has gaps in it.
+    tense = h.held > (0.45 if st["tense"] else 0.7)
+    if tense and not st["tense"]:
+        st["stack"] = 0
+    elif ear.beat:
+        st["stack"] += 1
+    st["tense"] = tense
     if s.drop:
-        st["count"], st["flash"] = 0, 1.0
+        st["count"], st["flash"], st["beat"], st["hit"] = 0, 1.0, 0.0, 1.0
     if f.pad["lock"].pressed:
-        st["flash"] = 1.0
+        st["flash"] = st["burst"] = 1.0
     n, tick = st["count"], min(st["beat"], 1.0)
     steel, acid, gun = c["steel"], c["acid"], c["gun"]
     level = alive * (0.62 + 0.38 * st["hit"]) * f.knob["cuffs"]
     lock_edge = None
     raging = s.storm > 0.5 and s.drops > 0
+    slam = raging and s.since < 1  # the first beat of a drop
+    if slam:
+        level = alive * f.knob["cuffs"]
 
     if raging and (s.drops == 1 or s.scene % 2 == 1):
         # Locked on two faces. In turn, one cuff slides off to the far face each bar
         a = s.scene % 3
         b = (a + 1) % 3
         bar, step = n // 4, n % 4
-        go = np.clip((tick - 0.1) / 0.8, 0, 1) ** 2 if step == 3 else 0.0
         A, B = 1 - 2 * ((bar + 1) // 2 % 2), 1 - 2 * (bar // 2 % 2)
-        pa, pb = (A * (1 - 2 * go), B) if bar % 2 == 0 else (A, B * (1 - 2 * go))
         edge, (ha, hb) = locked(st, a, A, b, B)
-        shut = np.ceil(np.clip(s.since / 2.5, 0.08, 1) * 12) / 12
-        if s.drops > 1:  # the jaws: open a tooth at a time, snap on the bar
-            shut = (1.0, 0.75, 0.5, 0.25)[step]
-            go, pa, pb = 0.0, A, B
-        one, two = cuff(st, a, pa, shut, ha), cuff(st, b, pb, shut, hb)
+        go, pa, pb = 0.0, A, B
+        shut = shut_too = 0.83 if slam else 1.0  # clicks home on the second beat
+        gap = 0.0 if slam or n % 32 == 0 else 0.3  # solid bars for one beat, then the teeth are cut
+        act = s.scene % 4 if s.drops == 1 else -1
+        if act < 0:  # the jaws: open a tooth at a time and snap, later against each other
+            shut = shut_too = (1.0, 0.75, 0.5, 0.25)[step]
+            if s.scene % 4 == 3:
+                shut_too = (0.5, 0.25, 1.0, 0.75)[step]
+        elif act < 2:
+            go = np.clip((tick - 0.1) / 0.8, 0, 1) ** 2 if step == 3 else 0.0
+            pa, pb = (A * (1 - 2 * go), B) if bar % 2 == 0 else (A, B * (1 - 2 * go))
+        elif act == 3:  # both at once, through each other and back
+            go = np.clip((tick - 0.1) / 0.8, 0, 1) ** 2 if step % 2 else 0.0
+            far = go if step < 2 else 1 - go
+            far = 1.0 if step == 2 else far
+            pa, pb = A * (1 - 2 * far), B * (1 - 2 * far)
+            go = max(go, float(step >= 2))
+        one, two = cuff(st, a, pa, shut, ha, gap=gap), cuff(st, b, pb, shut_too, hb, gap=gap)
+        if act == 2 and n % 32:  # broken into links that run round against each other
+            run = (n + min(1.0, tick * 3)) / 16
+            one *= ((st["loop"][a] - ha - run) * 4 % 1.0 < 0.6)
+            two *= ((st["loop"][b] - hb + run) * 4 % 1.0 < 0.6)
         for ring, axis, hinge, tone in ((one, a, ha, steel), (two, b, hb, gun if s.drops == 1 else c["rust"])):
             # Acid runs out of the lock into the teeth on each side of it, further on a kick
             far = np.abs((st["loop"][axis] - hinge + 0.5) % 1.0 - 0.5)
-            wet = (far < 0.2 + 0.12 * st["hit"]).astype(np.float32)[:, None]
+            wet = (far < (1.0 if slam else 0.2 + 0.12 * st["hit"])).astype(np.float32)[:, None]
             rgb += (ring * level)[:, None] * (tone * (1 - wet) + acid * wet)
         on = max(st["flash"], 0.3 + 0.7 * st["hit"] if step == 0 else 0.45 + 0.4 * st["hit"]) * (go == 0)
-        rgb *= 1 - edge[:, None]
+        rgb *= 1 - edge[:, None] * (go == 0)
+        if act == 3:
+            rgb += (one * two * (go > 0) * alive)[:, None] * acid
         rgb += (edge * on * alive)[:, None] * acid
         lock_edge = (a, A, b, B)
     elif raging:
         # Chained together and thrown about, lit where they cut the frame, acid where they cross
         t = st["turn"] * 0.39
-        one = inside(slab(turned(f.cube.xyz, t, 0.75 + 0.3 * np.sin(t * 0.7), 0.3), 0.23))
-        two = inside(slab(turned(f.cube.xyz, t + 0.5, 0.75 + 0.3 * np.sin(t * 0.7) + np.pi / 2, 0.3), 0.23))
-        rgb += (one * (1 - two) * level)[:, None] * steel + (two * (1 - one) * level)[:, None] * c["rust"]
-        rgb += (one * two * alive)[:, None] * acid
-        if st["flash"] > 0.02:  # the drop: one edge bursts, then breaks into the tumble
-            edge, _ = locked(st, 0, 1, 1, 1)
-            rgb *= 1 - 0.8 * st["flash"]
-            rgb += (edge * st["flash"])[:, None] * acid
-    elif s.drive > 0.4:
+        tilt = 0.75 + 0.3 * np.sin(t * 0.7)
+        thick = 0.23 + (0.19, 0.13, 0.06)[int(s.since)] if s.since < 3 else 0.23
+        one = inside(slab(turned(f.cube.xyz, t, tilt, 0.3), thick))
+        two = inside(slab(turned(f.cube.xyz, t + 0.5, tilt + np.pi / 2, 0.3), thick))
+        cross = one * two
+        rgb += (one * (1 - two) * level)[:, None] * (acid if slam else steel)
+        rgb += (two * (1 - one) * level)[:, None] * c["rust"]
+        if s.scene % 4 == 2:  # the third one, thrown the other way
+            three = inside(slab(turned(f.cube.xyz, 1 - t, 0.4, 1.2), 0.17))
+            cross = np.maximum(cross, three * np.maximum(one, two))
+            rgb += (three * level)[:, None] * gun * 1.3
+        rgb *= 1 - cross[:, None]
+        rgb += (cross * alive)[:, None] * (c["key"] if slam else acid)
+    elif s.drive > 0.4 and not tense:
         # The ratchet: a tooth or two per kick, then it clicks and starts again on another face
         act, k = n // 16, n % 16
         a, side = (1, 0, 2)[act % 3], (-1, 1)[act // 3 % 2]
@@ -141,6 +179,26 @@ def render(f, rgb):
             b = (a + 1) % 3
             two = cuff(st, b, 1 - 2 * np.clip((k + min(1, tick * 3)) / 14, 0, 1), half=0.2, gap=0.0)
             rgb += (two * level)[:, None] * gun * 1.3
+    elif tense:
+        # The build: loose teeth run round two loops and stack up against the edge about to blow
+        a, A, b, B = (0, 1, 1, 1) if s.drops % 2 == 0 else (2, 1, 0, -1)
+        _, hinges = locked(st, a, A, b, B)
+        full = min(10, st["stack"] // 7)
+        for axis, side, hinge, tone in ((a, A, hinges[0], steel), (b, B, hinges[1], gun * 1.4)):
+            u = np.abs((st["loop"][axis] - hinge + 0.5) % 1.0 - 0.5) * TEETH
+            on = (np.abs(st["p"][:, axis] - side) < 0.25) & (u % 1.0 > 0.3)
+            rgb += (on & (u < full)).astype(np.float32)[:, None] * tone * 0.55 * level
+            at = 12 - np.floor((12 - full) * min(1.0, tick * 1.15))  # home as the beat lands
+            rgb += (on & (u >= at - 1) & (u < at + 0.3)).astype(np.float32)[:, None] * acid * alive
+    elif s.drops:
+        # Two sheets nobody can see, only their rims, and cold light where they cross
+        t = st["clock"] * 0.05
+        one = slab(turned(f.cube.xyz, t, 0.7 + 0.4 * np.sin(t * 1.3), 0.2), 0.3)
+        two = slab(turned(f.cube.xyz, 1 - t * 0.7, 1.9 + 0.4 * np.sin(t), 0.5), 0.3)
+        rim = np.maximum(inside(np.abs(one) - 0.06), inside(np.abs(two) - 0.06))
+        both = inside(np.maximum(one, two))
+        rgb += (rim * (1 - both) * alive * 0.7)[:, None] * gun
+        rgb += (both * alive * (0.6 + 0.4 * h.level))[:, None] * c["key"]
     else:
         # Hanging open: two thin hoops that swing, and links of chain down the frame between them
         t = st["clock"] * 0.045
@@ -153,10 +211,18 @@ def render(f, rgb):
         post = (np.sign(p[:, 0]) == (1, 1, -1, -1)[side]) & (np.sign(p[:, 2]) == (1, -1, -1, 1)[side]) & st["at"].post
         link = (y * 2.5 - st["clock"] * 0.25) % 1.0 < 0.4
         rgb += (post & link).astype(np.float32)[:, None] * acid * 0.55 * alive
-    rgb *= (1 - 0.45 * h.shine * (0.6 if raging else 1.0)) * s.light
+    rgb *= (1 - 0.45 * h.shine * (0.0 if slam else 0.6 if raging else 1.0)) * s.light
+
+    if not lock_edge and st["burst"] > 0.02:  # the pad burns one edge when nothing is locked
+        edge = locked(st, 0, 1, 1, 1)[0][:, None] * st["burst"]
+        rgb *= 1 - edge
+        rgb += edge * acid
 
     # The key. Each note turns it: into the lock in a drop, on to the next edge otherwise
-    if h.note:
+    twist = tense and not raging and ear.beat and st["stack"] % 2 == 0 and h.since > s.span
+    if h.note or twist or s.drop:
+        if s.drop:
+            st["throw"] = 0
         st["glow"] = 1.0
         if lock_edge:
             a, A, b, B = lock_edge

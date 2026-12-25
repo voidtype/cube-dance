@@ -3,17 +3,20 @@
 The switch: every sung syllable flicks one window on, white-hot, at the height of the note. It cools to
 the lamp that flat owns (tungsten, a blue telly, a pink bulb) and stays on, so the voice fills the building.
 The lift: a small white car rides one stairwell, a floor a beat, and somebody gets out and turns a lamp on each bar.
-The hush: in a breakdown neighbours go to bed one at a time, tellies flicker, and a car's headlights
-slide past across the glass. Then the fuse blows and it's black.
-The party: on the drop every second flat throws its switch and next door answers on the beat. Then the parties
-start, one per bar, each in its own colour: curtains yanked open by the bass, neighbours joining in.
-The second drop pulls the building off its foundations: whole rows of windows slide round the
-frame in opposite directions, floor against floor, with two searchlights on the roof picking windows out.
+The power cut: after the first chorus only the tellies are left, and a car's headlights slide past across
+the glass. Then two torches walk the stairwells and wake the flats they pass. Then the power climbs back
+floor by floor behind drawn curtains, the lift goes mad and lights only the floor it is passing, and just before the drop the fuse blows, from the roof down.
+The party: on the drop every second flat throws its switch white-hot and next door answers on the beat. Then the
+parties start, one per bar, each in its own colour: curtains yanked open by the bass, neighbours joining in.
+The second drop throws whole walls: two sides of the tower slam on, then one side at a time, a beat each.
+Then the building comes off its foundations: rows of windows slide round the frame in opposite directions,
+with two searchlights on the roof. Last, an amber party and a pink one, two solid blocks, swing round the
+tower against each other, and the flats they share turn acid.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, cone, inside, turned
+from cube_dance.songkit import Hero, Place, Score, Walkers, box, cone, inside, turned
 
 API = 1
 SONG = {"title": "Lights On", "artist": "MPH/AC Slater/Eloise Keeble", "bpm": 135, "seconds": 192}
@@ -42,10 +45,17 @@ def setup(cube):
         "posts": [np.flatnonzero(g.post | g.corner)[
             (np.hypot(g.x - a, g.z - b) < 0.25)[np.flatnonzero(g.post | g.corner)]]
             for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))],
+        "side": [np.clip((v - 0.74) / 0.02, 0, 1) for v in (g.z, g.x, -g.z, -g.x)], "torch": Walkers(cube, 2),
         "rng": np.random.default_rng(69), "on": np.zeros(n), "glow": np.zeros(n), "hot": np.zeros(n),
         "age": np.zeros(n), "parties": [], "lift": 0.0, "to": 3, "shaft": 0, "beats": 0, "last": 0, "slide": 0.0,
         "car": 0.0, "clock": 0.0, "bed": 0.0, "home": 4.0, "quiet": False,
     }
+
+
+def paint(rgb, amount, colour):
+    """Add light only where there is some, which is far cheaper than touching every lamp."""
+    i = np.flatnonzero(amount > 0.002)
+    rgb[i] += amount[i, None] * colour
 
 
 def render(f, rgb):
@@ -69,6 +79,7 @@ def render(f, rgb):
 
     # --- who's home ---------------------------------------------------------
     beat = s.ear.beat
+    beat = beat and not 0 < s.since < 0.5  # the drop itself was that beat
     m["beats"] += beat
     bar = beat and m["beats"] % 4 == 0
     if s.drop:
@@ -93,7 +104,14 @@ def render(f, rgb):
     quiet = s.calm > 4
     m["home"] = 4.0 if storm or f.discontinuity or quiet and not m["quiet"] else min(38.0, m["home"] + step / 3)
     m["quiet"] = quiet
-    most = 7 if storm else m["home"]
+    # The power cut has three acts: tellies and headlights, torches, then the floors coming back
+    cut = 1 + min(2, int(s.calm // 32)) if s.drops and quiet and not storm else 0
+    most = 7 if storm else (0, 12, 16, 38)[cut] or m["home"]
+    if cut == 2:
+        m["torch"].move(step / 3)
+        for spot in m["torch"].at:
+            i = int(np.square(m["mid"] - spot).sum(axis=1).argmin())
+            on[i], age[i] = 1, 0
     if on.sum() > most * f.knob["neighbours"]:
         m["bed"] += step
         if m["bed"] > 0.5:
@@ -104,34 +122,67 @@ def render(f, rgb):
 
     # --- the lamps ------------------------------------------------------------
     pane = m["pane"]
-    glass = np.clip((0.74 - pane) / 0.05, 0, 1)
+    glass = np.clip(((0.42 if cut == 3 else 0.74) - pane) / 0.05, 0, 1)
     tint = bank[m["lamps"]]
     flicker = np.where(m["lamps"] == 1, 0.7 + 0.3 * np.sin(m["clock"] * 2.1 + 5 * np.sin(m["clock"] * 0.9 + np.arange(72))), 1)
     lamp = m["glow"] * flicker * (0.72 - 0.34 * h.shine * s.hero_light) * alive
     if storm:
-        lamp *= 0.35
+        lamp *= 0.35 if s.since > 4 else 0
+    elif cut == 1:
+        lamp *= np.where(m["lamps"] == 1, 1.3, 0.12)
+    elif cut == 2:
+        lamp *= np.where(age < 6, 1.4, 0.0)  # a woken flat goes back to sleep
+    elif cut == 3:
+        floor = np.floor(6 * min(1.0, (s.calm - 64) / 28) + 1) / 6 * 2.7 - 1.35  # a floor at a time
+        lit = m["mid"][:, 1] < floor
+        if s.calm > 96:  # only the floor the lift is passing, up and down, and later a second lift against it
+            level = np.rint((m["mid"][:, 1] + 1.2) / 2.4 * 5)
+            stop = 5 - abs(m["beats"] % 10 - 5)
+            lit = (level == stop) | (s.calm > 128) & (level == 5 - stop)
+        lamp = np.where(lit, np.maximum(lamp, 0.75 * alive * flicker), 0.0)
     rgb += (glass * lamp[flat])[:, None] * tint[flat]
 
     # The lift car, a floor a beat, and its shaft barely there
     m["lift"] += (m["to"] / 5 - m["lift"]) * (1 - np.exp(-step / 0.7))
-    if not storm and s.calm < 4:
+    if not storm and not cut and s.calm < 4:
         shaft = m["posts"][m["shaft"]]
         car = np.clip((0.055 - np.abs(g.up[shaft] - 0.04 - 0.92 * m["lift"])) / 0.012, 0, 1)
         rgb[shaft] += (car * alive * 0.9)[:, None] * c["switch"]
         rgb[shaft] += 0.05 * alive * (np.abs(g.up[shaft] * 24 % 1 - 0.5) < 0.2)[:, None] * c["telly"]
 
     # Headlights going past a quiet building: a leaning sheet, seen only in the glass
-    if s.calm > 4:
+    if cut == 2:
+        # Two torches on the stairs, hard white spots with nothing round them
+        spot = np.clip(m["torch"].light(0.3).max(axis=1) * 6 - 2, 0, 1)
+        paint(rgb, spot * alive, c["switch"])
+    elif s.calm > 4 and cut < 3:
         m["car"] = (m["car"] + step / 8) % 2
         way = 1 if m["car"] < 1 else -1
         gone = way * ((m["car"] % 1) * 3.6 - 1.8)
         beam = inside(np.abs(g.x * 0.8 + g.z * 0.6 + 0.35 * g.y - gone) - 0.13, 0.03) * glass
-        rgb += (beam * 0.6 * min(1, (s.calm - 4) / 4) * alive)[:, None] * (c["switch"] if way > 0 else c["bulb"])
+        paint(rgb, beam * (0.9 if cut else 0.6) * min(1, (s.calm - 4) / 4) * alive, c["switch" if way > 0 else "bulb"])
 
     # --- the block party ------------------------------------------------------
     odd = m["beats"] % 2
     pull = np.clip(0.3 + 0.65 * max(bass.level, s.ear.thump), 0, 0.84) * f.knob["curtains"]
-    if storm and second and (s.since < 32 or s.scene % 2 == 0):
+    if storm and second and (s.since < 3.9 or s.since < 60 and m["beats"] % 8 == 0):
+        # A whole side of the tower at once, then the next side round
+        n = m["beats"]
+        wall = m["side"][(n if n < 4 else n // 8) % 4]
+        if n == 0:
+            wall = np.maximum(wall, m["side"][3])
+        wall = wall * np.clip((0.93 - pane) / 0.04, 0, 1)
+        paint(rgb, wall, c[("switch", "bulb", "lamp", "acid")[n if n < 4 else 0]])
+    elif storm and second and s.scene % 2:
+        # Two parties, two blocks of light. Where they cross, the flats belong to both
+        turn = m["clock"] * np.pi / 8
+        a, b = (inside(box(turned(f.cube.xyz, v, 0.0, 0.0, (np.cos(v), y, np.sin(v))), 1.1, 1.1, 1.1), 0.02)
+                for v, y in ((turn, 0.35), (2.0 - turn, -0.35)))
+        open_ = np.clip((max(pull, 0.6) - pane) / 0.06, 0, 1)
+        both = np.minimum(a, b)
+        for lit, name in ((a - both, "lamp"), (b - both, "bulb"), (both, "acid")):
+            paint(rgb, lit * open_, c[name])
+    elif storm and second:
         # The building comes off its foundations: rows slide, posts go the other way
         m["slide"] += step * (0.35 + 1.3 * s.ear.thump)
         way = np.where(m["row"] == 0, np.where(m["wall"] == 1, 1, -1), m["row"])
@@ -145,12 +196,13 @@ def render(f, rgb):
             turn = m["clock"] * np.pi / 8 * (1 - 2 * i) + np.pi * i
             p = turned(f.cube.xyz, turn, 0.0, 0.0, (0, 1.3, 0))
             p = np.stack((p[:, 0], 0.55 * p[:, 2] - 0.83 * p[:, 1], 0.83 * p[:, 2] + 0.55 * p[:, 1]), 1)
-            rgb += (inside(cone(p, 0.16), 0.03) * 0.9)[:, None] * c["telly"]
+            paint(rgb, inside(cone(p, 0.16), 0.03) * 0.9, c["telly"])
     elif storm and s.since < 16:
         # Every second flat, then next door answers
         mine = m["odd"][flat] == odd
-        shown = mine * np.clip((max(pull, 0.45) - pane) / 0.06, 0, 1)
-        rgb += (shown * 0.95)[:, None] * (c["lamp"] if odd == 0 else c["bulb"])
+        first = s.since < 0.9
+        shown = mine * np.clip(((0.96 if first else max(pull, 0.45)) - pane) / 0.04, 0, 1)
+        paint(rgb, shown, c["switch" if first else "lamp" if odd == 0 else "bulb"])
     elif storm:
         if bar or not m["parties"]:
             far = np.full(72, 3.0)
@@ -162,16 +214,18 @@ def render(f, rgb):
         for j, (i, k) in enumerate(m["parties"]):
             newest = j == len(m["parties"]) - 1
             # It starts in one flat, and next door joins while the bass is up
-            guests = m["apart"][i] < (0.5 + 0.55 * (m["beats"] % 4) / 3 if newest else 0.95)
+            guests = m["apart"][i] < (0.5 + 0.55 * (m["beats"] % 4) / 3 if newest else 1.15)
             up = guests & ((m["odd"] == (odd + j) % 2) | (np.arange(72) == i))
             shown = up[flat] * np.clip((pull - pane) / 0.06, 0, 1)
-            rgb += (shown * (1.0 if newest else 0.65))[:, None] * bank[k]
+            paint(rgb, shown * (1.0 if newest else 0.85), bank[k])
     if f.pad["everyone"].active:
         rgb += (glass * 0.8)[:, None] * c["lamp"]
-    rgb *= s.light * (1 - 0.3 * h.shine * s.hero_light)
+    if s.light < 0.98:  # the fuse goes from the roof down, a floor at a time
+        rgb *= (np.clip((1.05 * s.light - g.up) / 0.02, 0, 1) * min(1.0, 3 * s.light))[:, None]
+    rgb *= (1 - 0.3 * h.shine * s.hero_light)
 
     # --- the voice ------------------------------------------------------------
     # A bare bulb: white across the whole window, sharp, then only the lamp is left
     wide = np.clip((0.86 - pane) / 0.04, 0, 1)
-    rgb += (wide * (np.clip(hot * 1.3, 0, 1) * (hot > 0.12))[flat] * s.hero_light)[:, None] * c["switch"]
+    paint(rgb, wide * (np.clip(hot * 1.3, 0, 1) * (hot > 0.12))[flat] * s.hero_light, c["switch"])
     np.clip(rgb, 0, 1, out=rgb)

@@ -2,11 +2,12 @@
 of the tune blows across one: it fills with light up to the note's pitch, capped by a white surface.
 
 Four ideas. GLASS: hard-edged colour, darkness between. LIQUID: one level line that sloshes and tips
-when the drums go, as if the whole cube were a bottle being tilted until it's empty. SMASH: the drop
-cracks the frame into shards from one corner, and they fly apart and fall. BANK: bottles fall through
-the slots a beat at a time and pile up, two huge bottles clink and light where they cross, and one
-lies down and spins until it points at a post. The second drop goes straight on to the clink, and its
-shards fly up from the floor.
+when the drums go, as if the whole cube were a bottle being tilted until it's empty; amber dregs before
+the first drop, then green glass with contour lines deep under the surface. BANK: bottles fall through the
+slots and pile up, two huge bottles clink and light where they cross, and one spins until it points at a
+post, which fills. DROPS: each one breaks a bottle its own way. A smash from one corner; a cork that flies
+round the roof ahead of a burst of foam; a slam of two huge bottles; shards thrown up off the floor; and
+two smashes at once, green and amber from opposite corners, that meet in clear glass.
 """
 import numpy as np
 
@@ -19,20 +20,28 @@ SWATCHES = {"green": "#00c02c", "amber": "#ff6a00", "clear": "#a8f4ff", "glint":
 KNOBS = {"notes": Knob(1.0, 0.3, 1.4), "slosh": Knob(1.0, 0, 2)}
 PADS = {"smash": Pad("fire", "green"), "clink": Pad("hold", "clear")}
 SHARDS = 26
+SMASH, FALL, CLINK, SPIN, CORK = range(5)
+# How each chorus goes, eight bars at a time. The first of each is its drop
+SHOWS = ((SMASH, FALL, CLINK, SPIN), (CORK, SPIN, SMASH), (CLINK, FALL, CORK, SPIN),
+         (SMASH, SPIN, CORK, FALL), (SMASH, CLINK, CORK, FALL))
 TALL = 0.2  # a bottle in the bank, as a share of a post
 
 
 def setup(cube):
     at = Place(cube)
-    home = cube.corner_xyz[cube.rng.integers(0, 8, SHARDS)].copy()
-    slide = cube.rng.integers(0, 3, SHARDS)
-    home[np.arange(SHARDS), slide] = cube.rng.uniform(-1.3, 1.3, SHARDS)  # each one starts on an edge
+    homes = cube.corner_xyz[cube.rng.integers(0, 8, (5, SHARDS))].copy()
+    slide = cube.rng.integers(0, 3, (5, SHARDS))
+    a, b = np.ogrid[:5, :SHARDS]
+    homes[a, b, slide] = cube.rng.uniform(-1.3, 1.3, (5, SHARDS))  # each one starts on an edge
+    roof = [int(np.argmax([(q == int(np.arctan2(z, x) / (np.pi / 2) % 4)) * (y > 0) for x, y, z in cube.corner_xyz]))
+            for q in range(4)]
     return {"hero": Hero("lead", 330, 850), "score": Score(), "at": at,
-            "home": home.astype(np.float32), "wild": cube.rng.normal(0, 1, (SHARDS, 3)).astype(np.float32),
-            "tint": cube.rng.integers(0, 3, SHARDS), "sq": np.square(cube.xyz).sum(axis=1),
-            "pillar": at.post | at.corner, "burst": 99.0, "from": 0, "rise": False,
+            "homes": homes.astype(np.float32), "home": homes[0].astype(np.float32), "roof": roof, "wild": cube.rng.normal(0, 1, (SHARDS, 3)).astype(np.float32),
+            "tint": cube.rng.integers(0, 3, SHARDS), "xyz": cube.xyz.astype(np.float32),
+            "sq": np.square(cube.xyz).sum(axis=1).astype(np.float32),
+            "pillar": at.post | at.corner, "burst": 99.0, "from": 0, "rise": False, "pair": False, "bursts": 0, "guard": 99.0,
             "notes": [], "place": 0, "tip": 0.0, "lean": 0.0, "gulp": 0.0, "clock": 0.0,
-            "beat": 0, "drop_for": 9.0, "night": 0.0, "big": 0.0, "verse": True, "smashes": 0, "hit": 99.0, "began": 0}
+            "beat": 0, "drop_for": 9.0, "night": 0.0, "big": 0.0, "verse": True, "smashes": 0, "hit": 0.0}
 
 
 def shatter(s, cube, age):
@@ -40,18 +49,29 @@ def shatter(s, cube, age):
     hit = cube.corner_xyz[s["from"]]
     away = s["home"] - hit
     far = np.linalg.norm(away, axis=1)
-    loose = np.maximum(0, age - far * 0.10)  # the crack takes half a beat to cross
-    fly = away / (far[:, None] + 0.3) * 0.09 + 0.06 * s["wild"]
+    tint = s["tint"]
+    if s["pair"]:  # two at once: green from here, amber from the far corner, clear where they meet
+        back = s["home"] + hit
+        other = np.linalg.norm(back, axis=1)
+        tint = np.where(np.abs(far - other) < 0.55, 2, (other < far).astype(int))
+        away = np.where((other < far)[:, None], back, away)
+        far = np.minimum(far, other)
+    elif s["rise"]:  # off the floor: clear glass, with amber among it
+        far = (s["home"][:, 1] + 1.3) * 0.9
+        tint = np.where(s["wild"][:, 0] > 0, 1, 2)
+    loose = np.maximum(0, age - far * 0.06)  # the crack takes an instant to cross
+    fly = away / (np.linalg.norm(away, axis=1)[:, None] + 0.3) * 0.09 + 0.06 * s["wild"]
     seeds = s["home"] + fly * loose[:, None]
     seeds[:, 1] += (0.018 if s["rise"] else -0.018) * loose**2
-    gap = s["sq"][:, None] - 2 * cube.xyz @ seeds.T.astype(cube.xyz.dtype) + np.square(seeds).sum(axis=1)
+    seeds = seeds.astype(np.float32)
+    gap = s["sq"][:, None] - 2 * (s["xyz"] @ seeds.T) + np.square(seeds).sum(axis=1)
     which = gap.argmin(axis=1)
-    size = 0.44 * np.exp(-loose / 9) + 0.08
+    size = 0.44 * np.exp(-loose / 16) + 0.08
     near = np.sqrt(np.maximum(gap[np.arange(cube.n), which], 0))
     edge = size[which] - near
-    lit = np.clip(edge * 40, 0, 1) * (age > far[which] * 0.10)
+    lit = np.clip(edge * 40, 0, 1) * (age > far[which] * 0.06)
     rim = lit * np.clip(1 - edge / 0.07, 0, 1)
-    return which, lit, rim, loose[which]
+    return which, lit, rim, loose[which], tint[which]
 
 
 def render(f, rgb):
@@ -61,7 +81,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["notes"].clear()
-        st.update(burst=99.0, tip=0.0, night=0.0, drop_for=9.0)
+        st.update(burst=99.0, tip=0.0, night=0.0, drop_for=9.0, guard=99.0)
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
     glass = np.stack((c["green"], c["amber"], c["clear"]))
@@ -75,23 +95,31 @@ def render(f, rgb):
     # The drums here are sparse, so a chorus the deck knows about counts even when they thin out
     song = f.track if f.track and f.track.phrase else None
     chorus = bool(song and song.phrase.kind == "chorus" and f.energy > 0.15)
-    land = chorus and st["verse"] and (s.drop or f.audio.beat < 0.4) if song else s.drop
+    late = chorus and st["verse"] and f.audio.beat < 0.4
+    st["guard"] += beats
+    st["hit"] += beats
+    if ear.beat:
+        st["hit"] += 0.3 * (round(st["hit"]) - st["hit"])  # stay on the beat that's heard
+    land = bool(s.drop or late) and st["guard"] > 16
     if land:
-        st["verse"], st["began"], st["big"] = False, st["beat"], 1.0
+        st["verse"], st["big"], st["hit"], st["guard"] = False, 1.0, 0.0, 0.0
         st["smashes"] += 1
     elif song and not chorus:
         st["verse"] = True
     want = max(s.storm, float(chorus and s.calm < 16))
     st["big"] += (want - st["big"]) * (1 - np.exp(-beats / 2))
     storm = st["big"]
-    second = st["smashes"] % 2 == 0 and st["smashes"] > 0
-    scene = ((st["beat"] - st["began"]) // 32 + (2 if second else 0)) % 4
-    if land:
-        st["hit"] = 0.0
-    st["hit"] += beats
-    if land or f.pad["smash"].pressed or (storm > .6 and scene == 0 and ear.beat and st["burst"] > 7.5):
-        st["burst"], st["rise"] = 0.0, second
-        st["from"] = int(cube.rng.choice([1, 0, 4, 5] if second else [2, 3, 6, 7]))
+    act = max(0, st["smashes"] - 1) % 5
+    now = max(0.0, st["hit"])
+    show = SHOWS[act]
+    scene = show[int(now // 32) % len(show)]
+    if f.pad["smash"].pressed or scene == SMASH and (land or storm > .6 and ear.beat and st["burst"] > 7.5):
+        st["bursts"] += 1
+        st["burst"], st["rise"], st["pair"] = 0.1, act == 3, act == 4
+        st["home"] = st["homes"][st["bursts"] % 5]
+        st["from"] = int(cube.rng.choice([2, 3, 6, 7]))
+    elif land:
+        st["burst"] = 99.0
 
     # --- liquid: one level, cutting the whole frame. It tips further the longer the drums are gone
     st["night"] += ((s.drive < 0.5) - st["night"]) * (1 - np.exp(-beats / 2))
@@ -104,13 +132,20 @@ def render(f, rgb):
         turn = t * np.pi / 64
         side = np.cos(turn) * g.x + np.sin(turn) * g.z
         depth = side * roll + 0.05 * np.sin(5 * side + t * np.pi / 2) - 0.1 - 0.35 * st["tip"] - g.y
-        body = np.clip(depth * 30, 0, 1) * np.clip(1 - depth / 0.55, 0, 1)
-        rgb += c["amber"] * (0.45 * body**2 * calm)[:, None]
-        rgb += c["amber"] * (1.3 * skin(depth, 0.16) * calm)[:, None]
+        if st["smashes"]:  # the breakdown: green glass, and lines that go down and down
+            for i, deep in enumerate((0.34, 0.66, 0.98)):
+                deep += 0.06 * np.sin(t * np.pi / 8 - i)
+                rgb += c["green"] * ((np.abs(depth - deep) < 0.055 - 0.012 * i) * (0.75 - 0.2 * i) * calm)[:, None]
+            face = c["clear"]
+        else:
+            body = np.clip(depth * 30, 0, 1) * np.clip(1 - depth / 0.3, 0, 1)
+            rgb += c["amber"] * (0.4 * body**2 * calm)[:, None]
+            face = c["amber"]
+        rgb += face * (np.clip(2 * skin(depth, 0.12), 0, 1) * calm)[:, None]
         # bubbles let go of the bottom and burst at the surface
         up = (t * 0.10 * (0.6 + 0.8 * g.lane) + g.lane * 7) % 1.0
-        bubble = (np.abs(g.up - up) < 0.022) & g.post & (depth > 0) & (g.lane < 0.6)
-        rgb += c["clear"] * (bubble * 0.8 * calm)[:, None]
+        bubble = (np.abs(g.up - up) < 0.028) & g.post & (depth > 0) & (g.lane < 0.6)
+        rgb += c["clear"] * (bubble * 0.9 * calm)[:, None]
 
     # --- the intro: a row of bottles by the wall. Each kick knocks one, more of them as it goes on
     bare = s.drive * (1 - storm) * alive
@@ -132,55 +167,91 @@ def render(f, rgb):
     # --- the bank
     big = storm * alive
     if big > 0.02:
-        if scene == 1:  # bottles fall down the slots and pile up, four to a post, then get emptied
-            count = st["beat"] % 16
+        if scene == FALL:  # bottles fall down the slots and pile up. Later on they fall upwards
+            count = int(now) % 16
+            high = 1 - g.up if act >= 2 else g.up
             for post in range(4):
                 mine = st["pillar"] & (g.quarter == post)
-                pile = count // 4 + (count % 4 >= post)
-                slot = (g.up / TALL) % 1.0
-                shape = (slot > 0.10) & (slot < 0.92)
-                here = mine & shape & (g.up < TALL * (pile - (count % 4 == post)))
-                rgb += glass[post % 3] * (here * big * (0.6 + 0.35 * st["gulp"]))[:, None]
-                if count % 4 == post:
+                moving = count % 4 == post
+                pile = 1 + count // 4 + (count % 4 >= post)
+                slot = (high / TALL) % 1.0
+                shape = (slot > 0.12) & (slot < 0.90)
+                here = mine & shape & (high < TALL * (pile - moving) - 0.001)
+                rgb += glass[(post + act) % 3] * (here * big * (0.55 + 0.45 * st["gulp"]))[:, None]
+                if moving:
                     floor = TALL * (pile - 1)
-                    y = floor + max(0.0, 1 - (st["drop_for"] / 0.7) ** 2) * (1 - floor)
-                    fall = mine & (g.up > y + 0.02) & (g.up < y + TALL * 0.92)
-                    rgb += (0.6 * glass[post % 3] + 0.4 * c["glint"]) * (fall * big)[:, None]
-        elif scene == 3:  # spin the bottle: a fat end, a thin neck, slowing down to point at a post
-            lap = (st["clock"] % 8) / 8
-            aim = (int(st["clock"] // 8) * 3) % 4
+                    y = floor + max(0.0, 1 - ((now % 1) / 0.7) ** 2) * (1 - floor)
+                    fall = mine & (high > y + 0.02) & (high < y + TALL * 0.90)
+                    rgb += (0.3 * glass[(post + act) % 3] + 0.7 * c["glint"]) * (fall * big)[:, None]
+        elif scene == SPIN:  # spin the bottle: a fat end, a thin neck, slowing down to point at a post
+            lap = (now % 8) / 8
+            aim = (int(now // 8) * 3 + act) % 4
             angle = (aim * 0.25 + 0.125 - (1 - lap) ** 3 * 2.5) % 1.0
             off = (g.around - angle + 0.5) % 1.0 - 0.5
-            neck = (np.abs(off) < 0.035) & (np.abs(g.y) < 1.1)
-            base = np.abs(np.abs(off) - 0.5) < 0.085
+            neck = np.abs(off) < 0.035
+            base = np.abs(np.abs(off) - 0.5) < 0.10
             tint = glass[aim % 3]
             rgb += tint * (base * big * (0.65 + 0.35 * st["gulp"]))[:, None]
             rgb += (0.5 * tint + 0.5 * c["glint"]) * (neck * big)[:, None]
-    if big > 0.02 and scene == 2 or f.pad["clink"].held:  # two huge bottles swing together
+            if lap > 0.6:  # it's chosen. That one fills to the brim
+                brim = (lap - 0.6) / 0.35
+                mine = st["pillar"] & (g.quarter == aim)
+                rgb[mine] *= 0.2
+                rgb += tint * (mine * (g.up < brim) * big)[:, None]
+                rgb += c["glint"] * (mine * (np.abs(g.up - brim) < 0.025) * big)[:, None]
+        elif scene == CORK:  # one bottle pops. The cork goes round the roof and drops, foam bursts out after it
+            age, turn = now % 8, int(now // 8)
+            who, way_round = (turn * 3 + act) % 4, 1 if turn % 2 else -1
+            mine = st["pillar"] & (g.quarter == who)
+            rgb += c["green"] * (mine * (g.up < 0.85 - 0.075 * age) * big)[:, None]
+            far = 2.6 * g.gaps[:, st["roof"][who]]
+            reach = 0.5 + 2.4 * min(1.0, age / 0.8) ** 0.6
+            x, y, z = cube.xyz.T
+            y = y + 0.10 * age
+            froth = (np.sin(7 * x + 2 * y) + np.sin(8 * y + 3 * z + turn) + np.sin(9 * z - 4 * x)) * 0.5
+            foam = np.clip((froth + 0.75 - 0.29 * age) * 9, 0, 1) * (far < reach)
+            white = far < 1.55
+            rgb += c["clear"] * (foam * white * big)[:, None]
+            rgb += c["amber"] * (foam * ~white * big)[:, None]
+            if age < 1.2:
+                there = (who + 0.5) / 4 + way_round * 0.5 * age / 1.2
+                cork = (np.abs((g.around - there + 0.5) % 1.0 - 0.5) < 0.035) & (g.up > 0.93)
+            else:
+                drop = age - 1.2
+                y = 1 - 0.6 * drop**2 if drop < 1.29 else 0.35 * abs(np.sin((drop - 1.29) * np.pi / 1.5)) * np.exp(1.29 - drop)
+                cork = st["pillar"] & (g.quarter == (who + 2) % 4) & (np.abs(g.up - max(y, 0.05)) < 0.05)
+            rgb[cork] = (0.6 * c["amber"] + 0.4 * c["glint"]) * big
+    if big > 0.02 and scene == CLINK or f.pad["clink"].held:  # two huge bottles swing together
         amount = max(big, float(f.pad["clink"].held))
-        swing = np.abs(np.sin(st["clock"] * np.pi / 4)) ** 0.7
-        yaw = st["clock"] * np.pi / 32
+        slam = float(np.exp(-max(0.0, now - 1.5) / 2)) if act == 2 else 0.0  # the third drop is these two hitting
+        swing = np.abs(np.sin(now * np.pi / 4)) ** 0.7 * (1 - slam)
+        yaw = now * np.pi / 32
+        wide = max(0.95 * swing, 0.45 * slam)
         d = []
         for i in (-1, 1):
-            p = turned(cube.xyz, yaw, 0.0, i * (0.5 + 0.25 * swing),
-                       (i * 0.95 * swing * np.cos(yaw), 0, i * 0.95 * swing * np.sin(yaw)))
-            d.append(tube(p, 0.78))
+            p = turned(cube.xyz, yaw, 0.0, i * (0.5 + 0.25 * swing - 0.4 * slam),
+                       (i * wide * np.cos(yaw), 0, i * wide * np.sin(yaw)))
+            d.append(tube(p, 0.78 + 0.54 * slam))
         both = inside(np.maximum(d[0], d[1]))
+        meet = np.abs(g.x * np.cos(yaw) + g.z * np.sin(yaw)) * 1.3
+        both = np.maximum(both, (slam > 0.1) * (meet < 0.22 * slam))  # one hard line of clear glass where they hit
+        clear_of = (slam < 0.1) | (meet > 0.42 * slam)
         for one, tint in zip(d, (c["green"], c["amber"])):
-            rgb += tint * ((0.85 * skin(one, 0.13) + 0.10 * inside(one)) * (1 - both) * amount)[:, None]
-        rgb += c["clear"] * (both * (0.15 + 0.85 * (1 - swing) ** 2) * amount)[:, None]
+            rgb += tint * ((0.95 * (1 - slam) * np.clip(2 * skin(one, 0.19), 0, 1) + (0.06 + 0.9 * slam) * inside(one)) * (1 - both) * clear_of * amount)[:, None]
+        rgb += c["clear"] * (both * (0.15 + 0.85 * max((1 - swing) ** 2, slam)) * amount)[:, None]
 
     # --- the smash
     if st["burst"] < 9:
-        which, lit, rim, loose = shatter(st, cube, st["burst"])
-        fade = np.clip((9 - st["burst"]) / 2, 0, 1) * (1.0 if scene == 0 or st["burst"] < 4 else 0.6)
-        twinkle = 0.45 + 0.55 * np.abs(np.sin(loose * 1.1 + st["wild"][which, 0] * 3))
-        if st["hit"] < 4:
+        which, lit, rim, loose, tint = shatter(st, cube, st["burst"])
+        fade = np.clip((9 - st["burst"]) / 2, 0, 1) * (1.0 if scene == SMASH or st["burst"] < 4 else 0.6)
+        glitter = np.sin(loose * 1.1 + st["wild"][which, 0] * 3) > -0.2  # a shard faces you or it doesn't
+        twinkle = np.maximum(0.35 + 0.65 * glitter, np.clip(2.5 - loose, 0, 1))
+        if st["burst"] < 4:
             rgb *= 0.1  # nothing else survives the hit
-        rgb += glass[st["tint"][which]] * (lit * twinkle * fade * 1.25)[:, None]
+        rgb += glass[tint] * (lit * twinkle * fade * 1.25)[:, None]
         rgb += c["glint"] * (rim * np.exp(-loose / 1.2) * fade * 0.9)[:, None]
 
-    rgb *= (1 - 0.45 * h.shine) * s.light
+    rgb *= (1 - 0.35 * h.shine) * s.light
 
     # --- the tune: blow across a bottle. Pitch is how full it is
     if h.note:
@@ -195,5 +266,9 @@ def render(f, rgb):
         full = mine & (g.up < one[2])
         top = mine & (np.abs(g.up - one[2]) < 0.03)
         power = glow * k["notes"] * alive * s.hero_light
-        rgb[full] = rgb[full] * (1 - glow) + glass[one[1] % 3] * power
+        rgb[mine] *= 1 - glow  # its bottle is cut out of whatever else is going on
+        # and the breath goes off along the roof to the next one
+        puff = np.abs((g.around - (one[1] + 0.5) / 4 - 0.25 * one[0] + 0.5) % 1.0 - 0.5) < 0.022
+        rgb[puff & (g.up > 0.93) & ~mine] += c["clear"] * min(1.0, 1.6 * power)
+        rgb[full] += glass[one[1] % 3] * power
         rgb[top] += c["glint"] * power

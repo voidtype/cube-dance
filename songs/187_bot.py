@@ -4,7 +4,9 @@ It boots in the intro from a standby light and a loading bar, drops by falling f
 bouncing, then works through its routine: arm, cardboard-box shuffle, a jammed test screen of loading
 bars with an error corner, and at last the one perfect move, a gliding pink pirouette, the only smooth
 thing in the show. In the breakdown it's back on standby, dreaming that move while the bar reloads.
-At the second drop it tips again but catches itself halfway, swings up and nails it, with a partner copying its arm across the cube.
+At the second drop a partner's door tips in from the other side and they catch each other, white where the two
+cross. At the third a lid slams down through a wide pink twirl, and from there it's a duet: boxes that pass through
+each other, a partner turning the other way, and test bars that at last agree.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -22,7 +24,8 @@ def setup(cube):
     return {"hero": Hero("bass", 60, 260), "score": Score(), "at": Place(cube),
             "xyz": cube.xyz.astype(np.float32), "base": 0, "axes": [2, 4, 1], "age": [9.0] * 3, "old": [],
             "moves": 0, "yaw": 0.0, "want": 0.0, "load": 0.0, "fill": np.array([3, 6, 2, 5]),
-            "spin": 0.0, "fall": 99.0, "side": 1, "err": 0.0, "kick": 0.0, "step": 0, "bars": 0.0}
+            "spin": 0.0, "fall": 99.0, "side": 1, "err": 0.0, "kick": 0.0, "step": 0,
+            "skirt": 0.0, "lift": 0.75, "dash": (cube.xyz.sum(axis=1) * 3.2 % 1.0 > 0.3).astype(np.float32)}
 
 
 def corners_of(s):
@@ -53,7 +56,7 @@ def limb(f, rgb, a, b, colour, reach=1.0):
 
 def arm(f, rgb, s, power, mirror=0):
     c, at = f.colour, [v ^ mirror for v in corners_of(s)]
-    skinny = c["lcd"] if mirror else c["tin"]
+    skinny = c["tin"] if not mirror else c["grace"] if s["score"].drops > 2 else c["lcd"]
     for a, b, age in s["old"]:
         if age < 0.6:
             limb(f, rgb, a ^ mirror, b ^ mirror, c["servo"] * 0.35 * power * (1 - age / 0.6),
@@ -67,14 +70,24 @@ def arm(f, rgb, s, power, mirror=0):
     rgb[f.cube.corner[at[3]]] += skinny * power * (0.15 + 0.8 * s["hero"].level)
 
 
-def pirouette(s, rgb, colour, power, tilt=0.3):
-    """The perfect move: two arms and a trailing skirt, turning without a single jerk."""
-    p = turned(s["xyz"], s["spin"], tilt * np.sin(s["spin"] * 0.5), 0.0)
+def fan(s, turn, tilt, wide):
+    """Two opposite blades with a skirt behind each, all with hard sides: where the blades are, where the skirt is."""
+    p = turned(s["xyz"], turn, tilt * np.sin(s["spin"] * 0.5), 0.0)
     behind = np.arctan2(p[:, 2], p[:, 0]) % np.pi
-    tail = np.clip(1 - behind / 0.95, 0, 1) ** 2
-    lead = behind < 0.13
-    rgb += colour * (power * 0.75 * tail)[:, None]
-    rgb += np.array([1.0, 0.8, 0.9], np.float32) * (power * 0.75 * lead)[:, None]
+    return behind < 0.17, behind < wide
+
+
+def pirouette(s, rgb, c, power, tilt=0.3, wide=0.5, duet=False):
+    """The perfect move, turning without a single jerk. Each growl throws the skirt open."""
+    blade, skirt = fan(s, s["spin"], tilt, wide)
+    rgb[skirt & ~blade] += c["grace"] * (power * 0.6)
+    rgb[blade] += np.array([1.0, 0.75, 0.9], np.float32) * power
+    if duet:                                            # the partner turns the other way: white-hot where they meet
+        blade, other = fan(s, 0.9 - s["spin"], -tilt, 0.5 * wide)
+        rgb[other & ~skirt] += c["servo"] * (power * 0.45)
+        rgb[blade & ~skirt] += c["servo"] * (power * 0.55)
+        both = other & skirt
+        rgb[both] = c["tin"] * power
 
 
 def loading(f, rgb, a, b, count, colour, dim=0.05, cells=10):
@@ -97,6 +110,7 @@ def render(f, rgb):
         o[2] += beats
     st["fall"] += beats
     st["err"] *= np.exp(-beats / 0.8)
+    st["skirt"] = 1.0 if h.note else st["skirt"] * np.exp(-beats / 0.9)
     st["kick"] = 1.0 if ear.beat else st["kick"] * np.exp(-beats / 0.35)
     if ear.beat:
         st["step"] += 1
@@ -114,13 +128,16 @@ def render(f, rgb):
     # The box overshoots each notch a little, like a cheap motor
     st["yaw"] += (st["want"] + 0.12 * np.sin(min(st["age"][2], 1) * np.pi * 3) * np.exp(-2.5 * max(st["age"][2], 0))
                   - st["yaw"]) * (1 - np.exp(-beats / 0.05))
-    st["spin"] += way * beats * np.pi / (4 if playing else 10)
-
-    caught = s.drops >= 2                               # it has learned: no falling flat this time
-    face = 2 if caught else 3.5                           # beats until it is back on its feet
+    # Drops: 0 falls flat, 1 is caught by a partner, 2 nails the twirl. After that they take turns
+    kind = 0 if s.drops < 2 else 1 + s.drops % 2
+    face = (3.5, 3.0, 4.0)[kind]                          # beats until it is back on its feet
+    duet = s.drops > 2
+    whirl = 0.6 * np.exp(-st["fall"] / 2) if kind == 2 and st["fall"] < 8 else 0.0
+    st["spin"] += way * beats * np.pi * ((0.25 if playing else 0.1) + whirl)
+    wide = 0.35 + 0.85 * min(1.0, max(st["skirt"], 0.5 * h.level))
     scene = s.scene % 4
     if s.drops >= 2:
-        scene = (3, 0, 2, 1)[scene]
+        scene = ((3, 1, 0, 2) if duet else (3, 0, 2, 1))[scene]
     storm = s.storm
     booting = not s.drops and storm < 0.5
     big = alive * (0.55 + 0.45 * storm)
@@ -129,9 +146,10 @@ def render(f, rgb):
         breath = 0.25 + 0.75 * np.sin(s.ear.beats + f.t * 1.1) ** 2
         rgb[f.cube.corner[st["base"]]] += c["error"] * (0.7 * breath * alive)
         st["load"] = min(9.0, st["load"] + (0.5 if h.note else 0) + beats * 0.08)
-        loading(f, rgb, 4, 5, int(st["load"]), c["lcd"] * 0.8 * alive)
+        a, b = (4, 5) if s.drops < 2 else (3, 2)
+        loading(f, rgb, a, b, int(st["load"]), c["lcd"] * 0.8 * alive)
         if s.calm > 4:
-            pirouette(st, rgb, c["grace"], 0.38 * alive * min(1.0, (s.calm - 4) / 8) * f.knob["grace"], 0.6)
+            pirouette(st, rgb, c, 0.36 * alive * min(1.0, (s.calm - 4) / 8) * f.knob["grace"], 0.6, 0.45)
     elif st["fall"] < face:
         pass                                            # flat on its face, see below
     elif booting:                                       # power on: the bar fills a cell a beat
@@ -144,41 +162,64 @@ def render(f, rgb):
             arm(f, rgb, st, 0.8 * big * f.knob["arm"], mirror=7)
     elif scene == 1:                                    # the box shuffle: hips one way, head the other
         bob = 0.16 * (1 if st["step"] % 2 else -1)
-        for lift, turn, tone in ((-0.72 + bob, 1, "tin"), (0.78 - bob, -1, "servo")):
+        # The duet dares to swap places, one shelf a move, straight through each other
+        goal = (0.75, 0.25, -0.75, -0.25)[st["moves"] // 2 % 4] if duet else 0.75
+        st["lift"] += (goal - st["lift"]) * (1 - np.exp(-beats / 0.12))
+        solid = []
+        for lift, turn, tone in ((bob - st["lift"], 1, "tin"), (st["lift"] - bob, -1, "servo")):
             p = turned(st["xyz"], turn * st["yaw"], 0.0, 0.22 * turn * (1 if st["moves"] % 2 else -1), (0, lift, 0))
-            shell = skin(box(p, 1.22, 0.34, 1.22), 0.15)
-            rgb += c[tone] * (shell * big * (0.4 + 0.75 * h.level))[:, None]
+            solid.append(box(p, 1.22, 0.34, 1.22))
+            rgb += c[tone] * (np.minimum(1, 1.6 * skin(solid[-1], 0.24 if duet else 0.15)) * big * (0.4 + 0.75 * h.level))[:, None]
+        if duet:
+            rgb[np.maximum(*solid) < 0.13] = c["grace"] * big
     elif scene == 2:                                    # the self test: four bars that never agree
         for i, (a, b) in enumerate(BARS):
             hot = 1.2 if i == st["moves"] % 4 else 0.6
             if i % 2:
                 a, b = b, a
-            loading(f, rgb, a, b, st["fill"][i], c["lcd"] * big * hot, 0.03)
+            loading(f, rgb, a, b, 2 + st["moves"] % 9 if duet else st["fill"][i], c["lcd"] * big * hot, 0.03)
         rgb[f.cube.corner[(st["moves"] // 7 * 3) % 8]] += c["error"] * big * (0.2 + 1.1 * st["err"])
-        post = g.post & (g.quarter == st["moves"] // 2 % 4)
-        rgb += c["tin"] * (post * (np.abs(g.y - (1 - 0.5 * (st["moves"] % 5))) < 0.16) * big)[:, None]
+        # The result is sent on: a packet climbs, or drops, from the busy bar to the one above or below
+        sent = np.floor(min(1.0, max(st["age"][2], 0) / 0.8) * 7) / 7
+        for end in BARS[st["moves"] % 4]:
+            idx, along = f.cube.route(end, end ^ 2)
+            rgb[idx] += c["tin"] * (((along <= sent + 0.02) & (along > sent - 0.24)) * 1.1 * big)[:, None]
     if storm > 0.3 and playing and scene == 3 and st["fall"] >= face and not booting or f.pad["perfect"].held:
-        pirouette(st, rgb, c["grace"], big * (0.7 + 0.45 * h.level) * f.knob["grace"])
+        pirouette(st, rgb, c, big * (0.8 + 0.35 * h.level) * f.knob["grace"], 0.3, wide, duet)
         rgb[f.cube.corner[st["base"]]] += c["servo"] * (0.7 * st["kick"] * big)
 
-    # The drop: it tips over like a door on its hinge, hits the floor, bounces twice and lies there twitching
     t = st["fall"]
     if t < face:
-        if caught:                                      # halfway down it catches itself and swings back up
-            lean = np.pi / 2 * (1 - 0.6 * np.sin(np.pi * t / 2) ** 2)
-        elif t < 1:
-            lean = np.pi / 2 * (1 - t ** 2.2)
-        else:
-            lean = 0.55 * abs(np.sin(np.pi * (t - 1))) * np.exp(-(t - 1) * 0.8) if t < 3 else 0.0
         x, y = st["side"] * st["xyz"][:, 0] + 1.3, st["xyz"][:, 1] + 1.3
-        d = -x * np.sin(lean) + y * np.cos(lean)
-        sheet = inside(np.abs(d) - 0.24, 0.02)
-        under = np.clip(1 - np.abs(d) / 0.9, 0, 1) * (d > 0) * (t < 1 or caught) * (0.9 if caught else 0.35)
-        hit = np.exp(-max(t - 1, 0) / 0.6) if t >= 1 else 0.6
-        rgb += c["tin"] * (sheet * alive * (0.45 + 0.65 * hit))[:, None] + c["grace" if caught else "servo"] * (under * alive)[:, None]
-        if t >= 1 and not caught:                       # sparks jump out of the posts where it landed
-            ring = np.abs(y - 2.6 * min(1.0, np.floor((t - 1) * 4 + 1) / 8)) < 0.11
-            rgb += c["error"] * (ring * g.post * alive * 1.1)[:, None]
+        hit = np.exp(-max(t - 1, 0) / 0.6)
+        if kind == 0:                                   # tips over like a door, hits the floor, bounces and twitches
+            if t < 1:
+                lean = np.pi / 2 * (1 - t ** 2.2)
+            else:                                       # flat for a moment, so the slam is seen, then the bounces
+                u = max(t - 1.3, 0)
+                lean = 0.5 * abs(np.sin(np.pi * u)) * np.exp(-u * 0.8) if u < 2 else 0.0
+            d = y * np.cos(lean) - x * np.sin(lean)
+            rgb += c["tin"] * (inside(np.abs(d) - 0.24 - (0.3 * hit if t >= 1 else 0), 0.02) * alive * (0.45 + 0.7 * hit))[:, None]
+            if t < 1:                                   # the air it falls through, in amber
+                rgb += c["servo"] * (((d > 0.26) & (d < 0.85)) * alive * 0.7)[:, None]
+            else:                                       # sparks jump out of the posts where it landed
+                ring = np.abs(y - 2.6 * min(1.0, np.floor((t - 1) * 4 + 1) / 8)) < 0.11
+                rgb += c["error"] * (ring * g.post * alive * 1.1)[:, None]
+        elif kind == 1:                                 # two doors tip in, catch each other, and swing back up
+            lean = np.pi / 2 * (1 - 0.6 * np.sin(np.pi * min(t, 2) / 2) ** 2)
+            mine = y * np.cos(lean) - x * np.sin(lean)
+            yours = y * np.cos(lean) - (2.6 - x) * np.sin(lean)
+            fade = alive * (1.0 if t < 2 else 0.6)
+            a, b = (mine > -0.24) & (mine < 0.6), (yours > -0.24) & (yours < 0.6)
+            rgb += c["grace"] * (a * fade * 0.8)[:, None] + c["servo"] * (b * st["dash"] * fade * 0.8)[:, None]
+            rgb[(np.abs(mine) < 0.24) | a & b] = c["tin"] * fade
+        else:                                           # nailed: a lid slams down through the open twirl
+            blade, skirt = fan(st, st["spin"], 0.2, 0.95)
+            high = 2.6 * (1 - t ** 2.2) if t < 1 else 0.9 * abs(np.sin(np.pi * (t - 1) / 1.5)) * np.exp(-(t - 1) * 0.5)
+            lid = np.abs(y - high) < 0.24
+            rgb += c["grace"] * (skirt * alive * 0.85)[:, None]
+            rgb[lid | blade] = c["tin"] * alive
+            rgb[lid & skirt] = c["servo"] * alive
     rgb *= max(s.light, 0.6 * s.hero_light if not playing else 0)
     f.light("fall", c["servo"], 0.2 + 0.8 * st["kick"])
     f.light("perfect", c["grace"], 0.3 + 0.7 * (scene == 3))

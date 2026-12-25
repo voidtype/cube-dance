@@ -5,15 +5,18 @@ Four ideas. THE FINGER is a thin upright sheet, brightest at the corner it accus
 faster and faster until it stops with no overshoot. FOOTPRINTS are sole and heel, left then right,
 fading behind whoever ran. LUMINOL: in the breakdown the lights go out and a blue lamp drifts over
 the frame, and old prints glow only where it shines. THE GRIP is four fingers and a thumb in red,
-slammed round one post. Every note of the lead sends white darts down three edges into the accused.
+slammed round one post. Every note of the lead sends one white dart into the accused, down one of the
+three edges that meet there: low notes, middle notes and high notes each have their own.
 
 Intro: someone walks alone in the dark. First drop: accusation, chase, grip, then a police line-up
-with height marks. Second drop: the blame turns round. Two fingers close in from both sides on the
-same corner, the fingers are red, and the corner and the prints that run from it are white.
+with height marks. It lands as THE HAND: four slanted fingers slapped across the accused's half of the
+cube, a thumb on the other, let go one finger at a time. Second drop: the blame turns round. HANDCUFFS,
+a white ring and a red one, snap shut and ratchet round in opposite ways, blue where they cross. Two
+fingers close in from both sides on the same corner, and the prints that run from it are white.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, donut, turned as tilted
 
 API = 1
 SONG = {"title": "You Did This", "artist": "RoyGreen & Protone, Dual", "bpm": 174, "seconds": 311}
@@ -27,11 +30,12 @@ TAU = 2 * np.pi
 def setup(cube):
     at = Place(cube)
     flat = np.abs(cube.xyz) / np.abs(cube.xyz).max(axis=0)
-    trail, old = {}, np.zeros(cube.n, np.float32)
+    trail, path, old = {}, {}, np.zeros(cube.n, np.float32)
     for a in range(8):
         for d in (4, 2, 1):
             idx, along = cube.route(a, a ^ d)
             axis = (4, 2, 1).index(d)
+            path[a, d] = idx, along
             p, q = (flat[idx, j] for j in range(3) if j != axis)
             on = np.minimum(p, q) > 0.88  # only the edge, not the lacing beside it
             trail[a, d] = idx[on], along[on], (p > q)[on]
@@ -39,13 +43,13 @@ def setup(cube):
                 for k in range(6):
                     old[idx[on]] = np.maximum(old[idx[on]], foot(along[on], 0.05 + k * 0.18, (p > q)[on] == k % 2))
     c = cube.corner_xyz
-    return {"hero": Hero("voice", 300, 950), "score": Score(), "at": at, "trail": trail, "old": old,
+    return {"hero": Hero("voice", 300, 950), "score": Score(), "at": at, "trail": trail, "path": path, "old": old,
             "flat": np.hypot(cube.xyz[:, 0], cube.xyz[:, 2]), "turn": np.arctan2(cube.xyz[:, 2], cube.xyz[:, 0]),
             "bearing": np.arctan2(c[:, 2], c[:, 0]),
             "edgy": np.sort(flat, axis=1)[:, 1] > 0.88,
             "clock": 0.0, "last": 0, "accused": 6, "swing": [0.0, 0.0, 1.0, 1.0], "hit": 9.0,
             "who": [[0, 4, 0.0, 0], [7, 4, 0.0, 1], [5, 1, 0.0, 0], [2, 1, 0.0, 1]], "prints": [], "darts": [], "grips": [], "lamp": 0.0, "dark": 0.0,
-            "rest": 0.0, "seen": False, "blame": False}
+            "slap": [0, 99.0], "wait": 0.0, "ratchet": 0.0, "rest": 0.0, "seen": False, "blame": False}
 
 
 def foot(along, place, side):
@@ -80,6 +84,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         m["prints"].clear(), m["darts"].clear(), m["grips"].clear()
+        m["slap"][1], m["wait"], m["rest"] = 99.0, 0.0, 0.0
     alive = min(1.0, 4 * f.energy)
     # A steady clock, pulled on to the beats that are heard
     m["clock"] += beats
@@ -90,14 +95,20 @@ def render(f, rgb):
     half = int(m["clock"] * 2)
     tick, m["last"] = half > m["last"], max(half, m["last"])
     chorus = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus" and s.drops and f.energy > 0.2)
-    storm = bool(s.storm > 0.5 or chorus)  # a gap in the drums isn't the end of the drop
+    # A gap in the drums isn't the end of the drop, and after a breakdown it waits in the dark for the first beat, but not for long
+    waiting = chorus and m["rest"] > 16 and s.storm < 0.9 and m["wait"] < 8
+    m["wait"] = m["wait"] + beats if chorus and not s.drop else 0.0
+    storm = bool(s.storm > 0.5 or chorus) and not waiting
     calm = bool(s.calm > 6 and s.drive < 0.5 and not storm)
     m["rest"] += beats * calm
     if s.drop:  # after a real breakdown the blame turns round
         m["blame"] ^= bool(m["rest"] > 16 and m["seen"])
-        m["rest"], m["seen"] = 0.0, True
+        m["rest"], m["seen"], m["dark"] = 0.0, True, 0.0
+    elif chorus and storm:
+        m["rest"] = 0.0
     turned = bool(storm and m["blame"])
-    scene = ((0, 1, 2, 3), (2, 0, 3, 1))[turned][s.scene % 4] if storm else -1
+    scene = ((0, 1, 2, 3, 0, 2, 1, 3), (4, 0, 2, 3, 4, 1, 0, 4))[turned][s.scene % 8] if storm else -1
+    late = storm and s.scene % 8 > 3
     near = calm and s.togo < 24
 
     # --- who is accused, and when -------------------------------------------
@@ -116,6 +127,8 @@ def render(f, rgb):
         for i, d in enumerate(rng.permutation([4, 2, 1])[:2]):
             m["who"][i][:] = m["accused"], int(d), 0.14, i
             m["who"][i + 2][:] = far, int(d), 0.14, i
+        if s.drop or late and scene != 4:
+            m["slap"] = [m["accused"], 0.0]
     here, there, gone, long = m["swing"]
     u = min(1.0, gone / long)
     angle = there if u >= 1 else here + (there - here) * u**2.2
@@ -132,7 +145,7 @@ def render(f, rgb):
         one[4] += beats
     m["prints"] = [one for one in m["prints"] if one[4] < last][-56:]
     fresh, stale = (c["finger"], c["red"]) if turned or not storm and not s.drops else (c["red"], c["dried"])
-    loud = 0.35 if scene in (2, 3) else 1.0
+    loud = 0.35 if scene in (2, 3, 4) else 1.0
     for corner, d, along, left, age in m["prints"]:
         idx, place, side = m["trail"][corner, d]
         new = np.exp(-age / 0.7)
@@ -167,13 +180,43 @@ def render(f, rgb):
         shade = c["red"] * (0.35 + 0.9 * np.exp(-age / 0.8)) + c["finger"] * (0.7 * np.exp(-age / 0.15))
         rgb += (hand & g.post & (g.quarter == post))[:, None] * shade * min(1.0, 5 - age)
 
+    # --- the hand: four fingers across the accused's half, the thumb across the other -----
+    who, age = m["slap"]
+    m["slap"][1] = age = age + (0 if s.drop else beats)
+    if age < 9 and not turned:
+        sx, sy, sz = np.sign(f.cube.corner_xyz[who])
+        mine = g.x * sx + g.z * sz > -0.3
+        slant = g.y * sy + 0.45 * (g.x * sx - g.z * sz)
+        hand = np.zeros(g.n, bool)
+        for k, y in enumerate((0.95, 0.42, -0.11, -0.64)):
+            if age < 4 + k:  # they let go one by one
+                hand |= mine & (np.abs(slant - y) < 0.17)
+        if age < 8:
+            hand |= ~mine & (np.abs(g.y * sy - 0.5 * (g.x * sx - g.z * sz)) < 0.24)
+        hot = 1.0 if age < 1 else 0.0
+        rgb[hand] = c["finger"] * hot + c["red"] * (1 - hot)
+
+    # --- the handcuffs --------------------------------------------------------
+    if scene == 4:
+        m["ratchet"] += beats * (-1 if f.reverse else 1)
+        click = m["ratchet"] / 2
+        click = np.floor(click) + min(1.0, (click % 1) * 5)  # a sharp notch every two beats
+        thick = 0.48 if s.since < 2 else 0.33
+        one, two = (donut(tilted(f.cube.xyz, way * click * TAU / 16 + lean, 0.95 * way), 1.95, thick) < 0
+                    for way, lean in ((1, 0.0), (-1, 0.8)))
+        beat = 0.7 + 0.4 * ear.thump
+        rgb[one | two] *= 0.15
+        rgb += c["finger"] * ((one & ~two) * beat)[:, None]
+        rgb += c["red"] * ((two & ~one) * (beat + 0.2))[:, None]
+        rgb += c["luminol"] * ((one & two) * 1.2)[:, None]
+
     # --- the line-up ------------------------------------------------------------
     stopped = m["hit"] >= 0
     mine = np.abs(np.angle(np.exp(1j * (m["turn"] - m["bearing"][m["accused"]])))) < 0.35
     if scene == 3:
         marks = g.post & ((g.y * 4.5 + 0.12 * (np.abs(g.x) > np.abs(g.z))) % 1.0 < 0.22)
         guilty = marks & mine & stopped
-        rgb += c["luminol"] * ((marks & ~guilty) * (0.32 + 0.25 * ear.thump))[:, None]
+        rgb += c["luminol"] * ((marks & ~guilty) * (0.6 + 0.25 * ear.thump))[:, None]
         rgb += c["red"] * (guilty * 1.2)[:, None]
 
     # --- the accused corner, red as it's caught ---------------------------------------
@@ -182,20 +225,20 @@ def render(f, rgb):
         caught = np.exp(-m["hit"] / (3.0 if storm else 1.5))
         size = 0.17
         if storm:  # red shoots out along the edges in half a beat, then dries back into the corner
-            most = 1.42 if s.since < 4 else 0.99 if scene in (0, 3) else 0.5
+            most = 0.99 if s.since < 4 or scene in (0, 3) else 0.17 if scene == 4 else 0.5
             size = max(size, most * min(1.0, 0.3 + 2 * m["hit"]) * np.clip(1.6 - m["hit"] / 2, 0, 1))
         rgb += (c["finger"] if turned else c["red"]) * ((gap < size) * caught * (1.1 if not calm else 0.5))[:, None]
-    rgb *= (1 - 0.35 * h.shine) * s.light
+    rgb *= (1 - 0.35 * h.shine) * s.light * (not waiting or bool(m["grips"]) or f.pad["luminol"].held)
 
     # --- the finger, and the darts of the lead ----------------------------------------
     white, tail = (c["red"], c["dried"]) if turned else (c["finger"], c["finger"])
     power = (1.0 if storm else 0.5 if calm and not near else 0.75) * alive * f.knob["finger"]
-    if scene in (1, 2):
+    if scene in (1, 2, 4):
         power *= 0.6
     if not storm and not s.drops and s.opened < 16:
-        power *= 0.5
+        power *= 0.7
     if stopped:
-        power *= 0.25 + 0.75 * np.exp(-m["hit"] / 2.5)
+        power *= 0.35 + 0.65 * np.exp(-m["hit"] / 2.5)
     up = g.y if m["accused"] & 2 else -g.y
     aims = (angle, 2 * there - angle) if turned else (angle,)
     for aim in aims:
@@ -203,13 +246,14 @@ def render(f, rgb):
         blade = (np.abs(m["flat"] * np.sin(off)) < 0.15 * f.size)
         reach = np.where(up > 0.55, 1.0, np.where(up > -0.5, 0.55, 0.12)) * np.where(np.cos(off) > 0, 1, 0.45)
         rgb += (blade * reach * power * s.hero_light)[:, None] * white
-    if h.note and alive > 0.3 and (not m["darts"] or m["darts"][-1][1] > 0.4):
-        m["darts"] = m["darts"][-3:] + [[m["accused"], 0.0]]
+    if h.note and alive > 0.3 and (not m["darts"] or m["darts"][-1][1] > 0.25):
+        m["darts"] = m["darts"][-4:] + [[m["accused"], 0.0, (4, 1, 2)[min(2, int(h.pitch * 3))]]]
     for one in m["darts"]:
         one[1] += beats
-        if one[1] < 1:
-            far = 0.92 * (1 - one[1] ** 1.5)
-            away = g.gaps[:, one[0]]
-            dart = m["edgy"] & (away > far) & (away < far + 0.22) & (away < 0.95)
-            rgb += (dart * (1.15 * s.hero_light * alive))[:, None] * (c["finger"] if not turned else c["finger"] * 0.9)
+        if one[1] < 1:  # down its own edge
+            idx, along = m["path"][one[0], one[2]]
+            far = 0.9 * (1 - one[1] ** 1.5)
+            rgb[idx[(along > far) & (along < far + 0.26)]] = c["finger"] * (1.15 * s.hero_light * alive)
+        elif one[1] < 1.4:  # and it lands
+            rgb[g.gaps[:, one[0]] < 0.13] = c["finger"] * (1.15 * s.hero_light * alive)
     f.light("accuse", white, 1.0 if stopped else 0.4)

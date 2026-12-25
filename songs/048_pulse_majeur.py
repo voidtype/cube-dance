@@ -7,10 +7,14 @@ where they overlap is there pale light. They come out on the other side with the
   Heartbeat: a kick swells majeur (lub), and half a beat later mineur answers, smaller (dub).
   Hero: each stab is a thin white hoop, placed along the diagonal by its pitch, and its echo is a green
   hoop at the mirrored spot three quarters of a beat later. That's the second heartbeat.
-  Intro: just the closed ring, six short dashes that swell. A breakdown is one breath over 16 beats while
-  the whole ring tips over. The drop: the shut ring bursts in two, and the halves collide every bar.
-  Later: two linked donuts, then twelve hearts splitting along the edges. From the second drop a black
-  ring goes through it all, a missing beat that cuts the light in pieces.
+  Intro: one short dash of the shut ring, alone. Every 8 beats the next of its six dashes wakes.
+  Between the choruses it goes minor: half a green ring, and one red bead that runs round it.
+  Breakdown: two hairline rings breathe past each other over 16 beats while they tip right over.
+  Each drop is one pale solid with hard sides that tears open from its middle, and leads its own chorus:
+    1  the shut ring, whose halves then collide every bar
+    2  two linked donuts
+    3  twelve hearts, one on each edge, splitting towards the corners. A black ring now cuts the light
+    4  two crossed rings that turn against each other, and every 16 beats they're one
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score, donut, inside, turned
@@ -19,19 +23,36 @@ API = 1
 SONG = {"title": "Pulse Majeur (Original Mix) www.electronicfresh.com", "artist": "Calabasa", "bpm": 128, "seconds": 412}
 SWATCHES = {"majeur": "#ff2a12", "mineur": "#00b887", "both": "#ffe2b8", "vein": "#5a0626"}
 POLE = 2.25  # metres from the middle to a corner
+WAKING = np.array([1, 4, 0, 3, 5, 2])  # when each dash of the ring wakes up in the intro
+ACTS = (0, 1, 0, 2), (1, 0, 2, 1), (2, 3, 0, 1), (3, 2, 0, 3, 1)  # the scenes of each chorus
 DIAGONALS = np.array([[1, 1, 1], [1, 1, -1], [-1, 1, -1], [-1, 1, 1]], np.float32) / np.sqrt(3)
 
 
 def setup(cube):
     xyz = np.array(cube.xyz, np.float32)
     return {"hero": Hero("stab", 330, 1200), "score": Score(), "xyz": xyz,
-            "radius": np.sqrt(np.square(xyz).sum(axis=1)),
+            "mid": np.abs(xyz).min(axis=1),  # metres from the middle of its edge
             "breath": 0.0, "lub": 0.0, "dub": 0.0, "due": 9.0, "tip": 0.0, "axis": DIAGONALS[0].copy(),
-            "hoops": [], "side": 1}
+            "hoops": [], "side": 1, "wild": False, "past": 0, "drops": 0}
 
 
 def band(d, half):
     return inside(np.abs(d) - half, 0.02)
+
+
+def swung(yaw):
+    """The first diagonal, turned about the upright."""
+    a, b = np.cos(yaw), np.sin(yaw)
+    x, y, z = DIAGONALS[0]
+    return np.array([a * x + b * z, y, a * z - b * x], np.float32)
+
+
+def round_it(xyz, axis):
+    """How far round the ring each light is, 0 to 6: a dash for each of the edges it crosses."""
+    u = np.array([1, -1, 0], np.float32) / np.sqrt(2)
+    u = u - axis * (u @ axis)
+    u = u / max(1e-3, float(np.linalg.norm(u)))
+    return np.arctan2(xyz @ np.cross(axis, u).astype(np.float32), xyz @ u.astype(np.float32)) * (3 / np.pi) % 6
 
 
 def render(f, rgb):
@@ -43,6 +64,10 @@ def render(f, rgb):
     if f.discontinuity:
         q["hoops"].clear()
         q.update(breath=0.0, lub=0.0, dub=0.0, due=9.0)
+        # A jump doesn't undo the choruses already played, unless it's back to the start
+        first = f.track and f.track.phrase and f.track.phrase.kind == "intro"
+        q["past"] = 0 if first else q["drops"]
+    drops = q["drops"] = q["past"] + s.drops
     alive = min(1.0, 3 * f.energy)
     way = 0 if f.freeze else -1 if f.reverse else 1
 
@@ -58,23 +83,23 @@ def render(f, rgb):
 
     # --- the breath, in beats. It leans towards the heard beat so the halves meet on one.
     playing = s.drive > 0.5
-    q["breath"] += way * beats * (1.0 if playing else 0.25)
+    q["breath"] += way * beats * (1.0 if playing else 0.25 + 0.5 * ear.lift)
     if s.drop:
         q["breath"] = 0.0
     elif ear.beat and playing:
         q["breath"] += 0.25 * (round(q["breath"]) - q["breath"])
     t = q["breath"]
-    second = s.drops >= 2
-    if s.storm > 0.4:
-        scene = ((0, 2, 1, 0) if second else (0, 1, 0, 2))[int(s.scene) % 4] if s.since > 32 else 0
-    else:
-        scene = -1
+    # A chorus, once there has been a drop. With no deck, a long steady beat counts as one too.
+    q["wild"] = s.storm > (0.62 if q["wild"] else 0.75) and (drops or s.opened > 64)
+    act = ACTS[(max(1, drops) - 1) % 4]
+    scene = act[int(s.scene if s.since > 32 else 0) % len(act)] if q["wild"] else -1
+    age = s.since if s.drops else 99.0
 
     # The diagonal it lies across. In the storm it swings to the next one each time the halves are shut.
     if scene >= 0:
         goal, quick = DIAGONALS[int((t + 1) // 8) % 4], 0.35
     elif playing:
-        goal, quick = DIAGONALS[(s.opened // 32) % 4], 1.0
+        goal, quick = DIAGONALS[(s.opened // 32) % 4 if drops else 0], 1.0
     else:
         q["tip"] += way * beats * 2 * np.pi / 48
         a = q["tip"]
@@ -94,23 +119,31 @@ def render(f, rgb):
         two = inside(donut(turned(xyz, yaw, 0.6 + np.pi / 2, 0.0, (-0.55, 0, 0)), 1.55, 0.38 + 0.22 * dub))
         glow = 0.60 + 0.40 * lub, 0.55 + 0.45 * dub
     elif scene == 2:    # every edge has a heart in the middle, which splits and runs to both corners
-        gone = (t % 2) / 2
-        shell = 1.84 + 0.42 * gone ** 1.6
-        one = band(q["radius"] - shell, 0.065 + 0.03 * lub) * (along > 0)
-        gone = ((t + 1) % 2) / 2
-        two = band(q["radius"] - (1.84 + 0.42 * gone ** 1.6), 0.065 + 0.03 * dub) * (along <= 0)
-        glow = 1.0, 0.9
-    elif playing:       # intro and verses: the ring stays shut. Majeur swells, mineur edges it.
+        run, late = 1.15 * ((t % 2) / 2) ** 1.4, 1.15 * (((t + 1) % 2) / 2) ** 1.4
+        one = band(q["mid"] - run, 0.19 + 0.12 * lub) * (along > 0)
+        two = band(q["mid"] - late, 0.17 + 0.12 * dub) * (along <= 0)
+        glow = 0.7 + 0.3 * lub, 0.6 + 0.4 * dub
+    elif scene == 3:    # two rings turn against each other. Every 16 beats they're one, all pale
+        yaw = np.pi * (t / 16 + 0.25)
+        one = band(xyz @ swung(yaw), 0.22 + 0.24 * lub)
+        two = band(xyz @ swung(-yaw), 0.20 + 0.24 * dub)
+        glow = 0.65 + 0.35 * lub, 0.55 + 0.45 * dub
+    elif playing and not drops:   # intro: the shut ring wakes up a dash at a time
+        awake = WAKING[np.rint(round_it(xyz, axis)).astype(int) % 6] <= s.opened // 8
         grown = min(1.0, s.opened / 64)
-        one = band(along, 0.06 + 0.08 * grown + 0.24 * lub)
-        open_ = 0.45 + 0.75 * grown * (0.5 - 0.5 * np.cos(np.pi * t / 8))
-        two = band(np.abs(along) - open_, 0.05 + 0.09 * dub) * min(1.0, s.opened / 16)
-        glow = 0.30 + 0.6 * lub, 0.08 + 0.8 * dub
-    else:               # breakdown: one long breath, and the ring tips right over
+        one = band(along, 0.10 + 0.08 * grown + 0.26 * lub) * awake
+        two = band(np.abs(along) - 0.62 - 0.3 * grown, 0.03 + 0.09 * dub) * awake * min(1.0, s.opened / 24)
+        glow = 0.35 + 0.65 * lub, 0.9 * dub
+    elif playing:       # between choruses it's minor: half a green ring, and a red bead running round
+        place = round_it(xyz, axis)
+        gap = np.abs((place - 0.75 * t + 3) % 6 - 3)
+        one = band(along, 0.30 + 0.25 * lub) * inside(gap - 0.42, 0.02)
+        two = band(along, 0.08 + 0.26 * dub) * (place < 3)
+        glow = 1.0, 0.45 + 0.55 * dub
+    else:               # breakdown: one long breath of two hairlines, and the ring tips right over
         apart = 1.5 * np.sin(np.pi * t / 4)
-        width = 0.16 + 0.10 * np.cos(np.pi * t / 4) ** 2
-        one, two = band(along - apart, width), band(along + apart, width * 0.8)
-        glow = 0.55, 0.45
+        one, two = band(along - apart, 0.08 + 0.10 * ear.lift), band(along + apart, 0.10 + 0.10 * ear.lift)
+        glow = 0.7, 0.85
 
     both = one * two
     pale, vein = both * 1.1, 0 * both
@@ -118,27 +151,41 @@ def render(f, rgb):
     if scene == 0:
         vein = band(along, 0.75) * (1 - one) * (1 - two) * 0.30 * lub
     cut = 1.0
-    if second and scene >= 0:  # the missing beat
+    if drops >= 3 and scene in (0, 1, 2):  # the missing beat
         over = DIAGONALS[(int((t + 1) // 8) + 2) % 4]
         cut = 1 - band(xyz @ over - 1.5 * np.sin(np.pi * t / 8 + 0.8), 0.26)
-    # The drop: the shut ring is all pale and tears open from its middle
-    if s.since < 1.0:
-        pale = pale + band(along, 0.75) * (1 - band(along, 0.75 * s.since)) * (1 - s.since)
-    dim = alive * (1 - 0.45 * h.shine * min(1.0, h.level)) * s.light * cut
+    # The drop: this chorus's own solid, all pale, tears open from its middle
+    burst = 0.0
+    if age < 2.0:
+        torn = (age / 2) ** 1.5
+        if act[0] == 0:
+            d, size = np.abs(along), 0.75
+        elif act[0] == 1:
+            d, size = np.minimum(donut(turned(xyz, 0.0, 0.6, 0.0, (0.55, 0, 0)), 1.55, 0.0),
+                                 donut(turned(xyz, 0.0, 0.6 + np.pi / 2, 0.0, (-0.55, 0, 0)), 1.55, 0.0)), 0.62
+        elif act[0] == 2:
+            d, size = q["mid"], 0.62
+        else:
+            d, size = np.minimum(np.abs(xyz @ swung(np.pi / 4)), np.abs(xyz @ swung(-np.pi / 4))), 0.46
+        burst = inside(d - size) * (1 - inside(d - size * torn) * (torn > 0.02)) * min(1.0, 2.2 - 1.1 * age)
+    dark = max(0.0, (s.light - 0.12) / 0.88)  # the last beat before a drop is really black
+    dim = alive * (1 - 0.5 * h.shine * min(1.0, h.level)) * dark * cut * (1 - burst)
     red, green = (one - both) * glow[0] * dim, (two - both) * glow[1] * dim
-    pale, vein = pale * dim, vein * dim
+    pale, vein = pale * dim + burst * alive, vein * dim
 
     # --- the hero: a white hoop where the pitch puts it, and a green one mirrored, later
     if h.note:
         q["side"] = -q["side"]
         q["hoops"] = q["hoops"][-4:] + [[0.0, q["side"] * (0.35 + 1.35 * h.pitch), axis.copy(), 0.5 + 0.5 * h.level]]
+    if s.drop:
+        q["hoops"].clear()
     for hoop in q["hoops"]:
         hoop[0] += beats
         age, place, lean, loud = hoop
         if age > 2.5:
             continue
         d = xyz @ lean.astype(np.float32)
-        first = np.exp(-age / 0.32) * loud
+        first = np.exp(-max(0.0, age - 0.2) / 0.22) * loud
         if first > 0.03:
             pale += band(d - place, 0.085 * f.size) * (1.5 * first * alive * s.hero_light)
         if age > 0.75:

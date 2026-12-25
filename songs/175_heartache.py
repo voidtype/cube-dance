@@ -3,19 +3,25 @@ a bottom corner, its notch the top corner above it, and the dark post between th
 
 Ideas, and how they look:
 1. The tube. Intro: only one half works, buzzing, one more length of glass each act; the other half tries
-   to strike on the kick and dies by its electrode. Every eight bars half of it fails, then strikes again.
-2. Lub-dub. In the choruses one half beats on the kick, the other on the snare, never together.
-3. The voice is plasma: each syllable is a white-hot arc in the glass, high notes near the notch.
-4. Heartache. In the breakdown the glass is dead, and one violet pulse limps round it like a monitor.
-The drop: gas strikes at the point, races up both sides, meets at the notch and cracks down the post in ice
-white. Later scenes swell a solid heart through the frame, or tear the halves to opposite sides of the
-cube. From the second drop the broken half has been refilled with the wrong gas: violet against red."""
+   to strike on the kick and dies by its electrode. Now and then it nearly catches.
+2. Lub-dub. In the choruses one half beats on the kick, the other on the snare. In the verses only one half
+   is alive at a time, handing over each bar, while drops of blood crawl through the dead one.
+3. The voice is plasma: each syllable is a white-hot arc in the glass that slides with the tune, high notes
+   near the notch, with a black gap cut on both sides of it.
+4. Heartache. In the breakdown the glass is dead, and one violet pulse limps round it like a monitor. Later a
+   pink one comes the other way: they pass, flash, and lose each other. Then a thin sheet turns through it all.
+Each drop slams the glass on at once, white-hot, after the dark. What happens to the heart is the story:
+(1) it strikes whole and cracks, (2) it's torn in two, on opposite sides of the cube, and the lost half has
+the wrong gas, violet, (3) two solid hearts burst through each other, ice where they meet, (4) it's in
+splinters, streaming up the glass, (5) it heals: both halves red, and the crack is welded into one white line."""
 import numpy as np
-from cube_dance.songkit import Hero, Score, Walkers, skin
+from cube_dance.songkit import Hero, Score, Walkers, skin, slab, turned
 
 API = 1
 SONG = {"title": "BCee Feat. Ad-Apt - Heartache", "artist": "", "bpm": 172, "seconds": 347}
 SWATCHES = {"heart": "#ff0c38", "pink": "#ff3c96", "violet": "#7432ff", "ice": "#d2ecff", "electrode": "#ff5a10"}
+WHOLE, SOLID, TORN, SPLINTERS, HEALED, VERSE = range(6)
+FIRST = (WHOLE, TORN, SOLID, SPLINTERS, HEALED)   # what each drop does to the heart
 FRONTS = ((1, 1), (0, 1), (0, 0), (1, 0))  # which post is the crack, as x and z
 
 
@@ -24,7 +30,8 @@ def solid(p):
     d = p / np.linalg.norm(p, axis=1, keepdims=True)
     r = np.linspace(0.3, 1.8, 160)[:, None]
     a, v, b = (d[:, i][None] * r for i in range(3))
-    body = (a**2 + v**2 + 2.25 * b**2 - 1) ** 3 - (a**2 + 0.1125 * b**2) * v**3
+    body = a * a + v * v + 2.25 * b * b - 1
+    body = body * body * body - (a * a + 0.1125 * b * b) * v * v * v
     last = len(r) - 1 - (body < 0)[::-1].argmax(axis=0)
     return (np.linalg.norm(p, axis=1) / r[last, 0]).astype(np.float32)
 
@@ -61,7 +68,8 @@ def setup(cube):
         hearts.append((u, side, crack, jag, size, across > 0))
     return {"hero": Hero("voice", 280, 1000), "score": Score(), "hearts": hearts, "beat": np.zeros(2),
             "shell": [], "notes": [], "clock": 0.0, "half": 0, "seen": 0, "strike": 9.0, "dead": False,
-            "shards": Walkers(cube, 7)}
+            "shards": Walkers(cube, 7),
+            "verse": False, "low": 0.0, "xyz": cube.xyz.astype(np.float32)}
 
 
 def render(f, rgb):
@@ -72,87 +80,155 @@ def render(f, rgb):
     if f.discontinuity:
         st["notes"].clear(), st["shell"].clear()
         st["beat"][:] = 0
+        st["verse"] = False
     alive = min(1.0, 4 * f.energy)
     st["clock"] += go
     clock = st["clock"]
-    st["beat"] *= np.exp(-go / 0.75)
-    for half, hit in enumerate((ear.kick, ear.snap)):
+    st["beat"] *= np.exp(-go / 0.6)
+    if s.drop:
+        st["shell"].clear(), st["notes"].clear()
+    for half, hit in enumerate((ear.kick or s.drop, ear.snap or s.drop)):
         if hit:
             st["beat"][half] = 1.0
             st["shell"].append([half, 0.0])
     st["shell"] = [[k, age + go] for k, age in st["shell"] if age < 2.2][-6:]
     storm, scene = s.storm, s.scene
+    live = storm > (0.3 if s.drops else 0.4)
+    # Score keeps a verse at about half a storm. Wait for it to stay there: a chorus dips for a moment too.
+    st["low"] = st["low"] + go if storm < 0.75 and s.drive > 0.7 else 0.0
+    if s.since < 20 or storm > 0.8:
+        st["verse"] = False
+    elif st["low"] > 4:
+        st["verse"] = True
     count = ear.beats - s._began
-    fail = storm > 0.4 and s.since > 24 and count % 32 >= 28   # half of it dies for a bar
+    act = (s.drops - 1) % 5 if s.drops else 0
+    if not live:
+        look = None
+    elif st["verse"]:
+        look = VERSE
+    elif scene == 0:
+        look = FIRST[act]
+    else:                                                       # the first chorus has three looks, the others four
+        look = (FIRST[act] % 4 + scene) % (3 if act == 0 else 4)
+    fail = look in (WHOLE, TORN) and s.since > 24 and count % 32 >= 28   # half of it dies for a bar
     if st["dead"] and not fail or s.drop:
         st["strike"] = 0.0
     st["dead"] = fail
     st["strike"] += go
     st["half"] = (scene + s.drops) % 2
     turn = (0, 3, 0, 1, 0, 2)[scene % 6]                       # home, then a look round the cube
-    look = scene % 3 if storm > 0.4 and s.since > 8 else 0
-    torn = look == 2 or storm < 0.4 and s.drops and s.drive < 0.5
-    pair = (st["hearts"][turn], st["hearts"][(turn + 2) % 4 if torn else turn])
-    paint = np.stack((c["heart"], c["violet"] if s.drops > 1 else c["pink"]))
-    dim = 1 - 0.45 * h.shine
+    torn = look == TORN or look is None and s.drops and s.drive < 0.5
+    here, away = st["hearts"][turn], st["hearts"][(turn + 2) % 4]
+    # each half as its lights and how far along they are. Torn, the second one is on the far side.
+    glass = [(np.flatnonzero((x[1] == k) & (x[0] < 2)), x[0]) for x, k in ((here, 0), (away, 0) if torn else (here, 1))]
+    glass = [(mine, u[mine]) for mine, u in glass]
+    healed = s.drops and act == 4
+    paint = np.stack((c["heart"], c["heart"] if healed else c["violet"] if s.drops > 1 else c["pink"]))
+    dim = 1 - 0.35 * h.shine
     bad = st["half"]
-    rest = 0.26 + 0.44 * np.exp(-max(0.0, st["strike"] - 2) / 2)  # freshly struck gas burns hot
+    fresh = max(0.0, st["strike"] - 2)
+    rest = 0.36 + 0.34 * np.exp(-fresh / 2)                      # freshly struck gas burns hot
     buzz = 0.72 + 0.28 * np.sin(clock * 2.1) * np.sin(clock * 5.3)
+    bar = count % 4 + f.audio.beat
+    slam = s.since < 2                                          # the first two beats of a drop: all of it, at once
+    hot = 0.8 * np.exp(-s.since / (1.5 if healed else 0.6)) if slam else 0.0
 
-    for half in (0, 1):
-        u, side, crack, jag, size, right = pair[half]
-        mine = np.flatnonzero((side == half) & (u < 2))
-        v = u[mine]
-        if storm > 0.4:
+    for half, (mine, v) in enumerate(glass):
+        ink = paint[half] + (c["ice"] - paint[half]) * hot
+        beat = st["beat"][half]
+        if look == VERSE:                                       # one half lives at a time
+            if (count // 4) % 2 == half:
+                lit = (v < 2.2 * bar) * (0.2 + 0.6 * beat)
+                lit = lit * (bar < 3.75)
+                rgb[mine] += (lit * dim)[:, None] * paint[half]
+            else:
+                cells = (v * 3 - clock / 4 - 0.12 * beat) % 1   # blood, shoved along by its own drum
+                rgb[mine] += ((cells < 0.09) * (0.5 + 0.5 * beat))[:, None] * paint[half]
+        elif live:
             front = st["strike"] * 0.8                          # gas races up from the point
-            lit = (v < front) * (rest + (1 - rest) * st["beat"][half] ** 1.3)
-            if look == 1:
-                lit *= 0.45                                     # the solid has the stage
+            if slam:
+                lit = np.ones(len(v))
+            else:
+                lit = ((v < front) | (s.since < 4)) * (rest + (1 - rest) * beat ** 1.3)
+            if look == SPLINTERS:                               # pieces of it stream up, and jump on the drum
+                piece = (v * 4.5 - clock / 2 + 0.5 * half) % 1
+                lit = (piece < 0.6) * (1.0 if slam else 0.55 + 0.45 * beat)
+                w = away[0]                                     # the back's floor and roof edges: the posts are shared
+                far = np.flatnonzero((away[1] == half) & (w < 2) & (np.abs(w - 0.5) > 0.16))
+                piece = (w[far] * 4.5 + clock / 2) % 1          # and rain down the back of the cube, colours crossed
+                rgb[far] += ((piece < 0.45) * (1.0 if slam else 0.9 * st["beat"][1 - half]))[:, None] * paint[1 - half]
+            elif look == SOLID and not slam:
+                lit = (np.abs(v - 0.5) > 0.44) * 0.5            # only its two ends: the solid has the stage
+            elif look == HEALED and not slam:
+                lit = np.full(len(v), 0.3 + 0.7 * st["beat"].max() ** 1.3)   # at last they beat together
             if fail and half == bad:
                 lit = (np.abs(v - 0.5) > 0.46) * 0.5 * buzz    # just the electrodes
-            rgb[mine] += (lit * storm * dim)[:, None] * paint[half]
-            if front < 1.3:
-                head = np.clip(1 - np.abs(v - front) / 0.09, 0, 1)
-                rgb[mine] += head[:, None] * c["ice"]
+            rgb[mine] += (lit * (1.0 if slam else dim))[:, None] * ink
+            if front < 1.3 and s.since > 4:
+                rgb[mine] += (np.abs(v - front) < 0.06)[:, None] * c["ice"]
         elif s.drive > 0.4:                                      # one half works, a length more each act
             if half != bad:
                 reach = min(3, 1 + s.opened // 24) / 3
                 sick = np.where(v > reach - 1 / 3, buzz, 0.85)
-                lit = (v < reach) * sick * (0.22 + 0.6 * st["beat"][0])
+                lit = (v < reach) * sick * (0.12 + 0.6 * st["beat"][0])
                 rgb[mine] += (lit * dim)[:, None] * paint[half]
             else:
-                reach = 0.05 + 0.24 * st["beat"][0]              # it tries, and falls back
-                lit = np.clip((reach - v) / 0.03, 0, 1) * st["beat"][0]
+                nearly = s.opened > 48 and s.opened % 16 == 15   # it tries, and falls back. Once in a while it nearly catches
+                reach = (0.92 if nearly else 0.05 + 0.24 * st["beat"][0])
+                lit = (v < reach) * st["beat"][0] * (1 if not nearly else (v * 12) % 1 < 0.6)
                 rgb[mine] += lit[:, None] * c["electrode"]
             rgb[mine] += ((np.abs(v - 0.5) > 0.47) * 0.35)[:, None] * c["electrode"]
         else:                                                    # dead glass, one limping pulse
-            rgb[mine] += 0.09 * c["violet"]
+            rgb[mine] += ((v * 9 % 1 < 0.12) * 0.2)[:, None] * c["violet"]
             lap = (clock / 8) % 1
             lap = lap + 0.035 * np.sin(2 * np.pi * lap * 8)      # lub-dub, rest
-            here = v / 2 if half == 0 else 1 - v / 2
-            behind = (lap - here) % 1
-            rgb[mine] += (np.clip(1 - behind / 0.36, 0, 1) ** 1.3)[:, None] * c["violet"]
+            spot = v / 2 if half == 0 else 1 - v / 2
+            behind = (lap - spot) % 1
+            rgb[mine] += (np.clip(1 - behind / 0.3, 0, 1) ** 1.3)[:, None] * c["violet"]
             rgb[mine] += (behind < 0.035)[:, None] * c["pink"]
+            if s.calm > 32:                                      # someone else, going the other way
+                other = (-clock / 16) % 1
+                ahead = (spot - other) % 1
+                rgb[mine] += ((ahead < 0.13) * (0.9 - 5 * ahead).clip(0.25, 1))[:, None] * c["heart"]
+                apart = abs((lap - other + 0.5) % 1 - 0.5)
+                if apart < 0.05:                                 # they meet
+                    rgb[mine] += (np.abs((spot - other + 0.5) % 1 - 0.5) < 0.09)[:, None] * c["ice"]
 
-        # A solid heart swells through the frame, each half on its own drum
-        if storm > 0.4 and (look == 1 or s.since < 8 and s.since > 1):
-            for k, age in st["shell"]:
-                if k == half and not (fail and half == bad):
-                    big = 1.1 + 1.9 * (1 - np.exp(-1.3 * age))
-                    lit = skin(size - big, 0.17) * (right == half)
-                    rgb += (lit * storm * dim * max(0.0, 1 - age / 2.2) ** 0.7)[:, None] * paint[half]
+    if look is None and s.drive < 0.4 and s.calm > 56:           # a thin sheet turns through the dead heart
+        sheet = turned(st["xyz"], yaw=clock * np.pi / 32, pitch=1.1, roll=clock * np.pi / 48)
+        cut = slab(sheet, 0.07) < 0
+        rgb[cut] += 0.75 * c["pink"] * min(1.0, (s.calm - 56) / 4)
 
-    # The crack: drawn down the post by a strike, then it only glints on the snare
-    u, side, crack, jag, size, right = pair[0]
-    fresh = st["strike"] - 1.2
-    if storm > 0.4 and fresh > 0:
+    # Solid hearts swell through the frame. At first one, each half on its own drum. Later two that cross.
+    if live and (look == SOLID or look in (WHOLE, TORN, HEALED) and s.since < 8):
+        two = s.drops > 1 and look == SOLID
+        skins = np.zeros((2, len(rgb)), np.float32)
+        for k, age in st["shell"]:
+            size, right = (here if not (two and k) else st["hearts"][(turn + 1) % 4])[4:]
+            big = 1.1 + 1.9 * (1 - np.exp(-1.3 * age))
+            if slam:
+                big = 1.72 + 0.25 * int(s.since * 2)             # the burst goes in hard steps
+            band = (np.abs(size - big) < 0.15) * max(0.0, 1 - age / 2.2) ** 0.7
+            skins[k] = np.maximum(skins[k], band if two else band * (right == k))
+        loud = 1.0 if slam else dim
+        rgb += (skins.T * loud) @ paint
+        both = np.flatnonzero(skins.min(axis=0) > 0.15)
+        rgb[both] = skins[:, both].max(axis=0)[:, None] * c["ice"] * loud
+
+    # The crack: jagged down the post, then it only glints on the snare. Healed, it's one straight weld.
+    crack, jag = here[2:4]
+    if live and look in (WHOLE, TORN, SPLINTERS, HEALED):
         post = np.flatnonzero(crack < 2)
-        lit = (crack[post] < fresh / 0.8) * jag[post] * (np.exp(-max(0, fresh - 2) / 2) + 0.35 * ear.crack)
-        rgb[post] += np.clip(lit * storm, 0, 1)[:, None] * c["ice"]
-    if storm > 0.4 and look == 2:                                # splinters wander between the halves
+        if healed:
+            lit = np.abs(crack[post] - 0.5) < (0.5 if s.since < 4 or look == HEALED else 0.5 * ear.crack)
+            lit = lit * (1.0 if slam else 0.35 + 0.65 * ear.crack)
+        else:
+            drawn = s.since / 1.2 if s.since < 16 else (st["strike"] - 1.2) / 0.8
+            lit = (crack[post] < drawn) * jag[post] * (np.exp(-fresh / 2) + 0.45 * ear.crack)
+        rgb[post] += np.clip(lit, 0, 1)[:, None] * c["ice"]
+    if look == TORN and not slam:                                # splinters wander between the halves
         st["shards"].move(go * 0.22)
-        glint = st["shards"].light(0.13).max(axis=1)
-        rgb += (glint * storm * 0.8)[:, None] * c["ice"]
+        rgb += (st["shards"].light(0.13).max(axis=1) > 0.35)[:, None] * (0.85 * c["ice"])
     rgb *= s.light * alive
 
     # The voice: a white-hot arc in the glass for every syllable
@@ -160,12 +236,16 @@ def render(f, rgb):
         st["seen"] += 1
         st["notes"].append([st["seen"] % 2, 0.1 + 0.8 * float(np.clip(h.pitch, 0, 1)), 0.0])
     st["notes"] = [[k, at, age + go] for k, at, age in st["notes"] if age < 2.5][-5:]
+    if st["notes"] and h.on:                                     # the one being sung slides with the tune
+        last = st["notes"][-1]
+        last[1] += (0.1 + 0.8 * float(np.clip(h.pitch, 0, 1)) - last[1]) * (1 - np.exp(-go / 0.25))
     for i, (half, at, age) in enumerate(st["notes"]):
-        u, side = pair[half][:2]
-        mine = np.flatnonzero((side == half) & (u < 2))
+        mine, v = glass[half]
         wide = 0.05 + 0.13 * (1 - np.exp(-2 * age))
-        gap = np.abs(u[mine] - at)
+        gap = np.abs(v - at)
         hold = h.level if i == len(st["notes"]) - 1 and h.on else 0.0
-        lit = np.clip((wide - gap) / 0.02, 0, 1) * max(hold, np.exp(-age / 0.7)) * s.hero_light * alive
-        rgb[mine] *= (1 - lit)[:, None]
-        rgb[mine] += lit[:, None] * (c["ice"] * 0.75 + c["pink"] * 0.25)
+        level = max(hold, np.exp(-age / 0.7))
+        lit = (gap < wide) * level * s.hero_light ** 2 * alive
+        rgb[mine] *= (1 - min(1.0, 2 * level) * (gap < wide + 0.06))[:, None]
+        cool = 0.2 + 0.8 * (1 - min(1.0, 1.5 * level))           # white-hot, then it cools to the colour of its glass
+        rgb[mine] += lit[:, None] * (c["ice"] * (1 - cool) + (paint[half] if live else c["pink"]) * cool)

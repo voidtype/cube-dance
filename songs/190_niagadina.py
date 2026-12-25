@@ -1,15 +1,18 @@
 """A waterfall at night, its ceiling full of cyan glow-worms, and a doorway hidden behind it.
 
-Every note of the riff wakes a cluster of glow-worms along the top of the cube, and beaded silk
-drops from them. The water falls down one face only, speeding up as it goes, and each kick sends a
+Every note of the riff wakes a cluster of glow-worms along the top of the cube, and one bright drop
+lets go of it, runs down the nearest post and splashes in the pool. The water falls down one face only, speeding up as it goes, and each kick sends a
 ripple back across the pool. In a breakdown the falls thin to drips and a crack of lamplight shows
-in the far wall. On the drop the crack flies open into a gold doorway and its light, a door-shaped
-ring, bursts forward and parts the water. On the second drop we go through: door after door flies
-past and the water falls upward. In between, the falls move to another face, or only worms are left.
+in the far wall, and after the first chorus someone behind it swings a lantern: one thin sheet of
+light feels its way round the frame. On the drop the water is gone, the far wall is a gold doorway and
+its light shoots halfway out. The second drop comes from another wall and we go through: a corridor
+of doors, ice in front and gold behind, and the water falls upward. In a long chorus the falls move
+from face to face, then the lantern turns among them, then there are two falls. Between them only
+worms are left, later with a bubble rising from the pool. Lamplight on water or bubble is white.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, Walkers
+from cube_dance.songkit import Hero, Place, Score, Walkers, skin
 
 API = 1
 SONG = {"title": "Niagadina", "artist": "Rodriguez Jr.", "bpm": 125, "seconds": 416}
@@ -36,14 +39,22 @@ def setup(cube):
     sides = []
     for depth, wide in ((at.z, at.x), (at.x, -at.z), (-at.z, -at.x), (-at.x, at.z)):
         column = np.round((wide + 1) * 16).astype(int) % 64
-        sides.append({"depth": depth, "wide": np.abs(wide), "face": depth > 0.8, "back": depth < -0.8,
+        sides.append({"depth": depth, "wide": np.abs(wide), "w": wide, "face": depth > 0.8, "back": depth < -0.8,
                       "phase": rng.random(64)[column], "pace": (0.8 + 0.5 * rng.random(64))[column],
                       "from": np.hypot(wide, depth - 1)})
+    legs, feet = [], []  # each post, and the pool within reach of its foot
+    for q in range(4):
+        post = np.flatnonzero((np.abs(at.x) > 0.8) & (np.abs(at.z) > 0.8) & (at.quarter == q))
+        foot = np.bincount(at.near[post[at.y[post] < -0.9]]).argmax()
+        pool = np.flatnonzero((at.y < -0.8) & (at.gaps[:, foot] < 0.6))
+        legs.append((post, at.up[post])), feet.append((pool, at.gaps[pool, foot]))
     return {"hero": Hero("lead", 290, 800), "score": Score(), "at": at, "sides": sides,
             "near": near, "body": body, "silk": silk, "bead": bead, "fall": np.sqrt(np.clip(1 - at.up, 0, 1)),
             "nest_at": np.arctan2(nest[:, 2], nest[:, 0]) / (2 * np.pi) % 1, "wake": np.zeros(WORMS),
             "flies": Walkers(cube, 7), "flow": 0.0, "spot": 0.1, "thread": 0.1, "open": 0.0, "part": 0.0,
-            "rings": [], "ripples": [], "count": 0}
+            "rings": [], "ripples": [], "count": 0,
+            "drips": [], "lamp": 0.0, "none": np.zeros(cube.n), "rise": 0.0, "xyz": cube.xyz.astype(np.float32),
+            "legs": legs, "feet": feet}
 
 
 def render(f, rgb):
@@ -54,13 +65,17 @@ def render(f, rgb):
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
-        st["rings"].clear(), st["ripples"].clear()
+        st["rings"].clear(), st["ripples"].clear(), st["drips"].clear()
         st["wake"][:] = 0
         st["part"] = st["open"] = 0.0
     raging, through = s.storm > 0.5, s.drops >= 2
     scene = s.scene % 4 if raging else 0
     calm = s.calm > 3
-    side = st["sides"][(1 if scene == 1 else 3 if scene == 3 else 0) if raging else 0]
+    act = s.scene // 4 if raging else 0  # a long chorus goes round the scenes again, with more in them
+    second = s.drops >= 2 or s.drops == 1 and not raging  # the second door is in another wall
+    home = (3, 0, 3, 2) if second else (0, 1, 0, 3)
+    side = st["sides"][home[scene]]
+    slam = float(np.clip(1.9 - s.since, 0, 1)) ** 1.5 if s.drops else 0.0  # holds for a beat, gone after two
 
     def ease(name, to, slow):
         st[name] += (to - st[name]) * (1 - np.exp(-beats / slow))
@@ -68,7 +83,7 @@ def render(f, rgb):
     # --- the water: one face, hard-sided, quicker the further it falls
     up = -1 if through and raging else 1
     st["flow"] += beats * way * up * (0.35 if calm else 0.8)
-    ajar = 0.07 + 0.10 * h.level if calm else 0.0
+    ajar = 0.07 + 0.10 * h.level if calm or second and not raging else 0.0
     wants = 1.05 if raging and scene != 2 else ajar
     ease("open", wants if alive > 0.1 else 0.0, 0.15 if s.since < 4 else 0.8)
     ease("part", 0.62 if raging and s.since > 0.9 and scene in (0, 3) or f.pad["part"].held else 0.0, 0.25)
@@ -84,6 +99,10 @@ def render(f, rgb):
     streak = np.clip(1 - (1 - drop) * long, 0, 1) ** 1.6
     wet = side["face"] & (side["wide"] > st["part"]) & (side["phase"] < busy)
     water = streak * wet * alive * k["water"] * (1 - 0.35 * h.shine)
+    if raging and act >= 2 and scene != 2:  # the far falls, running the other way
+        far = side["back"] & (side["phase"] < 0.6)
+        other = np.clip(1 - drop * long, 0, 1) ** 1.6 * far * alive * k["water"]
+        water = np.maximum(water, other)
     rgb += water[:, None] * c["water"] + (water ** 4 * 0.6)[:, None] * c["foam"]
 
     # --- the pool: a kick lands in it and the ripple runs to the far wall
@@ -115,11 +134,49 @@ def render(f, rgb):
         tail = np.where(away > 0, np.exp(-away / 0.28), 0) * 0.7
         rgb += (front * k["door"])[:, None] * c["lamp"] + (tail * k["door"])[:, None] * c["ember"]
 
+    # --- the bubble: it rises out of the pool among the wandering worms
+    bubble = st["none"]
+    if raging and scene == 2 and (act >= 1 or through):
+        st["rise"] = (st["rise"] + beats / 16) % 1
+        x, y, z = st["xyz"].T
+        far = np.sqrt((x - 0.55) ** 2 + (y + 2.3 - 4.6 * st["rise"]) ** 2 + (z - 0.55) ** 2) - 1.05
+        bubble = skin(far, 0.13) * alive
+        rgb += bubble[:, None] * (c["silk"] + 0.5 * c["worm"])
+
+    # --- the lantern: a sheet of light, hung in the crack and feeling about, or turning in the middle
+    rest = second and not raging
+    if rest or raging and (act % 2 == 1 or through and scene > 0):
+        st["lamp"] += beats * way * (1 / 16 if rest else 1 / 12)
+        if rest:
+            turn, deep, thin = 1.0 * np.sin(2 * np.pi * st["lamp"]), side["depth"] + 1, 0.05
+        else:
+            turn, deep, thin = np.pi * st["lamp"], side["depth"], 0.10
+        far = np.abs(side["w"] * np.cos(turn) - deep * np.sin(turn))
+        cut = np.flatnonzero(far < thin)  # only the lights it passes through
+        sheet = np.clip(1.5 - 1.5 * far[cut] / thin, 0, 1) * alive * k["door"] * (0.75 if rest else 0.9)
+        both = np.clip(sheet * (2.5 * water[cut] + 1.6 * bubble[cut]), 0, 1)
+        rgb[cut] = (rgb[cut] * (1 - 0.8 * np.minimum(sheet, 1))[:, None] + (sheet * (1 - both))[:, None] * c["lamp"]
+                    + both[:, None] * c["foam"])
+
     # --- worms let go and wander when the falls run dry
     if raging and scene == 2:
         st["flies"].move(beats * 0.22 * abs(way))
         dots = st["flies"].light(0.22 + 0.08 * s.ear.thump).max(axis=1) * alive
         rgb += dots[:, None] * c["worm"]
+    # --- the drop: one beat of nothing but doorway, all hard sides
+    if slam > 0 and raging:
+        rgb *= 1 - 0.95 * min(1.0, 1.5 * slam)
+        gold = 1.0 * side["back"]
+        if through:  # a corridor of doors, the nearest one ice
+            step = (side["depth"] - 0.6 * s.since) * 2.2 % 1
+            gold += (step < 0.3) * (np.abs(side["depth"]) < 0.62)
+            ice = side["face"] * (side["wide"] > 0.8) * slam
+            rgb += ice[:, None] * c["foam"]
+        else:  # its light shoots out over the pool and under the roof, and stops short
+            reach = -1 + min(1.15, 0.5 + 1.3 * s.since)
+            gold += 0.8 * (side["depth"] < reach) * ~side["back"]
+        gold *= slam * alive * k["door"]
+        rgb += gold[:, None] * (c["lamp"] + 0.2 * c["foam"])
     rgb *= s.light
 
     # --- the hero: each note wakes one cluster in the roof, and its silk drops
@@ -128,12 +185,32 @@ def render(f, rgb):
         off = np.abs((st["nest_at"] - st["spot"] + 0.5) % 1 - 0.5)
         st["wake"] = np.maximum(st["wake"], np.clip(1.6 - off / 0.11, 0, 1))
         st["thread"] = min(1.0, st["thread"] + 0.5)
+        st["drips"] = st["drips"][-4:] + [[int(st["spot"] * 4) % 4, 0.0]]
     st["wake"] *= np.exp(-beats / (3.5 if calm else 1.3))
     ease("thread", 0.12, 3.0)
     awake = st["wake"][st["near"]]
     shine = k["worms"] * s.hero_light * alive
-    worm = st["body"] * (0.05 + 1.05 * awake) * shine
+    worm = st["body"] * (0.05 * (1 - slam) + 1.05 * awake) * shine
     hang = (1 - g.up < st["silk"] * st["thread"]) * st["bead"] * (st["silk"] > 0)
     gleam = hang * awake * (1 - side["back"] * raging) * shine
     rgb += worm[:, None] * c["worm"] + (worm ** 3 * 0.45)[:, None] * c["foam"]
     rgb += gleam[:, None] * (0.9 * c["worm"] + 0.3 * c["silk"])
+
+    # --- and one drop runs down the nearest post, quicker as it goes, and splashes
+    lit = min(1.0, float(shine))
+    for drip in st["drips"]:
+        drip[1] += beats * abs(way) / (3.0 if calm or not raging else 1.6)
+        q, age = drip
+        if age < 1:
+            post, high = st["legs"][q]
+            over = high - 1.0 + 1.05 * age ** 1.6
+            head = (over >= 0) & (over < 0.13)
+            tail = np.clip(1 - (over - 0.13) / 0.2, 0, 1) * 0.5 * (over >= 0.13)
+            dark = 1 - 0.85 * lit * ((over > -0.10) & (over < 0.42))
+            rgb[post] = (rgb[post] * dark[:, None] + ((head + tail) * lit)[:, None] * c["worm"]
+                         + (0.5 * lit * head)[:, None] * c["foam"])
+        else:  # two short arms of light run away from its foot
+            pool, gap = st["feet"][q]
+            gone = np.abs(gap - (age - 1)) < 0.05
+            rgb[pool] += (gone * lit * max(0.0, 1.5 - age) * 2)[:, None] * c["worm"]
+    st["drips"] = [d for d in st["drips"] if d[1] < 1.5]

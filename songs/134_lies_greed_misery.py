@@ -2,15 +2,18 @@
 and a cold violet M, each on its own side with its own corners. LIES, GREED, MISERY.
 
 The hero is the current. In the verses the voice feeds it: each phrase strikes the next sign, gas creeping in
-from both ends of the glass, and every syllable pushes it brighter. At the start only the L tries, and fails.
-In a breakdown the glass is dead: a last thread of gas wanders through one sign while its brackets smoulder.
+from both ends of the glass, and every syllable sends one white slug of current running round the letter. At the
+start only the L tries, and fails. Once a drop has broken them, the signs come back with a gap at the fault.
+In a breakdown the glass is dead: a torch beam searches the frame, and each letter owns up to its colour only
+where the beam cuts it. Just before a drop the gas drains back into the brackets.
 
-On the drop the three words slam on in three beats, and then they short out. A white burn eats the tube both
-ways from the fault, leaving bare metal that cools from orange to red to black while sparks drop down the posts
-and skid along the floor. The growling bass chops the glass still ahead of the burn into buzzing pieces.
-Later scenes and the next drops change the accident: a sign torn off its bracket swings through the cube, lit
-only where it cuts the frame; then the signs short into each other and one arc drags the wrong colours round
-all three.
+Each drop is its own disaster. First the words are read out in three beats, every sign throwing its plate of
+light clean through the cube. Then the outer two are thrown at each other and flash white where they meet. Then
+all three come on at once with their halves in each other's colours. Then the plates tangle and turn. All end
+the same way: a white burn eats the tube from the fault, leaving bare metal that cools from orange to black
+while sparks drop down the posts and skid along the floor, and the growling bass chops the glass that's left.
+Between them a torn sign swings from its bracket and one arc drags the wrong colours round all three; from the
+third drop on, these accidents come in pairs.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -29,7 +32,10 @@ LETTERS = (
     [(H, H, -H), (H, H, H), (H, -H, H), (H, -H, -H), (H, -.1, -H)],                        # G, the right
     [(H * .8, -H, -H), (H * .8, H, -H), (0, .3, -H), (-H, H, -H), (-H, -H, -H)],           # M, the back
 )
-SPARKS = 10
+SPARKS, SLUGS = 10, 6
+FACING = ((2, 1), (0, 1), (2, -1))  # the axis each sign looks along, and which way
+# Which accident each chorus goes through: 0 burning, 1 torn off, 2 the arc, 3 tangled plates
+STORY = ((0, 1), (3, 2), (1, 0, 3, 2), (2, 3, 0, 1))
 
 
 def bend(xyz, points):
@@ -57,10 +63,12 @@ def setup(cube):
     return {
         "voice": Hero("voice", 300, 1300), "bass": Hero("bass"), "score": Score(), "at": Place(cube),
         "tubes": tubes, "rng": cube.rng, "xyz": cube.xyz.astype(np.float32),
+        "axes": np.ascontiguousarray(cube.xyz.T, np.float32),
         "heat": np.zeros(cube.n, np.float32),
         "gas": np.zeros(3), "power": np.zeros(3), "burn": np.full(3, 9.0), "fault": np.array([.5, .5, .5]),
         "now": 0, "rest": 0.0, "held": 0.0, "flow": 0.0, "push": 0.0, "swing": 0.0, "arc": 0.0, "beat": 0, "zap": 0.0,
-        "p": np.full((SPARKS, 3), 9.0, np.float32), "v": np.zeros((SPARKS, 3), np.float32), "life": np.zeros(SPARKS), "next": 0, "tries": 0, "order": 1,
+        "p": np.full((SPARKS, 3), 9.0, np.float32), "v": np.zeros((SPARKS, 3), np.float32), "life": np.zeros(SPARKS), "next": 0, "tries": 0,
+        "plate": np.full(3, 9.0), "slug": np.full(SLUGS, 9.0), "way": np.ones(SLUGS), "shot": 0, "torch": 0.0, "turn": 0.0, "short": 9.0,
         "low": np.flatnonzero((cube.xyz[:, 1] < -1) | Place(cube).post),
     }
 
@@ -89,6 +97,27 @@ def strike(st, k, burning, count=4):
         throw(st, k, count)
 
 
+def mix(rgb, masks, colours, arc):
+    """Hard shapes in their own colours, and white where two of them cross."""
+    total = sum(masks)
+    crossed = np.clip(total - 1, 0, 1)[:, None]
+    for m, col in zip(masks, colours):
+        rgb += m[:, None] * (1 - crossed) * np.asarray(col, np.float32)
+    rgb += crossed * (1.25 * np.asarray(arc, np.float32))
+
+
+def tangle(st, zap, three):
+    """Sheets through the middle that turn an eighth on every beat, each about its own axis."""
+    a = np.pi / 4 * (st["beat"] - (1 - min(1.0, st["turn"] / .45)) ** 3)
+    x, y, z = st["axes"]
+    ca, sa, cb, sb = (float(v) for v in (np.cos(a), np.sin(a), np.cos(a + np.pi / 4), np.sin(a + np.pi / 4)))
+    half = float(.15 + .13 * zap)
+    sheets = [ca * x + sa * z, sa * y - ca * z]
+    if three:
+        sheets.append(cb * y + sb * x)
+    return [inside(np.abs(d) - half, .012) for d in sheets]
+
+
 def render(f, rgb):
     st, c = f.state, f.colour
     voice, bass = st["voice"], st["bass"]
@@ -104,36 +133,51 @@ def render(f, rgb):
         st["gas"][:] = st["power"][:] = 0
         st["burn"][:] = 9.0
         st["tries"] = 0
+        st["short"] = 9.0
+        st["plate"][:] = st["slug"][:] = 9.0
     raging = s.storm > 0.6 and s.drive > .4
-    dead = s.calm > 6 and not raging
     first = not s.drops and st["tries"] < 4
+    dead = s.calm > 6 and not raging and not first
     st["held"] += beats
     st["rest"] = 0.0 if voice.on else st["rest"] + beats
     st["push"] = 1.0 if voice.note else st["push"] * np.exp(-beats / .7)
     st["zap"] = 1.0 if bass.note else st["zap"] * np.exp(-beats / .45)
-    accident = (max(s.drops, 1) - 1 + max(s.scene, 0)) % 3 if raging else -1
+    act = max(s.drops, 1) - 1
+    story = STORY[act % 4]
+    accident = story[max(s.scene, 0) % len(story)] if raging else -1
+    late = act >= 2
     slam = s.since < 4 and s.drops > 0
+    kind = act % 4 if slam else -1
+    st["turn"] = 0.0 if ear.beat or s.drop else st["turn"] + beats
+    st["plate"] += beats
+    st["short"] += beats
 
     # --- who's lit ------------------------------------------------------------------
     if s.drop:
-        st["beat"] = 0
+        st["beat"], st["turn"] = 1, 1.0 if act % 4 == 3 else 0.0
         st["power"][:] = 0
         heat[:] = 0
-        st["order"] = 1 if s.drops % 2 else -1  # the second time it's read backwards
-        for k in range(3):
+        st["slug"][:] = 9.0
+        for k in ((0,), (2, 0), (0, 1, 2), ())[act % 4]:
             strike(st, k, False)
-        st["now"], st["gas"][:] = 1 - st["order"], .6
+            st["gas"][k] = 1.0
+            if act % 4 < 2:
+                st["plate"][k] = 0.0
     elif ear.beat:
         st["beat"] += 1
         n = st["beat"]
-        if slam and n < 3:
-            strike(st, 1 + (n - 1) * st["order"], False)
-            st["gas"][st["now"]] = .6
-        elif slam and n == 3:  # all three blow
+        if slam and n < 4:
+            for k in ((n - 1,), (1,) if n == 2 else (), (), ())[kind]:
+                strike(st, k, False)
+                st["plate"][:] = 9.0
+                st["gas"][k], st["plate"][k] = 1.0, 0.0
+        elif slam and n == 4:  # all three blow
             for k in range(3):
                 strike(st, k, True, 5)
         elif accident == 0 and n % 2 == 0:
             strike(st, (n // 2) % 3, True)
+            if n % 4 == 0:
+                st["plate"][st["now"]] = 0.0
         elif accident == 1 and n % 8 == 0:
             strike(st, (n // 8) % 3, False)
         elif accident == 2 and n % 4 == 0:
@@ -146,12 +190,21 @@ def render(f, rgb):
     if f.pad["short"].pressed:
         for k in range(3):
             strike(st, k, True, 4)
+        st["short"] = 0.0
+    shorted = st["short"] < 4  # the pad's burn shows whatever else is going on
+
+    # Every syllable is a slug of current that runs the length of the letter
+    if voice.note and not raging and not slam and alive > .2:
+        i = st["shot"] = (st["shot"] + 1) % SLUGS
+        st["slug"][i], st["way"][i] = 0.0, 1 if i % 2 else -1
+    st["slug"] += beats * .30
+    brown = float(np.clip((s.togo - 1) / 4, 0, 1))  # the gas drains away before a drop
 
     # --- the glass ------------------------------------------------------------------
     st["flow"] += beats * (.25 + .9 * bass.level)
-    heat *= np.exp(-beats / 1.9)
+    heat *= np.exp(-beats / 1.15)
     st["gas"] += beats * (4.0 if raging or slam else .8)
-    st["burn"] += beats * (.42 if accident != 2 else .3)
+    st["burn"] += beats * (.42 if slam else .3)
     for k, (idx, u, off) in enumerate(st["tubes"]):
         col = c[NAMES[k]]
         mine = k == st["now"]
@@ -159,18 +212,22 @@ def render(f, rgb):
         # The electrodes: always a little warm, so a dead sign still has its brackets
         rgb[idx] += (inside(ends - .025, .006) * (.10 + .25 * mine * st["push"]) * (.4 + .6 * alive))[:, None] * c["ember"]
         if raging or slam:
-            if accident == 1 and not slam:
+            if not shorted and (accident in (1, 3) and not slam or kind == 3 and st["beat"] < 4):
                 continue  # torn off the wall, drawn below
             keep = 1.0
         else:
-            keep = 1.0 if mine else np.exp(-beats / .8)
+            keep = 1.0 if mine or shorted else np.exp(-beats / .8)
         st["power"][k] *= keep
         power = st["power"][k]
+        if mine and not raging and not slam:
+            for go, way in zip(st["slug"], st["way"]):
+                if go < 1:
+                    rgb[idx] += (1.1 * inside(np.abs((u if way > 0 else 1 - u) - go) - .028, .004))[:, None] * c["arc"]
         if power < .02:
             continue
         reach = min(1.0, st["gas"][k]) * .52
         if not raging and not slam:
-            if dead:  # one thin thread, wandering
+            if dead and not shorted:  # one thin thread, wandering
                 if not mine:
                     continue
                 mid = .5 + .42 * np.sin(st["flow"] * 1.1)
@@ -179,6 +236,7 @@ def render(f, rgb):
                 continue
             if first:  # it tries, and can't
                 reach *= .25 + .55 * st["push"] * voice.level + .2 * ear.thump
+            reach *= brown
         lit = inside(ends - reach, .008)
         front = np.abs(u - st["fault"][k])
         burn = st["burn"][k]
@@ -194,34 +252,72 @@ def render(f, rgb):
         elif burn < 9:
             continue
         elif slam:
-            glow = (1.0 if mine else .22)
+            glow = 1.0 if mine or kind > 0 else .3
+            if kind == 0 and st["beat"] == 1:  # the very first word is overloaded
+                col = col + .55 * c["arc"]
+            if kind == 2:  # the halves are wired to the wrong signs, and swap on every beat
+                other = (u > st["fault"][k]) ^ (st["beat"] % 2 == 0)
+                col = np.where(other[:, None], c[NAMES[(k + 1) % 3]], c[NAMES[k]])
+                lit *= front > .03 + .3 * min(1.0, st["turn"])  # torn open, then slammed shut
         else:
-            glow = .42 + .28 * voice.level + .40 * st["push"]
+            glow = .34 + .26 * voice.level + .30 * st["push"]
+            if s.drops:  # mended badly
+                lit *= front > .07
+                rgb[idx] += (.5 * skin(front - .07, .02) * power)[:, None] * c["ember"]
         core = inside(off - .12, .02)[:, None] * (1.1 if slam and mine else 1.0)
         rgb[idx] += (lit * glow * power)[:, None] * (col + core * .35 * c["arc"]) * f.knob["neon"]
+
+    if dead:
+        # A torch searching the frame. The letters own up to their colours only where it cuts them
+        st["torch"] += beats * .16
+        q = st["torch"]
+        lean = .75 * np.sin(q * .43 + .6)
+        tilt = np.array([np.cos(lean) * np.cos(q * .31), np.sin(lean), np.cos(lean) * np.sin(q * .31)], np.float32)
+        beam = inside(np.abs(st["xyz"] @ tilt - float(1.35 * np.sin(q))) - float(.07 + .10 * voice.level), .012) * alive
+        rgb += (.16 * beam)[:, None] * c["arc"]
+        for k, (idx, _, _) in enumerate(st["tubes"]):
+            rgb[idx] += ((.7 + .3 * st["push"]) * beam[idx])[:, None] * c[NAMES[k]]
+
+    # The plates of light the signs throw: out of their own side, through the cube, onto the far one
+    flying = np.flatnonzero(st["plate"] < 1.1)
+    if len(flying) and (slam or raging):
+        masks, thick = [], .24
+        opening = kind == 0 and st["beat"] == 1  # the first word fills its whole side at once
+        for k in flying:
+            axis, way = FACING[k]
+            go = st["plate"][k]
+            there = H * (1 - 2 * min(1.0, go / .9))
+            masks.append(inside(np.abs(way * st["axes"][axis] - float(there)) - float(.48 if opening else thick * min(1.0, .3 + 2.5 * go, 4 * (1.1 - go))), .012))
+        mix(rgb, masks, [c[NAMES[k]] + .3 * opening * c["arc"] for k in flying], c["arc"])
+    if kind == 3 and st["beat"] < 4 or accident == 3 and not slam:
+        cut = tangle(st, st["zap"] if not slam else 1.0, late)
+        mix(rgb, cut, [c[NAMES[k]] * (.75 + .3 * st["zap"]) for k in (1, 0, 2)], c["arc"])
+        if ear.beat and st["beat"] % 2 == 0:
+            throw(st, st["beat"] // 2 % 3, 2)
 
     # --- the other accidents ---------------------------------------------------------
     if raging and not slam:
         if accident == 1:
             # A sign hanging by one bracket: a hard sheet swinging from a top edge
-            k = st["now"]
             st["swing"] += beats * np.pi / 4
-            angle = 1.05 * np.sin(st["swing"])
-            hang = ((-H, H, 0), (H, H, 0), (0, H, -H))[k]
-            p = turned(st["xyz"], yaw=np.pi / 2 if k == 2 else 0.0, at=hang)
-            along = np.sin(angle) * p[:, 1] + np.cos(angle) * p[:, 0]
-            drop = np.hypot(p[:, 0], p[:, 1])
-            sheet = inside(np.abs(along) - .13 - .16 * st["zap"], .015)
-            chop = (drop * (1.2 + 2 * bass.pitch) - st["flow"]) % 1 < .75
-            rim = skin(np.abs(along) - .13 - .16 * st["zap"], .04)
-            rgb += (sheet * chop * (.75 + .3 * st["zap"]))[:, None] * c[NAMES[k]] * f.knob["neon"]
-            rgb += (.8 * rim * st["zap"])[:, None] * c["arc"]
-            heat[:] = np.maximum(heat, .55 * sheet * (drop > 2.2))
+            masks, signs = [], [st["now"], (st["now"] + 1) % 3][:1 + late]
+            half = float(.20 + .16 * st["zap"])
+            for j, k in enumerate(signs):
+                angle = 1.05 * np.sin(st["swing"] + j * np.pi / 2)
+                hang = ((-H, H, 0), (H, H, 0), (0, H, -H))[k]
+                p = turned(st["xyz"], yaw=np.pi / 2 if k == 2 else 0.0, at=hang)
+                along = np.abs(float(np.sin(angle)) * p[:, 1] + float(np.cos(angle)) * p[:, 0])
+                far = np.hypot(p[:, 0], p[:, 1])
+                sheet = inside(along - half, .015)
+                masks.append(sheet * ((far * float(1.2 + 2 * bass.pitch) - float(st["flow"])) % 1 < .75))
+                rgb += (.8 * skin(along - half, .04) * st["zap"])[:, None] * c["arc"]
+                heat[:] = np.maximum(heat, .55 * sheet * (far > 2.2))
+            mix(rgb, masks, [c[NAMES[k]] * (.8 + .3 * st["zap"]) for k in signs], c["arc"])
         elif accident == 2:
             # One arc dragged through all three, end to end, in the wrong colour
             st["arc"] = (st["arc"] + beats * .375) % 3
             for j, (idx, u, off) in enumerate(st["tubes"]):
-                gap = (st["arc"] - j - u) % 3
+                gap = (st["arc"] - j - u) % (1.5 if late else 3)  # later there are two of them
                 tail = (gap < .42 + .3 * st["zap"]) & ((u * 14 + off * 9) % 1 < .7)
                 rgb[idx] += tail[:, None] * c[NAMES[(j + 1) % 3]] * (1 - gap / .8)[:, None] * f.knob["neon"]
                 head = inside(gap - .07, .01)
@@ -229,8 +325,10 @@ def render(f, rgb):
                 heat[idx] = np.maximum(heat[idx], head)
 
     # --- bare metal, cooling ------------------------------------------------------------
-    metal = heat[:, None] ** np.array([.9, 2.0, 5.0], np.float32) * np.array([1.0, .42, .25], np.float32)
-    rgb += metal * (.75 * f.knob["burn"])
+    hot = np.flatnonzero(heat > .22)  # below that it's black, not brown
+    warm = (heat[hot] - .22) / .78
+    metal = np.stack((warm ** .7, .42 * warm * warm, .25 * warm ** 5), 1)
+    rgb[hot] += metal * float(.8 * f.knob["burn"])
 
     # --- sparks ---------------------------------------------------------------------------
     if not raging and not dead and not first and ear.snap and alive > .3:

@@ -1,25 +1,25 @@
 """Skin and goosebumps. The dark frame is skin, and one coral fingertip travels over it while tiny
 hairs of light stand up behind it, one by one, then lie down again.
 
-The voice is the fingertip: every syllable presses it into the skin, bristling a patch around it,
-and high notes lead it up the frame, low ones down. The kick makes standing hairs twitch taller and
-the snare turns their tips cold. Intro: one finger, one edge,
-until a violet one answers from the far side. Breakdown: a slow warm breath passes
-and the hairs rise and sink with it. First drop: the touch lands and a shiver bolts out from
-that very spot, then an open hand, five fingers with the middle one ahead, drags across the cube
-every bar. Second drop: two bodies, one coral and one cold violet, lean into each other,
-and hairs blaze gold only where they touch. Later two hands comb across one another.
+The voice is the fingertip: every syllable presses it into the skin, bristling a patch around it and
+sending two bright ripples off along the frame, and high notes lead it up, low ones down. The kick makes
+standing hairs twitch taller and the snare turns their tips cold. Intro: one finger, one edge, until a
+violet one answers from the far side. Verses: fingers walk over the skin, a step a beat. Breakdown: a slow
+violet breath, one hard ring sliding over the frame, with cold hairs standing inside it.
+Each drop is a different touch, slapped on hard and then torn open by a shiver: a palm, two palms from
+opposite sides, a whole open hand, two hands crossed. The choruses drag five fingers over the cube, lean
+two bodies together with a gold solid where they meet, and comb two hands across each other.
 """
 
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Score, inside, skin
+from cube_dance.songkit import Hero, Score, Walkers, inside, skin
 
 API = 1
 SONG = {"title": "Feelin' This Way", "artist": "Brookes Brothers/Danny Byrd", "bpm": 174, "seconds": 270}
 SWATCHES = {"coral": "#ff4a30", "blush": "#d81848", "hair": "#ffc27a", "cold": "#86c8ff",
-            "violet": "#6a2cff", "touch": "#ffe6d2"}
+            "violet": "#6a2cff", "touch": "#ffe6d2", "gold": "#ffa818"}
 KNOBS = {"touch": Knob(1.0, 0, 1.5), "hairs": Knob(1.0, 0.2, 1.4), "linger": Knob(1.0, 0.4, 2.5)}
 PADS = {"shiver": Pad("fire", "cold"), "hand": Pad("fire", "coral")}
 AXES = (4, 2, 1)
@@ -59,7 +59,7 @@ def setup(cube):
             "chill": np.zeros(cube.n, np.float32),
             "from": 1, "axis": 1, "along": 0.0, "push": 0.0, "press": 0.0,
             "twitch": 0.0, "snare": 0.0, "wave": 9.0, "origin": np.zeros(3, np.float32),
-            "turn": 0.0, "breath": 0.0, "other": 0.0, "extra": 99.0}
+            "walk": Walkers(cube, 5), "ripple": 9.0, "hit": 0, "turn": 0.0, "breath": 0.0, "other": 0.0, "extra": 99.0}
 
 
 def render(f, rgb):
@@ -70,10 +70,11 @@ def render(f, rgb):
     goose, warm, chill = st["goose"], st["warm"], st["chill"]
     if f.discontinuity:
         goose[:] = warm[:] = chill[:] = 0
-        st["wave"] = 9.0
+        st["wave"] = st["ripple"] = 9.0
     alive = min(1.0, 3 * f.energy)
     step = 0.0 if f.freeze else beats
     storm = s.storm if s.drops else 0.0
+    wild = float(np.clip((storm - 0.6) / 0.25, 0, 1))  # only a real chorus
 
     # Skin remembers a touch for a bar or so
     goose *= np.exp(-beats / ((2.2 if storm > 0.5 else 3.6) * k["linger"]))
@@ -89,9 +90,10 @@ def render(f, rgb):
 
     # --- the fingertip, which is the voice -------------------------------------------
     if h.note:
-        st["push"], st["press"] = 1.0, 1.0
+        st["push"], st["press"], st["ripple"] = 1.0, 1.0, 0.0
     st["push"] *= np.exp(-beats / 0.8)
     st["press"] *= np.exp(-beats / 0.7)
+    st["ripple"] += step
     pace = (0.14 + 0.30 * s.drive + 0.55 * st["push"]) * (0.45 if s.calm > 4 else 1.0)
     st["along"] += step * pace
     if st["along"] >= 1:
@@ -112,23 +114,35 @@ def render(f, rgb):
     far = _far(st, -tip) if st["other"] > 0.02 else None
     if far is not None:
         touch(np.clip(1.6 - far / 0.17, 0, 1) * alive * st["other"])
+    scene = (int(s.scene) + max(0, s.drops - 1)) % 3
+    # Verses: five fingers walk, each beat a quick step and then a rest
+    strolling = alive * (1 - wild) * float(np.clip((s.drive - 0.4) * 3, 0, 1)) * (s.drops > 0)
+    feet = None
+    if strolling > 0.02 and scene != 1:
+        st["walk"].move(step * 0.75 * np.exp(-f.audio.beat / 0.3))
+        feet = np.clip(st["walk"].light(0.36).max(axis=1) * 4, 0, 1) * strolling
+        touch(feet, 0.6)
     if st["press"] > 0.3:
         touch(np.clip(1.5 - gap / (0.30 + 0.38 * h.level), 0, 1) * 0.9 * st["press"] * alive)
 
     # --- the breakdown: a warm breath goes over, and the hairs rise and sink ---------------
     st["breath"] += step / 16
+    ring = None
     float_ = float(np.clip((s.calm - 2) / 6, 0, 1)) * alive
     if float_ > 0.01:
         w = 2 * np.pi * st["breath"]
         middle = np.array([1.25 * np.sin(w), 0.7 * np.sin(0.62 * w), 1.25 * np.cos(w)], np.float32)
-        cloud = inside(_far(st, middle) - 0.85 - 0.30 * np.sin(4 * w), 0.22) * float_
+        shell = _far(st, middle) - 1.55 - 0.30 * np.sin(4 * w)
+        cloud = inside(shell, 0.05) * float_
+        ring = skin(shell, 0.30) * float_
         rate = min(1.0, beats * 0.9)
-        goose += np.maximum(0.62 * cloud - goose, 0) * rate
-        warm += np.maximum(0.30 * cloud - warm, 0) * rate
+        goose += np.maximum(0.85 * cloud - goose, 0) * rate
+        chill += np.maximum(0.8 * cloud - chill, 0) * rate
 
     # --- the drop ----------------------------------------------------------------------
     if s.drop or f.pad["shiver"].pressed:
         st["wave"], st["origin"] = 0.0, tip.copy()
+        st["hit"] = (s.drops - 1) % 4 if s.drop else 0
         goose *= 0.0
     st["wave"] += step * 1.9
     if f.pad["hand"].pressed:
@@ -141,9 +155,29 @@ def render(f, rgb):
         touch(bolt)
         np.maximum(chill, bolt, out=chill)
 
-    scene = (int(s.scene) + max(0, s.drops - 1)) % 3
+    # The touch itself: a hard print in full colour for most of a beat, then a hole tears it open
+    prints, landed = [], st["wave"] / 1.9
+    if landed < 3:
+        spot = st["origin"]
+        near = _far(st, spot)
+        kept = np.clip((near - max(0.0, landed - 0.8) * 2.6) * 20, 0, 1)
+        if st["hit"] == 0:  # a palm, gold in the middle
+            palm = inside(near - 1.75, 0.02) * kept
+            prints = [(palm, "coral"), (palm * inside(near - 0.8, 0.02), "gold")]
+        elif st["hit"] == 1:  # two palms, from either side
+            one, two = _far(st, 0.7 * spot) - 1.75, _far(st, -0.7 * spot) - 1.75
+            prints = [(inside(one) * kept, "coral"), (inside(two) * kept, "violet"),
+                      (inside(np.maximum(one, two)) * kept, "gold")]
+        elif st["hit"] == 2:  # the whole hand
+            finger, p = st["strokes"][0]
+            prints = [(finger * kept, "coral"), (finger * inside(p) * kept, "gold")]
+        else:  # two hands crossed
+            (one, p), (two, q) = st["strokes"][1], st["strokes"][3]
+            one, two = one * inside(-p - 0.3), two * inside(-q - 0.3)
+            prints = [(one * kept, "coral"), (two * kept, "violet"), (one * two * kept, "gold")]
+
     hands = []  # (stroke, beats into it, tone)
-    if storm > 0.05 and s.since > 3.5:
+    if wild > 0.02 and s.since > 3.5:
         t = ear.beats % 4 + f.audio.beat
         bar = ear.beats // 4
         if scene == 0:
@@ -158,10 +192,10 @@ def render(f, rgb):
         ease = min(1.0, t / 3.2)
         behind = (-2.4 + 4.8 * ease * (2 - ease)) - p  # quick at first, then it lingers
         under = finger * np.clip(behind * 14, 0, 1)
-        touch(under * (behind < 0.7) * max(storm, 0.6), 0.5)
-        tips.append((under * np.clip((0.50 - behind) * 9, 0, 1), tone))
+        touch(under * (behind < 0.7) * max(wild, 0.6), 0.5)
+        tips.append((under * np.clip((0.75 - behind) * 14, 0, 1), tone))
 
-    bodies = []
+    bodies, lens = [], None
     st["turn"] += step / 16
     if storm > 0.05 and scene == 1 and s.since > 2:
         w = 2 * np.pi * st["turn"]
@@ -169,7 +203,9 @@ def render(f, rgb):
         lean = np.array([np.cos(w), 0.55 * np.sin(1.5 * w), np.sin(w)], np.float32) * reach
         one, two = _far(st, lean) - 1.78, _far(st, -lean) - 1.78
         bodies = [(skin(one, 0.17), "coral"), (skin(two, 0.17), "violet")]
-        touch(inside(np.maximum(one, two), 0.03) * storm)
+        both = np.maximum(one, two)
+        touch(inside(both, 0.03) * storm)
+        lens = inside(both + 0.22, 0.02) * wild  # gold flesh, with a rim of hairs round it
 
     # --- light it: the hairs, the warmth left on the skin, then whatever touches it ----------
     tall = np.clip(goose, 0, 1) * (0.60 + 0.22 * st["twitch"] * s.drive)
@@ -178,15 +214,35 @@ def render(f, rgb):
     stand = np.clip(goose * 1.3 - 0.2, 0, 1)[:, None]
     tone = c["blush"] + (c["hair"] - c["blush"]) * stand
     tone = tone + (c["cold"] - tone) * ice
-    rgb += tone * (hair * (0.35 + 0.75 * goose) * k["hairs"] * alive)[:, None]
+    rgb += tone * (hair * (0.45 + 0.70 * goose) * k["hairs"] * alive)[:, None]
     rgb += c["blush"] * (warm * 0.45 * alive)[:, None]
     for shape, name in bodies:
         rgb += c[name] * (shape * storm * (0.65 + 0.35 * st["twitch"]) * alive)[:, None]
     for shape, name in tips:
         rgb += c[name] * (shape * max(storm, 0.6) * 1.4 * alive)[:, None]
+    if len(tips) == 2:  # fingers crossing light up gold
+        cross = tips[0][0] * tips[1][0]
+        rgb *= (1 - cross)[:, None]
+        rgb += c["gold"] * (1.3 * cross * alive)[:, None]
+    if lens is not None:
+        rgb *= (1 - 0.9 * lens)[:, None]
+        rgb += c["gold"] * (lens * (0.55 + 0.45 * st["snare"]) * alive)[:, None]
+    if ring is not None:
+        rgb += c["violet"] * ring[:, None]
+    if feet is not None:
+        rgb *= (1 - 0.8 * feet)[:, None]
+        rgb += c["coral"] * feet[:, None]
+    for shape, name in prints:  # each covers the one before
+        rgb *= (1 - shape)[:, None]
+        rgb += c[name] * (1.25 * shape * max(alive, 0.6))[:, None]
     if bolt is not None:
         rgb += c["cold"] * (1.3 * bolt * np.clip(5.2 - st["wave"], 0, 1))[:, None]
     rgb *= s.light * (1 - 0.35 * h.shine)
+
+    # Every syllable sends a pair of ripples off along the frame
+    if st["ripple"] < 1.2:
+        ripple = skin(gap - 0.25 - 1.1 * st["ripple"], 0.12) * (1 - st["ripple"] / 1.2)
+        rgb += c["touch"] * (ripple * k["touch"] * alive * s.hero_light)[:, None]
 
     # The fingertip stays on top: a hot point in a coral pad, wider while a word is pressed in
     size = 0.13 + 0.10 * st["press"] + 0.07 * h.level

@@ -6,14 +6,16 @@ dries out grain by grain, so every wave leaves a picture of how far it got. LACE
 its own thread of foam up the beach, high notes further, and it slides back as it fades; nothing else is
 as white. PLANKTON: when the beat goes, the sea is black and the voice wakes blue sparks that drift.
 
-The intro is one lip on one floor edge. Verses keep to the floor, then the slope climbs the posts. The
-chorus is a set wave: a hollow barrel rolls through the frame, trailing lines of foam and leaving it all
-gleaming. The second time two seas come from opposite corners at dusk and burn coral where they cross.
+The intro is one lip on one floor edge. Verses go from the floor, to a tilting tank of water, to a tide that
+climbs the posts. Before a chorus the undertow sucks the sea out and leaves the beach black. Then a leaning
+wall of foam breaks over one corner, and a hollow barrel rolls through. The second time it is dusk: a white
+sea and a coral sea charge from opposite corners and throw spray up the posts where they collide. After
+that come two crossing seas, a whirlpool, the sun going down into the water, and two barrels at right angles.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import TAU, Hero, Place, Score, Walkers, skin
+from cube_dance.songkit import TAU, Hero, Place, Score, Walkers, inside, skin
 
 API = 1
 SONG = {"title": "Pure Shores", "artist": "All Saints", "bpm": 100.6, "seconds": 269}
@@ -22,6 +24,8 @@ SWATCHES = {"foam": "#f4fff6", "lagoon": "#00b8a8", "deep": "#0038a0", "sand": "
 KNOBS = {"voice": Knob(1.0, 0, 1.5), "wet sand": Knob(1.0, 0, 1.6), "reach": Knob(1.0, 0.5, 1.4)}
 PADS = {"wave": Pad("fire", "foam"), "night": Pad("hold", "plankton")}
 SWELL = 8  # beats from one wave to the next
+DAY = ("barrel", "surf", "whirl", "sun")  # what a chorus goes through, eight bars each
+DUSK = ("seas", "whirl", "sun", "across")
 
 
 def setup(cube):
@@ -35,7 +39,7 @@ def setup(cube):
             "v": v.astype(np.float32), "floor": g.y < -0.86, "roof": g.y > 0.86, "shore": shore,
             "walkers": Walkers(cube, 7), "wet": np.zeros(cube.n, np.float32), "tide": 0.0, "notes": [],
             "spark": np.zeros(7), "next": 0, "wave": 99.0, "waves": 0, "roll": 0.0, "push": 0.0,
-            "night": 0.0, "chorus": 0.0,
+            "night": 0.0, "chorus": 0.0, "out": 0.0, "scene": "", "age": 0.0,
             "dry": 0.65 * g.lane + 0.35 * g.grain,  # strip by strip, with ragged ends
             "sc": [w(q * v).astype(np.float32) for q in (2.3, 7.0) for w in (np.sin, np.cos)]}
 
@@ -62,7 +66,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["notes"].clear()
         st["wet"][:] = 0
-        st.update(wave=99.0, waves=0, tide=0.0, night=0.0)
+        st.update(wave=99.0, waves=0, tide=0.0, night=0.0, out=0.0)
 
     def ease(name, to, length):
         st[name] += (to - st[name]) * (1 - np.exp(-beats / length))
@@ -72,87 +76,143 @@ def render(f, rgb):
     if s.drop or f.pad["wave"].pressed:
         st["wave"], st["tide"] = 0.0, 0.0
         st["waves"] += 1
+        st["night"] = st["out"] = 0.0
+        st["wet"][:] = 0
+        st["notes"].clear()
     if ear.beat:
         st["push"] = 1.0
     st["push"] *= np.exp(-beats / 0.35)
     ease("night", max((s.calm > 3 and s.opened >= 12) * 1.0, f.pad["night"].held), 2.0)
     ease("chorus", 1.0 if s.storm > 0.6 else 0.0, 1.0)
     night, storm = st["night"], st["chorus"]
-    dusk = storm * (st["waves"] % 2 == 0)
-    scene = s.scene % 4
+    two = st["waves"] > 0 and st["waves"] % 2 == 0
+    dusk = storm * two
+    scene = (DUSK if two else DAY)[s.scene % 4] if storm > 0.5 else "beach"
+    st["age"] = 0.0 if scene != st["scene"] else st["age"] + beats
+    st["scene"] = scene
+    # The undertow: three beats before a chorus the sea is sucked out and the beach goes black
+    pull = s.togo < 3.2 and s.since > 19 and not getattr(s, "_looped", False)
+    st["out"] += (pull - st["out"]) * (1 - np.exp(-beats / (0.45 if pull else 0.3)))
+    out = st["out"]
     act = 0 if s.opened < 12 and not s.drops else 1 + (s.opened // 32) % 3
 
     # --- the beach: the water slides in, and the sand it leaves shines ---------------
     s2, c2, s7, c7 = st["sc"]
     slow, quick = 0.13 * st["tide"], -0.4 * st["tide"]
     cusps = (0.17 * np.abs(s2 * np.cos(slow) + c2 * np.sin(slow)) + 0.05 * (s7 * np.cos(quick) + c7 * np.sin(quick))).astype(np.float32)
-    front = -1.35 + 2.1 * reach(st["tide"]) * k["reach"] * (0.8 + 0.25 * storm) + 0.07 * st["push"]
+    front = -1.35 + 2.1 * reach(st["tide"]) * k["reach"] * (0.8 + 0.25 * storm) + 0.07 * st["push"] - 1.2 * out
     slope = u + 0.55 * (g.y + 1)  # the beach climbs, so on the posts the lip is a waterline
     if act == 0:
         where = st["shore"] * 1.0
         d = -g.z + 0.95 - 1.75 * reach(st["tide"])
-    elif storm > 0.5 and scene % 2 == 1:  # the roof is a second beach, and its sea is across from the first
+    elif scene == "surf":  # the roof is a second beach, and its sea is across from the first
         where = (floor | roof) * 1.0
         d = np.where(floor, u, -u) + cusps - front
+    elif scene != "beach":  # the solids have the frame to themselves
+        where = d = None
     elif act == 1:
         where = floor * 1.0
         d = u + cusps - front
+    elif act == 2:  # the cube is a tank, and the water in it tips from corner to corner
+        lean = TAU * st["tide"] / 16
+        where = np.ones(f.cube.n, np.float32)
+        d = g.y + 0.42 * (g.x * np.cos(lean) + g.z * np.sin(lean)) + 0.75 - 1.1 * reach(st["tide"]) + 1.3 * out
+        d = d - 0.05 * st["push"]
     else:
         where = ~roof * 1.0
         d = slope + cusps - front
-    under = (d < 0) * where
-    wet = st["wet"]
-    wet *= np.exp(-beats / (5.0 + 3 * storm))
-    np.maximum(wet, under, out=wet)
-    shine = np.clip((wet - 0.15 - 0.85 * st["dry"]) * 8, 0, 1) * (1 - under)
-    fresh = np.clip(1.6 * wet - 0.5, 0, 1)[:, None]
-    gleam = c["sand"] * (1 - 0.4 * fresh) + c["foam"] * 0.4 * fresh
-    gleam = gleam * (1 - 0.9 * dusk) + c["coral"] * 0.9 * dusk
-    rgb += gleam * (shine * (1 - 0.4 * storm) * (0.30 + 0.35 * ear.crack) * k["wet sand"] * alive * (1 - 0.9 * night))[:, None]
-    rgb += c["lagoon"] * (under * lip(d, 2.2) * 0.85 * alive * (1 - 0.75 * night))[:, None]
-    rgb += c["foam"] * (where * lip(d, 0.16) * (0.65 + 0.35 * st["push"]) * alive * (1 - 0.5 * night))[:, None]
+    if scene in ("beach", "surf"):
+        under = (d < 0) * where
+        wet = st["wet"]
+        wet *= np.exp(-beats / (5.0 + 3 * storm))
+        np.maximum(wet, under, out=wet)
+        shine = np.clip((wet - 0.15 - 0.85 * st["dry"]) * 8, 0, 1) * (1 - under)
+        fresh = np.clip(1.6 * wet - 0.5, 0, 1)[:, None]
+        gleam = c["sand"] * (1 - 0.4 * fresh) + c["foam"] * 0.4 * fresh
+        gleam = gleam * (1 - 0.9 * dusk) + c["coral"] * 0.9 * dusk
+        rgb += gleam * (shine * (1 - 0.8 * storm) * (act != 2) * (0.30 + 0.35 * ear.crack) * k["wet sand"] * alive * (1 - 0.9 * night))[:, None]
+        # behind the lip, bars of water with black between them, each thinner than the last
+        lace = ((-d / 0.42) % 1.0 < 0.62 + 0.3 * d) * (d > -1.7)
+        rgb += c["lagoon"] * (under * lace * 0.95 * alive * (1 - 0.75 * night))[:, None]
+        rgb += c["foam"] * (where * lip(d, 0.16) * (0.65 + 0.35 * st["push"]) * alive * (1 - 0.5 * night))[:, None]
 
-    # --- the chorus: a hollow wave rolls through ---------------------------------------
-    if storm > 0.02:
+    # --- the chorus: one solid at a time -------------------------------------------------
+    if storm > 0.02 and scene != "beach":
         st["roll"] += beats * way
-        seas = (1, -1) if dusk > 0.5 else (1,)
-        shells = []
-        for side in seas:
-            # The barrel lies along the shore and crosses in a swell. Inside it's empty.
-            middle = -1.5 + 3.0 * (st["tide"] % SWELL) / SWELL
-            du, dy = side * u - middle, g.y + 0.15 + 0.2 * np.cos(TAU * st["tide"] / SWELL)
-            r = 0.80 + 0.10 * st["push"]
-            shell = skin(np.hypot(du, dy) - r, 0.30 if len(seas) == 1 else 0.20)
-            on = np.flatnonzero(shell)
-            curl = np.ones(f.cube.n, np.float32)  # the lip pitches over once a bar
-            curl[on] = (np.arctan2(dy[on], du[on]) / TAU + side * st["roll"] / 4) % 1.0
-            thrown = np.clip(1 - curl / 0.45, 0, 1)
-            shells.append(shell)
-            body = c["lagoon"] if side > 0 else c["coral"]
-            rgb += body * (shell * (0.12 + 1.0 * thrown) * storm)[:, None]
-            rgb += c["foam"] * (shell * (curl < 0.07) * 0.8 * storm)[:, None]
-        if len(shells) == 2:  # two seas burn where they cross
-            rgb += c["coral"] * (np.minimum(*shells) * 1.2 * storm)[:, None]
+        roll, phase = st["roll"], (st["tide"] % SWELL) / SWELL
+        push = st["push"]
 
-    # --- the set wave that brings the chorus in ------------------------------------------
+        def barrel(w, turn, middle, r, width):
+            """A hollow wave lying across w. Its lip pitches over once a bar; inside it's empty."""
+            dw, dy = turn * w - middle, g.y + 0.15 + 0.2 * np.cos(TAU * phase)
+            shell = np.abs(np.hypot(dw, dy) - r - 0.10 * push) < width
+            on = np.flatnonzero(shell)
+            curl = np.ones(f.cube.n, np.float32)
+            curl[on] = (np.arctan2(dy[on], dw[on]) / TAU + turn * roll / 4) % 1.0
+            return shell, shell * (curl < 0.70) * (1 - 0.4 * curl), shell * (curl < 0.08)
+
+        if scene == "barrel":
+            shell, body, crest = barrel(u, 1, -1.3 + 2.6 * phase, 0.95, 0.25)
+            rgb += (c["lagoon"] * (body * storm)[:, None]) + c["foam"] * (crest * 0.9 * storm)[:, None]
+        elif scene in ("seas", "across"):  # two of them, and they burn gold where they cross
+            one = barrel(u, 1, -1.3 + 2.6 * phase, 0.90, 0.19)
+            other = barrel(u, -1, -1.3 + 2.6 * phase, 0.90, 0.19) if scene == "seas" else \
+                barrel(v, 1, 1.5 - 3.0 * ((phase + 0.5) % 1.0), 0.75, 0.22)
+            both = one[0] & other[0]
+            rgb += c["lagoon"] * (one[1] * ~both * storm)[:, None]
+            rgb += c["coral"] * (other[1] * ~both * 1.1 * storm)[:, None]
+            rgb += c["sand"] * (both * 1.2 * storm)[:, None]
+            rgb += c["foam"] * (np.maximum(one[2], other[2]) * 0.8 * storm)[:, None]
+        elif scene == "whirl":  # two funnels wound opposite ways, turning against each other
+            wind = 0.13 * (g.y + 1)
+            right = (2 * (g.around + wind) + roll / 8 + 0.04 * push) % 1.0 < 0.25
+            left = (2 * (g.around - wind) - roll / 12) % 1.0 < 0.20
+            rgb += c["lagoon"] * ((right & ~left) * 0.9 * storm)[:, None]
+            rgb += (c["coral"] if two else c["deep"]) * ((left & ~right) * 1.0 * storm)[:, None]
+            rgb += c["foam"] * ((right & left) * (0.7 + 0.5 * push) * storm)[:, None]
+        elif scene == "sun":  # a big sun over one corner goes down into tilting water
+            sink = min(1.0, st["age"] / 32)
+            level = -0.42 + 0.22 * np.sin(TAU * phase) * v + 0.12 * push
+            ball = np.sqrt((g.x - 1) ** 2 + (g.z + 1) ** 2 + (g.y - 1.0 + 1.7 * sink) ** 2) - 1.12 - 0.06 * push
+            disc, above = inside(ball, 0.03), g.y > level
+            glitter = (g.y * 5 + 0.5 * g.lane + roll / 2) % 1.0 < 0.4
+            rgb += c["coral"] * (disc * above * 1.1 * storm)[:, None]
+            rgb += c["sand"] * ((skin(ball, 0.10) * above + disc * ~above * glitter) * 0.9 * storm)[:, None]
+            rgb += c["foam"] * (lip(g.y - level, 0.14) * 0.9 * storm)[:, None]
+            bars = (((level - g.y) / 0.3 - roll / 4) % 1.0 < 0.4) & ~above
+            rgb += c["lagoon"] * (bars * (1 - disc) * 0.75 * storm)[:, None]
+
+    # --- the wave that brings the chorus in ----------------------------------------------
     since = st["wave"]
-    if since < 10:
-        two = st["waves"] % 2 == 0
-        run = 1.4 - np.abs(u) if two else u + 1.4  # the second comes from both corners to the middle
-        length = 1.55 if two else 2.9
-        head = length * min(1.0, (0.45 if two else 0.30) + since / 4)
-        rgb *= min(1.0, 0.1 + (since / 6) ** 2)
-        for i in range(4):  # lines of lace behind the lip, let go one by one
-            line = head - i * 0.42 * (0.6 if two else 1) - 0.10 * max(0.0, since - 2.6) * (i + 1)
-            fade = np.clip(1 - max(0.0, since - 3 - (3 - i)) / 2, 0, 1)
-            d = run + 0.6 * cusps + (0.30 if two else 0.45) * (g.y + 1) - line
-            tone = c["foam"] if i == 0 else c["coral"] if two and i % 2 else c["lagoon"]
-            rgb += tone * (lip(d, 0.22 if i else 0.30) * fade * (1.25 - 0.1 * i))[:, None]
-        np.maximum(wet, (run < head) * (0.36 if two else 0.5), out=wet)
+    if since < 7:
+        rgb *= np.clip((since - 3.5) / 2.5, 0, 1)
+        gone = np.clip((6 - since) / 2, 0, 1)
+        slip = 1 - (1 - min(1.0, since / 2.5)) ** 2
+        if not two:  # one leaning wall of foam breaks over the sea's corner and thins to a lip as it runs
+            d = u - 0.42 * g.y + 0.5 * cusps - (1.75 * slip - 0.25)
+            thick = 0.16 + 1.5 * np.clip(1 - since / 2, 0, 1)
+            white = (d < 0) & (d > -thick)
+            water = (d <= -thick) & ((-d / 0.46) % 1.0 < 0.45 - 0.05 * since)
+            rgb += c["foam"] * (white * 1.15 * gone)[:, None] + c["lagoon"] * (water * gone)[:, None]
+        else:  # a white sea and a coral one charge at each other, and spray goes up where they hit
+            met = max(0.0, since - 1.0)
+            line = 0.80 + 0.60 * min(1.0, since)
+            far = 1.4 - np.abs(v) + 0.35 * g.y * (1 - min(1.0, since)) + 0.3 * cusps * (since < 1)
+            tail = 0.95 * max(0.0, since - 0.4)
+            sheet = (far < line) & (far > tail)
+            comb = (far / 0.4) % 1.0 < 1.0 - 0.45 * np.clip(2 * since - 0.8, 0, 1)
+            near = v < 0
+            rgb += (c["foam"] * (1 - min(1.0, met)) + c["lagoon"] * min(1.0, met)) * (sheet * comb * near * 1.1 * gone)[:, None]
+            rgb += c["coral"] * (sheet * comb * ~near * 1.2 * gone)[:, None]
+            if met:
+                top = -1 + 2.6 * (1 - (1 - min(1.0, met / 1.2)) ** 2) - 0.5 * max(0.0, met - 1.8)
+                spray = (np.abs(v) < 0.34) & (g.y < top) & (g.y > top - 1.6 + 0.35 * met)
+                rgb += c["foam"] * (spray * 1.2 * gone)[:, None]
 
     # --- no beat: black water, and sparks that the voice wakes ----------------------------
     walk = st["walkers"]
-    walk.move(way * beats * (0.10 + 0.25 * h.level))
+    riding = scene in ("surf", "whirl")  # in the surf the sparks are drops of spray that jump along on the beat
+    walk.move(way * beats * (0.12 + 0.9 * st["push"] if riding else 0.10 + 0.25 * h.level))
     st["spark"] *= np.exp(-beats / 2.5)
     if h.note or ear.beat or ear.snap:
         st["spark"][st["next"]] = 1.0
@@ -161,11 +221,17 @@ def render(f, rgb):
         spots = walk.light(0.42 * f.size)
         rgb += c["plankton"] * ((spots @ (0.35 + st["spark"]).astype(np.float32)) * 1.6 * night * alive)[:, None]
 
-    rgb *= 1 - 0.45 * h.shine * (since > 6)
+    elif riding:
+        spots = walk.light(0.24 * f.size)
+        rgb += (c["sand"] if two else c["foam"]) * (spots.max(axis=1) * storm * np.clip((since - 5) / 2, 0, 1))[:, None]
+
+    rgb *= 1 - (0.45 - 0.2 * storm) * h.shine * (since > 6)
+    rgb *= (1 - out) ** 2
 
     # --- the voice: each note throws a thread of lace up the sand --------------------------
     if h.note:
-        st["notes"] = st["notes"][-4:] + [[0.0, float(np.clip(h.pitch, 0, 1)), len(st["notes"]) + st["next"]]]
+        st["notes"] = st["notes"][-2:] + [[0.0, float(np.clip(h.pitch, 0, 1)), len(st["notes"]) + st["next"]]]
+    hush = (1 - 0.9 * out) * min(1.0, since / 3)  # the crash has the first bar's edge to itself
     for one in st["notes"]:
         newest = one is st["notes"][-1]
         one[0] += beats * (0.35 if h.on and newest else 1.0)
@@ -176,11 +242,11 @@ def render(f, rgb):
         scallop = 0.20 * np.abs(np.sin(2.3 * v + 1.9 * n))
         if act == 0:
             space, d = floor, u + scallop - thrown
-        elif storm > 0.5:
-            space, d = True, u + scallop + 0.55 * g.y * (1 if n % 2 else -1) - thrown
+        elif scene != "beach" or act == 2:  # a slanting ring round the frame, as high as the note
+            space, d = True, g.y + (0.30 if n % 2 else -0.30) * u - 0.70 * thrown - 0.15
         else:
             space, d = ~roof if act > 1 else floor, u + scallop + 0.3 * (g.y + 1) - thrown
         glow = np.exp(-age / 0.9) * (0.7 + 0.6 * h.level * newest)
         tone = c["foam"] * (1 - 0.6 * night) + c["plankton"] * 0.6 * night
-        rgb += tone * (lip(d, 0.30 * f.size) * space * glow * 1.35 * k["voice"] * alive)[:, None]
+        rgb += tone * (lip(d, 0.30 * f.size) * space * glow * 1.35 * k["voice"] * alive * hush)[:, None]
     f.light("wave", c["foam"], 0.2 + 0.8 * reach(st["tide"]))

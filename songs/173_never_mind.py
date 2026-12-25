@@ -3,11 +3,14 @@ post and feeds the red, white-spotted cap on its corner, and each growl of the b
 
 Four ideas: caps that swell with the growl; mycelium feeding them from underneath; spores, loose gold
 dots that wander the frame; and a face that shows up in the pattern, two corners for eyes and a grin
-along the floor that opens with the voice. The intro and quiet parts are one small mushroom, or only
-threads, spores and the face. At a drop all four caps tear open, their rims race out along the rails and
-down the posts, and the spores are thrown. Then a colony, one giant tilting mushroom, the face, and a
-fairy ring take turns. The second drop hangs upside down from the ceiling in poison colours, and the
-third has both worlds at once.
+along the floor that opens with the voice. In the quiet parts there is one small mushroom, and a violet
+sheet that rises through the dark and turns the spores it touches white. The verses take turns between
+threads and caps, white skirts that slide up two stems with the voice and the growl, and gills that wheel
+around the crown. At a drop all four caps tear open on the beat and their rims jump down the posts, one
+jump a beat. Then a colony, one giant tilting mushroom, the face, and a fairy ring take turns.
+The second drop hangs upside down in poison colours and the third has both worlds at once. After that two
+giant caps burst from opposite corners and turn gold where they collide, or the cube splits down the
+middle, red on one side and poison on the other.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, Walkers, ball, donut, inside, skin, tube, turned
@@ -46,7 +49,13 @@ def setup(cube):
         grin = np.where(y < -half + 0.2, np.abs(along), np.where(np.abs(along) > half - 0.2, half + y + half, 99))
         faces.append((np.where(on, eye, 9).astype(np.float32), np.where(on, grin, 99).astype(np.float32)))
     colours = [[int(SWATCHES[k][i:i + 2], 16) / 255 for i in (1, 3, 5)] for k in SWATCHES]
-    return {"ink": np.zeros((6, cube.n), np.float32), "palette": np.array(colours, np.float32), "growl": Hero("bass", 60, 330), "voice": Hero("voice", 280, 1100), "score": Score(), "at": Place(cube),
+    crown = [way * y > half - 0.3 for way in (1, -1)]
+    around = (np.arctan2(z, x) / (2 * np.pi) % 1).astype(np.float32)
+    clash = []  # metres from two opposite corners, for each way two caps can collide
+    for a in ((1, -1, 1), (-1, -1, 1)):
+        spot = np.array(a) * half
+        clash.append([np.linalg.norm(cube.xyz - way * spot, axis=1).astype(np.float32) for way in (1, -1)])
+    return {"crown": crown, "around": around, "clash": clash, "skirt": 0.5, "ink": np.zeros((6, cube.n), np.float32), "palette": np.array(colours, np.float32), "growl": Hero("bass", 60, 330), "voice": Hero("voice", 280, 1100), "score": Score(), "at": Place(cube),
             "worlds": worlds, "faces": faces, "spores": Walkers(cube, 9), "size": np.zeros(4), "speed": np.zeros(4),
             "glow": np.zeros(4), "now": 0, "pulses": [], "beats": 0, "wind": 0.0, "turn": 0.0, "grin": 0.0, "wait": 0.0}
 
@@ -63,13 +72,18 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     way = 0 if f.freeze else -1 if f.reverse else 1
     act = (max(0, s.drops - 1) + max(0, s.scene) // 4) % 3  # a long song changes worlds without a drop too
-    pick = [0, 0, 0, 0] if act == 0 else [1, 1, 1, 1] if act == 1 else [0, 1, 0, 1]
+    stage = max(0, s.drops - 1) + max(0, s.scene) // 4
+    stage = stage if stage < 5 else 3 + (stage - 3) % 2  # late on, colliding caps and a split cube swap
+    pick = ([0, 0, 0, 0], [1, 1, 1, 1], [0, 1, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1])[stage]
     red = CAP if act != 1 else POISON
+    flesh_of = [POISON if stage >= 3 and up else CAP if stage >= 3 else red for up in pick]
     ink = st["ink"]  # one sheet of brightness for each colour
     ink[:] = 0
-    hall = s.storm > 0.3 and s.drive > 0.4
-    scene = (s.scene + act) % 4 if hall else -1
+    hall = s.storm > 0.62 and s.drive > 0.4
+    order = ((0, 1, 2, 3), (1, 2, 3, 0), (3, 1, 0, 2), (1, 3, 0, 2), (3, 1, 0, 2))[stage]
+    scene = order[max(0, s.scene) % 4] if hall else -1
     quiet = s.drive < 0.4
+    verse = max(0, s.scene) % 3 if not hall and not quiet and s.since > 8 else 0
     st["turn"] += way * step
 
     # --- the threads: a pulse each beat, two beats to reach the cap it feeds --------
@@ -77,7 +91,7 @@ def render(f, rgb):
         st["beats"] += 1
         st["pulses"] = st["pulses"][-3:] + [[0.0, (st["beats"] * (1 if quiet else 3)) % 4]]
     pace = 1.6 if quiet else 3.6  # metres a beat
-    calm_threads = 1.0 if scene in (-1, 0) else 0.45
+    calm_threads = 0.45 if scene > 0 or verse else 1.0
     for pulse in st["pulses"]:
         pulse[0] += step * pace
         behind = pulse[0] - st["worlds"][pick[pulse[1]]]["path"][pulse[1]]
@@ -100,18 +114,28 @@ def render(f, rgb):
         ink[red] += lit * ~spots
         ink[WART] += lit * spots
         ink[GILL] += skin(p[:, 1] - 0.30, 0.09) * 0.95
+        if stage >= 3:  # a rival cap rolls around the floor and pushes into it: gold where they meet
+            a = -st["turn"] * np.pi / 16
+            rival = ball(big["xyz"] - np.array([1.5 * np.cos(a), -0.8, 1.5 * np.sin(a)], np.float32), 1.25 + 0.55 * growl.level)
+            other = POISON if red == CAP else CAP
+            mine = rival < 0
+            both = mine & (dome < 0)
+            ink[other] += mine * (0.5 + 0.5 * growl.level)
+            ink[:, both] = 0
+            ink[SPORE] += both
+            ink[WART] += (np.abs(rival) < 0.06)
         foot = np.maximum(tube(big["xyz"], 1.36 + 0.10 * ear.thump), big["high"] - 0.3)
         ink[WART] += inside(foot) * 0.35
 
     # --- the fairy ring: rings of light that wheel through the frame ----------------
     if scene == 3:
-        for k in range(1 + (act > 0)):
+        for k in range(1 + (stage > 0)):
             p = turned(f.cube.xyz, yaw=st["turn"] * 0.196 * (1 - 2 * k), pitch=0.75 + 0.5 * k)
             d = donut(p, 1.72 + 0.12 * growl.level, 0.24 + 0.12 * growl.level)
             lit = inside(d)
             beads = (np.arctan2(p[:, 2], p[:, 0]) / (2 * np.pi) * 16 + st["turn"] / 4) % 1 < 0.3
             tone = red if k == 0 else GILL
-            ink[tone] += lit * ~beads * (0.4 + 0.6 * growl.level)
+            ink[tone] += lit * ~beads * (0.55 + 0.45 * growl.level)
             ink[WART] += lit * beads * 0.9
 
     # --- the caps ------------------------------------------------------------------
@@ -122,9 +146,11 @@ def render(f, rgb):
         st["speed"][st["now"]] += 4.0
         st["glow"][st["now"]] = 1.0
         st["wait"] = 0.9
-    share = {-1: 0.75, 0: 1.0, 1: 0.0, 2: 0.0, 3: 0.0}[scene]
-    goal = np.full(4, 0.30 if hall else 0.0)
-    goal[st["now"]] = 0.65 + 0.60 * growl.level
+    share = {-1: (0.95, 0.0, 0.0)[verse], 0: 1.0, 1: 0.0, 2: 0.0, 3: 0.0}[scene]
+    goal = np.full(4, 0.34 if hall else 0.0)
+    if hall and stage:  # later choruses answer from the corner across
+        goal[(st["now"] + 2) % 4] = 0.45 + 0.45 * ear.thump
+    goal[st["now"]] = 0.75 + 0.55 * growl.level
     if quiet:
         goal[:] = 0
         goal[st["now"]] = 0.32 + 0.10 * np.sin(st["turn"] * np.pi / 8)
@@ -142,10 +168,31 @@ def render(f, rgb):
         lit = (d < r) & w["under"]
         q = d / r
         spots = (np.abs(q - 0.42) < 0.09) | (np.abs(q - 0.76) < 0.07)
-        power = (0.45 + 0.35 * growl.level * (k == st["now"]) + 0.5 * st["glow"][k]) * alive
-        ink[red] += lit * ~spots * power
+        power = (0.55 + 0.40 * growl.level * (k == st["now"]) + 0.5 * st["glow"][k]) * alive
+        ink[flesh_of[k]] += lit * ~spots * power
         ink[WART] += lit * spots * min(1.0, power * 1.15)
         ink[GILL] += (np.abs(d - r) < 0.055) * power * 1.2
+
+    # --- the stem: one post, and a skirt that slides to the height of the sung note ------
+    if verse == 1:
+        want = 0.35 + 1.9 * (voice.pitch if voice.on else 0.3)
+        st["skirt"] += (want - st["skirt"]) * (1 - np.exp(-step / 0.12))
+        k = int(st["turn"] // 16) % 4
+        # The voice slides one skirt, and the growl pumps another on the post across
+        for k, high, wide in ((k, st["skirt"], voice.level), ((k + 2) % 4, 0.3 + 1.6 * growl.level, growl.level)):
+            w = st["worlds"][pick[k]]
+            climb = w["path"][k] - 2 * SIDE
+            gap = climb - high
+            ink[WART] += (climb > 0) * (np.abs(gap) < 0.16 + 0.16 * wide) * alive
+            ink[GILL] += (climb > 0) * (gap < -0.3) * (climb % 0.42 < 0.24) * 0.8 * alive
+            ink[flesh_of[k]] += (w["cap"][k] < 0.45 + 0.75 * wide) * w["under"] * (0.6 + 0.4 * wide) * alive
+    # --- the gills: hard blades wheeling around the crown, opened by the growl ------------
+    if verse == 2:
+        slot = (st["around"] * 12 + st["turn"] / 4) % 4  # three groups, dark between them
+        blade = st["crown"][pick[0]] & (slot % 1 < 0.22 + 0.55 * growl.level)
+        ink[GILL] += blade * (slot < 2) * alive
+        ink[red] += blade * (slot >= 2) * (slot < 3) * alive
+        ink[WART] += blade * (slot < 1) * (slot > 0.0) * ear.thump * 0.5 * alive
 
     # --- spores ----------------------------------------------------------------------
     st["wind"] += ((0.10 if quiet else 0.22) - st["wind"]) * (1 - np.exp(-step / 2))
@@ -155,6 +202,11 @@ def render(f, rgb):
     dots = st["spores"].light(0.13 * f.size)
     many = 9 if quiet or s.since < 12 else 4
     ink[SPORE] += dots[:, :many].max(axis=1) * (0.85 if quiet else 0.6) * alive
+    if quiet and s.since > 8:  # the sheet rises for 16 beats, tilted, and wakes the spores it meets
+        rise = (st["turn"] / 16) % 1
+        p = turned(f.cube.xyz, yaw=st["turn"] * 0.05, pitch=0.35, at=(0, -1.9 + 3.8 * rise, 0))
+        ink[GILL] += (np.abs(p[:, 1]) < 0.09 + 0.10 * voice.level) * 0.9 * alive
+        ink[WART] += (dots.max(axis=1) > 0) * (np.abs(p[:, 1]) < 0.45) * alive
 
     # --- the face in the pattern -------------------------------------------------------
     shown = scene == 2 or quiet and voice.held > 0.15
@@ -179,17 +231,29 @@ def render(f, rgb):
     # --- the drop: the caps tear open -------------------------------------------------
     if fresh:
         ink *= np.clip((s.since - 1.2) / 2.5, 0, 1)
-        front = 1.42 * (1 - np.exp(-s.since / 0.35)) + 0.42 * s.since
-        fade = np.clip((5 - s.since) / 2, 0, 1)
-        for k in range(4):
+        jump = int(s.since)
+        steps = (0.5, 1.6, 2.05, 2.45, 2.9, 3.3) if stage != 3 else (1.0, 2.55, 2.85, 3.2, 3.6, 4.1)
+        front = steps[jump + 1] + (steps[jump] - steps[jump + 1]) * np.exp(-(s.since - jump) / 0.07)
+        back = front - (9.0, 1.5, 1.1, 0.8, 0.6)[jump]  # solid on the first beat, then a rim that thins
+        fade = np.clip((5 - s.since) / 1.5, 0, 1)
+        if stage == 3:
+            one, two = st["clash"][s.drops // 2 % 2]
+            a, b = ((d < front) & (d > back) for d in (one, two))
+            both = a & b
+            for d, on, tone in ((one, a & ~both, CAP), (two, b & ~both, POISON)):
+                spots = d % 0.55 < 0.16
+                ink[tone] += on * ~spots * fade
+                ink[WART] += on * spots * fade
+                ink[GILL] += (np.abs(d - front) < 0.09) * fade
+            ink[SPORE] += both * fade
+        for k in range(4 if stage != 3 else 0):
             w = st["worlds"][pick[k]]
             d = w["cap"][k]
             on_post = w["path"][k] > 2 * SIDE - 0.4
             mine = (d < 1.32) & w["under"] | on_post
-            back = front - max(0.5, 1.5 - 0.25 * s.since)
             flesh = mine & (d < front) & (d > back)
             spots = d % 0.42 < 0.14
-            ink[red] += flesh * ~spots * fade
+            ink[flesh_of[k]] += flesh * ~spots * fade
             ink[WART] += flesh * spots * fade
             ink[GILL] += mine * (np.abs(d - front) < 0.09) * fade
         ink[SPORE] += dots.max(axis=1) * fade

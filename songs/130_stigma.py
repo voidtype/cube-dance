@@ -4,10 +4,14 @@ a ring, bars, a slash). The sign goes white, cools through straw and orange to d
 as a black hole in bruised violet skin that closes up around the wound. Cold steam hisses back out.
 
 Intro: two iron rods lie in the fire, and each kick drives the heat further along them. Breakdown:
-the iron hangs, a tilted slowly turning box that gets hotter as the drop comes near. First drop: one
-side is branded over and over. Second: the iron is hammered between two opposite sides. Third:
-every side gets it in turn, and the last few signs stay open, glowing red across the cube. The bass is the hero: it's the
-heat in the wound, so every growl makes the fresh sign flare up again.
+the iron hangs in a quenching trough, a tilted slowly turning box: red above the waterline, cold blue
+below it. The water drains as a drop comes near, and at the end of the song it closes over the iron.
+Every drop comes out of black with one white-hot blow, and black burnt skin between it and the violet.
+First: one side is branded over and over, then its neighbours too. Second: hammer and anvil, two opposite sides hit at once.
+Third: the iron goes right through, down all four edges and out of the far side (later down two); then
+every side gets it in turn, and the last few signs stay open, glowing red across the cube. The bass is
+the hero: it's the heat in the wound, so every growl makes the fresh sign flare up again, and each
+note throws one ember out of it, down one edge after another round the cube.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -16,7 +20,7 @@ from cube_dance.songkit import Hero, Place, Score, turned
 API = 1
 SONG = {"title": "Stigma", "artist": "Noisia", "bpm": 171.99, "seconds": 205}
 SWATCHES = {"iron": "#7a0800", "forge": "#ff4300", "straw": "#ffb030", "white": "#fff0d0",
-            "skin": "#6a1f9c", "steam": "#8fe4f2"}
+            "skin": "#6a1f9c", "steam": "#8fe4f2", "cold": "#1478e0"}
 KNOBS = {"heat": Knob(1.0, 0.3, 1.4), "skin": Knob(0.75, 0, 1.2), "steam": Knob(0.8, 0, 1.2)}
 PADS = {"brand": Pad("fire", "white"), "scars": Pad("hold", "forge")}
 SIDES = ((2, 1), (0, -1), (2, -1), (1, 1), (0, 1), (1, -1))  # axis and which end of it
@@ -49,17 +53,19 @@ def setup(cube):
             wounds.append(side_[d < 0])
             flesh.append(ranked(side_[d > 0], d[d > 0]))         # the skin around it, nearest first
         leg = np.where((np.abs(u) > 0.84) & (np.abs(v) > 0.84), 1 + (u * v > 0), 0)
+        four = [np.flatnonzero((leg > 0) & (u * a > 0) & (v * b > 0)) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
         legs = [np.flatnonzero(leg > 0), np.flatnonzero(leg == 1), np.flatnonzero(leg == 2)]
         sides.append({"skin": side_, "wounds": wounds, "flesh": flesh, "steam": ranked(cold, w[cold]),
+                      "four": [ranked(i, w[i]) for i in four],     # one by one, going round
                       "legs": [ranked(i, w[i]) for i in legs]})  # the edges leading in: all four, or as two pairs
     posts = [np.flatnonzero(at.post & (at.quarter == q)) for q in range(4)]
     posts = [ranked(i, at.up[i]) for i in posts]
     rods = [cube.route(1, 5), cube.route(7, 6)]                  # low across the front, high down one side
     return {"hero": Hero("bass", 60, 260), "score": Score(), "sides": sides, "posts": posts,
-            "xyz": np.asarray(cube.xyz, np.float32), "hot": None, "metal": None,
+            "up": at.up, "xyz": np.asarray(cube.xyz, np.float32), "hot": None, "metal": None,
             "rods": rods, "heat": np.zeros(n, np.float32), "char": np.zeros(n, np.float32),
-            "scar": np.zeros(n, np.float32), "side": 0, "sign": 0, "last": 0, "q": 9.0, "count": 0,
-            "blow": 0.0, "fire": np.zeros(2), "tap": 9.0, "turn": 0.0, "calm": 0.0, "glow": 0.0,
+            "scar": np.zeros(n, np.float32), "struck": [(0, 0)], "far": None, "big": False, "q": 9.0, "count": 0,
+            "blow": 0.0, "fire": np.zeros(2), "tap": 9.0, "turn": 0.0, "water": 0.4, "embers": [], "notes": 0, "calm": 0.0, "glow": 0.0,
             "from": cube.rng.random(18), "speed": 0.6 + 0.8 * cube.rng.random(18), "rise": 0.0}
 
 
@@ -107,23 +113,44 @@ def aim(st, s):
     if act >= 3:
         side = n % 6
     elif act == 2:
-        side = ((0, 2), (1, 4), (3, 5), (0, 2))[s.scene % 4][n % 2]
-    else:
-        side = (0, 1, 3, 4)[s.scene % 4]
+        side = ((3, 5), (1, 4), (0, 2), (3, 5))[s.scene % 4][n % 2]
+    else:                                                        # later on it starts to wander to the side next door
+        side = (0, 1, (3, 0)[n // 2 % 2], (4, 3)[n // 2 % 2])[s.scene % 4]
     return side, (n + n // 6 if act >= 2 else n // 2) % SIGNS  # a new sign each time a side comes round
 
 
-def press(st, side, sign, power):
+def burn(st, side, sign, power):
     mark = st["sides"][side]["wounds"][sign]
     st["heat"][mark] = np.maximum(st["heat"][mark], 1.25 * power)
-    st["char"] *= 0.45                                           # the last wound heals a little
     st["char"][mark] = 1.0
-    st["scar"] *= 0.66
     st["scar"][st["sides"][side]["skin"]] = 0                    # one sign to a side, so each stays readable
     st["scar"][mark] = 1.0
-    st["last"], st["lastsign"], st["blow"] = side, sign, power
-    st["q"] = 0.0
+
+
+def press(st, places, power, big=False, far=None):
+    st["char"] *= 0.45                                           # the last wound heals a little
+    st["scar"] *= 0.66
+    if st["far"]:                                                # struck again before the iron was through: it lands now
+        burn(st, *st["far"][:2], 1.0)
+    for side, sign in places:
+        burn(st, side, sign, power)
+    st.update(struck=places, blow=power, big=big, far=far, q=0.0)
     st["count"] += 1
+
+
+def slam(st, s):
+    """The one big blow of a drop, different each time. It comes back every eight bars later on."""
+    n = s.scene
+    if s.drops == 1:
+        press(st, [(0, 0)], 1.0, True)
+        prongs, _ = between(st["sides"][0]["legs"][0], 0, 0.36)  # the head of the iron, still standing in the wound
+        st["heat"][prongs] = 1.0
+    elif s.drops == 2:                                           # hammer and anvil
+        a, b = ((3, 5), (1, 4), (0, 2))[n % 3]
+        press(st, [(a, 0), (b, 3)], 1.0, True)
+    else:                                                        # right through and out of the other side
+        a, b = ((1, 4), (3, 5), (2, 0))[n % 3]
+        press(st, [(a, 0)], 1.0, True, (b, 0, (0, 1, 2)[n % 3]))
 
 
 def render(f, rgb):
@@ -137,7 +164,7 @@ def render(f, rgb):
     if f.discontinuity:
         for name in ("heat", "char", "scar"):
             st[name][:] = 0
-        st.update(q=9.0, count=0, blow=0.0, tap=9.0, calm=0.0)
+        st.update(q=9.0, count=0, blow=0.0, tap=9.0, calm=0.0, embers=[], far=None, big=False)
         st["fire"][:] = 0
     st["q"] += step
     st["tap"] += step
@@ -148,29 +175,45 @@ def render(f, rgb):
     calm, heat, char = st["calm"], st["heat"], st["char"]
     branding = s.drops > 0 and s.drive > 0.4 and s.light > 0.5
     chorus = s.storm > 0.7
+    dark = 1.0 if s.since < 1 else s.light                       # black before a drop, all of it at once on the beat
+    bar = ear.beats - s._began
 
     # --- the blow: on the drop, then on every second beat, which is the snare
     if s.drop:
         st["count"] = 0
         st["char"][:] = 0
-        side, _ = aim(st, s)
-        press(st, side, 0, 1.0)
-    elif f.pad["brand"].pressed or branding and ear.beat and st["q"] > 1.4 and (ear.beats - s._began) % 2:
+        st["heat"][:] = 0
+        st["embers"].clear()
+        st["calm"] = calm = 0.0                                  # the hanging iron is gone: it's the one that strikes
+        slam(st, s)
+    elif branding and chorus and s.drops > 1 and ear.beat and bar and bar % 32 == 0:
+        slam(st, s)
+    elif f.pad["brand"].pressed or branding and ear.beat and st["q"] > (0.6 if st["big"] else 1.4) and bar % 2:
         side, sign = aim(st, s)
-        press(st, side, sign, 1.0 if chorus else 0.8)
+        press(st, [(side, sign)], 1.0 if chorus else 0.8)
+    if st["far"]:                                                # the iron on its way through
+        side, sign, pair = st["far"]
+        shaft, _ = between(st["sides"][st["struck"][0][0]]["legs"][pair], 0, 0.1 + st["q"] * 1.3)
+        heat[shaft] = 1.0
+        if st["q"] > 0.7:
+            burn(st, side, sign, 1.0)
+            st["struck"], st["far"] = st["struck"] + [(side, sign)], None
     if s.drops and s.since < 999:
-        side, sign = st["last"], st.get("lastsign", 0)
         fresh = np.exp(-max(0.0, st["q"] - 2) / 3)
-        # The skin flinches: lit right out, then the light closes in around the wound
-        reach = 0.08 + 1.1 * np.exp(-st["q"] / 0.75)
+        # The skin flinches: lit right out, then the light closes in around the burnt black edge of the wound
+        reach = 0.20 + 1.1 * np.exp(-st["q"] / 0.75)
         glow = (0.35 + 0.75 * st["blow"]) * k["skin"] * alive * fresh * (1.0 if chorus else 0.35)
-        if glow > 0.001:
-            flesh, _ = between(st["sides"][side]["flesh"][sign], 0, reach)
-            rgb[flesh] += ((1 - char[flesh]) * np.float32(glow))[:, None] * c["skin"].astype(np.float32)
+        if st["big"] and s.drops == 1:
+            glow *= 1.0 + 0.6 * np.exp(-st["q"] / 1.5)           # one side alone, so its skin screams louder
+        # In the crowded blows, right through or later in a chorus, only the side hit first flinches
+        for side, sign in st["struck"][:1 if st["big"] and (s.drops > 2 or s.scene) else 2]:
+            if glow > 0.001:
+                flesh, _ = between(st["sides"][side]["flesh"][sign], 0.09, reach)
+                rgb[flesh] += ((1 - char[flesh]) * np.float32(glow))[:, None] * c["skin"].astype(np.float32)
         # Steam: a thin cold ring thrown back up the edges the iron came down
-        if st["q"] < 2.5 and chorus:
+        if st["q"] < 2.5 and chorus and not st["far"]:
             front = 0.16 + 0.75 * (1 - np.exp(-st["q"] / 0.7))
-            puff, _ = between(st["sides"][side]["steam"], front - 0.028, front + 0.028)
+            puff, _ = between(st["sides"][st["struck"][0][0]]["steam"], front - 0.028, front + 0.028)
             rgb[puff] += c["steam"] * (np.exp(-st["q"] / 0.9) * k["steam"] * alive)
 
     # --- the fire: rods heated by the kicks before the first drop, and after the last
@@ -196,14 +239,24 @@ def render(f, rgb):
         near = np.clip(1 - s.togo / 32, 0, 1) if s.togo < 90 else 0.0
         ripe = 0.38 + 0.20 * st["glow"] + 0.45 * near
         where, iron = hanging(st["xyz"], st)
-        rgb[where] += hot(st, iron * (ripe * calm * alive * k["heat"]))
-        # and lets go of steam, one bead at a time, up the posts
+        # The trough: a hard waterline that rises and falls, drains before a drop, and rises for good in a long rest
+        to = (0.40 + 0.22 * np.sin(st["rise"] * np.pi / 16)) * (1 - near) + 0.62 * np.clip(s.calm / 40 - 1, 0, 1) * (s.togo > 90)
+        st["water"] += (min(to, 0.97) - st["water"]) * (1 - np.exp(-step / 4))
+        level = st["water"]
+        under = st["up"][where] < level
+        rgb[where[~under]] += hot(st, iron[~under] * (ripe * calm * alive * k["heat"]))
+        rgb[where[under]] += (iron[under] * np.float32((0.30 + 0.45 * st["glow"]) * calm * alive * k["steam"]))[:, None] * c["cold"].astype(np.float32)
+        for post in st["posts"]:
+            line, _ = between(post, level - 0.016, level + 0.016)
+            rgb[line] += c["steam"] * (0.9 * calm * alive * k["steam"])
+        # and it boils: one bead at a time, up the posts from the water
         y = (st["from"] + st["rise"] * st["speed"] * 0.05) % 1.0
         for j in range(18):
-            bead, _ = between(st["posts"][j % 4], y[j] - 0.012, y[j] + 0.012)
+            top = level + (1 - level) * y[j]
+            bead, _ = between(st["posts"][j % 4], top - 0.012, top + 0.012)
             rgb[bead] += c["steam"] * (0.65 * calm * alive * k["steam"] * (1 - y[j]) ** 0.5)
-    if s.light < 1:
-        rgb *= s.light
+    if dark < 1:
+        rgb *= dark
 
     # --- the iron on its way in: slugs on the edges that lead to the next place
     if branding or f.pad["brand"].active:
@@ -215,19 +268,29 @@ def render(f, rgb):
             legs = st["sides"][side]["legs"][0 if both else 1 + st["count"] % 2]
             back = come * 0.9
             slug, w = between(legs, back - 0.02, back + 0.17 + 0.12 * (1 - come))
-            rgb[slug] += hot(st, (0.9 - 2.2 * np.clip(w - back, 0, 1)) * (alive * k["heat"]))
+            rgb[slug] += hot(st, (0.9 - 2.2 * np.clip(w - back, 0, 1)) * (alive * dark * k["heat"]))
 
     # --- the hero: the bass is the heat in the wound
     if s.drops and st["q"] < 6:
-        wound = st["sides"][st["last"]]["wounds"][st.get("lastsign", 0)]
         stay = np.exp(-max(0.0, st["q"] - 0.9) / 0.5)            # burnt out by the next blow
         flare = st["glow"] * (0.50 + 0.35 * h.pitch) * (0.35 + 0.65 * stay) * (s.drive > 0.3)
-        heat[wound] = np.maximum(heat[wound], flare)
-    if s.drops >= 3 or f.pad["scars"].held:                      # the last few signs won't close
+        for side, sign in st["struck"]:
+            wound = st["sides"][side]["wounds"][sign]
+            heat[wound] = np.maximum(heat[wound], flare)
+    if h.note and branding and s.since > 1:                      # each note throws an ember, one edge further round
+        st["notes"] += 1
+        st["embers"] = st["embers"][-5:] + [[st["struck"][0][0], st["notes"] % 4, 0.10, 0.75 + 0.25 * h.pitch]]
+    for ember in st["embers"]:
+        ember[2] += step * 0.6
+        dash, w = between(st["sides"][ember[0]]["four"][ember[1]], ember[2] - 0.20, ember[2])
+        rgb[dash] += hot(st, (ember[3] - 2.2 * (ember[2] - w)) * (alive * k["heat"])) * dark
+    st["embers"] = [e for e in st["embers"] if e[2] < 1.2]
+    if s.drops >= 3 or s.drops == 1 and s.scene >= 2 or f.pad["scars"].held:  # the last few signs won't close
         old = np.flatnonzero(st["scar"] > 0.25)
-        rgb[old] += hot(st, st["scar"][old] * ((0.20 + 0.36 * st["glow"]) * alive * (1 - calm))) * s.hero_light
+        rgb[old] += hot(st, st["scar"][old] * ((0.20 + 0.36 * st["glow"]) * alive * (1 - calm))) * dark
     warm = np.flatnonzero(heat)
-    rgb[warm] += hot(st, heat[warm].clip(0, 1) * k["heat"]) * (s.hero_light * alive)
-    heat *= np.exp(-step / 0.95)
+    rgb[warm] += hot(st, heat[warm].clip(0, 1) * k["heat"]) * (dark * alive)
+    if not st["big"] or st["q"] > 0.9:                           # the big blow stays white for its whole beat
+        heat *= np.exp(-step / 0.95)
     heat[heat < 0.02] = 0
     char *= np.exp(-step / 24)

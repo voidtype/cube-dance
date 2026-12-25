@@ -3,16 +3,19 @@ shell that waddles along the edges; it eats the dust it walks over and leaves a 
 
 The hero is the squelching bass: on every growl the wing cases split open and amber wings show between.
 Kicks are footsteps (nobody moves far without one). A snare makes them all bolt the other way, then they
-turn round and gather again. Intro: one big beetle alone in the dust, later joined by others. Breakdown:
+turn round and gather again. Intro: one big beetle, its shell dull with dust, later joined by others. Breakdown:
 they fall asleep where they stand, only blinking eyes, while new dust sifts down and one insomniac wanders.
-First drop: the whole nest bursts out of one corner. Then the cube itself is a beetle, with the top square
-as its wing cases and the posts as marching legs; then dung beetles push striped balls; then a column on parade.
-Second drop: two rival nests, emerald and copper, burst from opposite corners and march through each other.
+First drop: a huge amber egg slams on in one corner, cracks and empties, and the nest runs out of it with every
+shell polished. Then the cube itself is a beetle, with the top square as its wing cases and the posts as
+marching legs; then a column on parade; then dung beetles push striped balls. Second drop: two rival eggs,
+emerald and copper, in opposite corners. Their rings run through each other, white where they cross. Then two
+giant dung balls roll through the cube and light where they meet; and at the end the beetle takes off, its
+wing cases turning through the whole frame with a fan of amber veins that spreads on every growl.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, turned
 
 API = 1
 SONG = {"title": "Dusty Bugs", "artist": "Opiuo/Vorso", "bpm": 115, "seconds": 308}
@@ -55,7 +58,7 @@ def setup(cube):
     return {"hero": Hero("bass", 60, 420), "score": Score(), "at": at, "side": side,
             "bugs": [Bug(i, cube.rng) for i in range(MANY)], "dust": np.ones(cube.n, np.float32),
             "grit": np.clip((at.grain - 0.80) * 5, 0, 1), "wings": 0.0, "fright": 0.0, "nest": 0,
-            "step": 0.0, "parade": 0.0, "wait": 0.0, "fall": 0.0, "feet": 0.0, "roll": 0.0,
+            "step": 0.0, "parade": 0.0, "wait": 0.0, "fall": 0.0, "feet": 0.0, "roll": 0.0, "fly": 0.0, "dusty": True,
             "steps": [np.abs(cube.xyz - c).sum(axis=1) / 2.6 for c in cube.corner_xyz]}
 
 
@@ -74,7 +77,7 @@ def draw(f, s, rgb, legs, size, wings, bug, light, asleep=0.0):
         face = (d > 0) & (d < 0.16)
         shell = (d > 0.27) & (d < 1.0)
         u = (d - 0.27) / 0.73  # 0 at the shoulders, 1 at the tail
-        split = np.abs(u - 0.5) < 0.40 * wings
+        split = np.abs(u - 0.5) < (0.22 if s["dusty"] else 0.40) * wings
         # Beetle metal: the colour slides along the back as it turns and as the wings lift
         sheen = 0.5 + 0.5 * np.sin(3.2 * u + 1.9 * bug + 0.8 * (start ^ end) + 1.5 * wings)
         first, second = (c["copper"], c["violet"]) if bug % 2 and s["rivals"] else (c["emerald"], c["violet"])
@@ -82,11 +85,31 @@ def draw(f, s, rgb, legs, size, wings, bug, light, asleep=0.0):
         metal = first + (second - first) * (deep * np.square(sheen))[:, None]
         glint = np.clip(1 - np.abs(u - (0.5 + 0.5 * np.sin(0.5 * s["step"] + bug))) / 0.09, 0, 1)
         metal = metal * 0.62 + c["head"] * (0.6 * glint)[:, None]
-        colour = np.where(split[:, None], c["wing"] * (0.5 + 0.9 * wings), metal)
+        if s["dusty"]:  # nobody has seen what is under the dust yet
+            metal = metal * 0.22 + c["dust"] * 0.16
+        colour = np.where(split[:, None], c["wing"] * (0.5 + 0.9 * wings) * (0.7 if s["dusty"] else 1), metal)
         eye = 1.0 if asleep < 0.5 else float(np.sin(s["fall"] * 2.2 + 2.4 * bug) > -0.2)
         body = (shell * (1 - 0.93 * asleep))[:, None] * colour + (face * eye)[:, None] * c["head"] * 1.2
         rgb[idx] = np.maximum(rgb[idx], (body * light).astype(np.float32))
         s["dust"][idx[(d > 0) & (d < 1)]] *= 0.6 if asleep < 0.5 else 1
+
+
+def hatch(f, st, rgb, since, rivals, alive):
+    """The egg: on at full size on the first beat, then it cracks and empties from the corner outward."""
+    c, lane = f.colour, st["at"].lane
+    if not rivals:
+        far = st["steps"][st["nest"]]
+        front, hole = min(1.42, 1.12 + 0.6 * since), 0.75 * max(0.0, since - 0.75)
+        shell = (far < front) & (far > hole)
+        shell &= (2.3 * far + 3 * lane) % 1.0 > 0.30 * min(1.0, since)  # cracks, at another height on each strip
+        rim = far > front - max(0.10, 0.45 - 0.5 * since)
+        rgb[shell] = np.where(rim[:, None], c["head"], c["wing"])[shell] * alive
+        return
+    front = 0.95 + 0.55 * since
+    hole = front - max(0.38, 0.90 - 0.5 * since)
+    one, two = ((far < front) & (far > hole) for far in (st["steps"][st["nest"]], st["steps"][st["nest"] ^ 7]))
+    rgb[one], rgb[two] = c["emerald"] * alive, c["copper"] * 1.1 * alive
+    rgb[one & two] = c["head"] * alive
 
 
 def render(f, rgb):
@@ -109,7 +132,10 @@ def render(f, rgb):
     wings = float(st["wings"])
 
     # Which scene of the drop: nest, giant, dung balls, parade
-    scene = (((0, 3, 1, 2, 0, 3) if second else (0, 1, 3, 2))[s.scene % (6 if second else 4)]) if raging else -1
+    scene = (((0, 3, 1, 2, 4, 4) if second else (0, 1, 3, 2))[s.scene % (6 if second else 4)]) if raging else -1
+
+    late = second and scene == 4
+    st["dusty"] = not s.drops and not raging
 
     # Footsteps: a shove on each kick, then a trundle
     walk = f.knob["pace"] * alive * (0.18 + 0.85 * ear.thump * s.drive) * (0.35 if calm else 1)
@@ -137,16 +163,18 @@ def render(f, rgb):
     if calm:  # and is seen falling, in little clumps
         fall = (1.4 * g.up + 0.35 * st["fall"] * (0.6 + 0.8 * g.lane) + 7 * g.lane) % 1.0
         rgb += c["dust"] * ((fall < 0.09) * (g.lane < 0.5) * g.post * 0.9 * alive)[:, None]
-    if s.since < 3.5:  # the burst blows the dust off: a hard front running down every edge
+    if s.since < 3.5:  # the burst blows the dust off
         far = st["steps"][st["nest"]]
         if second:
             far = np.minimum(far, st["steps"][st["nest"] ^ 7])
-        gap = 1.05 * s.since - far
-        rgb += c["wing"] * ((np.abs(gap) < 0.10) * 0.9 + (gap > 0) * (gap < 0.6) * st["grit"] * 0.7)[:, None]
-        st["dust"][gap > 0] = 0
+        st["dust"][1.0 + 1.05 * s.since > far] = 0
     rgb *= s.light
 
     light = max(alive, 0.12) * s.hero_light
+    if s.togo < 1 and not calm and s.since > 19:
+        light *= s.hero_light ** 2  # no breakdown came first, so the beetles go dark too
+    if s.since < 5:
+        hatch(f, st, rgb, s.since, second, alive)
     if ear.beat:
         st["feet"] += 1
     if scene == 1:  # the cube is the beetle. It turns a quarter every two bars
@@ -156,7 +184,10 @@ def render(f, rgb):
         gape = 0.06 + 0.86 * wings
         case = roof & (np.abs(x) > gape)
         sheen = 0.5 + 0.5 * np.sin(2.6 * z + 1.6 * np.abs(x) + 2.5 * wings + 0.4 * st["step"])
-        rgb += (c["emerald"] + (c["violet"] - c["emerald"]) * sheen[:, None]) * (case * 0.75 * light)[:, None]
+        metal = c["emerald"] + (c["violet"] - c["emerald"]) * sheen[:, None]
+        if second:  # the rivals have a wing case each
+            metal[x > 0] = c["copper"]
+        rgb += metal * (case * 0.75 * light)[:, None]
         rgb += c["wing"] * ((roof & ~case) * wings * 1.2 * light)[:, None]
         # Legs: one diagonal pair is down while the other is drawn up
         down = (x * z > 0) == (int(st["feet"]) % 2 == 0)
@@ -164,6 +195,28 @@ def render(f, rgb):
         rgb += c["copper"] * ((g.post | (g.corner & ~roof)) * (g.up < reach) * (g.up < 0.85) * (0.8 * light))[:, None]
         eyes = g.corner & (z > 0.75) & (g.y < 0.86) & (g.y > 0.5)
         rgb += c["head"] * (eyes * (0.35 + 0.8 * fright) * light)[:, None]
+        return
+    if late:  # it takes off. The cases are two wedges on a spine that turns, and the bass throws them open
+        st["fly"] = (st["fly"] + beats * (0.10 + 0.45 * walk) * (1 - 2 * fright)) % (20 * np.pi)
+        last = s.scene % 6 == 5
+        for k in range(2 if last else 1):  # for the last eight bars the rival flies too, across it
+            v = turned(f.cube.xyz, 0.7 * st["fly"] * (1 - 2 * k) + 1.2 * k, 0.5 + 0.9 * k, st["fly"] * (0.5 - 0.9 * k))
+            angle = np.arctan2(v[:, 0], v[:, 1])
+            off = np.abs(angle)
+            gape = 0.10 + 1.55 * wings
+            wide = 0.36 if last else 0.60
+            case = (off > gape) & (off < gape + wide)
+            left = c["copper"] if k else c["emerald"]
+            right = c["violet"] if last else c["copper"]
+            skin = np.where((angle > 0)[:, None], left, right) * (0.95 * light)
+            skin = np.where((off < gape + 0.07)[:, None], c["head"] * light, skin)  # a white leading edge
+            both = case & (rgb.max(axis=1) > 0.4)
+            rgb[case] = np.maximum(rgb[case], skin[case])
+            if k:
+                rgb[both] = c["head"] * light
+            if not k:
+                vein = (off < gape - 0.08) & (np.sin(off * 17) > 0.45)
+                rgb += c["wing"] * (vein * (0.25 + 0.75 * wings) * light)[:, None]
         return
     if scene == 2:  # on parade, nose to tail. Startled, the column backs up
         st["parade"] = (st["parade"] + beats * walk * 0.9 * (1 - 3.5 * fright)) % 8
@@ -182,13 +235,26 @@ def render(f, rgb):
     if calm:
         count, size = 7, 0.42
     elif scene == 3:
-        count, size = (4 if second else 3), 0.42
+        count, size = (2 if second else 3), 0.42
     elif raging:
-        count, size = MANY, 0.52
+        count, size = (MANY if second else 8), 0.52
     else:  # the intro starts with one big one
         count = 1 + min(4, s.opened // 16) if not s.drops else 4
         size = 0.85 if count == 1 else 0.62
     st["roll"] += beats * walk * 5
+    if scene == 3 and second:  # two giant balls roll round opposite ways, right through each other
+        held = []
+        for k, way in enumerate((1, -1)):
+            turn = way * 0.075 * st["roll"] + 0.4 + 2.4 * k
+            out = np.array([np.cos(turn), 0, np.sin(turn)])
+            v = f.cube.xyz - (1.45 * out + np.array([0, 0.9 * np.cos(2 * turn), 0]))
+            solid = np.square(v).sum(axis=1) < (0.95 + 0.35 * wings) ** 2
+            ahead = way * (v[:, 2] * out[0] - v[:, 0] * out[2])
+            stripe = np.sin(np.arctan2(v[:, 1], ahead) * 5 + st["roll"]) > -0.1
+            rgb[solid & stripe] = (c["copper"] if k else c["emerald"]) * 0.95 * light
+            rgb[solid & ~stripe] = 0
+            held.append(solid)
+        rgb[held[0] & held[1]] = c["head"] * light
     for b in bugs:
         b.size += ((size if b.i < count else 0.0) - b.size) * (1 - np.exp(-beats / 0.5))
         if b.size < 0.06:
@@ -199,7 +265,7 @@ def render(f, rgb):
         goal = st["nest"] ^ (7 if second and b.i % 2 else 0)
         if not sleeping:
             b.go(min(0.3, beats * (walk * (0.8 + 0.08 * b.i) + 1.5 * fright)), goal, rng)
-        if scene == 3:  # a striped ball rolled along in front
+        if scene == 3 and not second:  # a striped ball rolled along in front
             p, q = f.cube.corner_xyz[b.a], f.cube.corner_xyz[b.b]
             r = 0.50 + 0.22 * wings
             off = f.cube.xyz - (p + (q - p) * min(1.0, b.along + 0.24))

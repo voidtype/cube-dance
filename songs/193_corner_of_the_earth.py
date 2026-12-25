@@ -190,7 +190,8 @@ def render(f, rgb):
 
     # Night: dew on the leaves, and a drop runs down a post on each snap
     if night > 0.02:
-        glint = (st["leaf"] > 0.93) * (0.5 + 0.5 * np.sin(6.28 * (f.t / s.span / 8 + st["leaf"] * 40)))
+        st["glint"] = (st.get("glint", 0.0) + beats / 8) % 1.0
+        glint = (st["leaf"] > 0.93) * (0.5 + 0.5 * np.sin(6.28 * (st["glint"] + st["leaf"] * 40)))
         add(rgb, glint * 0.6 * night * alive, c["dew"])
     if ear.snap and night > 0.3 or ear.beat and night > 0.5 and ear.beats % 4 == 0:
         st["dew"][ear.beats // 4 % 4] = 0.0

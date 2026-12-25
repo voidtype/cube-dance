@@ -1,11 +1,12 @@
 """A cartoon mind explosion. The cube is a head, sawn through at the forehead.
 
-The riff is stars: each note pops one at a corner, three spikes that shoot down its edges and
-fly apart. In the intro a pair of googly eyes peers out of the dark while the kick rattles the
-lid. A breakdown blows one slow bubblegum bubble. On the drop the lid is thrown open on its
-hinge, a hard pink wedge of light with a cyan rim that claps on the kick and swings its hinge
-to another side every bar. Then the eyes go mad, then bubbles swell, burst and drip down the
-posts. The second drop takes the chin off too: two jaws, opposite hinges, in violet and lime.
+The riff: in the dark intro each note is one spark that runs along one edge, high notes along the
+top, low ones along the floor, while first one googly eye and then two peer out. A breakdown blows
+one slow bubblegum bubble. The drop throws the lid wide open on its hinge, a hard pink wedge with a
+cyan rim, and one giant star bursts from the hinge. From then on every note is a three-spiked star.
+Then the eyes go mad and jump on every note, a bubble swells, bursts and drips, and the two halves
+of the brain fly out, pink and cyan, yellow where they collide. The second drop takes the chin off
+too: two jaws on opposite hinges, lime at first, then violet with a lime rim.
 """
 import numpy as np
 
@@ -26,7 +27,11 @@ def setup(cube):
     at = Place(cube)
     low, high = cube.xyz[:, 1].min(), cube.xyz[:, 1].max()
     posts = [np.flatnonzero(at.post & (at.quarter == q)) for q in range(4)]
+    ends = np.asarray(cube.corner_xyz)
+    beside = np.abs(cube.xyz[:, None] - ends[None]) < 0.5  # lights, corners, axes
+    edges = [[beside[:, k, (a + 1) % 3] & beside[:, k, (a + 2) % 3] for a in range(3)] for k in range(8)]
     return {
+        "edges": edges, "middle": 0.5, "dart": 0.0,
         "posts": [(i, cube.xyz[i, 1]) for i in posts],
         "hero": Hero("lead", 440, 1250), "score": Score(), "at": at, "xyz": cube.xyz.astype(np.float32),
         "corner": np.asarray(cube.corner_xyz), "gaps": at.gaps.astype(np.float32), "floor": low, "roof": high,
@@ -45,12 +50,12 @@ def eye(xyz, centre, sideways, look, lids, size):
     return (white & ~iris).astype(np.float32), (white & iris & ~pupil).astype(np.float32)
 
 
-def wedge(at, open_, hinge, flip):
+def wedge(at, open_, hinge, flip, cut):
     """The gap under a lid that hinges on one side, and the lid's rim."""
     side = (np.cos(hinge) * at.x + np.sin(hinge) * at.z + 1) / 2
-    up = at.y * flip - 0.06
-    lid = up - open_ * 1.5 * np.clip(side, 0, 1.2)
-    return ((up > 0) & (lid < 0)).astype(np.float32), (np.abs(lid) < 0.06).astype(np.float32)
+    up = at.y * flip - cut
+    lid = at.y * flip - 0.06 - open_ * 1.5 * np.clip(side, 0, 1.2)
+    return ((up > 0) & (lid < 0)).astype(np.float32), ((np.abs(lid) < 0.06) | (cut < 0) & (np.abs(up) < 0.06)).astype(np.float32)
 
 
 def render(f, rgb):
@@ -62,37 +67,50 @@ def render(f, rgb):
         st["stars"].clear()
         st.update(burst=99.0, blow=0.0, open=0.0, speed=0.0)
     st["beats"] += step
-    beats, wild = st["beats"], s.storm > 0.5
+    beats, wild = st["beats"], s.storm > 0.5 and (s.togo > 90 or s.since < 4)
     second = s.drops >= 2 or s.drops == 1 and s.scene >= 4 and wild
     scene = s.scene % 4 if wild else -1
-    calm = s.calm > 3
+    hit = s.since < 3 and s.drops > 0  # the first beats of a drop belong to the open head
+    if hit:
+        scene = 0
+    calm = s.calm > 3 and not hit
     if ear.beat:
         st["count"] += 1
 
     # --- the lid: a springy thing thrown by the kick -------------------------
     if s.drop:
-        st["speed"], st["open"] = 1.5, 0.4
+        st["speed"], st["open"], st["count"] = 0.0, 1.0, 0
+        st["hinge"] = np.pi / 4
     elif ear.beat and not calm:
-        st["speed"] += (0.85 if wild else 0.20) * (1 if scene in (0, 3) else 0.5)
+        st["speed"] += 1.1 if scene == 0 else 0.20
     st["speed"] += (-3.2 * st["open"] - 1.7 * st["speed"]) * min(step, 0.2)
     st["open"] = float(np.clip(st["open"] + st["speed"] * min(step, 0.2) * 2.2, 0, 1))
+    if hit:
+        st["open"] = max(st["open"], 1 - 0.12 * s.since)  # held open before it starts to clap
     goal = (st["count"] // 4) * np.pi / 2 + np.pi / 4
     st["hinge"] += (goal - st["hinge"]) * (1 - np.exp(-step / 0.12))
 
     world = np.zeros_like(rgb)
     if not calm and f.energy > 0.05:
-        power = f.knob["lid"] * (1.0 if scene in (0, 3) else 0.75 if wild else 0.55)
+        power = f.knob["lid"] * (1.0 if wild else 0.5)
         fill, rim = c["violet"] if second else c["gum"], c["lime"] if second else c["rim"]
-        jaws = ((1, 0.0), (-1, np.pi)) if second and scene in (0, 3) else ((1, 0.0),)
-        if scene not in (1, 2):
+        if second and s.since < 2:
+            fill, rim = rim, fill
+        jaws = ((1, 0.0), (-1, np.pi)) if second and scene == 0 else ((1, 0.0),)
+        if scene == 0 or scene == -1 and s.opened >= 64 and s.togo > 16:
+            # the first bang saws deeper, then the cut closes up to the forehead
+            cut = min(0.06, 0.28 * s.since - 0.48) if hit and not second else 0.06
+            wide = st["open"] * (0.56 + 0.44 * min(1.0, s.since / 3) if second else 1.0)  # two jaws need less each
             for flip, off in jaws:
-                gap, edge = wedge(at, st["open"], st["hinge"] + off, flip)
-                world += (gap * (1 - edge) * power * 0.8)[:, None] * fill
+                gap, edge = wedge(at, wide, st["hinge"] + off, flip, cut)
+                world += (gap * (1 - edge) * power * (1.0 if hit else 0.8))[:, None] * fill
                 world += (edge * power)[:, None] * rim
 
     # --- the eyes: in the dark at first, mad in the storm, sleepy when it floats
     if h.note:
         st["look"] = float(np.clip(2.4 * h.pitch - 1.2, -1, 1)) if abs(2.4 * h.pitch - 1.2 - st["look"]) > 0.15 else -st["look"] or 1.0
+        st["dart"] += 2.4  # the mad eyes jump
+        st["middle"] += (h.pitch - st["middle"]) * 0.12
     st["blink"] = min(1.0, st["blink"] + step * 3)
     if ear.beat and st["count"] % 8 == 0:
         st["blink"] = 0.0
@@ -101,13 +119,16 @@ def render(f, rgb):
     if scene in (-1, 1):
         size = (0.72 if second else 0.98) if scene == 1 else 0.74
         first = st["count"] // (4 if scene == 1 else 16)
+        lone = scene == -1 and s.opened < 32 and not s.drops
         pairs = (0, 2) if scene == 1 and second else (0,)
         for pair in pairs:
             a, b = (st["corner"][TOPS[(first + pair + i) % 4]] for i in (0, 1))
             along = (b - a) / 2.6
             for j, corner in enumerate((a, b)):
+                if lone and j:
+                    continue
                 if scene == 1:  # rolling, each its own way
-                    turn = beats * np.pi / 2 * (1 if j else -1)
+                    turn = (st["dart"] + beats * np.pi / 8) * (1 if j else -1)
                     toward, look = along * np.cos(turn) + np.array([0, -1, 0]) * abs(np.sin(turn)), 1.0
                 else:
                     toward, look = along + np.array([0, -0.4, 0]), st["look"] + 0.25 * np.sin(beats * np.pi / 8)
@@ -122,8 +143,12 @@ def render(f, rgb):
         st["blow"] = 0.9
     if blowing or st["blow"] > 0:
         st["blow"] += step / (16 if calm else 7.5)
-        pop = st["blow"] > 1 and (ear.beat or calm or st["blow"] > 1.2) or s.drop
-        if pop:
+        if s.drop:
+            st["mouth"] += 1
+        pop = st["blow"] > 1 and (ear.beat or calm or st["blow"] > 1.2)
+        if s.drop:
+            st["blow"], st["burst"] = 0.0, 99.0  # the bang is the lid, not the gum
+        elif pop:
             st["blow"], st["burst"] = 0.0, 0.0
             st["mouth"] += 1
         else:
@@ -131,37 +156,58 @@ def render(f, rgb):
             way = np.array([np.cos(m * np.pi / 2), 0, np.sin(m * np.pi / 2)])
             r = 0.35 + 1.45 * st["blow"] + 0.05 * np.sin(beats * np.pi * 2) * st["blow"]
             gap = np.sqrt(np.square(xyz - way * 1.25 - np.array([0, -1.0 + 0.8 * st["blow"], 0])).sum(axis=1)) - r
-            film = (np.abs(gap) < 0.11).astype(np.float32) + 0.13 * (gap < -0.11)
-            world += (film * (0.65 if calm else 0.95))[:, None] * c["gum"]
+            film = (np.abs(gap) < 0.11).astype(np.float32)
+            world += (film * (0.65 if calm else 0.95))[:, None] * (c["lime"] if second and wild else c["gum"])
+    # --- the brain: two halves that fly out, circle and collide -----------------
+    if scene == 3:
+        turn = beats * np.pi / (4 if second else 8)
+        apart = 0.35 + 0.85 * abs(np.sin(beats * np.pi / 8))
+        way = np.array([np.cos(turn), 0.9 * np.sin(turn) if second else 0.35, np.sin(turn)], np.float32) * apart
+        size = 1.38 + 0.12 * ear.thump
+        one, two = (np.square(xyz - k * way).sum(axis=1) < size * size for k in (1, -1))
+        world[one & ~two] = c["violet"] if second else c["gum"]
+        world[two & ~one] = c["lime"] if second else c["rim"]
+        world[one & two] = c["star"]
+        world *= 0.85
     st["burst"] += step
     if st["burst"] < 6:
         age, fade = st["burst"], min(1, (6 - st["burst"]) / 2)
         for q, (where, high) in enumerate(st["posts"]):
             for start in st["drip"][q]:
                 head = st["roof"] - 1.1 * start - 0.30 * age ** 1.5 * (0.5 + start)
-                world[where[(high > head) & (high < head + 0.14 + 0.09 * age)]] = c["gum"] * fade
+                world[where[(high > head) & (high < head + 0.14 + 0.09 * age)]] = (c["lime"] if second and wild else c["gum"]) * fade
 
-    rgb += world * (1 - 0.45 * h.shine)
+    if s.togo < 5:
+        world *= max(0.0, (s.togo - 2) / 3)  # the head goes dark first, the riff last
+    rgb += world * (1 - (0.0 if hit else 0.25 if wild else 0.45) * h.shine)
     rgb *= s.light
 
     # --- the stars, last and brightest ----------------------------------------
     if h.note or f.pad["star"].pressed:
         st["hop"] += 1
         where = HOPS[st["hop"] % 8]
-        if scene in (-1, 1):  # keep out of the eyes
-            where = (0, 5, 1, 4)[st["hop"] % 4]
-        st["stars"].append([where, 0.0, 0.24 if scene == 1 else 0.40 if wild else 0.32])
-        if second and scene == 2:
-            st["stars"].append([7 - where, 0.0, 0.32])
-    if s.drop:
-        st["stars"] = [[i, 0.0, 0.42] for i in ((0, 1, 4, 5) if second else TOPS)]  # out of the open head, then out of the chin
+        if (h.pitch > st["middle"]) != (where & 2 > 0):  # high notes on top, low ones on the floor
+            where ^= 2
+        if scene in (-1, 1):  # one spark along one edge
+            st["stars"].append([where, 0.0, 0.95, (0, 2, 1, 2, 0)[st["hop"] % 5]])
+        elif not hit:
+            st["stars"].append([where, 0.0, 0.34, -1])
+            if second and scene == 2:
+                st["stars"].append([7 - where, 0.0, 0.30, -1])
+    if s.drop:  # one giant star from the hinge, then one from each
+        st["stars"] = [[k, 0.0, 0.68 if second else 0.85, -1] for k in ((2, 5) if second else (2,))]
     keep = []
-    for star in st["stars"][-4 if s.since > 2 else -8:]:
-        corner, age, reach = star
+    for star in st["stars"][-4 if wild else -3:]:
+        corner, age, reach, axis = star
         gap = st["gaps"][:, corner]
         tip = 0.10 + reach * (1 - np.exp(-3.2 * age))
         tail = max(0.0, tip - 0.14 - 0.30 * np.exp(-1.6 * age)) if age > 0.35 else -1.0
+        if axis >= 0:
+            tip = 0.05 + reach * min(1.0, age / 1.3)
+            tail = tip - 0.16
         on = (gap < tip) & (gap > tail)
+        if axis >= 0:
+            on &= st["edges"][corner][axis]
         fade = min(1.0, (1.6 - age) / 0.6)
         hot = on & (gap > tip - 0.07)
         power = min(1.0, f.knob["stars"] * fade) * s.hero_light

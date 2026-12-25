@@ -35,8 +35,12 @@ def poses(cube, count=20):
     rng, found = cube.rng, []
     for _ in range(400):
         a, b = rng.random(3) * 6, rng.random(3) * 6
-        i = inside(box(turned(cube.xyz, *a, (rng.random(3) - 0.5) * 1.2), 2.4, 0.5, 1.3))
-        j = inside(box(turned(cube.xyz, *b, (rng.random(3) - 0.5) * 1.2), 0.5, 2.4, 1.1))
+        at, to = (rng.random(3) - 0.5) * 1.2, (rng.random(3) - 0.5) * 1.2
+        pair = lambda xyz: (inside(box(turned(xyz, *a, at), 2.4, 0.5, 1.3)), inside(box(turned(xyz, *b, to), 0.5, 2.4, 1.1)))
+        i, j = pair(cube.xyz[::11])  # a quick look first, or the lights freeze while this loads
+        if not (0.16 < i.mean() < 0.36 and 0.10 < j.mean() < 0.30 and 0.03 < (i * j).mean() < 0.13):
+            continue
+        i, j = pair(cube.xyz)
         if 0.18 < i.mean() < 0.34 and 0.12 < j.mean() < 0.28 and 0.04 < (i * j).mean() < 0.12:
             found.append((i.astype(np.float32), j.astype(np.float32)))
             if len(found) == count:
@@ -48,7 +52,12 @@ def crosses(cube, count=8):
     """Two thick sheets through the middle, at angles where the frame shows both and their crossing."""
     rng, found = cube.rng, []
     for _ in range(400):
-        i, j = (inside(slab(turned(cube.xyz, *(rng.random(3) * 6)), 0.42)) for _ in range(2))
+        a, b = rng.random(3) * 6, rng.random(3) * 6
+        pair = lambda xyz: (inside(slab(turned(xyz, *a), 0.42)), inside(slab(turned(xyz, *b), 0.42)))
+        i, j = pair(cube.xyz[::11])
+        if not (0.22 < i.mean() < 0.38 and 0.22 < j.mean() < 0.38 and 0.06 < (i * j).mean() < 0.14):
+            continue
+        i, j = pair(cube.xyz)
         if 0.24 < i.mean() < 0.36 and 0.24 < j.mean() < 0.36 and 0.07 < (i * j).mean() < 0.13:
             found.append((i.astype(np.float32), j.astype(np.float32)))
             if len(found) == count:

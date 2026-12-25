@@ -3,12 +3,15 @@ squats in one corner with a limb along each of its three edges. Every growl jerk
 lengths, and on a snare the Tesla coil in the far corner throws a violet arc along the frame into it
 and it springs to the next corner.
 
-The intro is the bench: four flasks, a thin line of yellow-green in each, filled one at a time by
-drips, with a few bubbles. The breakdown swirls the liquid round with a slow heartbeat in one corner;
-the build boils it to the brim. On the drop the lever is thrown: arcs run from the whole top down into
+The intro is the bench: one flask, then a second, a third and a fourth, each with a thin line of
+yellow-green, filled by drips, with a few bubbles. When the bass stops for a few bars only the
+creature's heart is left, beating out along its limbs in the dark. The breakdown brews the rival: one
+tilted sheet of iodine sloshes round the whole frame, and a green specimen hops from post to post, up
+and down with the melody, white where the liquid covers it. On the drop the lever is thrown: arcs run from the whole top down into
 the creature and the flasks burst into flying drops. The drop goes on to a Jacob's ladder and
 a tumbling conical flask. The second drop has a rival, made of orange iodine, at the far end of one of
-its edges, and where their limbs meet and cross the chemicals foam white.
+its edges. It opens with the two of them bursting into each other, and where they meet the chemicals
+foam white. Late in each drop two scalpels, flat blades of light, turn a notch on every bass note.
 """
 from math import cos, exp, sin
 
@@ -58,7 +61,9 @@ def setup(cube):
             "ghost": np.zeros((2, cube.n), np.float32), "fill": np.full(4, 0.08), "drip": [9.0, 0], "beats": 0,
             "b_post": rng.integers(0, 4, 16), "b_y": rng.random(16), "b_pace": 0.10 + 0.15 * rng.random(16),
             "swirl": 0.0, "turn": 0.0, "crawl": 0.0, "climb": 0.0, "out": out / np.linalg.norm(out, axis=1)[:, None],
-            "burst": 99.0, "flip": 1, "heart": 0.0, "acts": 0, "rest": 0.0}
+            "burst": 99.0, "flip": 1, "heart": 0.0, "acts": 0, "rest": 0.0,
+            "tune": Hero("lead", 280, 900), "fury": 0.0, "quiet": 0.0, "latch": False, "gaps": at.gaps.astype(np.float32) * 2.6,
+            "spot": 0, "spot_y": 0.0, "blade": np.zeros(2), "blade_to": np.zeros(2)}
 
 
 def strike(s, start, end, power=1.0):
@@ -81,12 +86,12 @@ def strike(s, start, end, power=1.0):
     s["arcs"] = s["arcs"][-4:] + [[0.0, path, int(s["rng"].integers(8)), power, max(1, len(way))]]
 
 
-def creature(s, which, home, crawl, power):
+def creature(s, which, home, crawl, power, whole=False):
     """The stitched limbs of one creature, left glowing in its ghost, and its white claws."""
     ghost, claws = s["ghost"][which], []
     for k in range(3):
         (lights, d), long = s["limb"][home][k], float(s["reach"][which, k])
-        seam = ((d * 8 + crawl) % 1.0) < 0.68
+        seam = whole | (((d * 8 + crawl) % 1.0) < 0.68)
         body = (d < long) * np.where(d < 0.16, np.float32(power), seam * np.float32(0.9 * power))
         ghost[lights] = np.maximum(ghost[lights], body)
         claws.append(lights[np.abs(d - long) < 0.028])
@@ -103,7 +108,14 @@ def render(f, rgb):
     if f.discontinuity:
         st["arcs"].clear()
         st["ghost"][:] = 0
-        st.update(burst=99.0, fill=np.full(4, 0.08), beats=0, acts=0, rest=0.0)
+        st.update(burst=99.0, fill=np.full(4, 0.08), beats=0, acts=0, rest=0.0, fury=0.0, quiet=0.0, latch=False)
+    st["tune"].hear(f.audio, ear, f.dt, s.span)
+    # Once the lever's been thrown, a few bars without bass don't send the creature back to the bench
+    st["quiet"] = 0.0 if ear.drive > 0.5 else st["quiet"] + step
+    st["latch"] = s.drop or st["latch"] and st["quiet"] < 24
+    awake = float(st["latch"] and ear.drive > 0.55)
+    st["fury"] += (awake - st["fury"]) * (1 - exp(-step / (0.4 if awake else 1.2)))
+    storm = max(storm if st["quiet"] < 1.5 or s.since < 8 else min(storm, st["fury"]), st["fury"])
     calm = 1 - float(s.drive)
     raging = storm > 0.5
     scene = s.scene % 4 if raging else 0
@@ -113,12 +125,13 @@ def render(f, rgb):
         st["acts"] += st["acts"] == 0 or st["rest"] > 40
         st["rest"] = 0.0
     second = st["acts"] >= 2
+    late = raging and s.scene % 8 >= 4
 
     # --- what the ears set off ------------------------------------------------
     lever = s.drop or f.pad["lever"].pressed
     if lever:
         st["burst"] = 0.0
-        st["home"] = 1
+        st["home"], st["rival"] = 1, 4
         st["arcs"].clear()
         for top in (2, 3, 6, 7):
             strike(st, top, st["home"], 1.0)
@@ -128,15 +141,16 @@ def render(f, rgb):
     if ear.beat:
         st["beats"] += 1
         st["heart"] = 1.0
-    if h.note and st["burst"] > 0.5:
+    if h.note and st["burst"] > 1.6:
         st["want"] = 0.14 + 0.46 * rng.random((2, 3)) * (0.5 + 0.5 * h.level)
         st["want"][:, rng.integers(3)] = 0.88
         st["flip"] = -st["flip"]
+        st["blade_to"] += (0.39, -0.26)
     if (ear.snap and raging and st["burst"] > 0.9 and not (st["arcs"] and st["arcs"][-1][0] < 0.8)) or f.pad["zap"].pressed:
         st["home"] ^= BITS[int(rng.integers(3))]
         st["rival"] = BITS[int(rng.integers(3))]
         strike(st, st["home"] ^ 7, st["home"], 1.0)
-    elif ear.beat and not raging and st["beats"] % 8 == 0:
+    elif ear.beat and not raging and not st["latch"] and st["beats"] % 8 == 0 and 2 < s.togo:
         a = int(rng.choice([2, 3, 6, 7]))  # the coil being tested on the shelf
         strike(st, a, a ^ int(rng.choice([4, 1])), 0.55)
     st["heart"] *= exp(-step / 0.35)
@@ -146,7 +160,8 @@ def render(f, rgb):
     st["turn"] += step * 0.20
 
     # --- the bench: liquid in four flasks ---------------------------------------
-    bench = alive * (1 - storm)
+    rest = alive * (1 - storm)
+    bench = rest if st["acts"] == 0 else 0.0
     st["drip"][0] += step
     if ear.beat and st["drip"][0] > 1.9:
         st["drip"][0], st["drip"][1] = 0.0, (st["drip"][1] + 1) % 4
@@ -159,9 +174,10 @@ def render(f, rgb):
         tip = 0.16 * calm * min(1.0, s.calm / 8) * np.sin(ang)
         surface = np.clip(full + tip, 0.03, 0.97)
         lights = st["glass"]
+        out = (st["glass_post"] * 3 + 1) % 4 <= s.opened // 32  # the flasks come out one by one
         deep = surface.astype(np.float32)[st["glass_post"]] - st["glass_up"]
-        mix[SLIME, lights] = inside(-deep, 0.01) * (0.30 + 0.3 * np.clip(1 - 5 * deep, 0, 1)) * bench
-        mix[ACID, lights] = skin(deep, 0.022) * bench
+        mix[SLIME, lights] = inside(-deep, 0.01) * (0.30 + 0.3 * np.clip(1 - 5 * deep, 0, 1)) * bench * out
+        mix[ACID, lights] = skin(deep, 0.022) * bench * out
         # bubbles, only in the liquid
         st["b_y"] += step * st["b_pace"] * (0.8 + 2 * boil)
         gone = st["b_y"] > surface[st["b_post"]]
@@ -170,10 +186,13 @@ def render(f, rgb):
         size = 0.016 + 0.012 * boil
         hits = []
         for q, y in zip(st["b_post"], st["b_y"]):
+            if (q * 3 + 1) % 4 > s.opened // 32:
+                continue
             lights, up = st["flask"][q]
             a, b = np.searchsorted(up, np.array((y - size, y + size), np.float32))
             hits.append(lights[a:b])
-        mix[ACID, np.unique(np.concatenate(hits))] += bench * min(1.0, k["bubbles"])
+        if hits:
+            mix[ACID, np.unique(np.concatenate(hits))] += bench * min(1.0, k["bubbles"])
         # one drip a time, falling faster as it goes
         fall = 1 - st["drip"][0] ** 2
         if fall > 0 and s.drive > 0.4:
@@ -183,6 +202,33 @@ def render(f, rgb):
         lights, gap = st["near"][st["home"]]
         beat = np.clip(1.5 - gap / (0.10 + 0.14 * st["heart"] + 0.06 * sin(st["swirl"] * 6)), 0, 1)
         mix[IODINE, lights] += beat * (calm * bench * 0.8)
+
+    elif rest > 0.01 and st["latch"]:  # the bass has stopped: only its heart, beating out along its limbs
+        out = 1.15 - st["heart"]
+        for lights, d in st["limb"][st["home"]]:
+            mix[IODINE, lights] += (np.abs(d - out * 0.8) < 0.07) * (rest * (0.35 + 0.65 * st["heart"]))
+            mix[IODINE, lights] += (d < 0.10) * rest
+    elif rest > 0.01:  # the breakdown: a tilted sheet of the next brew, and a specimen in it
+        brew = COIL if second else IODINE
+        brim = max(boil, min(1.0, (st["quiet"] - 24) / 110) if st["quiet"] > 24 else 0.0)  # it rises and whips round
+        st["swirl"] += step * 0.35 * brim * brim
+        turn, tilt = st["swirl"] * 1.6, 0.62
+        n = np.array((sin(tilt) * cos(turn), cos(tilt), sin(tilt) * sin(turn)), np.float32)
+        deep = np.float32(-0.55 + 1.3 * brim) - n @ st["xyz"]
+        wet = (deep > 0) & (deep < 0.42 + 0.9 * brim)
+        mix[brew] += wet * np.float32((0.34 + 0.3 * brim * st["heart"]) * rest) + skin(deep, 0.06) * rest
+        if ear.beat and st["beats"] % 8 == 0:
+            st["spot"] = (st["spot"] + 1) % 4
+        tune = st["tune"]
+        if tune.note or ear.beat and tune.level < 0.2:
+            st["spot_y"] = 1.9 * float(tune.pitch) - 0.95 if tune.note else 0.8 * sin(st["beats"] * 2.4)
+        px, pz = ((1.2, 1.2), (-1.2, 1.2), (-1.2, -1.2), (1.2, -1.2))[st["spot"]]
+        x, y, z = st["xyz"]
+        size = 0.36 + 0.16 * st["heart"]
+        body = np.square(x - px) + np.square(y - st["spot_y"]) + np.square(z - pz) < size * size
+        mix[ACID] += (body & ~wet) * np.float32(rest)
+        mix[:, body & wet] = 0
+        mix[SPARK, body & wet] = rest
 
     # --- machines that take turns in the drop -----------------------------------
     if storm > 0.02 and scene == 1:  # Jacob's ladder: a crackling arc climbs, widens and snaps
@@ -206,6 +252,16 @@ def render(f, rgb):
         mix[SLIME] += inside(d, 0.02) * (y > 0) * (storm * (0.25 + 0.35 * float(ear.thump)))
         mix[IODINE if second else ACID] += skin(d, 0.07) * (storm * 0.9)
 
+    elif storm > 0.02 and late and scene == 0:  # two scalpels, a notch on for every bass note
+        st["blade"] += (st["blade_to"] - st["blade"]) * (1 - exp(-step / 0.10))
+        x, y, z = st["xyz"]
+        (a, b) = st["blade"]
+        one = np.abs(x * sin(a) + y * cos(a)) < 0.17
+        two = np.abs(z * sin(b) + (x * 0.6 + y * 0.8) * cos(b)) < 0.17
+        mix[COIL] += (one & ~two) * np.float32(storm)
+        mix[IODINE if second else ACID] += (two & ~one) * np.float32(storm)
+        mix[SPARK] += (one & two) * np.float32(storm)
+
     # --- the flasks burst --------------------------------------------------------
     if st["burst"] < 7:
         b = st["burst"]
@@ -216,6 +272,14 @@ def render(f, rgb):
         far = 0.5 * (st["square"] - (0.30 * (1 - b / 7)) ** 2)
         mix[ACID] += (balls[::2] @ st["space"]).max(axis=0) > far
         mix[IODINE if second else SLIME] += (balls[1::2] @ st["space"]).max(axis=0) > far
+        if second and b < 2.5:  # the two of them go off at once, and foam where they meet
+            wide, hollow = 1.45 + 0.75 * b, 1.6 * max(0.0, b - 0.6)
+            one, two = ((d < wide) & (d > hollow) for d in (st["gaps"][:, 1], st["gaps"][:, 5]))
+            glow = np.float32(min(1.0, 2.5 - b))
+            mix[:, one | two] = 0
+            mix[ACID] += (one & ~two) * glow
+            mix[IODINE] += (two & ~one) * glow
+            mix[SPARK] += (one & two) * glow
     dim = float(s.light)
 
     # --- the creature, last and on top ---------------------------------------------
@@ -224,12 +288,13 @@ def render(f, rgb):
     if show <= 0.02:
         mix *= dim
     else:
-        power = (0.30 + 0.70 * level) * show * float(s.hero_light)
+        first = st["burst"] < 1.6  # it wakes at full stretch and unstitched, and holds it
+        power = (1.0 if first else 0.30 + 0.70 * level) * show * float(s.hero_light)
         pair = 2 if second or scene == 3 else 1
-        dim *= 1 - 0.45 * level * storm
+        dim *= 1 - 0.45 * level * storm * (st["burst"] > 2.5)
         mix *= dim
         for i in range(pair):
-            ghost, claws = creature(st, i, st["home"] ^ (st["rival"] * i), st["crawl"], power)
+            ghost, claws = creature(st, i, st["home"] ^ (st["rival"] * i), st["crawl"], power, first)
             mix[IODINE if i else ACID] += ghost
             mix[SPARK, claws] += power
         if pair == 2:

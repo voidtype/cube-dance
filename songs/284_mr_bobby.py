@@ -2,15 +2,19 @@
 
 The bulb hangs from the top front rail and sways over four beats; its hard-edged pool of tungsten light slides
 over the floor rails and brightens with the voice. A foot taps the kick, left corner then right.
-One twisted thread is the letter: every off-beat guitar chop sews one more stitch along the frame. It leaves the
-bulb's corner in red, comes back in gold and goes out again in green, using nine rails and never the same one
-twice, so three rails always stay dark. When it's tied, it unpicks itself from the start.
-Other verses hang three tilted ribbons that rock like people dancing slowly, or let three short shuttles weave.
-In the breakdown the thread slackens to a few loose gold stitches. The drop pulls all three threads at once from
-the bulb's corner; four beats later they meet in the far corner and tie a knot. The next drop pulls them back.
+One twisted thread is the letter: every off-beat guitar chop sews one more stitch along the frame. At first there's
+only red; after the first drop gold brings it home and green takes it out again, and then it unpicks itself. By the end the whole letter stays up.
+Other verses rock three tilted ribbons, throw three short shuttles, or cross a red sheet with a green one: gold
+where they overlap.
+Each time the bass stops, the thread is dropped: black, but for the bulb and one white stitch for each chop. The
+bass comes back as one of four things: all three threads yanked across the cube, two wide ribbons snapping over
+each other, a great knot pulled tight in a corner, or the red, gold and green flag rocking from beat to beat.
+In the breakdown only the rim of the bulb's light swings through the posts, with a few loose gold stitches. The
+guitar's return whips the threads away into the dark, then the bass opens the flag. From there the drops
+last longer, white needles race home through them, and there are twice as many shuttles.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Score, inside, slab, turned
+from cube_dance.songkit import Hero, Score, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "Mr. Bobby", "artist": "", "bpm": 0, "seconds": 229}
@@ -43,11 +47,12 @@ def setup(cube):
     return {"chop": Hero("stab", 500, 2000), "voice": Hero("voice"), "score": Score(fade=False),
             "xyz": xyz, "legs": legs, "gap": gap, "clock": 0.0, "sewn": 1.0, "head": 1.0,
             "hit": 0.0, "foot": 0, "tap": 0.0, "loose": 0.0,
-            "rest": 0.0, "since": 999.0, "pulls": 0}
+            "rest": 0.0, "since": 999.0, "whip": 999.0, "out": 0.0, "hush": 0.0, "step": 0, "swing": 0.0,
+            "drops": 0, "late": False, "writing": False, "from": 0.0}
 
 
-def thread(rgb, leg, colour, start, end, power, twist=0.0, spark=0.0, duty=0.62):
-    """A twisted cord from start to end, in rails, with a hot needle at ``end``."""
+def thread(rgb, leg, colour, start, end, power, twist=0.0, duty=0.62):
+    """A twisted cord from start to end, in rails."""
     idx, u, turn = leg
     on = (u >= start) & (u <= end)
     if not on.any():
@@ -55,13 +60,59 @@ def thread(rgb, leg, colour, start, end, power, twist=0.0, spark=0.0, duty=0.62)
     idx, u, turn = idx[on], u[on], turn[on]
     cord = ((u / STITCH + turn - twist) % 1.0 < duty) * power
     rgb[idx] += cord[:, None] * colour
-    return idx, u
 
 
 def needle(rgb, leg, at, colour, power, size=0.13):
     idx, u, _ = leg
     near = np.abs(u - at) < size
     rgb[idx[near]] = np.maximum(rgb[idx[near]], colour * power)
+
+
+def big_one(rgb, st, c, t, power):
+    """The bass is back: ``t`` beats ago. Four shapes in turn, the next four the other way round."""
+    n = st["drops"] - 1
+    other = bool(n // 4 % 2)
+    first = t < 1
+    q, colours = st["swing"], (c["red"], c["gold"], c["green"])
+    xyz = st["xyz"] * np.array([-1 if other else 1, 1, 1], np.float32)
+    kind = n % 4
+    if kind == 0:
+        # All three threads yanked across at once, solid at first
+        end, tail = 0.9 + 2.1 * min(1.0, t / 1.5), 3 * np.clip((t - 4) / 5, 0, 1)
+        for k, leg in enumerate(st["legs"]):
+            way = (leg[0], 3 - leg[1], leg[2]) if other else leg
+            thread(rgb, way, colours[k], tail, end, power, q / 3, duty=1.01 if t < 2 else 0.62)
+            if t < 2.5:
+                needle(rgb, way, end - 0.25, c["spark"], power, 0.30)
+    elif kind == 1:
+        # Two wide ribbons snap over each other
+        half = 0.20 + 0.24 * np.exp(-max(0.0, t - 1) / 3)
+        tilt = 0.55 * np.cos(q * np.pi)
+        a = inside(slab(turned(xyz, 0.4, 0.3, 0.35 + tilt, (0, 0.25, 0)), half)) > 0.5
+        b = inside(slab(turned(xyz, -0.5, 0.2, 1.75 - tilt, (0.35, 0, 0)), half)) > 0.5
+        rgb[a] = (c["gold"] if first else c["red"]) * power
+        rgb[b] = c["green"] * power
+        rgb[a & b] = (c["spark"] if first else c["gold"]) * power
+    elif kind == 2:
+        # A knot as big as the cube, pulled tighter on every beat
+        knot = st["gap"][:, FAR ^ 4 if other else FAR]
+        size = 0.85 + 2.1 * 0.88 ** max(0.0, q)
+        strand = knot / 0.30 + q * 0.5
+        on = (knot < size) & (strand % 1.0 < (1.01 if first else 0.72))
+        rgb[on] = np.array(colours)[np.floor(strand[on]).astype(int) % 3] * power
+        rim = on & (knot > size - (0.8 if first else 0.18))
+        rgb[rim] = c["spark" if first else "gold"] * power
+    else:
+        # The flag, rocking from one side to the other
+        half = 0.19 + 0.13 * np.exp(-max(0.0, t - 2) / 4)
+        y = turned(xyz, 0.6, 0.25, 0.62 * np.cos(q * np.pi), (0.3, 0.1, 0))[:, 1]
+        for k in range(3):
+            stripe = np.abs(y - (1 - k) * (2 * half + 0.14)) < half
+            rgb[stripe] = (c["spark"] if first and k == 1 else colours[k]) * power
+    if st["late"] and t > 1:
+        # Later on, three white needles race home through whatever's there
+        for k, leg in enumerate(st["legs"]):
+            needle(rgb, leg, 3 - (0.6 * t + 0.35 * k) % 3, c["spark"], power, 0.17)
 
 
 def render(f, rgb):
@@ -72,21 +123,36 @@ def render(f, rgb):
     beats = f.dt / s.span
     if f.discontinuity:
         st["sewn"] = st["head"] = 1.0
-        st["hit"] = st["tap"] = st["rest"] = st["loose"] = 0.0
-        st["since"], st["pulls"] = 999.0, 0
+        st["hit"] = st["tap"] = st["rest"] = st["loose"] = st["out"] = st["hush"] = 0.0
+        st["since"] = st["whip"] = 999.0
     st["clock"] += beats
     clock = st["clock"]
     there = min(1.0, f.energy * 4)             # nobody plays, only the bulb stays on
     sway = np.sin(clock * np.pi / 2)
-    st["since"] = min(999.0, st["since"] + beats)
-    # The guitar stopped while the band was away: its first chop back pulls the threads tight
-    if st["since"] > 32 and (s.drop or chop.note and st["rest"] > 4.5 and s.calm > 12):
-        st["since"], st["pulls"], st["loose"] = 0.0, st["pulls"] + 1, 0.0
-    since = st["since"]
+
+    # The band stops its bass for a bar at the end of each verse. When it's back, that's the drop
+    st["since"], st["whip"] = min(999.0, st["since"] + beats), min(999.0, st["whip"] + beats)
+    drive = s.ear.drive
+    if drive > 0.5:
+        if st["out"] > 2 and st["since"] > 12:
+            st["late"] = st["late"] or st["out"] > 16
+            st["since"], st["whip"], st["step"], st["swing"] = 0.0, 999.0, 0, 0.0
+            st["drops"] += 1
+        st["out"] = 0.0
+    elif f.energy > 0.15 and (st["out"] or drive < 0.45):
+        st["out"] += beats
+    since, gap, late = st["since"], st["out"], st["late"]
+    if s.ear.beat and since > 0.6:
+        st["step"] += 1
+    st["swing"] += (st["step"] - st["swing"]) * (1 - np.exp(-beats / 0.09))
+    # Its guitar stopped too, in the breakdown: the first chop back whips the threads away
+    if chop.note and st["rest"] > 4.5 and gap > 12 and st["whip"] > 32:
+        st["whip"] = 0.0
     st["rest"] = 0.0 if chop.note else st["rest"] + beats
-    slack = s.calm > 6 and since > 32
-    st["loose"] += (slack - st["loose"]) * (1 - np.exp(-beats / 2))
-    loose = st["loose"]
+    st["hush"] += ((1.1 < gap) - st["hush"]) * (1 - np.exp(-beats / (0.12 if gap else 0.03)))
+    slack = gap > 6 and st["whip"] > 32
+    st["loose"] += (slack - st["loose"]) * (1 - np.exp(-beats / (1.5 if slack else 0.1)))
+    loose, hush = st["loose"], st["hush"]
 
     st["hit"] *= np.exp(-beats / 0.28)
     if chop.note:
@@ -101,79 +167,88 @@ def render(f, rgb):
     aim /= np.linalg.norm(aim)
     off = xyz - lamp
     down = off @ aim
-    wide = np.sqrt(np.maximum(np.square(off).sum(axis=1) - down * down, 0))
+    away = np.einsum("ij,ij->i", off, off)
+    wide = np.sqrt(np.maximum(away - down * down, 0))
     sung = 0.35 + 0.65 * voice.level * there
     pool = inside(wide - 0.30 * down, 0.02) * (down > 0.7)
-    rgb += (pool * (0.10 + 0.32 * sung))[:, None] * c["bulb"]
+    rgb += (pool * (0.10 + 0.50 * sung) * (1 - 0.85 * hush))[:, None] * c["bulb"]
+    if loose > 0.02:
+        # In the breakdown only the rim of its light is left, swinging wide
+        rim = skin(wide - (0.62 + 0.10 * voice.level) * down, 0.13) * (down > 0.1)
+        rgb += (rim * loose * there * (0.30 + 0.70 * voice.level))[:, None] * c["bulb"]
 
     # A foot on the pavement
     st["tap"] *= np.exp(-beats / 0.3)
     if s.ear.kick:
         st["tap"], st["foot"] = 1.0, 1 - st["foot"]
     toe = st["gap"][:, (1, 5)[st["foot"]]] < 0.18 + 0.22 * st["tap"]
-    rgb += (toe * st["tap"] * 0.5 * there)[:, None] * c["bulb"]
+    rgb += (toe * st["tap"] * 0.6 * there * (1 - hush))[:, None] * c["bulb"]
 
     colours = (c["red"], c["gold"], c["green"])
     legs = st["legs"]
-    play = there * (1 - loose)
-    if since < 32:
-        # The big one: all three pulled tight at once, then stitches keep running to the knot
-        back = st["pulls"] % 2 == 0
-        end = 3 * min(1.0, since / 4) ** 0.8
-        tail = max(0.0, 1.5 * min(1.0, (since - 4) / 4))
-        slide = max(0.0, since - 8) * 0.375
+    play = there * (1 - hush)
+    n = st["drops"]
+    if since < (12 if late else 9) and hush < 0.5:
+        big_one(rgb, st, c, since, there)
+    elif st["whip"] < 7:
+        # Out of the bulb's corner, across, and gone
+        t = st["whip"]
+        end, tail = 1.0 + 2 * min(1.0, t / 1.4), 3 * np.clip((t - 1.8) / 2.6, 0, 1) ** 1.5
         for k, leg in enumerate(legs):
-            way = (leg[0], 3 - leg[1], leg[2]) if back else leg
-            if since < 8:
-                thread(rgb, way, colours[k], tail, end, 0.95 * there, clock)
-                if since < 4.4:
-                    needle(rgb, way, end, c["spark"], there, 0.16)
-            else:
-                # one after another, so the knot is always being pulled by someone
-                a = (slide + k) % 4.5
-                thread(rgb, way, colours[k], a - 1.5, a, (0.6 + 0.4 * hit) * there, clock / 2)
-                needle(rgb, way, a, c["spark"], (0.5 + 0.5 * hit) * there, 0.10)
-        knot = st["gap"][:, HOME if back else FAR]
-        tied = since - 4
-        if tied > 0:
-            ring = int(tied) % 3
-            size = 0.75 * np.exp(-tied / 12) + 0.12 * hit
-            pull = (knot < size) * there
-            strand = np.floor(knot / 0.13 + clock).astype(int) % 3
-            rgb *= (1 - pull)[:, None]
-            rgb += pull[:, None] * np.array(colours)[(strand + ring) % 3] * 0.95
+            if tail < 2.98:
+                thread(rgb, leg, colours[k], tail, end, there, clock, duty=0.8)
+                needle(rgb, leg, end - 0.1, c["spark"], there, 0.2)
     elif play > 0.02:
-        scene = (s.scene if s.drops else s.ear.beats // 32) % 4
-        if scene in (0, 2):
+        # Two scenes to a verse, and never the same pair twice running
+        scene = ((0, 0), (0, 2), (1, 3), (2, 0), (3, 1))[0 if n == 0 else 1 + (n - 1) % 4][since > 26]
+        st["writing"] = st["writing"] and scene == 0
+        if scene == 0:
             # The letter, a stitch for every chop, then unpicked from its first word
-            u = st["head"] % 14.0
-            for k, leg in enumerate(legs):
+            if not st["writing"]:
+                st["writing"], st["from"] = True, st["sewn"]
+            u = max(0.0, st["head"] - st["from"])
+            u = 2 + u % 9.5 if n else 0.5 + u % 4.0
+            kept = 8.0 if late else 5.0 if n else 3.0      # in the end the whole letter hangs there
+            for k, leg in enumerate(legs if n else legs[:1]):
                 way = (leg[0], 3 - leg[1], leg[2]) if k == 1 else leg    # gold comes home
-                a, b = max(0.0, (u - 5.0) - 3 * k), min(3.0, u - 3 * k)
+                a, b = max(0.0, u - kept - 3 * k), min(3.0, u - 3 * k)
                 if b > 0 and a < 3:
-                    thread(rgb, way, colours[k], a, b, (0.42 + 0.3 * hit) * play, clock / 4)
+                    thread(rgb, way, colours[k], a, b, (0.60 + 0.35 * hit) * play, clock / 4)
                 if 0 <= u - 3 * k < 3:
                     needle(rgb, way, u - 3 * k, c["spark"], (0.45 + 0.55 * hit) * play, 0.10 + 0.08 * hit)
         elif scene == 1:
             # Three ribbons, rocking a little after each other
             for k in range(3):
-                lean = 0.55 * np.sin(clock * np.pi / 2 - 0.55 * k)
+                lean = (0.75 if late else 0.55) * np.sin(clock * np.pi / 2 - 0.55 * k)
                 p = turned(xyz, 0.5, 0.25 * np.cos(clock * np.pi / 4), lean, (0, 0.72 * (1 - k), 0))
-                rgb += (inside(slab(p, 0.07 + 0.09 * hit)) * (0.45 + 0.5 * hit) * play)[:, None] * colours[k]
-        else:
+                rgb += (inside(slab(p, 0.07 + 0.09 * hit)) * (0.55 + 0.45 * hit) * play)[:, None] * colours[k]
+        elif scene == 2:
             # Shuttles: each chop throws them one stitch on, gold against the other two
             for k, leg in enumerate(legs):
-                way = (leg[0], 3 - leg[1], leg[2]) if k == 1 else leg
-                a = (st["head"] + 1.3 * k) % 4.2
-                thread(rgb, way, colours[k], a - 1.2, a, (0.5 + 0.35 * hit) * play, clock / 4)
-                needle(rgb, way, a, c["spark"], (0.45 + 0.55 * hit) * play, 0.10 + 0.08 * hit)
-    if loose > 0.02 and since >= 32:
+                for twin in range(1 + late):
+                    way = (leg[0], 3 - leg[1], leg[2]) if (k == 1) != bool(twin) else leg
+                    a = (st["head"] + 1.3 * k + 2.1 * twin) % 4.2
+                    thread(rgb, way, colours[k], a - (0.7 if late else 1.2), a, (0.65 + 0.35 * hit) * play, clock / 4)
+                    needle(rgb, way, a, c["spark"], (0.45 + 0.55 * hit) * play, 0.10 + 0.08 * hit)
+        else:
+            # A red sheet leans one way, a green one is thrown on by the chops. Gold where they meet
+            half = 0.16 + 0.07 * hit
+            a = np.abs(turned(xyz, 0.5, 0.2, 0.5 * sway)[:, 1] - 0.3) < half
+            b = np.abs(turned(xyz, 0.3, 0.0, 1.2 + 0.2 * sway)[:, 1] - 1.3 * np.sin(st["head"] * 0.8)) < half
+            rgb[a] = c["red"] * (0.6 + 0.4 * hit) * play
+            rgb[b] = c["green"] * (0.6 + 0.4 * hit) * play
+            rgb[a & b] = c["gold"] * play
+    if hush > 0.3 and loose < 0.5 and st["whip"] > 32:
+        # The thread is dropped: one white stitch for each chop, further on each time
+        k = int(st["sewn"] / 3) % 3
+        needle(rgb, legs[k], st["sewn"] % 3, c["spark"], hit * hush * there, 0.16)
+    if loose > 0.02:
         # Loose ends: a few gold stitches drift on the slack thread
         for k, leg in enumerate(legs):
             a = (clock / 8 + k * 1.1) % 3.4
-            thread(rgb, leg, c["gold"], a - 0.4, a, 0.45 * loose * there * (0.6 + 0.4 * voice.level), clock / 8, duty=0.4)
+            thread(rgb, leg, c["gold"], a - 0.5, a, 0.7 * loose * there * (0.5 + 0.5 * voice.level), clock / 8, duty=0.4)
 
     rgb *= s.light
-    bulb = inside(np.sqrt(np.square(off).sum(axis=1)) - 0.17 - 0.05 * voice.level * there, 0.02)
+    bulb = inside(np.sqrt(away) - 0.17 - 0.05 * voice.level * there, 0.02)
     rgb += (bulb * (0.45 + 0.55 * sung) * s.hero_light)[:, None] * c["spark"]
     np.minimum(rgb, 1.0, out=rgb)

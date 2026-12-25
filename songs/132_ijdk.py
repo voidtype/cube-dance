@@ -8,14 +8,17 @@ hook, stem and a dot that hops on the beat, and it wonders its way round to the 
 THE ARROWHEAD: the bass (the hero) is a cream chevron, a corner with its three arms, that points
 somewhere else on every growl. "There? No, there."
 
-The intro is one lonely reel, then more that disagree. The first drop is the jackpot, reels agreeing.
-The second drop is the answer: every light points at one single corner, and then it changes its mind.
+The intro is one lonely reel of thin outlines, then more that disagree, but never all four. The first
+drop is the jackpot: all four reels solid in one colour, and coins roll out of the corners. The second
+drop is THE ARGUMENT: one corner claims the answer with its three whole edges, a rival corner grows a
+beat at a time in another colour, and where the two overlap is a third. Then it goes dark, the rival has
+won, and the next doubt starts. Later they argue twice as fast, and it ends on the biggest jackpot.
 """
 
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, Walkers
 
 API = 1
 SONG = {"title": "Justin Hawkes - IJDK", "artist": "", "bpm": 174, "seconds": 188}
@@ -47,7 +50,8 @@ def setup(cube):
         "strip": rng.integers(0, 3, (4, 12)), "reel": np.zeros(4), "goal": np.zeros(4),
         "way": rng.choice([-1.0, 1.0], 12), "march": np.zeros(12), "paint": np.arange(12) * 5 % 3,
         "arrow": 7, "last": 7, "flip": 9.0, "beats": 0.0, "answer": 2, "asked": 0.0, "kick": 0.0, "shrug": 0.0,
-        "pull": 0.0, "chosen": -1,
+        "pull": 0.0, "chosen": -1, "rival": 5, "moved": np.zeros(4, bool),
+        "coins": Walkers(cube, 4), "xyz": np.stack((g.x, g.y, g.z), 1),
     }
 
 
@@ -74,18 +78,24 @@ def render(f, rgb):
 
     second = s.drops % 2 == 0 and s.drops > 0
     if raging:
-        look = (("answer", "signs", "answer", "reels") if second else ("reels", "signs", "reels", "signs"))[scene % 4]
+        look = (("argue", "signs", "argue", "reels") if second else ("reels", "signs", "reels", "signs"))[scene % 4]
     else:
         look = "ask" if asking else "signs" if s.drops or s.opened > 64 else "reels"
+    if f.pad["ask"].active:
+        look = "ask"
+    elif f.pad["agree"].active:  # the jackpot, whatever was on
+        look = "reels"
 
     st["united"] = None
     # --- the reels: posts of coloured blocks that clunk ---
     if look == "reels":
         if ear.beat:
+            before = st["goal"].copy()
             if agree:
                 st["goal"] += 1
             else:  # half of them move, not the same way
                 st["goal"] += rng.integers(-1, 2, 4)
+            st["moved"] = st["goal"] != before
         stopped = np.ones(4, bool)
         if raging and 8 <= bar4 < 12:
             stopped = bar4 - 8 > np.arange(4)
@@ -93,7 +103,7 @@ def render(f, rgb):
         if agree or raging and bar4 >= 8:
             st["goal"][stopped] = np.round(st["goal"][stopped])
         st["reel"] += (st["goal"] - st["reel"]) * (1 - np.exp(-db / 0.12))
-        n = 4 if raging else 1 + min(3, s.opened // 12)
+        n = 4 if raging or agree else 1 + min(2, s.opened // 24)
         spot = g.up * 3 + st["reel"][g.quarter]
         cell = np.floor(spot).astype(int)
         gap = np.abs(spot - cell - 0.5)
@@ -103,11 +113,27 @@ def render(f, rgb):
         elif raging and bar4 >= 8:
             sym = np.where(stopped[g.quarter], round_ % 3, sym)
         # Apart, blocks differ in size too. Agreed, they are one bold set.
-        half = 0.40 if agree else np.array([0.36, 0.2, 0.1])[sym]
-        on = (gap < half) & (g.post | g.corner) & (np.minimum(1 - np.abs(g.x), 1 - np.abs(g.z)) < 0.12)
+        solid = agree and raging and bar4 < 14  # the jackpot itself: whole posts, then they break into blocks
+        half = 0.51 if solid else 0.40 if agree else np.array([0.42, 0.3, 0.16] if raging else [0.36, 0.2, 0.1])[sym]
+        full = gap < half
+        if not raging and not agree:  # still wondering: only outlines, and the reel that moved fills in
+            full &= (gap > half - 0.07) | (st["moved"][g.quarter] & (st["kick"] > 0.45))
+        on = full & (g.post | g.corner) & (np.minimum(1 - np.abs(g.x), 1 - np.abs(g.z)) < 0.12)
         on &= g.quarter < n
-        level = (0.35 + 0.65 * st["kick"]) if agree else 0.38 + 0.3 * st["kick"]
+        level = (0.72 + 0.28 * st["kick"]) if agree else 0.68 + 0.22 * st["kick"] if raging else 0.4 + 0.2 * st["kick"]
+        if raging and 11.5 <= bar4 < 12:
+            level = 0.0  # the breath before the jackpot
         rgb += pal[sym] * (on * level * alive * k["machine"])[:, None]
+        if agree and raging:  # it pays out: coins roll from the corners along the rails, later the top ones too
+            rail = (st["axis"] != 1) & ~g.post & ((g.y < 0) | (now >= 64))
+            coin = rail & ((g.arm * 2.5 - bar4 * 1.25) % 1.0 < (0.14 if now >= 64 else 0.22))
+            rgb += pal[(round_ + 1) % 3] * (coin * 0.95 * alive * k["machine"])[:, None]
+
+        elif raging and now >= 64:  # and the coins from last time are still rolling about, lost
+            st["coins"].move(db * (0.12 + 0.35 * st["kick"]))
+            lost = st["coins"].light(0.3).max(axis=1) > 0.4
+            rgb *= ~lost[:, None]
+            rgb += c["mustard"] * (lost * alive * k["machine"])[:, None]
 
     # --- signposts: dashes with a hard front, pointing along the edges ---
     elif look == "signs":
@@ -121,28 +147,44 @@ def render(f, rgb):
             way = 1.0 if round_ % 2 else -1.0
             phase = (st["along"] * way * 1.5 - st["march"][0]) % 1.0
             on, paint = st["axis"] == axis, np.full(len(phase), round_ % 3)
+            # A thick square gate goes the same way, a trip every four beats. Dashes inside it change colour.
+            gate = np.abs(st["xyz"][:, axis] - way * (((bar4 - 8) / 4 % 1.0) * 2.5 - 1.25)) < 0.26
         else:
             e = g.edge
             phase = (st["along"] * st["way"][e] * 1.5 - st["march"][e] - e * 0.37) % 1.0
             shown = 7 if raging else 3 + min(3, s.opened // 48)
             on = (e * 7 + int(now // 8) * 5) % 12 < shown
             paint = st["paint"][e]
-        dash = np.where(phase > 0.5, ((phase - 0.5) * 2) ** 2, 0)
+        head = 0.55 if raging else 0.72
+        dash = np.where(phase > head, 1.0, np.where(phase > head - 0.22, 0.22, 0.0))  # a hard head and a dim tail
         if half_way:  # the growl runs along the sharp ends, and no arrowhead gets in the way
+            rgb += pal[(round_ + 1) % 3] * (gate * ~on * 0.9 * alive * k["machine"])[:, None]
+            paint = np.where(gate, (round_ + 2) % 3, paint)
             st["united"] = on * (phase > 0.8)
         rgb += pal[paint] * (on * dash * (0.7 + 0.3 * st["kick"]) * alive * k["machine"])[:, None]
 
-    # --- the answer: everything points at one corner ---
-    elif look == "answer":
-        if int(now // 8) != st["chosen"]:
-            st["chosen"] = int(now // 8)
-            st["answer"] = int(rng.choice([v for v in range(8) if v != st["answer"]]))
+    # --- the argument: two corners each say it's them ---
+    elif look == "argue":
+        period = 4 if now >= 64 else 8
+        turn, u = int(now // period), now % period
+        if turn != st["chosen"]:  # the rival was right. A new one starts to doubt it.
+            st["chosen"], was = turn, st["answer"]
+            st["answer"] = st["rival"]
+            st["rival"] = int(rng.choice([v for v in range(8) if v not in (st["answer"], was)]))
+            st["arrow"] = st["answer"]
         st["pull"] += db * (0.35 + 0.8 * st["kick"])
-        d = g.gaps[:, st["answer"]]
-        phase = (d * 1.6 + st["pull"]) % 1.0
-        ring = np.where(phase < 0.42, 1 - phase / 0.42 * 0.6, 0)
-        tone = np.floor(d * 1.6 + st["pull"]).astype(int) % 3
-        rgb += pal[tone] * (ring * np.clip(1.25 - 0.5 * d, 0.2, 1) * (0.65 + 0.35 * st["kick"]) * alive * k["machine"])[:, None]
+        d, e = g.gaps[:, st["answer"]], g.gaps[:, st["rival"]]
+        claim = d < 0.93  # a solid ball nearly as big as the edge: three edges, not the corners past them
+        size = 0.0 if u < 2 else min(0.93, 0.30 + 0.13 * np.floor((u - 1) * 8 / period))
+        doubt = e < size
+        one = claim & ((u < 1.5) | ((d * 2.2 + st["pull"]) % 1.0 < 0.55)) & ~doubt
+        two = doubt & ~claim & ((e * 3 + st["pull"]) % 1.0 < 0.6)
+        both = claim & doubt
+        # As it's claimed, the rest of the frame points at it
+        shaft = ~claim & (u < 2) & (period == 8) & ((d * 2.6 + 2 * st["pull"]) % 1.0 < 0.3)
+        level = (0.72 + 0.28 * st["kick"]) * alive * k["machine"] * (0.0 if u > period - 0.4 else 1.0)
+        for part, tone in ((one, turn), (two, turn + 1), (both, turn + 2), (shaft, turn + 1)):
+            rgb += pal[tone % 3] * (part * level)[:, None]
 
     # --- the question mark ---
     if look == "ask":
@@ -157,7 +199,7 @@ def render(f, rgb):
         rgb += c["pink"] * ((dot < hop) * alive)[:, None]
 
     # --- the shrug: on the snare both shoulders come up ---
-    if s.drive > 0.5:
+    if s.drive > 0.5 and look != "argue" and not (raging and agree):
         reach = 0.42 * st["shrug"]
         side = np.abs(g.z) > 0.86 if round_ % 2 else np.abs(g.x) > 0.86
         lift = (g.y > 0.86) & side & (g.arm < 2 * reach) & (st["shrug"] > 0.15)
@@ -168,22 +210,23 @@ def render(f, rgb):
     # --- the hero: an arrowhead that can't decide ---
     if h.note and st["flip"] > 0.45:
         st["last"], st["flip"] = st["arrow"], 0.0
-        st["arrow"] = int(rng.choice([v for v in range(8) if v != st["arrow"]]))
+        if look == "argue":  # each growl takes the other side
+            st["arrow"] = st["rival"] if st["arrow"] == st["answer"] else st["answer"]
+        else:
+            st["arrow"] = int(rng.choice([v for v in range(8) if v != st["arrow"]]))
     power = h.level * h.shine * alive * k["arrow"] * s.hero_light
     if look == "ask":
         power *= 0.5
     if look == "signs" and st["united"] is not None:
         rgb += c["cream"] * (st["united"] * power)[:, None]
     elif power > 0.02:
-        if look == "answer":
-            d = g.gaps[:, st["answer"]]
-        elif agree:  # all four arrowheads point up, or down
+        if agree and look != "argue":  # all four arrowheads point up, or down
             row = [2, 3, 6, 7] if round_ % 2 else [0, 1, 4, 5]
             d = g.gaps[:, row].min(axis=1)
         else:
             d = g.gaps[:, st["arrow"]]
         arm = 0.14 + 0.22 * h.level + 0.10 * np.exp(-st["flip"] / 0.3)
-        if agree and look != "answer":
+        if agree and look != "argue":
             arm = min(arm, 0.27)
         tail = arm + 0.07
         shape = np.where(d < arm, 1.0, np.where((d > tail) & (d < tail + 0.07), 0.6, 0.0))

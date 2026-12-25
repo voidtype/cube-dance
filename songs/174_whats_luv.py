@@ -2,12 +2,15 @@
 tilted slats of light, and two black figures cut out of them. The singing is the lamp behind the
 figures. Low notes backlight him in rose, high notes backlight her in peach, and each one sways.
 
-Verse: the slats are nearly shut and the figures keep to opposite sides, edging closer every bar.
-Before the hook the blind snaps shut and only the two outlines are left. On the drop they step
-together at one post and burn as one column, while a passing car throws amber stripes round the
-room from behind them. Each new part of a hook moves the story on: they breathe close together,
-then part and cross in a slow dance round the window, then the picture turns inside out. The room
-goes dark and the bodies themselves carry the stripes.
+Verse: a few thin slats on two sides only, and the figures edge closer every bar. A sung note
+opens the light behind its singer at the height of the tune. Before a hook the blind snaps shut
+and two faint outlines are left. Then every hook lands its own way: they step together at one
+post and headlights tear away from behind them; two hard beams from outside cross on them, and
+where rose meets amber it burns peach; the picture turns inside out and the bodies themselves
+blaze; they start on opposite posts and run into each other; and last, all of it at once.
+Between hits the hook has four scenes: breathing close behind the blind, a dark room where each is
+followed by a beam, two giants of light across the room with streetlamps sliding by, and a slow dance that
+leaves outlines behind.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -29,16 +32,33 @@ def setup(cube):
                  np.where(z > 0, 1.5 - x / 2, 3.5 + x / 2)) % 4
     return {"hero": Hero("voice", 280, 900), "score": Score(fade=False), "at": at, "u": u.astype(np.float32),
             # tilted, so the slats cut the rails as well as the posts
-            "slat": (2.0 * at.y + 1.35 * x + 0.8 * z).astype(np.float32),
+            "slat": (1.4 * at.y + 0.95 * x + 0.55 * z).astype(np.float32),
             "hips": np.cos(4.2 * at.y - 0.6).astype(np.float32), "y": at.y.astype(np.float32),
             "place": np.array([0.35, 2.35]), "lamp": np.zeros(2), "sway": np.zeros(2),
             "lean": np.zeros(2), "tilt": 0.0, "open": 0.15, "turn": 0.0, "cars": [], "who": 0,
-            "kiss": 0.0, "inside": 0.0, "beats": 0.0}
+            "kiss": 0.0, "inside": 0.0, "beats": 0.0, "beam": 0.0, "storm": 0.0, "hook": False, "tune": 0.0, "post": 2, "met": True,
+            "xyz": np.asarray(cube.xyz, np.float32), "high": at.y > 0.8}
 
 
 def away(u, spot):
     """Signed distance round the window, in edges."""
     return (u - spot + 2) % 4 - 2
+
+
+def window(u):
+    """The point this far round the window, in metres."""
+    k, part = int(u) % 4, u % 1 * 2 - 1
+    x, z = ((1, part), (-part, 1), (-1, -part), (part, -1))[k]
+    return np.array([x * 1.3, 0.0, z * 1.3])
+
+
+def headlight(xyz, start, to, spread):
+    """A cone of light from outside the window: hard-sided, 1 inside."""
+    way = (to - start) / np.linalg.norm(to - start)
+    q = xyz - start.astype(np.float32)
+    along = q @ way.astype(np.float32)
+    off = np.sqrt(np.maximum(np.einsum("ij,ij->i", q, q) - along * along, 0))
+    return np.clip((spread * along - off) * 25 + 0.5, 0, 1)
 
 
 def render(f, rgb):
@@ -49,40 +69,60 @@ def render(f, rgb):
     if f.discontinuity:
         st["cars"].clear()
         st["lamp"][:] = 0
-        st.update(kiss=0.0, open=0.15)
+        st.update(kiss=0.0, open=0.15, beam=0.0, met=True)
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
     st["beats"] += step * way
     ease = lambda now, to, beats: now + (to - now) * (1 - np.exp(-step / beats))
 
-    hook = s.storm > 0.7
+    # The rap thins the beat out inside a hook, so go by the deck, or by the last few bars without one
+    phrase = getattr(f.track, "phrase", None) if f.track else None
+    st["storm"] = ease(st["storm"], s.storm, 12)
+    st["hook"] = phrase.kind == "chorus" if phrase else st["storm"] > (0.38 if st["hook"] else 0.6)
+    hook = bool(s.drops and (st["hook"] or s.since < 20))
     act = (s.scene + s.drops - 1) % 4 if s.drops else 0
-    if s.drop or f.pad["car"].pressed:
+    kind = (s.drops - 1) % 5 if s.drops else 0      # how this hook lands
+    landing = hook and s.since < 16
+    if s.drop:
+        st["post"] = (2, 1, 0, 1, 1)[kind]
+        st["turn"] = float(st["post"])
+        st["met"] = kind != 3
+    meets = not st["met"] and s.since > 8            # the two who ran have run into each other
+    if meets:
+        st["met"] = True
+    if (s.drop and kind != 1) or meets or f.pad["car"].pressed:
         st["cars"] = [[0.0, 1.0, 1.0], [0.0, -1.0, 1.0]]  # round both ways from behind them
-    elif hook and act != 2 and ear.beat and s.since > 14 and int(s.since) % 16 < 2 and not st["cars"]:
+    elif hook and act == 0 and ear.beat and s.since > 14 and int(s.since) % 16 < 2 and not st["cars"]:
         st["cars"].append([0.0, 1.0 if s.scene % 2 else -1.0, 0.8])
+    # A hard burst of size on the first beats, and again when they meet
+    hit = np.exp(-(s.since - 8 if kind == 3 and s.since > 8 else s.since) / 2.5) if landing else 0.0
 
     # --- where the two of them are -------------------------------------------------
     dance = hook and act in (1, 3)
-    st["turn"] = (st["turn"] + way * step * (1 / 16 if dance else 1 / 64)) % 4
-    if s.since < 16 or f.pad["kiss"].held:
-        apart = 0.0
+    st["turn"] = (st["turn"] + way * step * (1 / 16 if dance else 1 / 32 if act == 2 and hook else 1 / 64)) % 4
+    if landing or f.pad["kiss"].held:
+        apart = 2.0 * float(np.clip(1 - s.since / 8, 0, 1)) if landing and kind == 3 else 0.0
     elif not hook:
         apart = 2.0 - 1.1 * (st["beats"] / 64 % 1)               # edging closer over eight slow bars
-    elif act in (0, 2):
+    elif act == 2:
+        apart = 1.6 + 0.4 * np.cos(np.pi * st["beats"] / 16)     # two giants facing each other across the room
+    elif act == 0:
         apart = 0.30 + 0.30 * np.cos(np.pi * st["beats"] / 16)   # close, a breath away, close
     else:
         apart = 1.0 + 1.0 * np.cos(np.pi * st["beats"] / 32)     # they part and cross
-    middle = round(st["turn"]) if s.since < 16 else st["turn"]
+    middle = st["post"] if landing else st["turn"]
     goal = np.array([middle - apart / 2, middle + apart / 2])
-    st["place"] = (st["place"] + away(goal, st["place"]) * (1 - np.exp(-step / (0.12 if s.since < 4 else 2.5)))) % 4
+    st["place"] = (st["place"] + away(goal, st["place"]) * (1 - np.exp(-step / (0.12 if s.since < 4 or landing and kind == 3 else 2.5)))) % 4
     gap = abs(float(away(st["place"][0], st["place"][1])))
-    st["kiss"] = ease(st["kiss"], float(np.clip(1 - gap / 0.28, 0, 1)) * hook, 0.12 if s.since < 4 else 1.2)
+    st["kiss"] = ease(st["kiss"], float(np.clip(1 - gap / 0.28, 0, 1)) * (hook or f.pad["kiss"].held),
+                      0.12 if s.since < 4 or landing and kind == 3 else 1.2)
 
     # --- the voice is a lamp behind one of them --------------------------------------
     if h.note:
         st["who"] = int(h.pitch > 0.5)
         st["sway"][st["who"]] = -np.sign(st["sway"][st["who"]] or 1) * 1.0
+    st["tune"] = ease(st["tune"], 1.7 * float(np.clip(h.pitch, 0, 1)) - 0.85, 0.2)
+    note = np.clip((0.42 - np.abs(st["y"] - st["tune"])) * 14, 0, 1)   # how high the lamp hangs
     for i in (0, 1):
         want = h.level * h.shine if i == st["who"] else 0.0
         st["lamp"][i] = ease(st["lamp"][i], want, 0.18 if want > st["lamp"][i] else 1.5)
@@ -90,29 +130,35 @@ def render(f, rgb):
 
     # --- the blind --------------------------------------------------------------------
     shut = float(np.clip((s.togo - 1) / 3, 0, 1)) if s.togo < 8 and s.since > 16 else 1.0
-    st["open"] = ease(st["open"], (0.15 + 0.13 * hook + 0.07 * ear.thump) * shut, 0.25 if shut < 1 else 0.7)
+    st["open"] = ease(st["open"], (0.13 + 0.17 * hook + 0.07 * ear.thump) * shut, 0.25 if shut < 1 else 0.7)
     st["tilt"] += way * step * (0.035 + 0.06 * hook)
     wave = np.abs((st["slat"] + st["tilt"]) % 1.0 - 0.5) * 2
-    cut = lambda wide: np.clip((wide - wave) * 14 + 0.5, 0, 1) * min(1.0, wide * 20)
-    slats, bright = cut(st["open"]), cut(0.56)
+    cut = lambda wide: np.clip((wide - wave) * 18 + 0.5, 0, 1) * min(1.0, wide * 20)
+    slats, bright = cut(st["open"]), cut(0.56 + 0.18 * st["beam"])
+
+    inside = st["inside"] = ease(st["inside"], float(hook and act in (2, 3) and (s.since > 8 or kind == 2)),
+                                 0.1 if s.since < 2 else 1.5)
+    beam = st["beam"] = ease(st["beam"], float(hook and (kind in (1, 4) if landing else act == 1)),
+                             0.1 if s.since < 2 else 1.0)
+    grown = inside * (0.20 if act == 2 else 0.05) + hit * (0.75 if kind == 2 else 0.38)
 
     bodies, rims, halos = [], [], []
     for i in (0, 1):
         # Shoulders, waist and hips, leaning on each note
-        half = 0.17 + 0.05 * st["hips"] - 0.02 * i
+        half = 0.17 + 0.05 * st["hips"] - 0.02 * i + grown
         d = np.abs(away(u, float(st["place"][i]) + 0.13 * float(st["lean"][i]) * st["y"])) - half
         bodies.append(np.clip(0.5 - d * 30, 0, 1))
         rims.append(np.clip(1.6 - np.abs(d - 0.015) * 45, 0, 1))
-        halos.append(np.clip((0.40 - d) * 14, 0, 1))
+        halos.append(np.clip((0.44 - d) * 18, 0, 1))
     shadow = np.maximum(*bodies)
-    inside = st["inside"] = ease(st["inside"], float(hook and act in (2, 3) and s.since > 8), 1.5)
 
-    # Until the first hook only two sides of the window are ours
-    wall = 1.0 if s.drops else np.clip((g.x + g.z) * 8 + 0.5, 0, 1)
+    # A verse has only two sides of the window, and the other two once a hook has been
+    wall = 1.0 if hook else np.clip((g.x + g.z) * (-8 if s.drops % 2 else 8) + 0.5, 0, 1)
     dim = 1 - 0.5 * h.shine
     # Four layers of light, one for each colour: the blind, the street, him and her
     paint = np.zeros((4, g.n), np.float32)
-    paint[0] = slats * (1 - shadow) * wall * (0.42 + 0.35 * ear.thump) * dim * (1 - 0.8 * inside) \
+    paint[0] = slats * (1 - shadow) * wall * (0.42 + 0.25 * hook + 0.35 * ear.thump) * dim * (1 - inside) \
+        * (1 - 0.92 * beam) * (1 - 0.8 * hit) \
         * alive * f.knob["blind"]
 
     # --- headlights: a hard block of street light, broken up by the slats --------------------
@@ -120,18 +166,46 @@ def render(f, rgb):
     for car in st["cars"]:
         car[0] += step
         far = away(u, start[0] + car[1] * (car[0] / 4 + 0.25))
-        beam = np.clip((0.42 - np.abs(far)) * 16, 0, 1)
+        glare = np.clip((0.40 + 0.25 * np.exp(-car[0] / 2) - np.abs(far)) * 20, 0, 1)
         fade = np.clip((9 - car[0]) / 2, 0, 1)
-        paint[1] += beam * bright * (1 - shadow) * fade * car[2] * 1.15 * alive * f.knob["street"]
+        paint[1] += glare * bright * (1 - shadow) * fade * car[2] * 1.15 * alive * f.knob["street"]
     st["cars"] = [car for car in st["cars"] if car[0] < 9]
+
+    # --- two beams from outside, one on each of them: rose, amber, and peach where they cross -----
+    if beam > 0.01:
+        lit = []
+        for i in (0, 1):
+            to = window(float(st["place"][i]))
+            a = (0.95 if landing else 0.7) * (1 - 2 * i)
+            from_ = np.array([to[0] * np.cos(a) - to[2] * np.sin(a), -0.35 + 0.7 * i,
+                              to[0] * np.sin(a) + to[2] * np.cos(a)]) * -1.8
+            lit.append(headlight(st["xyz"], from_, to, (0.21 if landing else 0.29) + 0.08 * hit)
+                       * (0.8 + 0.5 * max(float(st["lamp"][i]), hit)))
+        cross = np.minimum(*lit)
+        room = bright * (1 - shadow) * beam * shut * alive * f.knob["street"]
+        paint[2] += (lit[0] - cross) * room
+        paint[1] += (lit[1] - cross) * room
+        paint[3] += 1.1 * cross * room
+
+    # --- streetlamps slide past the giants, and dancers leave outlines behind ---------------------
+    if inside > 0.01 and act == 2:
+        for k in range(3):
+            lamp = np.abs(away(u, (k * 4 / 3 + st["beats"] / 6) % 4))
+            paint[1] += st["high"] * np.clip((0.11 - lamp) * 60, 0, 1) * inside * shut * alive * f.knob["street"]
+    elif inside > 0.01:
+        for i in (0, 1):
+            goes = np.sin(np.pi * st["beats"] / 32) * (1 if i else -1)
+            for k in (1, 2, 3):
+                line = np.abs(away(u, float(st["place"][i]) + 0.24 * k * goes + 0.05 * st["hips"]))
+                paint[2 + i] += np.clip(1.6 - line * 45, 0, 1) * (0.95 - 0.22 * k) * inside * shut * alive
 
     # --- the two of them, on top --------------------------------------------------------------
     for i in (0, 1):
         lamp = st["lamp"][i]
-        back = halos[i] * (1 - shadow) * bright * lamp * shut * (1 - 0.75 * inside)
-        filled = bodies[i] * bright * inside * (0.3 + 0.9 * lamp)
+        back = halos[i] * (1 - shadow) * bright * lamp * shut * (0.35 + 0.9 * note) * (1 - 0.75 * inside) * (1 - 0.7 * beam)
+        filled = bodies[i] * np.maximum(bright * inside * (0.6 + 0.6 * lamp) * shut, hit)
         paint *= 1 - 0.8 * np.maximum(halos[i] * lamp * (1 - inside), rims[i])
-        paint[2 + i] += (back * 1.3 + filled + rims[i] * (0.35 + 0.8 * lamp)) * alive
+        paint[2 + i] += (back * 1.3 + filled + rims[i] * (0.35 + 0.2 * hook + 0.8 * lamp) * (0.3 + 0.7 * shut)) * alive
     # Together: one column, only where the two bodies overlap
     both = bodies[0] * bodies[1] * st["kiss"]
     glow = (0.65 + 0.35 * ear.thump) * alive

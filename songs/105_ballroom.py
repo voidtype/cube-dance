@@ -7,15 +7,20 @@ them, so the pattern steps under the dancers. The CHANDELIER is a level ring of 
 the four posts. DAWN: in a breakdown the candles gutter, one couple is left turning slowly, and cold
 window light with a hard side leans across the room.
 
-The drop: in the dark the chandelier falls. It hits the parquet on the beat, the squares are thrown up
-the posts and come back down, and the floor fills with couples. Half way through the first chorus, and
-right from the second drop, the room itself rolls over: the dance goes on across a wall, then on the ceiling, with the chandelier hanging sideways.
+The drop: in the dark the chandelier falls and goes out. It hits on the beat, and each crash breaks the
+room its own way: the whole floor goes ivory, a wall splits open in a wedge, two chandeliers cross, half
+the room turns to ivory and crimson squares. The pieces drop out square by square while tiles are thrown
+up the posts. Half way through the first chorus, and right from the second drop, the room itself rolls
+over: the dance goes on across a wall, then on the ceiling, with the chandelier hanging sideways.
+The later choruses bring in giants. A pleated GOWN as tall as the room whirls with every stab, then a
+leaning crimson TAILCOAT cuts through it, gold where they cross, and squares climb the posts like stairs.
+The breakdowns grow too: one window, then the couple's shadow on it, then a red window crossing the blue.
 The intro is one couple, then the parquet, then the candles.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, inside
+from cube_dance.songkit import Hero, Score, inside
 
 API = 1
 SONG = {"title": "Ballroom", "artist": "Escapade, Walker & Royce & Ardalan", "bpm": 128, "seconds": 303}
@@ -40,10 +45,11 @@ def setup(cube):
         rooms.append({"p": p, "low": low, "near": p[low], "i": i, "j": j, "k": k, "floor": p[:, 1] < -1.12, "roof": p[:, 1] > 1.12,
                       # candles stand along the rim with dark between them
                       "wick": (np.abs((p[:, 0] + p[:, 2]) / 0.26 % 1 - 0.5) < 0.27) | (wide.min(axis=1) > 1.1),
+                      "post": wide.min(axis=1) > 1.0, "corner": (p[:, 0] > 0) * 1 + (p[:, 2] > 0) * 2,
                       "hash": ((i * 7 + k * 13 + j * 5) % 11) / 11.0})
-    return {"hero": Hero("stab", 300, 2000), "score": Score(), "at": Place(cube), "rooms": rooms,
+    return {"hero": Hero("stab", 300, 2000), "score": Score(), "rooms": rooms,
             "walk": 0.0, "turn": 0.0, "owed": 0.0, "steps": 0, "kick": 0.0, "beats": 0,
-            "sway": 0.0, "drop": 99.0, "flick": 1.0, "dawn": 0.0, "sun": 0.0, "crowd": 1.0, "height": 1.2}
+            "sway": 0.0, "drop": 99.0, "flick": 1.0, "dawn": 0.0, "sun": 0.0, "crowd": 1.0, "height": 1.2, "flare": 0.0, "gown": 0.0, "tails": 0.0}
 
 
 def rim(u):
@@ -59,6 +65,34 @@ def add(rgb, much, colour):
     """Light only the few that are on, which is quicker than touching all of them."""
     on = np.flatnonzero(much > 0.004)
     rgb[on] += much[on, None] * colour
+
+
+def paint(rgb, on, colour, much=1.0):
+    """Cover what's there, so the edge stays hard and the colour stays clean."""
+    on = np.flatnonzero(on)
+    rgb[on] = rgb[on] * (1 - much) + colour * much
+
+
+def crash(kind, r, since):
+    """The chandelier lands. Two shapes, the ivory one and its answer."""
+    p = r["p"]
+    if kind == 0:  # the whole floor, and the first squares up two of the posts
+        up = r["post"] & ~r["floor"] & (r["corner"] % 3 == 0)
+        a, b = (r["j"] == 0) | up & (r["j"] == 2), up & (r["j"] == 1)
+    elif kind == 1:  # split open: a wedge standing on the floor, opening as it goes
+        open_ = p[:, 1] + 1.1 < np.abs(p[:, 0] + 0.35) * (0.7 + 0.4 * since)
+        a, b = open_ & (p[:, 0] < -0.35), open_ & (p[:, 0] >= -0.35)
+    elif kind == 2:  # two chandeliers through each other, ivory where they meet
+        lean = 0.62 - 0.12 * since
+        one = np.abs(p[:, 1] - lean * p[:, 0] - 0.45 * p[:, 2]) < 0.42
+        two = np.abs(p[:, 1] + lean * p[:, 0] - 0.45 * p[:, 2]) < 0.42
+        a, b = one, two & ~one
+    else:  # half the room in squares, cut off on the slant
+        half = p[:, 0] + 0.6 * p[:, 1] - 0.5 * p[:, 2] < 0.35
+        odd = (r["i"] + r["j"] + r["k"]) % 2 == 0
+        a, b = half & odd, half & ~odd
+    left = r["hash"] >= (since - 1) / 3  # after a beat the squares drop out one lot at a time
+    return a & left, b & left
 
 
 def dancer(p, u, size, tall, y=-HALF):
@@ -88,9 +122,11 @@ def render(f, rgb):
         st["beats"] += 1
     else:
         st["kick"] *= np.exp(-beats / 0.55)
-    if h.note:  # a half turn for each stab
+    st["flare"] *= np.exp(-beats / 0.45)
+    if h.note:  # a half turn for each stab, and the skirts fly out
+        st["flare"] = 1.0
         st["owed"] = min(st["owed"] + 0.5, 1.0)
-    calm = s.calm > 3
+    calm = s.calm > 6
     step = st["owed"] * (1 - np.exp(-beats / 0.22))
     st["owed"] -= step
     st["turn"] += way * f.knob["whirl"] * (step + beats * (0.06 if calm else 0.10))
@@ -99,24 +135,36 @@ def render(f, rgb):
     ease("dawn", float(calm or f.pad["dawn"].held), 3)
     ease("sun", f.energy, 2)
     storm, since, dawn, act = s.storm, st["drop"], st["dawn"], s.opened // 32
-    raging = storm > 0.3 and not calm
+    raging = storm > 0.45 and not calm
 
     # --- the room rolls over from the second drop on
     turn = 0 if calm or not s.drops else s.scene % 4 if s.drops < 2 else (s.drops - 1 + s.scene) % 4
     r = st["rooms"][turn]
     p = r["p"]
 
+    # --- the giants, from the second drop: a pleated gown the height of the room, then the tailcoat
+    # that cuts through it. Each stab whirls them.
+    late = raging and since > 4
+    ease("gown", float(late and (s.drops == 2 and s.scene % 2 == 1 or s.drops > 2)), 0.6)
+    ease("tails", float(late and s.drops > 2 and (s.drops + s.scene) % 2 == 0), 0.6)
+
+    giant = st["gown"] > 0.5  # the rest of the room makes way for them
+
     # --- parquet: a different set of squares each kick
     base = st["beats"]
     if act >= 1 or s.drops or calm:
         i, k = r["i"], r["k"]
         sets = ((i + 2 * k + base) % 4 == 0, (i + k + base) % 2 == 0, (i * k + i + k + base) % 3 == 0)[
-            (s.scene + s.drops) % 3 if raging else 0]
+            (s.scene + s.drops) % 3 if raging and not giant else 0]
         lit = (r["floor"] & sets) * (0.12 + 0.88 * st["kick"]) * (1 - dawn) * f.knob["parquet"]
         add(rgb, (lit * (0.65 + 0.35 * storm)), c["oak"])
-        if raging and s.scene % 2:  # the ballroom's mirror: the other squares answer from above
+        if raging and s.scene % 2 and not giant:  # the ballroom's mirror: the other squares answer from above
             other = r["roof"] & ~sets
             add(rgb, (other * 0.5 * st["kick"]), c["coat"])
+
+        if raging and s.drops > 1 and since > 4:  # the stairs: a square on each post climbs with the kick
+            step_up = r["post"] & ~r["floor"] & (r["j"] == (base + r["corner"] * (1 + s.drops % 2)) % 5)
+            paint(rgb, step_up, c["candle"], 0.35 + 0.55 * st["kick"])
 
     else:  # only one square at first, moving on round the rim with each kick
         x, z = rim(base * 0.8 + 0.1)
@@ -129,42 +177,65 @@ def render(f, rgb):
         high = (p[:, 1] + HALF - up * 0.9) / TILE
         tile = (np.abs(high) < 0.42 + 0.35 * (r["hash"] > 0.5)) & ~r["floor"]
         add(rgb, (tile * (1.0 - 0.06 * since)), (c["candle"] * 0.9 + c["oak"] * 0.1))
-        flash = np.exp(-since / 0.7) * r["floor"] * ((r["i"] + r["k"]) % 2 == 0)
-        add(rgb, flash, c["candle"])
+    if since < 4:
+        ivory, answer = crash(max(s.drops - 1, 0) % 4, r, since)
+        paint(rgb, answer, c["coat"] if s.drops % 2 == 0 else c["candle"])
+        paint(rgb, ivory, c["gown"])
+
+    if st["gown"] > 0.03:
+        gx, gz = 1.05 * np.cos(st["walk"] * 1.2), 1.05 * np.sin(st["walk"] * 1.2)
+        dx, dz = p[:, 0] - gx, p[:, 2] - gz
+        reach = (0.25 + 0.36 * (HALF - p[:, 1]) + 0.35 * st["flare"]) * st["gown"]
+        pleat = (np.arctan2(dz, dx) / np.pi * 4 + p[:, 1] * 0.9 - 4 * st["turn"]) % 1 < 0.55
+        gown = (np.hypot(dx, dz) < reach) & pleat
+        a = np.pi * st["turn"]
+        tails = np.abs(p[:, 0] * np.cos(a) + p[:, 2] * np.sin(a) + 0.45 * p[:, 1]) < 0.24 * st["tails"]
+        paint(rgb, tails, c["coat"], 0.9)
+        paint(rgb, gown & ~tails, c["gown"], 0.6 + 0.4 * st["flare"])
+        paint(rgb, gown & tails, c["candle"])
 
     # --- dawn through a tall window: two panes, leaning, with a hard bar between
     if dawn > 0.03:
         q = p[:, 0] + 0.55 * p[:, 1] - 1.5 * np.sin(st["sway"] * 0.8)
         pane = inside(np.abs(np.abs(q) - 0.27) - 0.19, 0.02) * (p[:, 2] < 1.15)
-        add(rgb, (pane * dawn * 0.42 * min(1.0, 2.5 * st["sun"])), c["dawn"])
+        much = dawn * 0.5 * min(1.0, 2.5 * st["sun"])
+        if s.drops == 1:  # the couple go by outside, as a shadow
+            pane = pane * (np.abs(p[:, 1] - 1.6 * np.sin(st["walk"] * 4)) > 0.3)
+        if s.drops >= 2:  # a red window from the other side, ivory where the two cross
+            q = p[:, 2] - 0.6 * p[:, 1] + 1.5 * np.sin(st["sway"] * 0.8 + 1)
+            red = np.abs(q) < 0.2
+            both = red & (pane > 0.5)
+            add(rgb, (red & ~both) * much, c["coat"])
+            add(rgb, both * min(1.0, 1.8 * much), c["gown"])
+            pane = pane * ~both
+        add(rgb, pane * much, c["dawn"])
     rgb *= s.light
 
     # --- the chandelier, a ring of candles that keeps its level as it swings
-    falling = s.togo < 1 and s.calm > 4 or since < 0.12
+    falling = s.togo < 2 and s.calm > 4 and since > 4
     if falling:
-        high = 1.22 - 2.5 * np.clip(1 - s.togo, 0, 1) ** 2 if since > 0.12 else -1.28
-        st["height"] = high
+        st["height"] = 1.22 - 2.5 * np.clip((2 - s.togo) / 1.5, 0, 1) ** 2
+    elif since < 2:
+        st["height"] = -1.28
     else:
         goal = 1.22 if calm or not raging else 0.35 + 0.55 * np.sin(st["sway"] * np.pi / 2)
-        if since > 2:
-            ease("height", goal, 2.5)
-    if act >= 2 or s.drops or calm or falling:
+        ease("height", goal, 2.5)
+    if (act >= 2 or s.drops or calm or falling) and not giant:
         tilt = f.knob["sway"] * (0.42 if raging else 0.0 if falling else 0.12)
         a = st["sway"] * 2 * np.pi
         plane = p[:, 1] - st["height"] - tilt * (p[:, 0] * np.cos(a) + p[:, 2] * np.sin(a)) / HALF
-        ring = inside(np.abs(plane) - (0.1 if not falling else 0.16), 0.03) * r["wick"]
-        # crystal strings under it, and a tail above it when it falls
-        tail = np.clip(1 - plane / 0.9, 0, 1) * (plane > 0) if falling else \
-            0.45 * np.clip(1 + plane / 0.55, 0, 1) * (plane < 0) * (plane / 0.13 % 1 > 0.5) * raging
+        ring = inside(np.abs(plane) - (0.1 if not falling else 0.07), 0.03) * r["wick"]
+        # crystal strings under it. It goes out just before it lands
+        tail = 0.45 * np.clip(1 + plane / 0.55, 0, 1) * (plane < 0) * (plane / 0.13 % 1 > 0.5) * raging
         gutter = 1 - dawn * (0.45 + 0.4 * (np.sin(st["sway"] * 40 + 9 * r["hash"]) > 0))
-        gain = 1.0 if falling else s.hero_light * (0.5 + 0.35 * storm) * gutter * min(1.0, 4 * st["sun"] + 0.15)
+        gain = float(s.togo > 0.5) if falling else 0.0 if since < 2 else s.hero_light * (0.5 + 0.35 * storm) * gutter * min(1.0, 4 * st["sun"] + 0.15)
         add(rgb, (np.maximum(ring, tail) * gain), c["candle"])
 
     # --- the couples, last and brightest
-    couples = 1 if calm or not s.drops and act < 1 else 2 if not raging else 3 + (s.scene % 2)
+    couples = 1 if calm or giant or not s.drops and act < 1 else 2 if not raging else 3 + (s.scene % 2)
     ease("crowd", float(couples), 1.5)
     glow = s.hero_light * (0.75 + 0.35 * max(h.level, st["kick"] * 0.5))
-    tall = 0.35 + 0.9 * storm + 0.5 * dawn
+    tall = 0.35 + 0.6 * storm + 0.5 * dawn + 0.75 * st["flare"] * (1 - 0.5 * dawn)
     low, near = r["low"], r["near"]
     view = rgb[low]
     for n in range(4):
@@ -180,5 +251,5 @@ def render(f, rgb):
             m *= here * glow * (0.55 + 0.45 * front)
             on = np.flatnonzero(m > 0.004)
             m = m[on, None]
-            view[on] = view[on] * (1 - m) + m * c[name]
+            view[on] = view[on] * (1 - np.minimum(m, 1)) + m * c[name]
     rgb[low] = view

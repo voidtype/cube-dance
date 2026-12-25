@@ -6,9 +6,11 @@ the note growls and leaves a floor that crumbles behind him. Each corner he reac
 Take all eight and the doors open.
 Intro: a tape loads, fat stripes jerking up one post, then across the top, then down the next. Breakdown: the air
 supply, a bar round the top that runs out from green to red with one key blinking in the dark.
-First drop: the giant boot stamps on a different side every bar. Second: the solar beam, a yellow
-sheet that cuts across and bounces off at right angles. Third: the exit, a corridor of blue and yellow doorways.
-Between them the drop's trick returns, and the caverns change every eight bars: conveyor belts, falling blocks, guards on patrol.
+First drop: the giant boot, landing on a different side on every downbeat and cracking the floor. Second: the
+solar beam, a yellow wall that slams from side to side and throws rays off at right angles. Third: the exit, a
+corridor of blue and yellow doorways that turns every four bars. When a trick returns it comes doubled, and where
+two things cross their colours clash, as they did on the old machine. Between them the caverns change every
+eight bars: conveyor belts under a press, satellites crashing down the posts, two square monsters on patrol.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -23,6 +25,9 @@ PADS = {"boot": Pad("fire", "magenta"), "keys": Pad("fire", "yellow")}
 
 G = 9  # cells along an edge, corners included
 KEYS = ("yellow", "magenta", "cyan", "green")
+POSTS = ((0, 0), (8, 0), (8, 8), (0, 8))
+# The corners in walking order: how many cells a monster moves in one step to get to the next
+CAVE = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 0, 1), (0, 0, 1)])
 SIDES = ((0, 0), (2, 8), (0, 8), (2, 0))  # axis and which end, for the boot
 
 
@@ -61,34 +66,66 @@ def setup(cube):
         "shown": np.zeros((m, 3), np.float32), "age": np.full(m + 1, 99.0, np.float32),
         "tile": np.zeros((m + 1, 3), np.float32),
         "clock": 0.0, "at": 0.0, "goal": 0.0, "keys": np.ones(8, bool), "got": np.full(8, 99.0),
-        "door": 99.0, "blocks": [], "stack": np.zeros(4, int), "next": 0, "boot": 99.0, "side": 0, "loaded": 0.0,
+        "door": 99.0, "blocks": [], "stack": np.zeros(4, int), "next": 0, "boot": 99.0, "side": 0, "loaded": 0.0, "zero": 0.0, "crash": np.full(4, 99.0),
     }
 
 
-def exits(ink, st, c, tick, bright):
-    """A corridor of square doorways, blue and yellow, stepping towards you."""
-    g = st["grid"]
-    ring = (g[:, 0] + tick) % 8
-    ink[ring < 2] = c["yellow"] * bright
-    ink[(ring >= 4) & (ring < 6)] = c["blue"] * bright
+def clash(ink, one, first, two, second, both):
+    """Two shapes, and a third colour in the cells they share."""
+    ink[one] = first
+    ink[two] = second
+    ink[one & two] = both
 
 
-def boot(ink, st, c, beats, side, bright):
-    """It falls in under a beat, stands on the floor, and the floor either side breaks."""
-    g = st["grid"]
+def exits(ink, c, g, n, beats, twice, bright):
+    """A corridor of square doorways stepping towards you, and it turns a corner every four bars."""
+    axis = (0, 2, 1)[int(beats // 16) % 3]
+    opening = beats < 2 and not twice             # it swings open thick and stands a beat before it moves
+    ring = (8 - g[:, axis] + max(0, n - 2)) % 12
+    ink[(ring >= 6) & (ring < 8)] = c["blue"] * bright
+    door = ring < 2
+    if twice:                                     # a second corridor crosses the first
+        other = (g[:, (axis + 2) % 3] + n + 4) % 12 < 2
+        clash(ink, door, c["yellow"] * bright, other, c["magenta"] * bright, c["cyan"] * bright)
+    else:
+        ink[door] = c["yellow"] * bright
+        if opening:
+            ink[(ring >= 2) & (ring < 4)] = c["cyan"] * bright
+
+
+def beam(ink, c, g, n, beats, twice, bright):
+    """A wall of light slams into one side on the downbeat, holds, and crosses to the other."""
+    k = (8, 8, 8, 8, 8, 6, 4, 2, 0, 0, 0, 0, 0, 2, 4, 6)[n % 16]
+    a, z = (0, 2) if int(beats // 8) % 2 else (2, 0)
+    wall = np.abs(g[:, a] - min(max(k, 1), 7) - 0.5 * (1 if k > 4 else -1)) < 1
+    ink[wall] = c["yellow"] * bright
+    grow = n % 8
+    if 1 <= grow <= 4:                            # what it throws off, longer each step
+        ray = np.abs(g[:, a] - k) <= 1 + grow
+        low, high = (0, 8) if n % 16 < 8 else (8, 0)
+        ink[ray & (g[:, z] == low) & (g[:, 1] == 8)] = c["red"] * bright
+        ink[ray & (g[:, z] == high) & (g[:, 1] == 0)] = c["cyan"] * bright
+    if twice:                                     # a shutter runs through it, floor to roof
+        bar = g[:, 1] == np.abs((n + 8) % 16 - 8)
+        clash(ink, wall, c["yellow"] * bright, bar, c["blue"] * bright, c["red"] * bright)
+
+
+def boot(ink, c, g, beats, side, bright, leg="magenta", big=False, stand=2.25):
+    """It drops in just before the beat, lands on it, and the floor cracks away from the foot."""
     axis, end = SIDES[side % 4]
     near = np.abs(g[:, axis] - end)
-    sole = max(0, 6 - int(beats * 8))
-    # A leg, and a foot that sticks out along the floor
-    shape = (near <= 1) & (g[:, 1] >= sole) | (near <= 5) & (g[:, 1] >= sole) & (g[:, 1] <= sole + 1)
-    lift = max(0, int((beats - 2.5) * 6))        # then up it goes again
-    if lift:
-        shape = (near <= 1) & (g[:, 1] >= lift) | (near <= 5) & (g[:, 1] >= lift) & (g[:, 1] <= lift + 1)
-    ink[shape] = c["magenta"] * bright
-    ink[shape & (g[:, 1] == (lift or sole))] = c["yellow"] * bright
-    if 0.75 < beats < 2.5:                        # rubble thrown up the far side
-        high = int(4 * np.sin((beats - 0.75) / 1.75 * np.pi) * 1.9)
-        ink[(near >= 7) & (g[:, 1] == high)] = c["red"] * bright
+    lift = int(np.ceil(-beats * 9)) if beats < 0 else max(0, int((beats - stand) * 8))
+    y = g[:, 1] - lift
+    shape = (near <= 1) & (y >= 0) | (near <= 5) & (y >= 0) & (y <= 1)
+    if big:
+        shape |= (near <= 3) & (y >= 0) & (y <= 5)
+    ink[shape] = c["yellow" if 0 <= beats < (1 if big else 0.5) else leg] * bright
+    ink[shape & (y == 0)] = c["yellow"] * bright
+    if 0 <= beats < 2:                            # the crack runs out, then up the far side
+        run = 6 + int(beats * 4)
+        far = near + g[:, 1]
+        ink[(near >= 6) & ((far == run) | (far == run + 1))] = c["red"] * bright
+    return shape
 
 
 def render(f, rgb):
@@ -106,7 +143,12 @@ def render(f, rgb):
     st["clock"] += step * (-1 if f.reverse else 1)
     if s.ear.beat:
         st["clock"] = float(round(st["clock"]))
-    tick, slow = int(st["clock"] * 2), int(st["clock"])
+    if s.drop:
+        st["zero"] = float(round(st["clock"]))
+    since = st["clock"] - st["zero"]             # beats since the drop, on the grid
+    if s.since < 1:
+        since = max(since, 0.0)
+    tick, slow, n = int(st["clock"] * 2), int(st["clock"]), int(np.floor(since * 2 + 0.01))
     ink = np.zeros((len(g), 3), np.float32)
     st["loaded"] += step * (f.energy > 0.08)     # beats of tape heard so far
     intro = s.drops == 0 and st["loaded"] < 128
@@ -116,7 +158,7 @@ def render(f, rgb):
     alive = min(1.0, 4 * f.energy)
 
     # --- the cavern -----------------------------------------------------------
-    w = f.knob["cavern"] * (0.4 + 0.5 * s.storm) * max(alive, 0.25)
+    w = f.knob["cavern"] * (0.5 + 0.5 * s.storm) * max(alive, 0.25)
     if calm or alive < 0.2 and not intro:
         left = np.clip(s.togo / max(s.togo + s.calm, 1), 0, 1) if s.togo < 90 else 1 - s.calm % 96 / 96
         left = int(np.ceil(32 * left))
@@ -142,50 +184,60 @@ def render(f, rgb):
         ink[on & tape] = c[pair[0]] * 0.55
         ink[on & ~tape] = c[pair[1]] * 0.55
     elif raging:
-        b = min(1.0, 0.75 + 0.25 * s.ear.thump)
-        kind = (s.drops - 1) % 3
+        b = min(1.0, 0.8 + 0.2 * s.ear.thump) if s.since > 2 else 1.0
+        kind, twice = (s.drops - 1) % 3, s.since >= 32
         if kind == 0:
-            boot(ink, st, c, s.since % 4, int(s.since // 4), b)
+            stamp, part = divmod(since + 0.75, 4)
+            foot = boot(ink, c, g, part - 0.75, int(stamp), b, big=s.since < 2, stand=1.5 if twice else 2.25)
+            if twice:                             # the other foot, two beats later on the far side
+                stamp, part = divmod(since + 2.75, 4)
+                other = boot(ink, c, g, part - 0.75, int(stamp) + 1, b, "cyan", stand=1.5)
+                ink[foot & other] = c["green"] * b
         elif kind == 1:
-            # The beam: one upright sheet, and what it throws off at right angles
-            k = np.abs((tick + 8) % 16 - 8)
-            turn = int(s.since // 8) % 2
-            a, z = (0, 2) if turn else (2, 0)
-            ink[(g[:, z] == 8 - k) & (g[:, a] >= 4)] = c["red"] * b
-            ink[(g[:, a] == k) | (g[:, a] == k + 1)] = c["yellow"] * b
-            ink[(g[:, 1] == 8 - k) & (g[:, a] < k)] = c["cyan"] * b
+            beam(ink, c, g, n, since, twice, b)
         else:
-            exits(ink, st, c, tick, b)
+            exits(ink, c, g, n, since, twice, b)
     else:
         room = int(s.scene % 4 + s.drops) % 3
-        if room == 0:     # two belts running against each other, and the ladders between
+        if room == 0:     # two belts running against each other, ladders, and a press that lands on the bar
+            press = g[:, 1] == (0, 0, 2, 4, 6, 8, 8, 4)[n % 8]
+            rung = post & ((g[:, 1] - slow) % 3 == 0)
+            clash(ink, press, c["blue"] * w, rung, c["yellow"] * w, c["magenta"] * w)
             belt = line & (g[:, 2] == 0) & (g[:, 1] == 8) | line & (g[:, 2] == 8) & (g[:, 1] == 0)
             run = np.where(g[:, 1] == 8, g[:, 0] - tick, g[:, 0] + tick) % 4
+            ink[belt] = 0
             ink[belt & (run < 2)] = c["green"] * w
             ink[belt & (run == 2)] = c["red"] * w
-            ink[post & ((g[:, 1] - slow) % 3 == 0)] = c["yellow"] * w
-        elif room == 1:   # a block falls down a post on each kick, and they pile up
-            for i, (px, pz) in enumerate(((0, 0), (8, 0), (8, 8), (0, 8))):
+        elif room == 1:   # satellites fall down the posts, pile up, and burst along the floor
+            for i, (px, pz) in enumerate(POSTS):
                 here = post & (g[:, 0] == px) & (g[:, 2] == pz)
                 ink[here & (g[:, 1] < st["stack"][i])] = c["blue" if i % 2 else "red"] * w
                 for b in st["blocks"]:
                     if b[0] == i:
-                        ink[here & (np.abs(g[:, 1] - int(b[1])) < 1)] = c["cyan"] * min(1, 1.6 * w)
-        else:             # guards pace their ledges, and turn as one
-            k = np.abs(tick % 14 - 7)
-            for y, z, x, name in ((8, 0, k, "magenta"), (8, 8, 7 - k, "cyan"), (0, 0, 7 - k, "green"), (0, 8, k, "red")):
-                ledge = line & (g[:, 1] == y) & (g[:, 2] == z)
-                ink[ledge & (g[:, 0] >= x) & (g[:, 0] <= x + 1)] = c[name] * min(1, 1.5 * w)
-            gate = np.abs((tick + 4) % 16 - 8)
-            ink[post & (g[:, 1] == gate)] = c["blue"] * w
+                        high = g[:, 1] - int(b[1])
+                        ink[here & (high >= 3) & (high <= 4)] = c["red"] * w  # burning up
+                        ink[here & (high >= 0) & (high <= 2)] = c["cyan"] * w
+                if st["crash"][i] < 2:
+                    gone = np.abs(g[:, 0] - px) + np.abs(g[:, 2] - pz) - int(st["crash"][i] * 4) - 1
+                    ink[(g[:, 1] == 0) & (gone >= 0) & (gone <= 2)] = c["yellow"] * w
+        else:             # two square monsters pace the cave in opposite directions and pass through each other
+            leg, part = divmod(n, 4)
+            one, two = CAVE[leg % 8], CAVE[(leg + 1) % 8]
+            at = one * 4 + (two - one) * part
+            one, two = CAVE[(3 - leg) % 8], CAVE[(2 - leg) % 8]
+            to = one * 5 + (two - one) * (part * 5) // 4
+            clash(ink, ((g >= at) & (g <= at + 4)).all(axis=1), c["magenta"] * w,
+                  ((g >= to) & (g <= to + 3)).all(axis=1), c["cyan"] * w, c["yellow"] * w)
     # Blocks keep falling whether or not we're in their room, so it's never empty
     if (s.ear.beat or s.ear.kick) and len(st["blocks"]) < 5:
         st["blocks"].append([st["next"] % 4, 8.9])
         st["next"] += 1
+    st["crash"] += step
     for b in list(st["blocks"]):
         b[1] -= 4 * step
         if b[1] <= st["stack"][b[0]]:
             st["stack"][b[0]] += 1
+            st["crash"][b[0]] = 0.0
             st["blocks"].remove(b)
     if st["stack"].max() > 5:
         st["stack"][:] = 0
@@ -194,7 +246,7 @@ def render(f, rgb):
         st["boot"], st["side"] = 0.0, st["side"] + 1
     st["boot"] += step
     if st["boot"] < 4:
-        boot(ink, st, c, st["boot"], st["side"], 1.0)
+        boot(ink, c, g, st["boot"], st["side"], 1.0)
     ink *= s.light
 
     # --- the miner, last --------------------------------------------------------
@@ -236,6 +288,8 @@ def render(f, rgb):
         st["keys"][:] = True
     if h.shine > 0.05 or calm:
         real = body[body < len(g)]
+        ahead = tour[(here + np.array([1, 2])) % 64]
+        ink[ahead[ahead < len(g)]] *= 0.05  # a dark gap ahead, so he's never lost in the scenery
         ink[real] = c["white"] * (see * (0.45 + 0.55 * h.level))
 
     shown = st["shown"]

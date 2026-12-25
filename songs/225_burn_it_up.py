@@ -1,14 +1,15 @@
 """Burn It Up: the cube is a powder trail. One white-hot fuse tip eats along all twelve edges in a single
 unbroken line, spitting a sparkler burst on every note of the hook, and the edge behind it catches fire,
-gutters and goes to charcoal. In the breakdown only embers breathe while the tip creeps on in the dark.
-On the drop the tip reaches the keg: that corner blows a hard shell across the cube, and the burn forks at
-every corner, 3 tips to 6 to 3, racing to meet and blow the far corner. Snares relight a dead edge.
-Eight bars on, four pilot flames hunt each other round the trail, lurching on the beat; then it's lit from
-both ends, blue against orange, and blows wherever the two tips collide. The second drop burns gas blue,
-and the third opens with that collision."""
+gutters and goes to charcoal. In the first breakdown a slow tilted sheet of heat wakes the embers it cuts.
+Drop one: the tip reaches the keg, that corner's three edges go up white against the opposite corner's
+in orange, and the burn forks at every corner, racing across to blow the far one. Then four pilots hunt.
+Drop two is a gas hob: a burning ring round the floor that the hook lights edge by edge, and hard blue jets
+that leave a different post on each beat, later two at a time. Then gas leaks: a cold blue line climbs the cube in the dark.
+Drop three lights it: an orange fireball and a blue one, white where they overlap. Fuses burn from both ends,
+the fork comes back, and at the end the two fireballs ride the pilots, turning white wherever they meet."""
 import numpy as np
 from cube_dance.program import Knob
-from cube_dance.songkit import Hero, Score
+from cube_dance.songkit import Hero, Score, turned
 
 API = 1
 SONG = {"title": "Burn It Up", "artist": "Bensley", "bpm": 174, "seconds": 158}
@@ -36,7 +37,14 @@ def setup(cube):
     way = trail()
     noise = cube.rng.random(4096).astype(np.float32)
     cell = np.floor(cube.xyz * 9).astype(int)
+    x, y, z = cube.xyz.T
+    height = ((y - y.min()) / (y.max() - y.min())).astype(np.float32)
+    floor = height < 0.155
+    side = np.where(np.abs(x) > np.abs(z), np.where(x > 0, 0, 2), np.where(z > 0, 1, 3))
+    post = (np.abs(x) > 0.68 * x.max()) & (np.abs(z) > 0.68 * z.max()) & ~floor
     return {
+        "height": height, "floor": np.flatnonzero(floor), "side": side[floor], "hob": 0, "flash": -1,
+        "posts": [np.flatnonzero(post & ((x > 0) == a) & ((z > 0) == b)) for a, b in ((1, 1), (0, 0), (1, 0), (0, 1))],
         "hero": Hero("lead", 300, 900), "score": Score(), "way": way,
         "steps": [cube.route(a, b) for a, b in zip(way, way[1:] + way[:1])],
         "xyz": cube.xyz.astype(np.float32), "corner": np.asarray(cube.corner_xyz, np.float32),
@@ -85,20 +93,24 @@ def render(f, rgb):
     if s.drop:
         st["keg"] = st["way"][int(round(st["p"])) % 16]
         st["p"] = float(round(st["p"]))
-        st["q"], st["front"] = st["p"] + 16.0, 0.0
+        st["q"], st["front"] = st["p"] + 16.0, -0.75  # the fork sets off a beat later
         st["age"][:] = 99.0
-        st["blasts"] = [[st["corner"][st["keg"]], 0.0, float(act == 1)],
-                        [st["corner"][st["keg"] ^ 7], 0.0, float(act == 1)]]
+        st["blasts"] = []
+        st["flash"] = st["keg"]  # the corner this drop goes off in
     if h.note:
+        st["hob"] += 1
         st["spit"] = 0.0
 
     # --- the burn: which lights have just been reached
-    tips, hue = [], []
+    tips, hue, forked, hob = [], [], False, False
     if storm:
         mode = (max(0, s.scene) + (2 if act == 2 else 0)) % 3
         if mode != st["mode"]:
             st["mode"], st["q"], st["front"] = mode, st["p"] + 16.0, 0.0
-        if mode == 0:  # forks at every corner until the tips meet
+        if mode == 0 and act == 1:
+            hob = True
+        elif mode == 0:  # forks at every corner until the tips meet
+            forked = True
             old, st["front"] = st["front"], st["front"] + 0.75 * abs(go)
             far = st["far"][st["keg"]]
             new = (far >= old) & (far < st["front"])
@@ -125,7 +137,7 @@ def render(f, rgb):
                 st["blasts"].append([where(st, st["p"]), 0.0, 0.0])
                 st["q"] = st["p"] + 16.0
             tips, hue = [where(st, st["p"]), where(st, st["q"])], [0.0, 1.0]
-        if ear.snap:  # a dead edge goes up again
+        if ear.snap and not hob:  # a dead edge goes up again
             st["turn"] += 1
             led, far = st["steps"][(st["turn"] * 7) % 16]
             some = led[(far > 0.15) & (far < 0.85)]
@@ -142,7 +154,7 @@ def render(f, rgb):
 
     # --- what it leaves behind
     age, blue = st["age"], st["blue"][:, None]
-    burn = f.knob["burn"] * (2.1 if storm else 1.6 if calm else 4.5)
+    burn = f.knob["burn"] * (2.5 if storm else 1.6 if calm else 4.5)
     lit = np.flatnonzero(age < burn)
     climb = np.floor(st["lift"][lit] - st["clock"] * 4).astype(int)
     tongue = st["noise"][(climb * 61 + st["column"][lit] * 17) % 4096]
@@ -154,7 +166,15 @@ def render(f, rgb):
     # Charcoal: a few lumps glow and breathe long after the flame has gone
     lump = st["coal"]
     breath = 0.5 + 0.5 * np.sin(st["clock"] * 0.4 + lump * 90)
-    ember = (lump < (0.22 if calm else 0.10)) * (age > burn * 0.6) * (age < 60) * breath
+    ember = (lump < 0.10) * (age > burn * 0.6) * (age < 60) * breath
+    if calm and act == 0:  # a tilted sheet of heat wanders through and wakes what it cuts
+        sheet = turned(st["xyz"], st["clock"] * 0.07, 0.75, 0.3)[:, 1] - 1.1 * np.sin(st["clock"] * 0.13)
+        ember = ember * 0.4 + (np.abs(sheet) < 0.3) * (lump < 0.6) * (0.6 + 0.4 * breath)
+    elif calm:  # gas: a cold line climbs, with slivers of blue hanging under it
+        under = 0.17 + 0.68 * min(1.0, s.calm / 56) - st["height"]
+        rgb += c["gas"] * ((under > 0) * (lump > 0.86) * (0.25 + 0.35 * breath))[:, None]
+        rgb[np.abs(under) < 0.018 + 0.012 * h.level] = c["gastip"] * 0.8
+        ember = ember * (under < 0)
     rgb += c["coal"] * (ember * (0.75 if calm else 0.3 if not storm else 0.1))[:, None]
 
     # --- the keg: a hard shell that puts everything inside it out
@@ -163,10 +183,47 @@ def render(f, rgb):
         size = 0.4 + r * 1.2
         if r < 2.0:
             rgb[(gap < size - 0.3) & (gap > 0.8)] *= 0.12
-        shell = (np.abs(gap - size) < 0.28) * max(0.0, 1 - (r / 3.4) ** 2)
+        shell = (np.abs(gap - size) < 0.2) * max(0.0, 1 - (r / 3.4) ** 2)
         core = (gap < 0.8) * np.exp(-r * 1.1)
         rgb += (c["flame"] * (1 - tint) + c["gastip"] * tint) * shell[:, None]
         rgb += (c["tip"] * (1 - tint) + c["gastip"] * tint) * core[:, None]
+
+    # --- what each drop looks like
+    t = s.since
+    if storm and act == 0 and t < 4:  # the keg's three edges and the far corner's, each eaten from its corner
+        near, away = st["far"][st["flash"]], st["far"][st["flash"] ^ 7]
+        rgb[(near < 1.03) & (near >= (t - 1) / 1.2)] = c["tip"] if t < 1 else c["flame"]
+        rgb[(away < 1.03) & (away >= t - 1)] = c["flame"]
+    if hob:
+        fresh = t < 1
+        ring = st["side"] == st["hob"] % 4  # each note of the hook moves the hot edge round the ring
+        rgb[st["floor"]] = c["gas"] * (0.3 + 0.3 * ear.thump)
+        rgb[st["floor"][ring | fresh]] = c["gastip"] * (1.0 if fresh else 0.45 + 0.55 * np.exp(-st["spit"]))
+        for k, post in enumerate(st["posts"]):
+            up, late = st["height"][post], t - 1 - (k if t < 16 else k // 2 * 2)  # then in pairs
+            if fresh:
+                rgb[post[up < 0.8]] = c["gas"]
+                rgb[post[(up > 0.45) & (up < 0.8)]] = c["gastip"]
+            elif late >= 0:
+                late %= 4
+                head, tail = 0.5 + 0.6 * late, 0.55 * (late - 0.4)
+                on = (up < head) & (up > tail)
+                rgb[post[on]] = c["gas"]
+                rgb[post[on & (up > head - 0.3)]] = c["gastip"]
+    balls = None
+    if storm and act == 2 and t < 6:  # two fireballs in neighbouring corners: they burn out from the inside
+        size = 2.05 + 0.08 * t
+        balls = [(st["corner"][st["flash"] ^ k], size, max(0.0, t - 1.5) * 0.58) for k in (0, 4)]
+    elif storm and act == 2 and s.scene >= 2 and len(tips) > 1:  # and later they ride the tips
+        size = 0.75 + 0.3 * ear.thump
+        balls = [(tips[0], size, 0.0), (tips[1], size, 0.0)]
+    if balls:
+        a, b = ((gap < size) & (gap >= core) for gap, size, core in (
+            (np.sqrt(np.square(st["xyz"] - at).sum(axis=1)), size, core) for at, size, core in balls))
+        rgb[a], rgb[b] = c["flame"], c["gas"]
+        rgb[a & b] = c["tip"]
+        if t < 1:  # white-hot as they go off, with the overlap in orange, then the colours swap over
+            rgb[a], rgb[b], rgb[a & b] = c["tip"], c["gastip"], c["flame"]
     rgb *= s.light
 
     # --- the tips, and the sparks they spit on each note
@@ -175,6 +232,13 @@ def render(f, rgb):
     rgb[new] += (c["tip"] * (1 - blue[new]) + c["gastip"] * blue[new]) * (
         white[new] * (0.9 if storm else 0.55) * heat)[:, None]
     flick = st["noise"][(st["each"] + int(st["clock"] * 8) * 977) % 4096]
+    if forked:  # the fork's burning ends swell with the hook and spit back along the edge
+        back = st["front"] - st["far"][st["keg"]]
+        light = np.maximum(np.abs(back) < 0.03 + 0.08 * h.level,
+                           (np.abs(back) < 0.1 + 0.35 * min(1.0, st["spit"] * 1.6)) * (flick > 0.72) * np.exp(-st["spit"] * 1.8))
+        on = np.flatnonzero(light)
+        light = (light[on] * heat)[:, None]
+        rgb[on] = rgb[on] * (1 - 0.8 * light) + c["tip"] * light
     for at, tint in zip(tips, hue):
         gap = np.sqrt(np.square(st["xyz"] - at).sum(axis=1))
         light = np.clip(2 - gap / (0.09 + 0.07 * h.level), 0, 1)

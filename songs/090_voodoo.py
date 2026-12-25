@@ -4,11 +4,15 @@ there straight through the doll: a thin sheet square to the body diagonal, so th
 triangle, then a hexagon, then a triangle upside down.
 
 Intro: one violet thread sews itself round the frame in stitches, with a lone pin now and then.
-Breakdown: the pins ease back out and tremble, and two crossed-stitch eyes open and look about.
-First drop: a giant needle goes in at one corner and out at the other, and the far side splinters.
-Then the scenes: single stabs, a pin and its mirrored edge, four pins at once, stitches and eyes.
-Second drop: the curse comes back. Two giant needles cross, one far corner
-splinters red and the other green, stabs come in pairs, and red turns to poison green.
+Build: the pins ease back out and tremble, and two crossed-stitch eyes open and look about.
+First drop: out of the dark a bone claw shuts on one corner and a blood claw on the far one, and the
+middle of the doll is black. On each beat both are hammered inwards: they meet as a violet hexagon,
+pass through each other and leave by the other end.
+Then the scenes: single stabs, a pin and its mirrored edge, four pins and one screaming corner, stitches
+and eyes, a pincushion that fills up and is emptied at once, two sheets that turn bone where they cross.
+Breakdown: only the eyes, and two leaning loops of thread that swing and close up on each other.
+Second drop: the curse comes back. Two needles go in, meet, and are torn out again the way they came;
+stabs come in pairs, and one far corner is poison green while the other bleeds.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -44,7 +48,7 @@ def setup(cube):
             "thin": run % 2 == 0, "run": run, "fray": np.full(len(cube.runs), 0.6),
             "eye": [np.flatnonzero(crossed & (near == i)) for i in range(8)],
             "pins": [], "winces": [], "turn": 0, "jerk": np.zeros(3), "tick": 0.0, "rng": cube.rng,
-            "hurt": np.zeros(8), "sewn": 0.0, "last": 9.0, "clock": 0.0, "blink": 0.0}
+            "hurt": np.zeros(8), "tint": np.zeros(8, bool), "xyz": xyz, "sewn": 0.0, "last": 9.0, "clock": 0.0, "blink": 0.0}
 
 
 def far_way(i, scale=1):
@@ -58,6 +62,7 @@ def pin(rgb, cube, s, c, home, neighbour, tip, long=0.62, power=1.0):
     back = tip - go
     shaft = (back > 0) & (back < long) & (s["thin"][idx] | (long < 0.6))
     head = np.abs(back - long) < 0.055
+    rgb[idx] *= 1 - (head | shaft)[:, None] * min(1.0, power)     # bone covers what it goes through
     rgb[idx] += c["bone"] * (np.where(head, 1.0, 0.85 * shaft) * power)[:, None]
 
 
@@ -84,9 +89,9 @@ def render(f, rgb):
     storm, calm = sc.storm, sc.calm > 6
     cursed = sc.drops >= 2
     pain = c["poison"] if cursed else c["blood"]
-    scene = sc.scene % 4 if storm > 0.4 else -1
+    scene = sc.scene % 6 if storm > 0.4 else -1
     if cursed and scene >= 0:
-        scene = (0, 1, 3, 2)[scene]
+        scene = (0, 4, 5, 2, 1, 3)[scene]
 
     # The spasm snaps to a new pose a few times a beat, and never glides there
     s["tick"] += beats * (4 if storm > 0.4 else 2)
@@ -110,11 +115,18 @@ def render(f, rgb):
             homes = [home, home ^ 3]
         else:
             homes = [home]
-        s["pins"] = s["pins"][-3:] + [[0.0, i, i ^ axis] for i in homes]
-        s["pins"] = s["pins"][-6:]
-        for i in homes:
+        if scene == 4:                                       # they stay in, until the doll is full of them
+            s["pins"] = s["pins"] if len(s["pins"]) < 5 + cursed else []
+        else:
+            s["pins"] = s["pins"][-1:] if scene == 5 else s["pins"][-2:]
+        s["pins"] = s["pins"] + [[0.0, i, i ^ axis] for i in homes]
+        for i in homes[:1 if scene == 2 and not cursed else 2]:
             s["hurt"][7 - i] = 1.0
-        s["winces"] = s["winces"][-1:] + [[0.0, home]]
+            s["tint"][7 - i] = cursed and i != homes[0]      # the second of a pair still bleeds red
+        if scene != 5:
+            s["winces"] = s["winces"][-1:] + [[0.0, home]]
+        elif len(s["winces"]) < 2:
+            s["winces"].append([0.0, home])
 
     # --- the thread, sewing its way round ------------------------------------------------
     sewing = (1 - storm) * (not calm) + 0.8 * (scene == 3)
@@ -132,12 +144,18 @@ def render(f, rgb):
                 rgb[idx] += c["bone"] * ((np.abs(go - s["sewn"] % 1) < 0.03) * sewing * alive)[:, None]
 
     # --- pain crossing the doll: triangle, hexagon, triangle ------------------------------
+    sheets = []
     for w in s["winces"]:
-        w[0] += beats / (0.9 if storm > 0.4 else 1.8)
+        w[0] += beats / (3.5 if scene == 5 else 0.9 if storm > 0.4 else 1.8)
         way, end = far_way(w[1])
         if w[0] < 1:
-            sheet = np.abs(s["axial"][:, way] * end - (1 - 2 * w[0])) < 0.045
-            rgb += pain * (sheet * (0.25 + 0.75 * storm) * alive)[:, None]
+            sheets.append(np.abs(s["axial"][:, way] * end - (1 - 2 * w[0])) < (0.1 if scene == 5 else 0.08 if scene == 0 else 0.045))
+    s["winces"] = [w for w in s["winces"] if w[0] < 1]
+    if sc.since > 5:
+        for k, sheet in enumerate(sheets):
+            rgb += (c["thread"] if scene == 5 and k else pain) * (sheet * (0.25 + 0.75 * storm) * alive)[:, None]
+        if scene == 5 and len(sheets) > 1:                   # where the two cut each other it's bone
+            rgb[sheets[0] & sheets[1]] = c["bone"] * alive
 
     # --- eyes: crossed stitches that open, look, and blink ---------------------------------
     s["blink"] = max(0.0, s["blink"] - beats * 1.5)
@@ -159,8 +177,19 @@ def render(f, rgb):
         breath = np.sin(s["clock"] * 2 * np.pi / 32)
         way = int(s["clock"] / 32 + 0.25) % 4
         slice_ = np.abs(s["axial"][:, way] - 0.8 * breath) < 0.04 + 0.04 * h.level
-        rgb += c["thread"] * (slice_ * 0.65 * watching * alive)[:, None]
-        for k in range(2 + int(2.9 * fear)):
+        if sc.drops:                                         # two loops of thread, closing up before the drop
+            gap = 0.12 + 0.75 * min(1.0, sc.togo / 40)
+            turn = s["clock"] * 2 * np.pi / 64
+            loops = []
+            for side in (-1, 1):
+                a = turn + side * gap
+                n = np.array([0.8 * np.cos(a), 0.6, 0.8 * np.sin(a)], np.float32)
+                loops.append(np.abs(s["xyz"] @ n - 0.25 * breath) < 0.07 + 0.05 * h.level)
+            rgb += c["thread"] * ((loops[0] | loops[1]) * watching * alive)[:, None]
+            rgb[loops[0] & loops[1]] = c["bone"] * watching * alive
+        else:
+            rgb += c["thread"] * (slice_ * 0.65 * watching * alive)[:, None]
+        for k in range(0 if sc.drops else 2 + int(1.9 * fear)):
             home = (0, 6, 3, 5)[k]
             out = min(1.0, max(0.0, sc.calm - 6 - 7 * k) / 16)
             shake = 0.035 * fear * np.sin(s["clock"] * (9 + 2 * k))
@@ -168,38 +197,49 @@ def render(f, rgb):
 
     rgb *= sc.light
 
-    # --- the drop: a needle as big as the doll ---------------------------------------------
-    if sc.since < 7:
-        ways = ((0, 1), (3, 1)) if cursed else ((0, 1),)
-        for way, end in ways:
-            tip = -0.75 + 0.85 * sc.since
-            behind = (tip + s["axial"][:, way] * end) * 2.25  # metres back from the tip
-            fat = np.clip(0.7 * behind, 0, 1.25)
-            wall = (behind > 0) & (behind < 3.0) & (np.abs(s["off"][:, way] - fat) < 0.2)
-            rgb += c["bone"] * wall[:, None]
-            out = 7 if way == 0 else 4
-            d = s["trek"][:, out]                           # the far side splinters, running outwards
-            front = 0.55 + 0.45 * sc.since
-            shard = (d < front) & (d > front - (0.7 if cursed else 1.1)) & ((d * 3 - 1.35 * sc.since + s["fray"][s["run"]] * 0.5) % 1 < 0.6)
-            rgb += (c["blood"] if way == 0 else c["poison"]) * (shard * max(0.0, 1 - sc.since / 7))[:, None]
+    # --- the drop: a needle as big as the doll, hammered in a blow at a time ------------------
+    if sc.since < 5:
+        blow = max(0.0, sc.since - 1)
+        blow = int(blow) + min(1.0, 4 * (blow % 1)) if sc.since > 1 else 0.0
+        if cursed:
+            blow = 2 - abs(blow - 2)                         # in, through, and torn back out
+        thick = (0.78 if cursed else 1.0) - (0.46 if cursed else 0.5) * min(1.0, blow)
+        head = (0.8 if cursed else 1.0) + (0.95 if cursed else 0.75) * blow - (0.2 * max(0.0, blow - 1) if cursed else 0)
+        ragged = 0.3 * (1.15 - s["fray"][s["run"]])          # bone is cut clean, flesh is torn
+        bone, flesh = np.zeros(cube.n, bool), []
+        for home in (0, 3) if cursed else (0,):
+            d = s["trek"][:, home]
+            bone |= (d < head) & (d >= head - thick)
+            d = s["trek"][:, 7 - home]
+            flesh.append((d < head - ragged) & (d >= head - thick))
+        torn = flesh[0] | flesh[-1]
+        rgb *= 0.0
+        rgb[flesh[0]] = c["blood"]
+        if cursed:
+            rgb[flesh[1] & ~flesh[0]] = c["poison"]
+        rgb[bone] = c["bone"]
+        rgb[bone & torn] = c["thread"]                       # they go through each other in violet
 
     # --- the hero: the untouched corner jerks, then the pin on top -----------------------------
     push = sc.hero_light * alive
     growl = 0.5 + 0.5 * h.level
-    dim = 0.35 if sc.since < 3 else 1.0
-    for i in np.flatnonzero(s["hurt"] > 0.06):
+    dim = 0.0 if sc.since < 4 + cursed else 1.0              # nothing else until the needle is through
+    for i in np.flatnonzero(s["hurt"] > (0.2 if storm > 0.4 else 0.06)) if dim else ():
         hurt = s["hurt"][i]
-        lit = twitch(s, i, (0.45 + storm * (0.35 + 0.7 * h.level)) * (0.4 + 0.6 * hurt))
-        rgb += pain * (lit * min(1.0, 1.6 * hurt) * growl * push * dim)[:, None]
+        lit = twitch(s, i, (0.45 + storm * (0.2 + 0.7 * h.level)) * (0.4 + 0.6 * hurt))
+        lit &= s["trek"][:, i] < (0.5 if scene in (3, 4, 5) else 0.97)       # its own three arms and no more
+        rgb[lit] = 0                                         # red and green never mix
+        rgb += (c["blood"] if s["tint"][i] else pain) * (lit * min(1.0, 2.4 * hurt) * growl * push)[:, None]
     for p in s["pins"]:
         p[0] += beats
-        if p[0] > 2.2:
+        stay = 9.0 if scene == 4 else 2.2
+        if p[0] > stay or not dim:
             continue
         tip = min(1.0, 0.45 + 1.6 * p[0])                    # already moving when it's heard, in by a third of a beat
-        power = min(1.0, 2.2 - p[0]) * push * dim
-        pin(rgb, cube, s, c, p[1], p[2], tip, power=power)
+        power = min(1.0, stay - p[0]) * push
+        pin(rgb, cube, s, c, p[1], p[2], tip, 0.32 if scene == 4 else 0.62, power)
         if scene == 1:                                       # its mirror image across the doll is torn up instead
             idx, go = cube.route(7 - p[2], 7 - p[1])
             torn = np.abs(go - 0.5 - 0.3 * s["jerk"][p[1] % 3]) < 0.5 * s["fray"][s["run"][idx]] * (0.4 + 0.6 * h.level)
             rgb[idx] += pain * (torn * growl * power)[:, None]
-    s["pins"] = [p for p in s["pins"] if p[0] <= 2.2]
+    s["pins"] = [p for p in s["pins"] if p[0] <= (9.0 if scene == 4 else 2.2)]

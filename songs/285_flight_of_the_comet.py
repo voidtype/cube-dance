@@ -1,24 +1,35 @@
 """A comet falls round a sun that burns in one corner of the cube, and every pass comes closer.
 
 It has two tails, like a real one. The long orange dust tail lies along the edges it has flown,
-and every lead note drops a white-hot knot in it. The icy gas front is a flat sheet
-through the head, always square to the sun, so as the head whips round, the sheet swings across
-the frame, and each kick blows another sheet off it, away from the sun.
+and every lead note burns a hot knot in it with a dark gap behind: gold for low notes, icy for high.
+The icy gas front is a flat sheet through the head, always square to the sun, so as the head whips
+round, the sheet swings across the frame. The lead makes it thicker and each kick blows a sheet off it.
 Four passes make a visit: one that turns back at the far corner, a loop, a tilted hexagon round
 the sun, then straight through it. The head creeps when it's far out and races when it's close.
-Intro: only a head and a short tail in the dark. Breakdown: far from the sun, a slow head
-and the thin plane of its orbit turning. First drop: it hits the sun, a shell bursts from
-that corner and the comet races round the hexagon. Second drop: the comet has broken up. A string
-of pieces hits corner after corner, and each hit opens a ring.
+Every eight or sixteen bars the sky changes. Bare: only a head and its tail in the dark. Sun: one
+corner burns. Front: the gas sheets. Orbit: the thin plane of its orbit turns with a planet on it.
+Shower: icy meteors stream away from the sun along single strips.
+Before a chorus all goes out but the head, diving down the last edge into the sun, then nothing.
+First drop: the sun's corner and its three edges burn white with orange claws past their ends, then a crater opens and the blast
+runs out to the far corner. In the chorus, blasts from the sun turn white where they cut the gas.
+Second drop: the comet has broken up. Four icy hits of different sizes open into rings, and burn
+orange where two rings cross. Then a string of pieces hits corner after corner between two sheets.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, inside, skin, slab, turned
+from cube_dance.songkit import Hero, Place, Score, inside, slab, turned
 
 API = 1
 SONG = {"title": "Flight of the Comet", "artist": "Art of Tones, Chatobaron", "bpm": 161.26, "seconds": 240}
 SWATCHES = {"head": "#fff2d8", "dust": "#ff7a10", "ember": "#c41a00", "ice": "#38b8ff", "sun": "#ff2a08"}
 SUNS = (6, 3, 5, 0, 7, 2, 4, 1)
 TURNS = ((4, 2, 1), (1, 2, 4), (2, 1, 4), (4, 1, 2))
+
+
+SKIES = ("bare", "sun", "front", "orbit", "shower")
+BEFORE = ("bare", "bare", "sun", "sun", "front", "front", "orbit", "orbit", "shower", "shower", "front", "sun")
+AFTER = ("front", "orbit", "shower", "front", "shower", "sun")
+LEAVING = ("bare", "bare", "bare", "orbit", "shower", "front")
+HITS = ((0, 1.5), (3, 1.25), (5, 1.05), (6, 0.8))  # which corners from the sun, and how big in metres
 
 
 def path(kind, sun, turn):
@@ -37,6 +48,7 @@ def setup(cube):
             "age": np.full(cube.n, 99.0, np.float32), "knot": np.zeros(cube.n, np.float32),
             "k": 0, "s": 0.0, "path": path(0, SUNS[0], 0), "sun": SUNS[0], "act": "far",
             "aim": np.array([0.0, 1.0, 0.0]), "flare": 0.0, "thump": 0.0, "rings": [], "pulse": 9.0,
+            "tone": np.zeros(cube.n, np.float32), "sky": dict.fromkeys(SKIES, 0.0), "dived": 0.0, "fall": 0.0,
             "swing": 0.0, "burst": 99.0, "from": SUNS[0], "sunny": 0.0, "ion": 0.0}
 
 
@@ -64,7 +76,30 @@ def render(f, rgb):
     st["age"] += beats
     st["knot"] *= np.exp(-beats / 2.2)
 
+    # --- which sky it flies through --------------------------------------------------
+    calm = (1 - s.drive) * alive * min(1.0, s.calm / 6)
+    if s.drops == 0:
+        act = ear.beats // 32
+        now = BEFORE[act if act < 12 else 2 + (act - 2) % 10]
+    else:
+        now = (LEAVING if s.drops % 2 == 0 else AFTER)[s.scene % 6]
+    for name in SKIES:
+        goal = 0.0 if racing else float(name == now) * (1 - calm)
+        goal = max(goal, calm) if name == "orbit" else goal
+        st["sky"][name] += (goal - st["sky"][name]) * (1 - np.exp(-beats / 0.5))
+    sky = st["sky"]
+
     # --- the flight ---------------------------------------------------------------
+    # The last four beats before a chorus: the dive down one edge into the sun
+    st["dived"] = 0.0 if s.togo > 8 else st["dived"]
+    diving = s.togo < 4 and s.since > 19 and st["dived"] < 6 and not s.drop
+    if diving:
+        st["dived"] += beats
+        if st["act"] != "dive":
+            st["act"], st["s"] = "dive", 0.0
+            st["path"] = [st["sun"] ^ TURNS[st["k"] // 4 % 4][0], st["sun"]]
+    elif st["act"] == "dive" and not s.drop:
+        restart(st, "far", st["k"] + 1)
     if s.drop:
         st["burst"], st["from"] = 0.0, st["sun"]
         st["age"][:] = 99.0
@@ -79,6 +114,8 @@ def render(f, rgb):
     dist = float(np.linalg.norm(head - star)) / 2.6
     pace = (0.20 + 0.50 / (dist + 0.45)) * (1.55 if racing else 1.0) * (0.55 + 0.45 * s.drive)
     step = min(0.6, pace * beats) * (0 if f.freeze else 1) * (alive > 0.05)
+    if diving:
+        step = max(0.0, min(0.98, 1 - (s.togo - 0.5) / 3.5) - st["s"])
     for i in range(pieces):
         a = st["s"] - i * gap
         if racing:  # the loop is closed, so the pieces follow each other round it
@@ -88,12 +125,13 @@ def render(f, rgb):
             idx, along = cube.route(way[n], way[n + 1])
             hit = idx[(along + n > a - 0.05) & (along + n <= b)]
             st["age"][hit] = 0.0
-            if h.note or st["flare"] > 0.75:
-                st["knot"][hit] = 1.0
+            # A note burns a knot, and just after it the tail is left dark
+            st["knot"][hit] = 1.0 if h.note or st["flare"] > 0.72 else -1.0 if st["flare"] > 0.45 else 0.0
+            st["tone"][hit] = np.clip(1.6 * h.pitch - 0.4, 0, 1)
         if broken and int(np.floor(b)) > int(np.floor(a)) and 0 < int(np.floor(b)) < len(way):
             st["rings"] = st["rings"][-3:] + [[0.0, way[int(np.floor(b))]]]
     st["s"] += step
-    if st["s"] >= len(way) - 1 + (pieces - 1) * gap * (not racing):
+    if not diving and st["s"] >= len(way) - 1 + (pieces - 1) * gap * (not racing):
         if racing:  # round and round, turning the loop over every eight bars
             over = st["s"] - (len(way) - 1)
             kind = 2 if s.scene % 2 == 0 else 3
@@ -103,56 +141,96 @@ def render(f, rgb):
             restart(st, "far", st["k"] + 1)
 
     # --- the sun, one hard ball in a corner that each kick swells ---------------------
-    known = s.drops > 0 or st["k"] >= 2
-    st["sunny"] += (known * alive * (0.25 + 0.75 * s.drive) - st["sunny"]) * (1 - np.exp(-beats / 2))
+    burn = max(sky["sun"], 0.45 * sky["front"], 0.3 * sky["shower"], 0.8 * racing)
+    st["sunny"] += (burn * alive * (0.25 + 0.75 * s.drive) - st["sunny"]) * (1 - np.exp(-beats))
     near = st["corner"][st["sun"]]
-    size = 0.20 + 0.09 * (st["k"] % 4) + 0.16 * st["thump"] * s.drive + 0.12 * racing
-    rgb += c["sun"] * (inside(near - size) * st["sunny"] * (0.45 + 0.4 * st["thump"]))[:, None]
-    rgb += c["dust"] * (skin(near - size, 0.05) * st["sunny"] * 0.8)[:, None]
+    size = 0.20 + 0.45 * sky["sun"] + (0.12 + 0.35 * sky["sun"]) * st["thump"] * s.drive + 0.15 * racing
+    ball = near - size
+    rgb += c["sun"] * (inside(ball) * st["sunny"] * (0.5 + 0.4 * st["thump"]))[:, None]
+    rgb += c["dust"] * (inside(np.abs(ball) - 0.05) * st["sunny"])[:, None]
 
     # --- the gas front: a sheet through the head, square to the sun ---------------------
     to = head - star
     to = to / max(np.linalg.norm(to), 0.25)
     st["aim"] = st["aim"] + (to - st["aim"]) * (1 - np.exp(-beats / 0.5))
     aim = st["aim"] / max(np.linalg.norm(st["aim"]), 1e-3)
-    down = ((cube.xyz - head) @ aim).astype(np.float32)
-    st["ion"] += (known * alive * (0.35 + 0.65 * s.drive) - st["ion"]) * (1 - np.exp(-beats / 2))
-    blown = inside(np.abs(down - 2.4 * st["pulse"]) - 0.09) * max(0.0, 1 - 0.7 * st["pulse"])
-    front = inside(np.abs(down) - (0.05 + 0.04 * racing))
-    rgb += c["ice"] * (np.maximum(front * 0.75, blown) * st["ion"] * (0.9 + 0.3 * racing))[:, None]
+    gas = max(sky["front"], float(racing)) * alive
+    st["ion"] += (gas * (0.35 + 0.65 * s.drive) - st["ion"]) * (1 - np.exp(-beats))
+    if st["ion"] > 0.01:
+        down = ((cube.xyz - head) @ aim).astype(np.float32)
+        thick = 0.07 + (0.20 + 0.08 * racing - 0.13 * broken) * h.level
+        apart = 0.35 + 0.75 * np.sin(np.pi * s.since / 16) ** 2 if broken else 0.0  # broken up, it is two sheets
+        front = inside(np.abs(np.abs(down) - apart) - thick)
+        blown = inside(np.abs(down - 2.4 * st["pulse"]) - 0.09) * (st["pulse"] < 0.9) * (0.0 if broken else 0.8)
+        sheet = np.maximum(front, blown) * st["ion"]
+        rgb += c["ice"] * sheet[:, None]
+        if racing and not broken:  # each kick, a blast from the sun, white where it cuts the gas
+            blast = inside(np.abs(near - size - 2.8 * st["pulse"]) - 0.13) * (st["pulse"] < 1.1)
+            rgb += c["dust"] * (blast * 0.9)[:, None]
+            rgb += c["head"] * (blast * sheet)[:, None]
 
-    # --- far out: the plane of the orbit, thin and slowly turning -----------------------
-    calm = (1 - s.drive) * alive * min(1.0, s.calm / 6)
-    st["swing"] += beats * 0.05
-    if calm > 0.01:
+    # --- orbit: its plane, thin and turning, with a planet on it -------------------------
+    st["swing"] += beats * 0.09
+    if sky["orbit"] > 0.01:
         plane = turned(cube.xyz, st["swing"], 0.65 + 0.3 * np.sin(st["swing"] * 0.7))
-        rgb += c["ice"] * (inside(slab(plane, 0.045)) * calm * 0.7)[:, None]
-    stars = (g.grain > 0.990) * np.square(np.sin(np.pi * (g.grain * 900 + st["swing"] * 2)))
-    rgb += c["ice"] * (stars * alive * (0.35 + 0.4 * calm) * (1 - s.storm))[:, None]
+        sheet = inside(slab(plane, 0.09)) * sky["orbit"]
+        rgb += c["ice"] * (sheet * 0.9)[:, None]
+        rgb += c["head"] * (sheet * (st["age"] < 2))[:, None]
+        turn = st["swing"] * 2.3
+        off = np.hypot(np.hypot(plane[:, 0] - 1.6 * np.cos(turn), plane[:, 2] - 1.6 * np.sin(turn)), plane[:, 1])
+        rgb += c["ember"] * (inside(off - 0.75) * sky["orbit"])[:, None]
+
+    # --- shower: meteors on single strips, all streaming away from the sun ----------------
+    st["fall"] = (st["fall"] + beats * 0.30 * (0.4 + 0.6 * s.drive)) % 1000
+    if sky["shower"] > 0.01:
+        drop = (st["fall"] - near / 2.4 + 7 * g.lane) % 1.0
+        some = (g.lane > 0.35) * sky["shower"] * alive
+        rgb += c["ice"] * (((drop < 0.24) * 0.3 + (drop < 0.10) * 0.8) * some)[:, None]
+    stars = (g.grain > 0.990) * np.square(np.sin(np.pi * (g.grain * 900 + st["swing"])))
+    rgb += c["ice"] * (stars * alive * 0.5 * (1 - s.storm) * (sky["bare"] + sky["orbit"]))[:, None]
 
     # --- the hits ----------------------------------------------------------------------
-    st["burst"] += beats
-    if st["burst"] < 6:
-        d = st["corner"][st["from"]] - 0.45 - 0.95 * st["burst"]
-        rgb *= np.where(d > 0, 0.15, 1.0)[:, None]  # dark until the shell gets there
-        rgb += c["dust"] * inside(np.abs(d + 0.35) - 0.35)[:, None]
-        rgb += c["head"] * (skin(d, 0.07) * 1.2)[:, None]
     for ring in st["rings"]:
         ring[0] += beats
         d = st["corner"][ring[1]] - 0.9 * ring[0]
-        rgb += c["ice"] * (inside(np.abs(d) - 0.09) * np.clip(1.3 - ring[0] / 1.8, 0, 1))[:, None]
+        rgb += c["ice"] * (inside(np.abs(d) - 0.07) * np.clip(1.3 - ring[0] / 1.8, 0, 1))[:, None]
     st["rings"] = [r for r in st["rings"] if r[0] < 2.4]
+    st["burst"] += beats
+    t = st["burst"]
+    if t < 5 and s.drops % 2:
+        d = st["corner"][st["from"]]
+        edge, crater = 2.72 + 0.45 * max(0.0, t - 1), 1.7 * (t - 1)
+        lit = inside(d - edge) * (inside(crater - d) if t > 1 else 1.0)
+        rgb *= np.where(d > crater, 0.0, 1.0)[:, None]  # nothing else until the blast has passed
+        hot = inside(d - 2.6) if t < 1 else np.clip(1.4 - (d - crater) / 0.5, 0, 1)
+        rgb += lit[:, None] * (c["head"] * np.multiply.outer(hot, np.ones(3)) + c["dust"] * np.multiply.outer(1 - hot, np.ones(3)))
+    elif t < 5:
+        rings = np.zeros(cube.n, np.float32)
+        core = np.zeros(cube.n, np.float32)
+        for turn, big in HITS:
+            d = st["corner"][st["from"] ^ turn]
+            if t < 1:
+                rings += inside(d - big)
+                core = np.maximum(core, inside(d - 0.72 * big))
+            else:
+                rings += inside(np.abs(d - big - 0.7 * (t - 1)) - 0.12)
+        rgb *= 0.0 if t < 1 else np.clip((t - 3) / 2, 0, 1)
+        rgb += c["ice"] * ((rings > 0.5) * (rings < 1.5) * 1.0)[:, None]
+        rgb += c["head"] * core[:, None] + c["dust"] * ((rings >= 1.5) * 1.2)[:, None]
+    if diving:
+        rgb *= np.clip((s.togo - 2) / 2, 0, 1)
     rgb *= s.light * (1 - 0.35 * h.shine)
 
     # --- the comet: dust tail, knots, head -----------------------------------------------
     age = st["age"]
-    long = 1.1 if broken else 3.6 if racing else 2.0 + 1.0 * min(3, st["k"])
+    long = 1.1 if broken else 3.6 if racing or diving else 1.8 if now in ("bare", "orbit") else 4.5
     old = np.clip(age / long, 0, 1)
     tail = np.where(age < long, (1 - old) ** 0.8, 0)
     warm = np.clip(1.25 - 1.5 * old, 0, 1)[:, None]
-    show = alive * s.hero_light
-    rgb += (c["ember"] * (1 - warm) + c["dust"] * warm) * (tail * show * 1.1)[:, None]
-    rgb += c["head"] * (st["knot"] * (age < 6) * show * 0.9)[:, None]
+    show = alive * s.hero_light * (t >= 1) * (0.0 if diving and s.togo < 0.9 else 1.0)
+    rgb += (c["ember"] * (1 - warm) + c["dust"] * warm) * (tail * (st["knot"] > -0.2) * show * 1.1)[:, None]
+    knot = np.maximum(st["knot"], 0) * np.clip(3 - 2 * age / long, 0, 1) * show
+    rgb += c["head"] * (knot * (1 - st["tone"]) * 0.9)[:, None] + c["ice"] * (knot * st["tone"] * 1.3)[:, None]
     # The head is a hard ball, bigger as it nears the sun and on every note
     for i in range(pieces):
         a = st["s"] - i * gap
@@ -163,6 +241,6 @@ def render(f, rgb):
             continue
         n = min(int(a), len(way) - 2)
         at = cube.corner_xyz[way[n]] * (n + 1 - a) + cube.corner_xyz[way[n + 1]] * (a - n)
-        r = (0.13 + 0.05 / (dist + 0.4) + 0.14 * st["flare"]) * f.size * (0.8 if broken else 1)
+        r = (0.13 + 0.05 / (dist + 0.4) + 0.18 * st["flare"]) * f.size * (0.8 if broken else 1)
         idx, _ = cube.route(way[n], way[n + 1])  # only this edge and its corners are close enough
         rgb[idx] += c["head"] * (inside(np.linalg.norm(cube.xyz[idx] - at, axis=1) - r) * show * 1.5)[:, None]

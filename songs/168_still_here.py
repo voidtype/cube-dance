@@ -3,23 +3,29 @@ frame, one on each edge. The room never stops rolling, but the lamps hold: that'
 
 The voice is the star. Each syllable lights the next lamp, white at first, and the last five
 stay burning amber for bars, so a phrase leaves a constellation behind that keeps changing shape. When a lamp catches, it slides a hand's width
-towards the low side and swings back to its bolt.
+towards the low side and swings back to its bolt, and throws a white spark each way along its edge.
 The floor is one thin sheet cut through the cube, and kicks heel it over to port, then starboard. In
 the intro it's just a cold waterline. With the beat in full it's a chequered pink and red disco
 floor, and its tiles slide downhill as it tips.
-Drop: the ship goes over. The floor rolls right round in eight beats, trailing green water, and the
-lamps stay exactly where they were. Then the scenes change: the floor, the hull tumbling, the sea
-crossing the floor, and a pair of decks pitching bow to stern.
+First drop: the ship goes over. Half the floor's tiles strike white hot, then it rolls right round in
+eight beats, trailing green water, and the lamps stay exactly where they were.
 Second drop: the sea has come aboard. Two sheets scissor round against each other, white where they cut.
-Breakdown: the engine stops. Lamps on black water, with their reflections broken up below.
+Third drop: she comes back up. The sea pours off the frame with a white rim, and the hull turns in it.
+Each chorus has its own scenes. First the floor, the hull and the pitching decks. Then the sea crossing
+the floor and a whirlpool round the hull. Last a lighthouse beam, and lifeboats loose along the frame.
+Breakdown: the engine stops. Lamps on black water with broken reflections, and one far cold blade of light going by.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, box, inside, skin, slab, turned
+from cube_dance.songkit import Hero, Place, Score, Walkers, box, inside, skin, slab, turned
 
 API = 1
 SONG = {"title": "Stanton Warriors - Still Here (Club Mix)", "artist": "", "bpm": 131.94, "seconds": 394}
 SWATCHES = {"lamp": "#ff9a1f", "hot": "#fff1cf", "pink": "#ff1478", "red": "#ff2a08",
             "sea": "#00c98a", "cold": "#1c6cff"}
+FLOOR, HULL, SEA, DECKS, BOATS, WHIRL, BEAM = range(7)
+ACTS = ((FLOOR, HULL, DECKS, FLOOR, SEA, HULL),
+        (SEA, WHIRL, HULL, WHIRL),
+        (BEAM, WHIRL, BOATS, DECKS, BEAM, SEA, BOATS, WHIRL, BEAM))
 
 
 def setup(cube):
@@ -44,8 +50,8 @@ def setup(cube):
         twin = int(np.argmin([np.linalg.norm(flip - o) for o in lamp]))
         low[:, k] = gap[:, twin]
     return {"hero": Hero("voice"), "score": Score(), "xyz": np.array(cube.xyz, np.float32), "gap": gap, "low": low,
-            "way": np.array(way), "high": np.array([m[1] > 0.5 for m in lamp]), "glow": np.zeros(12),
-            "swing": np.zeros(12), "white": np.zeros(12), "next": 0, "roll": 0.0, "speed": 0.0,
+            "way": np.array(way), "bearing": np.array([np.arctan2(m[2], m[0]) for m in lamp]), "high": np.array([m[1] > 0.5 for m in lamp]), "glow": np.zeros(12),
+            "swing": np.zeros(12), "spark": np.full(12, 9.0), "boats": Walkers(cube, 7), "angle": np.array(at.around * 2 * np.pi, np.float32), "white": np.zeros(12), "next": 0, "roll": 0.0, "speed": 0.0,
             "side": 1.0, "beats": 0, "slide": 0.0, "clock": 0.0, "foam": np.zeros(cube.n, np.float32)}
 
 
@@ -58,6 +64,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["foam"][:] = 0
         st["glow"][:] = st["white"][:] = 0
+        st["spark"][:] = 9
         st["roll"] = st["speed"] = 0.0
     st["clock"] += step
     t = st["clock"]
@@ -76,10 +83,18 @@ def render(f, rgb):
     st["slide"] = (st["slide"] + 1.3 * np.sin(roll) * step) % 1.3
     over = s.since < 8
     turn = 2 * np.pi * (1 - (1 - min(s.since / 8, 1)) ** 2.2)  # right round, hardest at the start
-    second = s.drops >= 2
-    scene = (s.scene + (2 if second else 0)) % 4
-    show = s.storm if s.drops else 0.0
+    act = (max(s.drops, 1) - 1) % 3
+    scene = ACTS[act][s.scene % len(ACTS[act])]
+    show = min(1.0, 1.4 * s.storm) if s.drops else 0.0  # crisp, not hazy, between choruses
     kick = ear.thump * going
+
+    def beam(spread, turns):
+        """A lighthouse in the middle of the cube, its beam widening until it meets the frame."""
+        a = turns * 2 * np.pi
+        way = np.array([np.cos(a), 0.55 * np.sin(a * 0.5 + 0.6), np.sin(a)], np.float32)
+        far = xyz @ (way / np.linalg.norm(way))
+        off = np.sqrt(np.maximum(np.square(xyz).sum(axis=1) - far * far, 0))
+        return inside(np.where(far > 0, off - spread * far, 9.0))
 
     def floor(p, half, bright):
         """The disco floor: big square tiles, pink ones and red ones taking turns with the kick."""
@@ -90,33 +105,72 @@ def render(f, rgb):
         rgb[:] += (body * ~odd)[:, None] * c["red"] * (0.5 - 0.2 * kick)
         return body
 
-    if over and s.drops:
+    if over and s.drops and act == 2:
+        # She comes back up: the sea drains off the frame and the hull is left turning
+        q = turned(xyz, yaw=0.35, roll=0.5 * (1 - s.since / 8) + roll * s.since / 8)
+        level = 0.1 - 1.5 * (s.since / 8) ** 1.3
+        water = inside(q[:, 1] - level)
+        rim = inside(np.abs(q[:, 1] - level) - 0.13 - 0.22 * np.exp(-s.since / 0.8))
+        p = turned(xyz, yaw=0.6 + s.since * np.pi / 8, pitch=0.5, roll=roll * 1.4)
+        hull = skin(box(p, 1.75, 0.62, 0.95), 0.3)
+        rgb += (water * (1 - rim) * (1 - hull))[:, None] * c["sea"] * (0.45 + 0.55 * np.exp(-s.since / 1.5))
+        rgb += (hull * (1 - rim))[:, None] * c["pink"] + rim[:, None] * c["hot"]
+        st["foam"][:] = 0
+    elif over and s.drops:
         # Capsized
-        p = turned(xyz, yaw=0.35, roll=roll * (0.3 + 0.125 * s.since) + turn)
-        body = floor(p, 0.42, 1.0)
+        p = turned(xyz, yaw=0.35, roll=0.45 * (1 - s.since / 8) + roll * s.since / 8 + turn)
+        strike = max(0.0, 1 - s.since / 1.5) ** 0.5
+        body = floor(p, 0.42 + 0.14 * strike, 1.0)
+        if act == 0:  # the tiles that aren't red strike white
+            rgb += (body * (rgb[:, 2] > 0.1))[:, None] * c["hot"] * strike
         st["foam"] = np.maximum(st["foam"] * np.exp(-step / 0.55), body)
         rgb += (np.clip(st["foam"] - body, 0, 1) ** 1.6)[:, None] * c["sea"] * 0.7
-        if second:
-            q = slab(turned(xyz, yaw=0.35, roll=-turn + 0.5), 0.3)
+        if act == 1:
+            q = slab(turned(xyz, yaw=0.35, roll=-turn + 0.5), 0.3 + 0.12 * strike)
             water = inside(q)
             rgb += water[:, None] * c["sea"] * 0.9
             rgb += (water * body)[:, None] * c["hot"]
     elif show > 0.25:
         st["foam"] *= np.exp(-step / 0.5)
-        if scene == 0:
+        if scene == FLOOR:
             floor(turned(xyz, yaw=0.35, roll=roll * 1.3), 0.38, show)
-        elif scene == 1:
+        elif scene == HULL:
             # The hull, tumbling: only its plating shows, where the frame cuts it
             p = turned(xyz, yaw=t * np.pi / 16, pitch=0.5, roll=roll * 1.4)
             hull = skin(box(p, 1.75, 0.62, 0.95), 0.22) * show
             rgb += hull[:, None] * (c["pink"] * (0.55 + 0.45 * kick))
             rgb += (inside(slab(p, 0.09)) * show)[:, None] * c["sea"]
-        elif scene == 2:
+        elif scene == SEA:
             # The sea comes through the floor the other way
             body = floor(turned(xyz, yaw=0.35, roll=roll * 1.2), 0.27, show)
             q = turned(xyz, yaw=0.35, roll=-roll * 1.5 + 0.12, at=(0, 0.35 * np.sin(t * np.pi / 8), 0))
             water = inside(slab(q, 0.2)) * show
             rgb += water[:, None] * c["sea"] * 0.8 + (water * body)[:, None] * c["hot"]
+        elif scene == BOATS:
+            # The lifeboats are away: seven hard dots loose on the frame, pulling harder on each kick
+            st["boats"].move(step * (0.25 + 0.9 * kick))
+            near = st["boats"].light(0.3)
+            dots = np.minimum(near * 4, 1) * show
+            st["foam"] = np.maximum(st["foam"], dots.max(axis=1) * 0.9)
+            rgb += (st["foam"] ** 2)[:, None] * c["sea"] * 0.6
+            for k in range(7):
+                on = near[:, k] > 0.1
+                rgb[on] = dots[on, k, None] * c[("pink", "red", "hot")[k % 3]]
+        elif scene == WHIRL:
+            # Two arms of water winding round the frame, and the hull going round the other way in them
+            wind = np.sin(2 * st["angle"] + 1.9 * xyz[:, 1] - t * np.pi / 2)
+            water = (wind > 0.62 - 0.3 * kick) * show
+            p = turned(xyz, yaw=t * np.pi / 12, pitch=0.6, roll=roll * 1.4)
+            hull = skin(box(p, 1.75, 0.5, 0.9), 0.2) * show
+            both = np.minimum(water, hull)
+            rgb += (water - both)[:, None] * c["sea"] * 0.85
+            rgb += (hull - both)[:, None] * c["red"] + both[:, None] * c["hot"]
+        elif scene == BEAM:
+            # The lighthouse: white where the beam finds the floor, cold everywhere else
+            body = floor(turned(xyz, yaw=0.35, roll=roll * 1.3), 0.3, show)
+            light = beam(0.5 + 0.12 * kick, t / 8) * show
+            rgb *= (1 - light)[:, None]
+            rgb += (light * (1 - body))[:, None] * c["cold"] + (light * body)[:, None] * c["hot"]
         else:
             # Pitching bow to stern instead, with a second deck overhead
             p = turned(xyz, pitch=roll * 1.2, at=(0, -0.75, 0))
@@ -132,6 +186,13 @@ def render(f, rgb):
         if going and s.opened > 32:
             under = inside(slab(p + np.array([0, 0.62, 0], np.float32), 0.04))
             rgb += under[:, None] * c["sea"] * 0.6 * alive
+        if s.calm > 4 and s.drops:
+            # A far lighthouse: one upright blade of cold light, once round in sixteen beats
+            blade = np.abs((st["angle"] - t * np.pi / 8 + np.pi) % (2 * np.pi) - np.pi) < 0.15
+            rgb[blade] = c["cold"] * alive
+            # Every lamp it passes answers for a moment, even the dark ones
+            past = np.abs((st["bearing"] - t * np.pi / 8 + np.pi) % (2 * np.pi) - np.pi) < 0.2
+            st["glow"][past] = np.maximum(st["glow"][past], 0.8)
     rgb *= s.light * (1 - 0.25 * h.shine)
 
     # --- The lamps. They light with the voice and hold on.
@@ -140,12 +201,17 @@ def render(f, rgb):
     st["glow"] *= np.exp(-step / np.where((age < 5) | (s.since < 8), keep, 0.4))  # only five hold at once
     st["white"] *= np.exp(-step / 0.5)
     st["swing"] *= np.exp(-step / 1.6)
+    st["spark"] += step
     if h.note:
         k = st["next"]
+        st["spark"][k] = 0.0
         st["glow"][k] = st["white"][k] = st["swing"][k] = 1.0
         st["next"] = (k + 1) % 12
     if s.drop:
-        st["glow"][:] = st["white"][:] = 1.0
+        lit = st["high"] if act == 1 else np.ones(12, bool)  # the sea has the lower ones in the second
+        st["glow"][:] = lit
+        st["white"][:] = lit * (act == 1)  # amber where the drop itself is white
+        st["spark"][:] = np.where(lit, -1.0, 9.0)  # a beat later every burning lamp throws its sparks
     calm = s.calm > 4
     off = 0.28 * np.sign(roll or 1) * st["swing"] * np.cos(t * np.pi)
     size = 0.13 + 0.13 * st["white"] + 0.05 * h.level * (st["glow"] > 0.4)
@@ -160,5 +226,10 @@ def render(f, rgb):
         if calm and st["high"][k]:
             g = st["low"][:, k]
             broken = (np.abs(g + 0.1 * np.sin(t * 1.3 + k)) < 0.5) & (np.sin(g * 26 + t * 2.2 + k) > 0.25)
-            rgb[broken] += c["lamp"] * 0.35 * amber[k] * s.hero_light * alive
+            rgb[broken] += c["lamp"] * 0.6 * amber[k] * s.hero_light * alive
+    for k in np.flatnonzero((st["spark"] >= 0) & (st["spark"] < 1)):
+        run = 0.2 + 1.15 * st["spark"][k]
+        d = np.abs(st["gap"][:, k])
+        rgb[(d > run - 0.3) & (d < run + 0.12)] *= 0.1
+        rgb[np.abs(d - run) < 0.075] = c["hot"] * s.hero_light * alive
     np.clip(rgb, 0, 1, out=rgb)

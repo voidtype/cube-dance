@@ -7,10 +7,14 @@ THE FRONT: from then on the dark has a hard violet lip. The bass growl makes it 
 runs ahead in a shrinking wedge of firelight, striped by the shadows of legs. THE SEARCH: in the breakdown
 the fallen torch is an ember breathing in one corner while a thin cold beam looks for it.
 From the second drop both are up and run opposite ways, and where their two beams cross the frame goes white.
+Each drop is its own accident: one torch blazes up the three edges of its corner; then two torches, orange
+and mint, burn towards each other and go white where they meet; then the runners collide in one white sheet
+through two posts that splits and is thrown apart. Late on the dark is a solid, a tumbling violet block
+hunting a pack of runners. Every bass note is a stamp: a hard ring of sparks running away along the truss.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, inside, skin
+from cube_dance.songkit import Hero, Place, Score, box, inside, skin, turned
 
 API = 1
 SONG = {"title": "Running Blind - Vici Remix", "artist": "Noisia, Vici", "bpm": 171.91, "seconds": 262}
@@ -31,7 +35,8 @@ def setup(cube):
             "corner": corner, "down": corner[down], "from_down": np.linalg.norm(xyz - corner[down], axis=1),
             "from_up": np.linalg.norm(xyz + corner[down], axis=1),
             "run": 0.0, "push": 0.0, "lunge": 0.0, "prints": [], "turn": 0.0, "look": 0.0, "burst": 99.0,
-            "legs": 0.0, "side": 0, "flick": cube.rng.random(64)}
+            "legs": 0.0, "side": 0, "stamps": [], "stamped": 9.0, "pack": 0.0, "tumble": 0.0,
+            "split": (xyz @ np.array([corner[down][0], 0, -corner[down][2]], np.float32)) / 1.84, "flick": cube.rng.random(64)}
 
 
 def on_lap(s, u):
@@ -66,12 +71,27 @@ def beam(s, p, to, spread):
     return np.where(along > 0, off - spread * along - 0.04, 9.0)
 
 
+def on_ring(turn, y):
+    """A point on the square frame at this way round."""
+    a = turn * TAU
+    p = np.array([np.cos(a), 0, np.sin(a)], np.float32)
+    p *= 1.25 / np.abs(p).max()
+    p[1] = y
+    return p
+
+
+def accident(drops):
+    """Which way the runners go down: 0 one torch, 1 both torches, 2 head on."""
+    return 0 if drops <= 1 else 1 + drops % 2
+
+
 def render(f, rgb):
     s, c, g, h = f.state, f.colour, f.state["at"], f.state["hero"]
     sc = s["score"].follow(f, h)
     ear, beats = sc.ear, f.dt / sc.span
     if f.discontinuity:
         s["prints"].clear()
+        s["stamps"].clear()
         s["burst"] = 99.0
     way = 0 if f.freeze else -1 if f.reverse else 1
     growl = min(1.3, h.level * f.knob["growl"])
@@ -81,15 +101,18 @@ def render(f, rgb):
     s["push"] = 1.0 if ear.beat else s["push"] * np.exp(-beats / 0.3)
     pace = (0.13 + 0.55 * s["push"]) * (0.35 + 0.65 * sc.drive) * f.knob["stride"]
     s["run"] = (s["run"] + way * beats * pace) % 8
+    s["pack"] = (s["pack"] + way * beats * pace * 1.6) % 8  # its own counter, so a wrap never makes them jump
     if h.note:
         s["lunge"] = 1.0
     s["lunge"] *= np.exp(-beats / 0.45)
     s["legs"] += way * beats * (0.25 + 0.9 * s["push"])
     s["turn"] = (s["turn"] + way * beats * (0.05 + 0.13 * s["push"]) * f.knob["stride"]) % 1.0
+    s["tumble"] = (s["tumble"] + way * beats * (0.05 + 0.13 * s["push"]) * f.knob["stride"] * 1.7) % 1.0
     s["look"] += way * beats * (0.06 + 0.12 * ear.lift)
     if sc.drop or f.pad["trip"].pressed:
         s["burst"] = 0.0
         s["prints"].clear()
+        s["stamps"].clear()
     else:
         s["burst"] += beats
     flick = 0.82 + 0.18 * s["flick"][int(f.t * 9) % 64]
@@ -101,8 +124,9 @@ def render(f, rgb):
 
     # --- Before the trip: two torches and the prints they leave --------------------------------
     if quiet > 0.02 and calm < 0.98:
+        alone = sc.drops >= 3 or not sc.drops and sc.opened < 32  # one sets out, and only one comes home
         if ear.beat:
-            s["side"] ^= 1
+            s["side"] = 0 if alone else s["side"] ^ 1
             s["prints"] = s["prints"][-9:] + [[(first, second)[s["side"]].copy(), 0.0, s["side"]]]
         for p in s["prints"]:
             p[1] += beats
@@ -111,7 +135,7 @@ def render(f, rgb):
             if age < 9:
                 add(rgb, v * 0.55 * (1 - age / 9) ** 1.5 * inside(gap(s, spot) - 0.13, 0.02), c[("lip", "blood")[who]])
         size = 0.42 + 0.30 * growl + 0.12 * s["push"]
-        for p, name in ((first, "flare"), (second, "torch")):
+        for p, name in ((first, "flare"), (second, "torch"))[:1 if alone else 2]:
             d = gap(s, p)
             add(rgb, v * 0.8 * flick * pool(d, size), c[name])
             add(rgb, v * inside(d - 0.11, 0.03), c["white"])
@@ -125,7 +149,8 @@ def render(f, rgb):
     # --- The search -----------------------------------------------------------------------------
     if quiet * calm > 0.02:
         v = quiet * calm
-        breath = 0.5 + 0.5 * np.sin(f.t / sc.span * TAU / 8)
+        s["breath"] = (s.get("breath", 0.0) + beats / 8) % 1.0
+        breath = 0.5 + 0.5 * np.sin(s["breath"] * TAU)
         add(rgb, v * (0.35 + 0.4 * breath) * pool(s["from_down"], 0.35 + 0.25 * breath + 0.35 * growl), c["blood"])
         seeker = -s["down"] + 0  # the far corner, up high
         a = s["look"] * TAU
@@ -137,14 +162,37 @@ def render(f, rgb):
 
     # --- The chase ------------------------------------------------------------------------------
     if storm > 0.02:
-        v = storm * float(np.clip((s["burst"] - 2.8) * 2, 0, 1))
-        scene = int(sc.scene) % 3
+        v = storm * float(np.clip((s["burst"] - 2.6) * 2, 0, 1))
+        act = int(sc.scene)
         both = sc.drops >= 2
-        if both and scene != 1:
+        late = sc.drops >= 3
+        hunted = act % 3 == 0 if late else not both and act % 6 == 3
+        scene = (0, 2, 1)[act % 3] if late else act % 3
+        stamp = s["lap"][0]
+        if hunted:
+            # The dark is a solid now, tumbling after them. A torch inside it burns white
+            a = s["turn"] * TAU
+            heart = np.array([0.95 * np.cos(a), 0.55 * np.sin(1.5 * a), 0.95 * np.sin(a)], np.float32)
+            block = box(turned(s["xyz"], s["tumble"] * TAU, 0.5, 0.35 + a, heart), 0.95, 0.75, 0.95) - 0.12 * s["lunge"]
+            bars = np.sin((g.x + g.y + g.z) * 8 - s["legs"] * TAU) > 0.1
+            add(rgb, v * (0.25 + 0.6 * s["lunge"]) * bars * (block < 0), c["blood"])
+            add(rgb, v * skin(block, 0.11), c["lip"])
+            pack = 5 if late else 2
+            for k in range(pack):  # every other one is running the wrong way
+                p = on_lap(s, (s["pack"] * (1 if k % 2 == 0 else -1) + k * 8 / pack) % 8)
+                d = gap(s, p)
+                torch = pool(d, 0.52 + 0.3 * growl + 0.1 * s["push"])
+                add(rgb, v * flick * torch, c[("torch", "flare")[k % 2]])
+                add(rgb, v * np.maximum(torch > 0.02, 0) * (block < 0), c["white"])
+                add(rgb, v * inside(d - 0.15, 0.03), c["white"])
+                if k == s["side"]:
+                    stamp = p
+        elif both and scene != 1:
             # Opposite ways round, one high, one low. Each beam alone is dim: together they blaze.
             a = s["turn"] * TAU
             p1 = np.array([1.3 * np.cos(a), 1.25, 1.3 * np.sin(a)], np.float32)
             p2 = np.array([1.3 * np.cos(-a + 1), -1.25, 1.3 * np.sin(-a + 1)], np.float32)
+            stamp = (p1, p2)[s["side"]]
             wide = 0.28 + 0.22 * growl + 0.08 * s["push"]
             t1, t2 = (p2, p1) if scene == 0 else (-p1, -p2)
             d1, d2 = beam(s, p1, t1, wide), beam(s, p2, t2, wide)
@@ -156,13 +204,18 @@ def render(f, rgb):
             # Round the cube: firelight only between the runner and the front behind
             lead = s["turn"]
             behind = (lead - g.around) % 1.0
-            length = 0.40 - 0.20 * s["lunge"] if scene == 0 else 0.24 - 0.10 * s["lunge"]
+            length = 0.46 - 0.18 * s["lunge"] if scene == 0 else 0.27 - 0.10 * s["lunge"]
+            stamp = on_ring(lead + 0.5 * (scene == 2 and s["side"]), (1.25, -1.25)[s["side"]])
             lit = behind < length
             other = np.zeros_like(lit)
             if scene == 2:  # two halves of the frame, two wedges, half a lap apart
                 behind = np.where(g.y > 0, behind, (behind + 0.5) % 1.0)
                 lit = behind < length
                 other = g.y < 0
+                if act % 6 == 5:  # next time round the lower one turns and they cross twice a lap
+                    behind = np.where(g.y > 0, behind, (lead + g.around) % 1.0)
+                    lit = behind < length
+                    stamp = on_ring((lead, -lead)[s["side"]], (1.25, -1.25)[s["side"]])
             fan = np.arctan2(g.y * 1.3 - 0.2, behind * 6 + 0.15)
             legs = np.sin(fan * 7 + s["legs"] * TAU) > -0.25
             fade = np.clip(1 - 0.75 * behind / length, 0, 1)
@@ -176,16 +229,29 @@ def render(f, rgb):
             a = s["turn"] * TAU
             tilt = 0.55 * (g.x * np.cos(a) + g.z * np.sin(a))
             level = 0.05 + 0.75 * s["lunge"] - 0.25 * growl
-            over = g.y - tilt - level
+            up = -1 if act % 6 == 4 and not both else 1  # next time round it's the roof that comes down
+            over = up * g.y - tilt - level
             if both:
                 over = np.abs(g.y - tilt) - 0.15 - 0.55 * s["lunge"]  # now it opens from the middle
             stripe = np.sin((g.x * np.sin(a) - g.z * np.cos(a)) * 9 + s["legs"] * TAU) > 0.0
             add(rgb, v * 0.85 * flick * (over > 0) * stripe, c["blood"])
             add(rgb, v * skin(over, 0.09), c["lip"])
-            p = np.array([-1.3 * np.cos(a), 1.3, -1.3 * np.sin(a)], np.float32)
+            p = np.array([-1.3 * np.cos(a), 1.3 * up, -1.3 * np.sin(a)], np.float32)
+            stamp = p
             d = gap(s, p)
             add(rgb, v * pool(d, 0.75 + 0.35 * growl), c["torch"])
             add(rgb, v * inside(d - 0.2, 0.03), c["white"])
+        # Every growl is a stamp of the foot: hard sparks run away from it along the truss
+        s["stamped"] += beats
+        if h.note and s["stamped"] > 0.4:
+            s["stamped"] = 0.0
+            s["side"] ^= 1
+            s["stamps"] = s["stamps"][-2:] + [[np.array(stamp), 0.0]]
+        for ring in s["stamps"]:
+            ring[1] += beats
+            if ring[1] < 1.8:
+                far = 0.25 + 2.3 * (1 - np.exp(-ring[1] / 1.0))
+                add(rgb, v * (1 - ring[1] / 1.8) ** 0.7 * skin(gap(s, ring[0]) - far, 0.12), c["white" if both else "flare"])
         if not both:  # the fallen torch gutters in its corner
             add(rgb, v * (0.3 + 0.7 * s["push"]) * pool(s["from_down"], 0.38), c["torch"])
 
@@ -193,24 +259,57 @@ def render(f, rgb):
 
     # --- The trip: fire out of the fallen torch, with the dark a stride behind ------------------
     b = s["burst"]
-    if b < 5:
-        fire = 0.9 + 4.6 * (1 - np.exp(-b / 1.3))
-        dark = 5.2 * np.clip((b - 0.6) / 3.4, 0, 1) ** 1.4 - 0.1
-        # Later on both torches go down, one on the floor and one under the roof, and the fires meet
-        d = np.minimum(s["from_down"], s["from_up"]) if sc.drops >= 2 else s["from_down"]
-        hot = np.clip((d - dark) / max(fire - dark, 0.1), 0, 1)[:, None]
-        shell = (d < fire) & (d > dark)
-        ribs = np.sin(d * 11 - b * 5) > -0.2
-        rgb += (shell * ribs * 0.9)[:, None] * (c["blood"] * (1 - hot) + c["torch"] * hot)
-        add(rgb, skin(d - fire, 0.12) * (b < 3), c["white"])
+    if b < 4.5:
+        how = accident(sc.drops)
+        leap = float(np.clip((b - 0.8) / 1.1, 0, 1))  # one beat of solid light, then it runs
+        dark = float(np.clip((b - 1.0) / 3.0, 0, 1)) ** 1.2
+        if how == 2:
+            # Head on: a sheet through two posts, torn in half and thrown to the other two
+            d = np.abs(s["split"])
+            fire, dark = 0.85 + 1.2 * leap, 2.1 * dark - 0.1
+            shell = (d < fire) & (d > dark)
+            if b > 0.95:
+                shell &= np.sin(g.y * 10 + np.sign(s["split"]) * b * 6) > -0.3
+            mint = shell & (s["split"] > 0)
+            rgb[shell] += c["torch"]
+            rgb[mint] = c["flare"]
+            rgb[shell & (d < 0.16) & (b < 1.6)] = c["white"]
+        else:
+            low, high = s["from_down"], s["from_up"]
+            fire = 2.15 + 1.4 * leap if how else 2.62 + 2.0 * leap
+            if how:  # the far torch starts smaller, so the first beat is lopsided, then they meet
+                high = high + 0.75 - 0.45 * leap
+            d = np.minimum(low, high) if how else low
+            dark = (3.9 if how else 4.8) * dark - 0.1
+            shell = (d < fire) & (d > dark)
+            if b > 0.95:
+                shell &= np.sin(d * 11 - b * 5) > -0.3
+            hot = np.clip((d - dark) / max(fire - dark, 0.1) * 1.6 + 0.25, 0, 1)[:, None]
+            rgb += shell[:, None] * (c["blood"] * (1 - hot) + c["torch"] * hot)
+            if how:
+                rgb[shell & (high < low)] = c["flare"]
+                rgb[shell & (np.maximum(low, high) < fire)] = c["white"]
+            else:
+                rgb[shell & (d < 0.75) & (b < 1.6)] = c["white"]
+        if b < 3:
+            add(rgb, skin(d - fire, 0.14), c["white"])
         add(rgb, skin(d - dark, 0.11), c["lip"])
     # The fall itself, alone in the blackout
-    if sc.togo < 2 and sc.calm > 8:
+    late = 2.0 if sc.calm > 8 else 1.0
+    if sc.togo < late and sc.since > 19:
+        go = (1 - sc.togo / late) ** 2
         p = s["down"].copy()
-        p[1] = -p[1] + 2 * p[1] * (1 - sc.togo / 2) ** 2
-        d = gap(s, p)
-        add(rgb, 0.8 * inside(d - 0.22, 0.03), c["torch"])
-        add(rgb, inside(d - 0.1, 0.02), c["white"])
+        how = accident(sc.drops + 1)
+        if how == 2:  # two torches about to meet at the top of one post
+            p = np.array([-p[0], 1.3, -p[2]], np.float32)
+            falls = [p * np.array([1, 1, 2 * go - 1]), p * np.array([2 * go - 1, 1, 1])]
+        else:
+            p[1] *= 2 * go - 1
+            falls = [p, -p][:1 + how]
+        for k, p in enumerate(falls):
+            d = gap(s, p)
+            add(rgb, 0.8 * inside(d - 0.22, 0.03), c[("torch", "flare")[k]])
+            add(rgb, inside(d - 0.1, 0.02), c["white"])
     if f.pad["lights out"].held:
         rgb *= inside(gap(s, first) - 0.4, 0.03)[:, None]
     np.clip(rgb, 0, 1, out=rgb)

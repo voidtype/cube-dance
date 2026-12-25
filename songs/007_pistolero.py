@@ -215,7 +215,8 @@ def render(f, rgb):
             blasts(rgb, v["far"], pair, 0.12 + 1.5 * swell, 0.24, storm * (1 - 0.45 * swell), who, c["bone"])
         if scene == 1 or scene == 3 and burning:  # the six-shooter: a chamber a beat, then reload
             loose = n >= 6
-            turn = f.t / s.span * 0.75 if loose else v["spin"] / 6
+            v["loose"] = (v.get("loose", 0.0) + f.dt / s.span * 0.75) % 1.0
+            turn = v["loose"] if loose else v["spin"] / 6
             shell = v["shell"]
             slot = (at.around[shell] + turn % 1.0) * 6 % 6
             lit = np.abs(slot % 1 - 0.5) < 0.24

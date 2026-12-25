@@ -8,15 +8,20 @@ never slides: it HOPS bead to bead, as real nerves do, and forks wherever it mee
 - The groove has four ways to think, eight bars each: a fork that branches to the far corner, two
   halves of the brain arguing across the bridge between them, a worry going round and round the
   same bent loop, and a memory that comes back every bar with one more piece filled in.
+- Between those the brain is looked at from outside. A SCAN: one hard slice steps through the cube a
+  beat at a time and tilts every two bars. And two LOBES, solids that breathe in turn, gold only where
+  they overlap. After the drop there are two slices, white where they cross. A bridge is one slice alone.
+- Before a chorus the mind closes in: every bar the dark comes nearer one cell, and the lead stays there.
 - Bass swells the fibres round the busy cell and its opposite. With no beat, slow sleep waves roll through.
 - The ambrosia is gold. Early on it only stains the cells the lead has touched, and a few keep it.
-  On the drop the brain goes silent but for one cell, and the idea spreads from it a cell a beat
+  On the drop that cell and its three whole branches go solid gold, and the idea spreads a cell a beat
   until all eight have it. After that the colours are swapped: they all think it, together, in
-  pairs, and the old violet thoughts only flicker at the edges. A second drop starts from two ends.
+  pairs, and the old violet thoughts only flicker at the edges. A second drop goes off
+  in three blocks instead: one corner, the far corner, then the bent ring between them.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Place, Score, ball, inside, skin
 
 API = 1
 SONG = {"title": "Brain Ambrosia", "artist": "Hedflux", "bpm": 108, "seconds": 327}
@@ -26,6 +31,10 @@ PADS = {"idea": Pad("fire", "nectar"), "forget": Pad("fire", "rest")}
 BEADS = 6
 CELL = 12 * BEADS  # signals live on 72 beads and then 8 cells
 NEVER = 1e6
+SCAN, LOBES = 4, 5
+BEFORE = (0, 1, SCAN, 2, LOBES, 3)  # the order the scenes come in, and again after the drop
+AFTER = (0, LOBES, SCAN, 3, 1, 2)
+TILTS = np.array([[0, 1, 0], [0.55, 0.83, 0], [1, 0, 0], [0.5, 0.5, 0.71], [0, 0, 1], [0, 0.75, -0.66]], np.float32)
 
 
 def setup(cube):
@@ -76,7 +85,8 @@ def setup(cube):
             "pulses": [], "cell": 0, "was": -1, "pitch": 0.5, "idea": np.zeros(CELL + 8, np.float32),
             "stain": np.zeros(CELL + 8, np.float32), "burst": np.zeros(CELL + 8, np.float32),
             "spread": 99.0, "from": [0], "beat": 0, "kick": 0.0, "turn": 0.0, "sleep": 0.0, "calm": 0.0,
-            "argue": np.zeros(2), "recall": np.zeros(8, np.float32), "clock": 0.0, "step": -1}
+            "argue": np.zeros(2), "recall": np.zeros(8, np.float32), "clock": 0.0, "step": -1,
+            "xyz": cube.xyz.astype(np.float32), "slice": np.array([-1.2, 1.2]), "breath": np.zeros(2), "birth": -1}
 
 
 def send(s, times, speed, power, fade):
@@ -106,21 +116,31 @@ def render(f, rgb):
         s.update(spread=99.0, beat=0, sleep=0.0, calm=0.0)
         s["recall"][:] = 0
     nerves = f.knob["nerves"] * alive
+    # The dark closes in on one cell, a bar at a time
+    closing = m.togo < 32
+    if closing and s["birth"] < 0:
+        s["birth"] = s["cell"]
+    room = 0.5 + 0.4 * int(m.togo / 4) if closing else 9.0
     won = m.drops > 0 or s["spread"] < 90
 
     # --- the idea takes hold ---------------------------------------------------------
     if m.drop or f.pad["idea"].pressed:
         s["pulses"].clear()
-        s["from"] = [s["cell"], s["cell"] ^ 7] if m.drops > 1 else [s["cell"]]
+        first = s["birth"] if s["birth"] >= 0 else s["cell"]
+        s["from"] = [first, first ^ 7] if m.drops > 1 else [first]
         s["spread"], won = 0.0, True
         s["idea"][:] = 0
         s["stain"][:] = 0
     if f.pad["forget"].pressed:
         s["spread"], won, m.drops = 99.0, False, 0
         s["idea"][:] = 0
+    if not closing:
+        s["birth"] = -1
     s["spread"] += beats
     # The first cell takes its three whole branches at once, then it's a cell a beat
-    reach = np.maximum(0, np.min(s["fork"][s["from"]], axis=0) - 0.9)
+    reach = np.maximum(0, s["fork"][s["from"][0]] - 0.9)
+    if len(s["from"]) > 1:  # a later drop: one corner, then the far one, then the bent ring between them
+        reach = np.where(s["fork"][s["from"][0]] <= 1, 0, np.where(s["fork"][s["from"][1]] <= 1, 1.0, 2.0))
     since = s["spread"] - reach  # beats since the idea got to each bead
     if won:
         s["idea"] = np.maximum(s["idea"], (since >= 0) * 1.0)
@@ -139,8 +159,15 @@ def render(f, rgb):
     grooving = float(np.clip(m.drive * 1.6 - 0.4, 0, 1))
     s["calm"] += ((1 - grooving) - s["calm"]) * (1 - np.exp(-beats / 2))
     act = m.opened // 32
-    spreading = won and s["spread"] < 4
-    scene = -1 if act < 1 and not won else m.scene % 4
+    spreading = won and s["spread"] < 2.9
+    scene = -1 if act < 1 and not won else (AFTER if won else BEFORE)[m.scene % 6]
+    if f.track and f.track.phrase and f.track.phrase.kind == "bridge" and scene != -1:
+        scene = SCAN
+    # With the beat gone, all that's left is one slice going through it, as thick as the bass is deep
+    alone = m.opened >= 96 and s["calm"] > 0.55 and not closing
+    if alone:
+        scene = SCAN
+    shown = max(grooving, s["calm"] * (scene == SCAN and m.opened >= 96))
 
     # --- the lead: a thought moving cell to cell ----------------------------------------
     if h.note:
@@ -153,6 +180,9 @@ def render(f, rgb):
         flat = [b for b in turns if s["up"][b] == s["up"][a]]
         pick = lift if lift and want_up != s["up"][a] else flat or turns
         b = int(pick[rng.integers(len(pick))])
+        if closing and m.togo < 16:  # nowhere left to go but here
+            b = s["birth"] if a != s["birth"] else a ^ (4, 2, 1)[rng.integers(3)]
+            b = b if a == s["birth"] or bin(a ^ b).count("1") == 1 else a ^ ((a ^ b) & -(a ^ b))
         s["thought"] = [0.0, path(s, a, b)]
         s["was"], s["cell"] = a, b
         s["pitch"] = h.pitch
@@ -165,13 +195,13 @@ def render(f, rgb):
         n = s["beat"]
         s["beat"] += 1
         s["kick"] = 1.0
+        s["breath"][n % 2] = 1.0
         if scene == -1:
             send(s, np.where(s["fork"][n % 4 * 3 % 8] < 0.8, s["fork"][n % 4 * 3 % 8], NEVER), 1.6, 0.9, 0.4)
         elif scene == 0 and not spreading:
-            if n % 2 == 0 or won:
-                a = (n // 2 * 3) % 8 if not won else n * 3 % 8
-                both = np.minimum(s["fork"][a], s["fork"][a ^ 7]) if won else s["fork"][a]
-                send(s, both, 2.0, 1.0, 0.45)
+            a = n * 3 % 8
+            both = np.minimum(s["fork"][a], s["fork"][a ^ 7]) if won else s["fork"][a]
+            send(s, both, 2.0, 1.0, 0.45)
         elif scene == 1 and not spreading:
             side = n % 2
             s["argue"][side] = 1.0
@@ -196,7 +226,7 @@ def render(f, rgb):
         late = p[0] - p[1]
         here = (late >= 0) * p[3]
         glow = np.maximum(glow, here * np.exp(-np.maximum(late, 0) / p[4]) - 0.04)
-        head = np.maximum(head, here * np.exp(-np.maximum(late, 0) / 0.10))
+        head = np.maximum(head, here * np.exp(-np.maximum(late, 0) / 0.14))
     s["pulses"] = [p for p in s["pulses"] if p[0] < 6]
     if scene == 1:
         left_right = np.append(s["argue"], 0.0)[s["half"]]
@@ -230,23 +260,68 @@ def render(f, rgb):
     glow = glow * (1 + 0.35 * grooving)
     power = rest + 0.10 * s["stain"] + 1.25 * glow
     power = np.where(power > 0.09, power, 0)  # a bead is on or it's off
-    light = tone * power[:, None] + c["white"] * (0.55 * head)[:, None]
-    if won and s["spread"] < 9:
-        fresh = (since >= 0) * np.exp(-np.maximum(since, 0) / 0.9)
-        tip = (since >= 0) * np.exp(-np.maximum(since, 0) / 0.22)
-        gone = np.where(since >= 0, 1.0, 0.0)[:, None]
-        light = light * gone + c["nectar"] * (1.4 * fresh)[:, None] + c["white"] * (0.9 * tip)[:, None]
+    light = tone * power[:, None] + c["white"] * (0.8 * head)[:, None]
+    front = (since >= 0) & (since < 0.95)  # it goes on as a wave with the dark behind it
+    if spreading:
+        fresh = front * np.exp(-np.maximum(since, 0) / 0.9)
+        tip = front * np.exp(-np.maximum(since, 0) / 0.22)
+        light = light * front[:, None] + c["nectar"] * (1.4 * fresh)[:, None] + c["white"] * (0.9 * tip)[:, None]
     spot = s["spot"]
+    lit = np.ones(CELL + 8, np.float32)
+    if closing and not spreading:
+        lit = (s["fork"][s["birth"]] < room).astype(np.float32)
+    if scene in (SCAN, LOBES) and not spreading:
+        light = light * (0.35 if scene == SCAN else 0.15)  # the fibres step back for the solids
+    light = light * lit[:, None]
     rgb += light[spot] * (s["bead"] * nerves)[:, None]
+
+    if spreading:  # the idea arrives solid: the gaps between the beads fill as well
+        full = front * np.exp(-np.maximum(since - 0.35, 0) / 0.6)
+        full = full[spot] * (1 - s["bead"])
+        rgb += c["nectar"] * (1.3 * full * nerves)[:, None]
+
+    # --- seen from outside: hard solids that light the frame where they cut it --------------------
+    s["breath"] *= np.exp(-beats / 0.9)
+    n = ear.beats
+    goal = -1.2 + 2.4 * (1 - abs(n % 16 / 8 - 1))
+    s["slice"] += (np.array([goal, -goal]) - s["slice"]) * (1 - np.exp(-beats / 0.09))
+    if scene in (SCAN, LOBES) and shown > 0.05 and not spreading:
+        if scene == SCAN:
+            tilt = n // 8
+            thick = 0.08 + 0.14 * ear.rumble if alone else 0.15 + 0.07 * s["kick"]
+            one = s["xyz"] @ TILTS[tilt % 6] - s["slice"][0]
+            one = inside(np.abs(one) - thick, 0.015)
+            two = 0 * one
+            if won and not alone:
+                two = s["xyz"] @ TILTS[(tilt + 2) % 6] - s["slice"][1]
+                two = inside(np.abs(two) - thick, 0.015)
+            strong = 0.75 if alone else 0.55 + 0.45 * s["kick"]
+        else:
+            turn = 0.12 * s["clock"]
+            mid = np.array([np.cos(turn), 0.35 * np.sin(1.7 * turn), np.sin(turn)]) * 0.95
+            size = 1.66 + 0.48 * s["breath"]
+            a, b = ball(s["xyz"] - mid, size[0]), ball(s["xyz"] + mid, size[1])
+            one, two = inside(a, 0.02), inside(b, 0.02)
+            both = one * two
+            one = skin(a, 0.14) + both
+            two = skin(b, 0.14) + both
+            one, two = np.minimum(one, 1), np.minimum(two, 1)
+            strong = 0.9
+        meet = np.minimum(one, two)[:, None]
+        left, right = (c["nectar"], c["flesh"]) if won else (c["spark"], c["rest"])
+        cross = c["white"] if won else c["nectar"]
+        solid = np.maximum(left * one[:, None], right * two[:, None])
+        solid += (cross - solid) * np.minimum(1, meet * 1.6)
+        rgb += solid * (strong * (1.0 if won else 0.8) * shown * nerves * lit[spot])[:, None]
 
     # The bass swells the fibres outward from the cell
     swell = ear.rumble * grooving * (0.35 + 0.35 * min(act, 2) / 2 + 0.35 * m.storm * won)
     fibre = np.clip((swell - s["sheath"]) * 9, 0, 1) * (0.26 + 0.30 * s["kick"])
     shade = c["rest"] + (c["flesh"] - c["rest"]) * gold
-    awake = (since >= 0) if spreading else np.ones(CELL + 8)
+    awake = front if spreading else np.ones(CELL + 8)
     # but only the cells that are thinking of something
     awake = awake * (s["fork"][[s["cell"], s["cell"] ^ 7]].min(axis=0) < 1)
-    rgb += (shade * (awake * nerves)[:, None])[spot] * fibre[:, None]
+    rgb += (shade * (awake * lit * nerves)[:, None])[spot] * fibre[:, None]
 
     rgb *= (1 - 0.42 * h.shine * min(1.0, f.knob["thought"])) * m.light
 
@@ -261,5 +336,7 @@ def render(f, rgb):
         spark = (late >= 0) * np.exp(-np.maximum(late, 0) / 0.30)
     top = c["white"] * (1.35 * now)[:, None] + c["nectar"] * (0.9 * spark + 0.35 * s["burst"])[:, None]
     solid = 0.25 + 0.75 * s["bead"]  # the burst fills the gaps too
+    if closing:
+        top *= (np.minimum(s["fork"][s["birth"]] / room, 9) < 1)[:, None] * (0.6 if m.togo < 16 else 0.8)
     rgb += top[spot] * (solid * f.knob["thought"] * alive * m.hero_light)[:, None]
     f.light("idea", c["nectar"], 0.3 + 0.7 * s["kick"])

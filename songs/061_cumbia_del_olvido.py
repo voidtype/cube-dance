@@ -7,12 +7,17 @@ its way through the frame from a corner and leaves the dark behind it.
 Owl: every note of the melody is a barred feather, opening from its quill along an edge.
 Olvido: nothing fades here. Feathers, footprints and embers crumble, speck by speck, until they're forgotten.
 
-Intro: a few embers, one footprint a step, feathers in the dark. When the band comes in the fire front
-crosses the cube and the dancers stand in what it burned: first two bells on opposite corners, then two
-skirts flung flat, tilted sheets that rock against each other and turn pale where they cross. The quiet
-part is the owl: two amber eyes in the top corners that blink and turn its head to the next side. After
-it the fire starts from above, and the owl takes off: two barred wings slant round the frame, down on
-one step and up on the next.
+Candles: the dancers carry lights, as they do in a real cumbia. Small flames walk the frame, up a post,
+along a rail and down the next, with the same limp, and flare when they meet a partner going the other way.
+
+Intro: a few embers, one footprint a step, feathers in the dark; then one candle walks in, then another.
+When the band comes in the fire front crosses the cube and the dancers stand in what it burned: two bells
+on opposite corners, two skirts flung flat that turn pale where they cross, then only the candles. The
+quiet part is the owl: two amber eyes in the top corners that blink, and one hard beam of moonlight that
+jumps to wherever it looks. After the dark the owl strikes: two pale wings, wide open on the first beat,
+beat down once and then fly with the steps. When the drums return it dives, one white sheet falling
+through the frame, and uncovers a single great skirt as big as the cube, its coloured panels passing from
+post to post.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -42,12 +47,33 @@ def setup(cube):
         strips = np.unique(at.run[idx])
         side = np.searchsorted(strips, at.run[idx])
         slots.append((idx, along.astype(np.float32), np.array([1.0, 0.72, 0.5], np.float32)[side % 3]))
-    return {"hero": Hero("lead", 290, 760), "score": Score(), "at": at, "high": high, "xyz": cube.xyz.astype(np.float32), "low": low, "slots": slots,
+    # The candles' path: up a post, along the top, down the next, along the ground, and so on round
+    path = []
+    for i in (0, 2):
+        path += [(low[i], high[i]), (high[i], high[i + 1]), (high[i + 1], low[i + 1]), (low[i + 1], low[(i + 2) % 4])]
+    legs = [cube.route(a, b) for a, b in path]
+    way = np.concatenate([n + along for n, (_, along) in enumerate(legs)])
+    order = np.argsort(way)
+    return {"perch": np.asarray(cube.corner_xyz, np.float32)[high], "walk": np.concatenate([idx for idx, _ in legs])[order], "way": way[order].astype(np.float32), "dive": 99.0, "dives": 0,
+            "hero": Hero("lead", 290, 760), "score": Score(), "at": at, "high": high, "xyz": cube.xyz.astype(np.float32), "low": low, "slots": slots,
             "prints": [cube.route(low[i], low[(i + 1) % 4]) for i in range(4)],
             "tongue": 0.55 + 0.45 * at.lane, "ground": np.flatnonzero(at.up < 0.43), "feathers": [], "marks": [], "slot": 0, "usual_pitch": 0.3, "foot": 0,
             "goal": 0.0, "turn": 0.0, "fling": 0.0, "parity": 0, "steps": 0, "lick": 0.0,
             "loud": 0.0, "usual": 0.0, "full": 1e-3, "heard": 0.0, "dance": 0.0, "caught": 0, "age": 99.0,
             "part": 0, "owl": 0.0, "stare": 0.0, "head": 0, "since_step": 9.0, "wing": 0.0, "wait": 0.0}
+
+
+def candle(st, rgb, at, way, tone, tip, power, size, tail):
+    """One light on the path, hard in front, with a wake of specks that are soon forgotten."""
+    reach = size + tail
+    for lap in (-8, 0, 8):
+        a, b = np.searchsorted(st["way"], (at + lap - reach, at + lap + reach))
+        if a == b:
+            continue
+        idx, v = st["walk"][a:b], (st["way"][a:b] - at - lap) * way
+        head = np.abs(v) < size
+        wake = (v <= -size) & (st["at"].grain[idx] > 0.35 - 0.65 * (v + size) / tail)
+        rgb[idx] = np.maximum(rgb[idx] * (1 - head)[:, None], (tip * (head * power)[:, None] + tone * (wake * 0.55 * power)[:, None]))
 
 
 def render(f, rgb):
@@ -58,7 +84,7 @@ def render(f, rgb):
     beats, way = dt / span, 0 if f.freeze else -1 if f.reverse else 1
     if f.discontinuity:
         st["feathers"].clear(), st["marks"].clear()
-        st.update(age=99.0, usual=0.0, loud=0.0, dance=0.0, caught=0, heard=0.0, owl=0.0, wait=0.0)
+        st.update(age=99.0, usual=0.0, loud=0.0, dance=0.0, caught=0, heard=0.0, owl=0.0, wait=0.0, dive=99.0, dives=0)
     alive = min(1.0, 3 * f.energy)
     slow = 2 if span < 0.5 else 1  # the feet go at half the counted beat
 
@@ -71,6 +97,7 @@ def render(f, rgb):
     st["heard"] += beats * (alive > 0.5)
     st["wait"] = max(0.0, st["wait"] - beats)
     st["age"] += beats
+    st["dive"] += beats
     jump = st["heard"] > 16 and st["loud"] > 1.65 * st["usual"] and st["age"] > 64
     if jump:
         st["wait"] = 2.0
@@ -80,6 +107,10 @@ def render(f, rgb):
         st["caught"] += 1
         st["feathers"].clear(), st["marks"].clear()  # it burns what was there
         st["fling"], st["owl"] = 1.0, 0.0  # the owl is gone at once
+        st["wing"], st["dive"], st["dives"] = 1.0, 99.0, 0
+    elif s.drop and st["caught"] and st["age"] > 8:  # the drums come back while the owl is flying
+        st["dive"], st["part"], st["fling"], st["dance"] = 0.0, st["steps"], 1.0, 1.0
+        st["dives"] += 1
     weight = st["loud"] / st["full"]
     # Without a moment to start the dance, it gathers by itself after a long while
     song = f.track.phrase if f.track else None
@@ -144,9 +175,11 @@ def render(f, rgb):
     # --- skirts -----------------------------------------------------------------------
     if dance > 0.02:
         opened = 1 - np.exp(-st["age"] / 1.6)
-        look = scene % 3
+        # The wings and the great skirt are kept for the second half
+        look, stand = (0, 1, 3, 1, 0)[scene % 5], scene % 5 == 3
         if second:
-            look = (2, 1, 2, 0)[scene % 4]
+            on_from = scene if st["dives"] else scene - 2
+            look, stand = (2, 0) if on_from < 0 else ((4, 0), (3, 0), (2, 0), (1, 1))[on_from % 4]
         lit = dance * k["skirts"] * opened * (0.62 + 0.38 * fling)
         if look == 0:  # two bells of cloth on opposite corners, each a solid the frame cuts through
             for n, tone in enumerate((c["clay"], c["turquoise"])):
@@ -162,35 +195,69 @@ def render(f, rgb):
                 rgb *= (1 - cloth * dance)[:, None]
                 rgb += tone * (cloth * tier * (1 - lip) * lit * 1.1)[:, None] + c["bone"] * (lip * lit)[:, None]
         elif look == 1:  # two skirts flung flat: sheets that rock against each other
-            rock = 0.34 + 0.34 * fling
+            rock = 0.34 + 0.34 * fling + (np.pi / 2 - 0.2) * stand  # later on they stand up like doors
             a = 2 * np.pi * turn
-            one = solid(slab(turned(st["xyz"], yaw=2 * a, roll=rock, at=(0, 0.12, 0)), 0.17))
-            two = solid(slab(turned(st["xyz"], yaw=2 * a + 0.5, roll=-rock, at=(0, -0.2, 0)), 0.17))
+            one = solid(slab(turned(st["xyz"], yaw=2 * a, roll=rock, at=(0, 0.12, 0)), 0.17 + 0.09 * stand))
+            two = solid(slab(turned(st["xyz"], yaw=2 * a + 0.5, roll=-rock, at=(0, -0.2, 0)), 0.17 + 0.09 * stand))
             both = one * two
             rgb *= (1 - np.maximum(one, two) * dance)[:, None]
             rgb += c["clay"] * ((one - both) * lit * 1.2)[:, None] + c["turquoise"] * ((two - both) * lit * 1.1)[:, None]
             rgb += c["bone"] * (both * lit * 1.3)[:, None]
         # Wings: barred feathers from the owl's back round to the front, beating with the step
         if look == 2:
-            st["wing"] += (st["steps"] % 2 - st["wing"]) * (1 - np.exp(-beats * 1.6))
-            home = 0.125 + 0.25 * (scene // 4 % 4)
+            strike = float(np.exp(-st["age"] / 2.4)) if second else 0.0
+            goal = 0 if st["age"] < 2 else st["steps"] % 2  # the first beat is one great stroke down
+            st["wing"] += (goal - st["wing"]) * (1 - np.exp(-beats * 1.6))
+            home = 0.125 + 0.25 * ((scene // 4 + st["caught"]) % 4)
             out = 2 * np.abs((g.around - home + 0.5) % 1.0 - 0.5)  # 0 at the back, 1 in front
-            spread = min(1.05, 0.15 + st["age"] / 5) if second and scene < 1 else 1.05
             # Each wing is one long slanted blade. Its far end swings down almost to the ground
             # on one step and up on the next, so the posts show it passing at different heights.
             blade = 0.72 - (0.55 - 0.63 * float(st["wing"])) * out
             across = g.up - blade
-            on = (out < spread) & (np.abs(across) < 0.15 - 0.04 * out)
-            bar = (across * 8.5 + 0.5 * out) % 1.0 < 0.66
+            on = np.abs(across) < 0.15 - 0.04 * out + 0.20 * strike
+            bar = (across * 8.5 + 0.5 * out) % 1.0 < 0.66 + 0.5 * strike
             wing = np.where(bar[:, None], c["bone"] * 1.1, c["umber"] * 0.25)
-            wing[across < 0.085 * out - 0.12] = c["turquoise"]  # the trailing edge
-            tip = np.exp(-np.square((out - spread) / 0.05)) * (spread < 1)
+            wing[across < 0.085 * out - 0.12 - 0.17 * strike] = c["turquoise"]  # the trailing edge
+            power = dance * (0.52 + 0.30 * fling + 0.5 * strike)
             rgb *= (1 - 0.9 * on * dance)[:, None]
-            rgb += wing * (on * dance * (0.42 + 0.30 * fling))[:, None] + c["bone"] * (tip * on)[:, None]
+            rgb += wing * (on * power)[:, None]
+            if st["dives"]:  # after the dive its mate flies too, from the other side and on the other foot
+                over = g.up - 0.72 + (0.55 - 0.63 * (1 - float(st["wing"]))) * (1 - out)
+                mate = np.abs(over) < 0.11 + 0.04 * out
+                cross = mate & on
+                rgb[mate] = (c["clay"] * power)[None] * ((over[mate] * 8.5) % 1.0 < 0.66)[:, None]
+                rgb[cross] = c["amber"] * min(1.0, 1.6 * power)
+        # Candles: the pale ones go one way, their turquoise partners the other, and they flare as they pass
+        if look == 3:
+            pale = [8 * (turn + n / 4) % 8 for n in range(4)]
+            blue = [8 * (n / 3 + 0.05 - turn) % 8 for n in range(2 + min(1, st["dives"]))]
+            power = float(dance * k["skirts"] * (0.7 + 0.3 * fling))
+            for p in blue:
+                candle(st, rgb, p, -1, c["turquoise"], c["turquoise"], power, 0.13, 0.4)
+            for p in pale:
+                met = min(abs((p - q + 4) % 8 - 4) for q in blue) < 0.34
+                candle(st, rgb, p, 1, c["ember"], c["bone"], power * (1.3 if met else 1.0), 0.25 if met else 0.11, 0.4)
+        # One great skirt as big as the cube. Its panels go round from post to post and two of the
+        # five are only dark; the hem dips and swings, and kicks up on the step.
+        if look == 4:
+            hem = 0.17 + 0.30 * fling + 0.13 * np.sin(2 * np.pi * (g.around + 1.5 * turn))
+            over = g.up - hem
+            cloth = (over > 0) & (g.up < 0.86)
+            panel = np.floor(5 * (g.around - 2 * turn)).astype(int) % 5
+            tones = np.stack((c["clay"] * 1.1, c["turquoise"], c["umber"] * 0.12, c["amber"], c["umber"] * 0.12))
+            skirt = tones[panel] * (0.62 + 0.38 * fling)
+            skirt[(over < 0.07) & (panel != 2)] = c["bone"]
+            rgb *= (1 - cloth * dance)[:, None]
+            rgb += skirt * (cloth * dance * k["skirts"])[:, None]
+        # The owl dives: a hard white sheet falls through the frame. Under it is still black.
+        if st["dive"] < 2.2:
+            sheet = turned(st["xyz"], yaw=2 * np.pi * turn, roll=0.30, at=(0, 1.15 - 1.45 * st["dive"] ** 1.3, 0))
+            rgb *= (sheet[:, 1] > 0)[:, None]
+            rgb += c["bone"] * (solid(slab(sheet, 0.36)) * 1.15)[:, None]
 
     # --- the fire catches: a burning edge goes out from one corner, and behind it is only dark ----
-    if st["age"] < 14:
-        far = g.gaps[:, st["low"][0] if not second else st["high"][2]]  # 1 is one edge away, 1.73 the far corner
+    if st["age"] < 14 and not second:
+        far = g.gaps[:, st["low"][0]]  # 1 is one edge away, 1.73 the far corner
         front = 0.62 + 0.24 * st["age"]
         behind = front - far
         rgb *= (np.clip(behind / 0.12 - 3.3, 0, 1) if dance > 0.02 else np.ones(len(far)))[:, None]
@@ -200,13 +267,27 @@ def render(f, rgb):
         rgb[edge] += (c["ember"] + (c["amber"] - c["ember"]) * hot) * ((0.75 + 0.25 * tongues(edge)) * k["fire"])[:, None]
         rgb[char] += c["ember"] * (0.45 * tongues(char) * k["fire"])[:, None]
 
+    # --- candles before the dance, and the last one left burning under the owl ----------------
+    few = int(st["heard"] > 56) + int(st["heard"] > 112) if not st["caught"] else 1
+    for n in range(few if dance < 0.6 else 0):
+        candle(st, rgb, (8 * turn + 3.4 * n) % 8, 1, c["ember"], c["bone"], float((1 - dance) * alive * (0.75 + 0.25 * fling)), 0.09, 0.5)
+
     # --- the owl looks down ------------------------------------------------------------
     if owl > 0.02:
         st["stare"] += beats
         st["head"] = int(st["stare"] // 16)
         into = st["stare"] % 16
         lid = np.clip(min(into, 16 - into) / 0.9, 0, 1) * np.clip(abs(into - 7.0) / 0.5 - 0.1, 0, 1)
-        rgb += c["night"] * (owl * 0.30 * np.clip(g.up * 1.4 - 0.3, 0, 1) * (0.7 + 0.3 * np.sin(f.t * 0.5 + 3 * g.x)))[:, None]
+        # Its gaze is a solid beam from its head to the ground, that holds still and then jumps
+        look_at = 2.4 * (st["stare"] // 4 + 1 - np.exp(-3 * (st["stare"] % 4)))
+        head = st["perch"][st["head"] % 4]
+        ray = np.array([1.2 * np.cos(look_at), -1.3, 1.2 * np.sin(look_at)], np.float32) - head
+        ray /= np.linalg.norm(ray)
+        off = st["xyz"] - head
+        deep = off @ ray
+        beam = solid(np.sqrt(np.maximum(np.square(off).sum(axis=1) - deep * deep, 0)) - 0.24 * deep) * (deep > 0.9)
+        rgb *= (1 - 0.8 * owl * beam)[:, None]
+        rgb += c["night"] * (owl * 2.4 * beam)[:, None]
         for i in (0, 1):
             r = g.gaps[:, st["high"][(st["head"] + i) % 4]]
             pupil = 0.075 + 0.05 * h.level
@@ -221,7 +302,8 @@ def render(f, rgb):
 
     # --- the melody: feathers ------------------------------------------------------------
     st["usual_pitch"] += (h.pitch - st["usual_pitch"]) * (1 - np.exp(-beats / 12)) * h.on
-    if h.note and (not st["feathers"] or st["feathers"][-1][0] > 0.7):
+    fresh = h.on and not st["feathers"] and 1 < st["age"] < 4  # a note held right through the drop
+    if (h.note or fresh) and (not st["feathers"] or st["feathers"][-1][0] > 0.7):
         # High notes lie along the top, low ones down a post. In the dance the skirts have the
         # posts, so all the feathers go up to the top square.
         st["slot"] += (way or 1) * (1 if h.pitch >= st["usual_pitch"] else 2)
@@ -229,6 +311,9 @@ def render(f, rgb):
         lean = float(np.clip(0.5 + 1.2 * (h.pitch - st["usual_pitch"]), 0.36, 0.64))
         st["feathers"] = st["feathers"][-(1 if dance > 0.4 else 2):] + [[0.0, 0.0, slot, lean]]
     for one in st["feathers"]:
+        if h.on and one is st["feathers"][-1]:  # while the note is held, the feather slides with its pitch
+            lean = float(np.clip(0.5 + 1.2 * (h.pitch - st["usual_pitch"]), 0.3, 0.7))
+            one[3] += (lean - one[3]) * float(1 - np.exp(-beats / 0.4))
         one[0] += beats
         one[1] += 0.0 if h.on and one is st["feathers"][-1] and one[0] < 4 else beats
     st["feathers"] = [p for p in st["feathers"] if p[1] < 3.2]

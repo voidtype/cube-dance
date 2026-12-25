@@ -4,12 +4,15 @@ other at every knuckle, and each limb ends in a fat round bud, the only pale thi
 
 Four ideas. GROWTH: every bass note makes a limb lurch forward and its bud swell; kicks push a lump
 of food from the cell out to the bud. A full-grown bud bursts and the limb starts again on another
-way. MIGRATION: every eight bars a bud's corner becomes the home of the cell. Some scenes are a single
-long limb, some light only every other knuckle, swapping on the snare. DIVISION: at the first drop the
-membrane tears off as one round shell crossing the frame, and two cells at opposite corners throw out
-limbs behind it. DIFFERENTIATION: at the second drop there are four cells, and stem cells have become
-something: nerve, blood, bile and yolk, clenching and reaching in turn. In a breakdown the limbs wither
-and the buds let go, hollow rings adrift on the frame, one lighting for each clear tone.
+way. MIGRATION: every eight bars a bud's corner becomes the home of the cell. Some scenes are thin
+crooked threads, some one fat limb with dark lumps of food sliding down it, some light only every other
+knuckle. DIVISION: the first drop is one cell caught splitting, two thick shells pulled apart across the
+cube, amber and flesh, pale where they still share a wall; each half shrinks into its own corner.
+DIFFERENTIATION: at the second drop four solid cells sit in four corners, nerve, blood, bile and yolk, each
+with a pale core and rim. They collapse one by one, then clench in turn. Later two of them send out shells
+that touch at the empty corner between them and a pale bud is born there; at the end they clench in pairs.
+After that a limb keeps the colour of what it became. In a breakdown the limbs wither and the buds let go,
+hollow rings adrift on the frame, one swelling for each clear tone, gold where two overlap.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -34,7 +37,7 @@ class Way:
         for _ in range(4):
             self.stops.append(self.stops[-1] ^ bit)
             bit = int(rng.choice([b for b in (1, 2, 4) if b != bit]))
-        far, mark = np.full(cube.n, 99.0, np.float32), np.zeros(cube.n, bool)
+        far, mark, half = np.full(cube.n, 99.0, np.float32), np.zeros(cube.n, bool), np.zeros(cube.n, bool)
         for k, (a, b) in enumerate(zip(self.stops, self.stops[1:])):
             idx, d = cube.route(a, b)
             here, there = cube.corner_xyz[a], cube.corner_xyz[b]
@@ -44,9 +47,12 @@ class Way:
             turns = np.cumsum(rng.integers(1, 4, KNUCKLES + 1)) % 4
             new = far[idx] > 90
             far[idx[new]] = k + d[new]
-            mark[idx[new]] = (side == turns[np.minimum((d * KNUCKLES).astype(int), KNUCKLES)])[new]
+            turn = turns[np.minimum((d * KNUCKLES).astype(int), KNUCKLES)]
+            mark[idx[new]] = (side == turn)[new]
+            half[idx[new]] = (side // 2 == turns[0] // 2)[new]
         self.idx = np.argsort(far, kind="stable")[:np.count_nonzero(far < 90)]  # nearest first
         self.d, self.thread = far[self.idx], mark[self.idx].astype(np.float32)
+        self.fat = half[self.idx].astype(np.float32)
         self.odd = (self.d * KNUCKLES).astype(int) % 2
         self.xyz = cube.xyz[self.idx].astype(np.float32)
         self.corner = np.asarray(cube.corner_xyz)
@@ -62,8 +68,8 @@ def setup(cube):
     cells = [np.flatnonzero(np.linalg.norm(cube.xyz - q, axis=1) < 0.85) for q in cube.corner_xyz]
     return {"cells": cells, "hero": Hero("bass", 60, 240), "tone": Hero("lead", 300, 1100), "score": Score(), "at": Place(cube),
             "ways": ways, "drift": Walkers(cube, 4), "glow": np.zeros(4), "which": 0,
-            "limbs": [], "homes": (), "scene": -1, "home": 1, "drops": 0, "turn": 0, "calm": 0.0,
-            "shell": 9.0, "from": 1, "food": [], "swap": 0, "push": 0.0}
+            "limbs": [], "homes": (), "scene": -1, "home": 1, "turn": 0, "calm": 0.0,
+            "shell": 9.0, "from": 1, "food": [], "swap": 0, "push": 0.0, "wave": 9.0, "pair": (0, 1)}
 
 
 def plant(st, homes, many, start=0.15):
@@ -76,6 +82,11 @@ def plant(st, homes, many, start=0.15):
                                 "goal": start + 0.2, "swell": 0.0, "burst": 9.0, "old": None})
 
 
+def paint(rgb, where, tint):
+    """A solid hides what's behind it, so its sides stay hard."""
+    rgb[where] = tint
+
+
 def render(f, rgb):
     st, c = f.state, f.colour
     h, g = st["hero"], st["at"]
@@ -84,7 +95,7 @@ def render(f, rgb):
     ear, xyz = s.ear, f.cube.xyz
     beats = f.dt / s.span
     if f.discontinuity:
-        st.update(limbs=[], scene=-1, food=[], shell=9.0, calm=0.0, drops=0)
+        st.update(limbs=[], scene=-1, food=[], shell=9.0, wave=9.0, calm=0.0)
     alive = min(1.0, 4 * f.energy)
 
     # --- the life of the cell --------------------------------------------------
@@ -98,16 +109,19 @@ def render(f, rgb):
         st["scene"], st["swap"] = s.scene, st["swap"] + 1
         home = st["home"]
         if divide:
-            st["shell"], st["from"] = 0.0, home
+            st["shell"], st["from"], st["wave"], st["calm"] = 0.0, home, 9.0, 0.0
         if storm and second:
-            plant(st, [q ^ (s.scene % 2) for q in FOUR], 3)
+            plant(st, [q ^ (s.scene % 2) for q in FOUR], 2 if s.scene % 3 == 0 else 3)
         elif storm or divide:
             plant(st, (home, home ^ 7), 3 if s.scene % 2 == 0 else 2)
         else:
             plant(st, (home,), (1, 3, 1, 2)[s.scene % 4] if s.opened > 32 else 1 + s.opened // 16)
+            if len(st["limbs"]) == 1 and s.opened > 32:
+                st["limbs"][0].update(far=0.5, goal=1.0)
     four = len(st["homes"]) == 4
     limbs = st["limbs"]
     reach = 1.25 if four else 2.3 if len(st["homes"]) == 2 else 3.6 if len(limbs) == 1 else 2.8
+    fat = len(limbs) == 1 and s.opened > 32
     st["push"] = 1.0 if ear.beat else st["push"] * np.exp(-beats / 0.5)
     if ear.beat:
         st["turn"] += 1
@@ -125,14 +139,15 @@ def render(f, rgb):
         for m in limbs:
             m["goal"], m["swell"] = (0.9 if four else 1.7), 1.0
     st["food"] = [p + beats * 0.9 for p in st["food"] if p < 3.6][-3:]
-    st["shell"] += beats
+    st["shell"] += 0 if divide else beats
+    st["wave"] += beats
     st["calm"] += ((s.calm > 9) - st["calm"]) * (1 - np.exp(-beats / 3))
     calm = st["calm"]
 
     # --- limbs and buds --------------------------------------------------------
     knuckled = not four and s.scene % 4 in (2, 3)
     for m in limbs:
-        way, tint = m["way"], c[KINDS[m["cell"]]] if four else c["flesh"]
+        way, tint = m["way"], c[KINDS[m["cell"]]] if four else c["flesh"] if s.drops < 2 or storm else c[KINDS[s.scene % 4]]
         m["far"] += (min(m["goal"], reach) - m["far"]) * (1 - np.exp(-beats / 0.35))
         m["swell"] *= np.exp(-beats / 0.9)
         m["burst"] += beats
@@ -141,17 +156,20 @@ def render(f, rgb):
         # Only as much of the way as the limb, its bud and a burst can touch
         n = len(way.d) if m["burst"] < 1.5 else int(np.searchsorted(way.d, far + 0.3))
         d = way.d[:n]
-        lit = way.thread[:n] * np.clip((far - d) * 25, 0, 1)
-        if knuckled:
+        lit = (way.fat if fat else way.thread)[:n] * np.clip((far - d) * 25, 0, 1)
+        if knuckled and not fat:
             lit = lit * np.where(way.odd[:n] == st["swap"] % 2, 1.0, 0.06)
         body = 0.6 + 0.5 * np.clip(1 - (far - d) / 0.7, 0, 1)
         for p in st["food"]:
-            body = body + 0.9 * np.clip(1 - np.abs(d - p) / 0.12, 0, 1)
+            if fat:  # a dark lump with hard ends, sliding out to the bud
+                body = body * (np.abs(d - p * 1.2) > 0.13)
+            else:
+                body = body + 0.9 * np.clip(1 - np.abs(d - p) / 0.12, 0, 1)
         light = (lit * body * mine * (1 - 0.93 * calm) * alive * s.light)[:, None] * tint
         # The bud: round, hard sided, the brightest thing there is
         gap = way.xyz[:n] - way.tip(far).astype(np.float32)
         gap = np.sqrt(np.einsum("ij,ij->i", gap, gap))
-        r = (0.27 + 0.2 * m["swell"]) * f.knob["buds"] * f.size * (0.85 if four else 1)
+        r = (0.25 + 0.2 * m["swell"] + 0.14 * h.level) * f.knob["buds"] * f.size * (0.85 if four else 1)
         inside = np.clip((r - gap) * 30, 0, 1)
         light *= 1 - inside[:, None]
         power = (0.55 + 0.45 * m["swell"]) * (0.45 + 0.55 * mine) * (1 - calm) * alive * s.hero_light
@@ -165,7 +183,7 @@ def render(f, rgb):
             m["old"], m["burst"] = way.tip(far).astype(np.float32), 0.0
             pair = st["ways"][m["home"], m["arm"]]
             m["way"] = pair[1] if way is pair[0] else pair[0]
-            m["far"], m["goal"] = 0.15, 0.55
+            m["far"], m["goal"] = (0.5, 1.0) if fat else (0.15, 0.55)
 
     # --- the cells: nucleus and membrane ---------------------------------------
     for i, home in enumerate(st["homes"]):
@@ -179,10 +197,51 @@ def render(f, rgb):
         core = np.clip((0.25 + 0.08 * st["push"] - d) * 30, 0, 1)
         rgb[near] += (core * (0.6 + 0.4 * st["push"]) * mine * alive * s.light)[:, None] * (0.5 * tint + 0.5 * c["bud"])
 
-    # --- division: the torn membrane crosses the frame as one round shell -------
-    if st["shell"] < 5:
-        d = g.gaps[:, st["from"]] * 2.6 - 0.4 - st["shell"] * 1.0
-        rgb += (np.clip(1.5 - np.abs(d) / 0.13, 0, 1) * alive * s.light)[:, None] * c["yolk"]
+    # --- clenching: in a chorus a cell fills up solid on its beat and lets go ----
+    age, power = st["shell"], alive * (1 - calm) * s.light
+    homes = st["homes"]
+    if storm and age > (5 if four else 4.5):
+        now = [st["turn"] % len(homes)]
+        if four and s.scene >= 2:
+            now.append((now[0] + 2) % 4)
+        for i in now:
+            d = g.gaps[:, homes[i]] * 2.6
+            r = 0.45 + (0.75 if four else 0.6) * st["push"]
+            paint(rgb, d < r, (c[KINDS[i]] if four else c["flesh" if i else "yolk"]) * power)
+            paint(rgb, np.abs(d - r) < 0.07, c["bud"] * power)
+        # Two cells reach for each other. Where the shells touch, a bud is born
+        if four and s.scene % 2 == 1 and ear.beat and st["turn"] % 4 == 0:
+            i = st["turn"] // 4 % 4
+            st["wave"], st["pair"] = 0.0, (i, (i + 1 + st["turn"] // 16 % 2) % 4)
+    if four and st["wave"] < 3.2:
+        i, j = st["pair"]
+        r = 0.5 + 1.05 * st["wave"]
+        one, two = (np.abs(g.gaps[:, homes[k]] * 2.6 - r) < 0.2 for k in (i, j))
+        paint(rgb, one, c[KINDS[i]] * power)
+        paint(rgb, two, c[KINDS[j]] * power)
+        paint(rgb, one & two, c["bud"] * power)
+
+    # --- the drops: one cell splitting in two, or four that have become something -
+    if age < 5.2 and four:
+        for i, home in enumerate(homes):
+            gone = np.clip(age - 1 - i, 0, 1) ** 2  # they hold, then collapse one by one
+            if gone < 1:
+                d = g.gaps[:, home] * 2.6
+                r = 1.5 - 1.1 * gone
+                paint(rgb, d < r, c[KINDS[i]] * power)
+                paint(rgb, (np.abs(d - r + 0.08) < 0.08) | (d < 0.42 * (1 - gone)), c["bud"] * power)
+    elif age < 4.5:
+        apart = np.clip((age - 1) / 3.5, 0, 1) ** 1.6
+        r, thick = 2.0 - 1.5 * apart, 0.45 - 0.37 * apart
+        middle = f.cube.corner_xyz[st["from"]] * (0.3 + 0.7 * apart)
+        walls = []
+        for side in (1, -1):
+            gap = xyz - (side * middle).astype(np.float32)
+            gap = np.sqrt(np.einsum("ij,ij->i", gap, gap))
+            walls.append((gap < r) & (gap > r - thick))
+        paint(rgb, walls[0], c["yolk"] * power)
+        paint(rgb, walls[1], c["flesh"] * power)
+        paint(rgb, walls[0] & walls[1], c["bud"] * power)
 
     # --- breakdown: hollow buds adrift -----------------------------------------
     st["drift"].move(beats * 0.045 * calm)
@@ -191,11 +250,15 @@ def render(f, rgb):
         st["glow"][st["which"]] = 1.0
     st["glow"] *= np.exp(-beats / 2.5)
     if calm > 0.03:
+        shared = np.zeros(f.cube.n, np.float32)
         for k, spot in enumerate(st["drift"].at.astype(np.float32)):
             gap = xyz - spot
             gap = np.sqrt(np.einsum("ij,ij->i", gap, gap))
             lamp = st["glow"][k]
-            ring = np.clip(1.5 - np.abs(gap - 0.24 - 0.12 * lamp) / 0.07, 0, 1) * (0.75 + 0.25 * lamp)
+            size = 0.24 + 0.5 * lamp
+            ring = (np.abs(gap - size) < 0.07) * (0.6 + 0.4 * lamp)
             ring += (gap < 0.13) * lamp * 0.8
+            shared += gap < size + 0.07
             rgb += (ring * calm * alive * s.hero_light)[:, None] * (c["bud"] if k % 2 else c["flesh"])
+        paint(rgb, shared > 1.5, c["yolk"] * calm * alive * s.hero_light)
     np.clip(rgb, 0, 1, out=rgb)

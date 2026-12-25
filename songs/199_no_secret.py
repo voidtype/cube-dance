@@ -4,14 +4,17 @@ The growling bass is the ball. Each growl whips it along one edge to another cor
 thread, and a cup always claps down on the corner it has just left. The intro is only gold rims
 sliding in the dark, with a green glint under one. Two cups swap by looping round a face, one along
 the table and one over the top. In the breakdown a single cup hangs in the air, and lifts to show
-nothing. The drop deals the game at speed, then plays it with cups that snap, then with one cup as
-big as the cube, then with the table tipped on its side. On the second drop there's no secret: the
-table is the ceiling, the cups are glass, and there was a ball in every one.
+nothing. The first drop slams three cups down as tall as the cube and leaves one post dark for the
+ball to bounce on. They shrink beat by beat into the game: at speed, then with cups that snap, then
+with one cup as big as the cube, then with the table tipped on its side. The second drop is the
+opposite: the cup is flung off a corner and a huge ball is under it, twice. There's no secret now. The table
+is the ceiling, the cups are glass, two of them pass through each other and show green where they
+cross, and at the end three balls run for it with a cup behind each.
 """
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Score, ball, inside, skin
+from cube_dance.songkit import Hero, Score, ball, inside, skin, turned
 
 API = 1
 SONG = {"title": "No Secret", "artist": "ring noord, The Upbeats", "bpm": 172, "seconds": 192}
@@ -31,7 +34,10 @@ def setup(cube):
             "seat": [0, 1, 2], "old": [0, 1, 2], "over": [False] * 3, "go": 1.0, "beats": 0,
             "at": np.array([1, 1, 1]), "was": np.array([1, 1, -1]), "fly": 1.0,
             "thread": np.zeros(cube.n, np.float32), "clap": 9.0, "clap_at": np.array([1, 1, -1]),
-            "slam": 9.0, "float": 0.0, "hit": 0.0}
+            "slam": 9.0, "float": 0.0, "hit": 0.0, "axis": 0, "off": np.array([-1, 1, -1]) / np.sqrt(3),
+            # Three balls and the cups behind them: where each is going, came from, and was before that
+            "to": np.array([[1, 1, 1], [-1, -1, 1], [-1, 1, -1]]), "from": np.array([[1, 1, -1], [1, -1, 1], [-1, -1, -1]]),
+            "tail": np.array([[1, -1, -1], [1, 1, 1], [1, -1, -1]])}
 
 
 def box(q, x, y, z):
@@ -83,6 +89,31 @@ def draw_cup(rgb, p, at, c, power, rim, glass=False, size=0.66):
     add(rgb, mouth * rim, c["rim"])
 
 
+def deal(rgb, p, st, c, since, power, rim):
+    """The first drop: three cups as tall as the cube, one post left dark. They shrink on the beat."""
+    top = (1.5, 0.85, 0.35, 0.0, -0.2)[int(np.clip(since - 3, 0, 4))]
+    blow = np.exp(-since / 0.9)
+    colour = c["cup"] + (c["rim"] - c["cup"]) * blow
+    empty = SPOT[({0, 1, 2, 3} - set(st["seat"])).pop()]
+    table = (p[:, 1] < -1.05) & (np.maximum(np.abs(p[:, 0] - empty[0]), np.abs(p[:, 2] - empty[2])) > 1.1)
+    add(rgb, table * blow * power, c["rim"])
+    for i in range(3):
+        x, _, z = SPOT[st["seat"][i]]
+        wide = np.maximum(np.abs(p[:, 0] - x), np.abs(p[:, 2] - z))
+        add(rgb, ((wide < 0.55) & (p[:, 1] > -0.86) & (p[:, 1] < top)) * power, colour)
+        mouth = (wide < 0.66) & (p[:, 1] < -0.95)
+        rgb[mouth] = c["rim"] * max(rim, blow * power)
+
+
+def unmask(rgb, p, st, c, since, power, rim):
+    """The second drop: the cup is flung off the corner where the ball is."""
+    since %= 4  # twice, the second time off whichever corner the ball has run to
+    u = p @ st["off"].astype(np.float32)
+    y = -1.0 + 3.4 * (since / 7) ** 1.3
+    add(rgb, ((u > y + 0.14) & (u < y + 1.6)) * power, c["cup"])
+    add(rgb, (np.abs(u - y) < 0.12) * max(rim, np.exp(-since) * power), c["rim"])
+
+
 def render(f, rgb):
     st, c = f.state, f.colour
     h = st["hero"]
@@ -95,34 +126,56 @@ def render(f, rgb):
         st[k] += beats * (3.0 if k == "fly" else 1)
     raging, awake = s.storm > 0.5, min(1.0, 4 * f.energy)
     glass = s.drops >= 2 and raging or f.pad["reveal"].active
-    acts = ("table", "clap", "giant", "tipped") if s.drops < 2 else ("giant", "table", "tipped", "clap")
-    act = acts[s.scene % 4] if raging else "calm" if s.drive < 0.4 and s.opened > 8 else "intro"
+    acts = (("table", "clap", "giant", "tipped") if s.drops < 2 else
+            ("table", "cross", "giant", "clap", "cross", "tipped", "chase"))
+    act = acts[s.scene % len(acts)] if raging else "calm" if s.drive < 0.4 and s.opened > 8 else "intro"
+    opening = s.since < 8 and raging
+    if opening:
+        act = "deal" if s.drops < 2 else "unmask"
     p = st["views"]["wall" if act == "tipped" else "roof" if s.drops >= 2 and act == "table" else "floor"]
     st["go"] += beats / (0.85 if raging else 1.8)
     st["float"] += beats
     st["hit"] = 1.0 if ear.beat else st["hit"] * np.exp(-beats / 0.4)
     if s.drop:
-        st["slam"] = 0.0
+        st["slam"], st["go"], st["old"], st["thread"][:] = 0.0, 1.0, list(st["seat"]), 0
+        if s.drops < 2:  # the ball waits on the one post without a cup
+            x, _, z = SPOT[({0, 1, 2, 3} - set(st["seat"])).pop()]
+            st["at"] = np.array([np.sign(x), 1, np.sign(z)]).astype(int)
+        st["was"], st["fly"] = st["at"].copy(), 1.0
+        st["off"] = -st["at"] / np.sqrt(3)
+    if opening and s.since - beats < 4 <= s.since:
+        st["off"] = -st["at"] / np.sqrt(3)
     if ear.beat:
         st["beats"] += 1
         if st["beats"] % 4 == 0:
             st["slam"] = 0.0
-    if f.pad["shuffle"].pressed or ear.beat and st["go"] >= 0.9 and (raging or st["beats"] % 4 == 0):
+    if f.pad["shuffle"].pressed or ear.beat and not opening and st["go"] >= 0.9 and (raging or st["beats"] % 4 == 0):
         shuffle(st)
 
     # A growl whips the ball along one edge. The cup lands where it was.
-    if h.note and st["fly"] > 1.2:
+    if h.note and st["fly"] > 1.2 or act == "chase" and ear.beat and st["fly"] > 2.7:  # the chase never stands still
         st["was"] = st["at"].copy()
-        axis = int(rng.integers(3))
+        axis = 1 if act == "deal" else int(st["axis"] + rng.integers(1, 3)) % 3 if act == "chase" else int(rng.integers(3))
         st["at"][axis] *= -1
+        st["axis"] = axis
+        if act == "chase":
+            # All three run, each by its own edge, never straight back into its cup
+            st["tail"], st["from"] = st["from"], st["to"].copy()
+            for i in (1, 2):
+                st["to"][i, (axis + i) % 3] *= -1
+            st["from"][0], st["to"][0] = st["was"], st["at"]
         st["fly"] = 0.0
         st["clap"], st["clap_at"] = -0.35, st["was"]
     st["thread"] *= np.exp(-beats / 0.55)
     st["thread"][st["thread"] < 0.004] = 0
     g = min(1.0, st["fly"])
     spot = (st["was"] + (st["at"] - st["was"]) * g).astype(np.float32) * H
-    if st["fly"] < 1.4:
-        mid, half = (spot + st["was"] * H) / 2, np.abs(spot - st["was"] * H) / 2 + 0.15
+    pack = (st["from"] + (st["to"] - st["from"]) * g).astype(np.float32) * H
+    for i in range(3 if act == "chase" else 1):
+        if st["fly"] >= 1.4:
+            break
+        here, there = (spot, st["was"] * H) if i == 0 else (pack[i], st["from"][i] * H)
+        mid, half = (here + there) / 2, np.abs(here - there) / 2 + 0.15
         np.maximum(st["thread"], inside(box(st["views"]["floor"] - mid.astype(np.float32), *half)), out=st["thread"])
 
     cups, rim = f.knob["cups"] * awake, (0.5 + 0.5 * st["hit"]) * awake
@@ -138,8 +191,32 @@ def render(f, rgb):
                     add(rgb, skin(box(q - np.array([0, 0.5, 0], np.float32), 0.7, 0.45, 0.7), 0.12) * 0.8 * awake, c["cup"])
                 continue
             if glass:
-                peek = np.maximum(peek, inside(ball(p - at.astype(np.float32), 0.42)))
-            draw_cup(rgb, p, at + np.array([0, 0.35, 0]), c, cups, rim, glass)
+                peek = np.maximum(peek, inside(ball(p - at.astype(np.float32), 0.62)))
+            big = 0.95 if s.drops >= 2 else 0.8 if act == "tipped" else 0.66
+            draw_cup(rgb, p, at + np.array([0, big - 0.31, 0]), c, cups, rim, glass and act != "tipped", big)
+    elif act == "deal":
+        deal(rgb, p, st, c, s.since, cups, rim)
+    elif act == "unmask":
+        unmask(rgb, p, st, c, s.since, cups, rim)
+    elif act == "cross":
+        # Two glass cups big enough to swallow a side pass through each other, green where they cross
+        a = st["float"] * np.pi / 8
+        both = []
+        for way in (1, -1):
+            at = np.array([way * np.cos(a) * 1.25, way * 0.55, np.sin(a) * 1.25])
+            body = box(turned(p, way * a * 0.5, 0.35 * way, 0.3, at), 1.0, 0.95, 1.0)
+            both.append(body)
+            add(rgb, (body < -0.1) * cups * 0.9, c["cup"])
+            rgb[np.abs(body) < 0.1] = c["rim"] * rim
+        peek = inside(np.maximum(*both))
+    elif act == "chase":
+        # The balls run for it, and a cup lands on every corner they leave
+        for i in range(3):
+            at = (st["tail"][i] + (st["from"][i] - st["tail"][i]) * g) * H
+            at[1] *= 0.7
+            draw_cup(rgb, p, at, c, cups, rim, False, 0.6)
+        for i in (1, 2):
+            peek = np.maximum(peek, inside(ball(p - pack[i], 0.5)))
     elif act == "clap":
         # Three cups drop on where the ball was: the last one hits, two hold the corners beside it
         fall = np.clip(-st["clap"] / 0.35, 0, 1)
@@ -164,10 +241,11 @@ def render(f, rgb):
         # The breakdown: one cup hanging in the dark, tipping up to show nothing
         a = st["float"] * np.pi / 32
         at = np.array([np.cos(a) * 1.3, 0.5 * np.sin(a * 1.7), np.sin(a) * 1.3])
-        q = p - at.astype(np.float32)
-        add(rgb, skin(box(q, 0.9, 0.7, 0.9), 0.16) * 0.8 * awake, c["cup"])
+        q = turned(p, a, 0.0, 0.7 * np.sin(a * 2), at)
+        add(rgb, skin(box(q, 0.9, 0.7, 0.9), 0.2) * 0.8 * awake, c["cup"])
         add(rgb, inside(box(q + np.array([0, 0.7, 0], np.float32), 1.0, 0.12, 1.0)) * 0.8 * awake, c["rim"])
-        add(rgb, skin(ball(p + at.astype(np.float32), 1.0), 0.18) * (0.45 + 0.5 * h.level) * awake, c["ball"])
+        if s.calm > 32:  # and only later, the ball: small, and always on the far side from the cup
+            add(rgb, inside(ball(p + at.astype(np.float32), 0.75)) * (0.45 + 0.5 * h.level) * awake, c["ball"])
     if raging:
         # A thin table edge to stand on
         add(rgb, (p[:, 1] < -1.27) * 0.25 * awake, c["felt"])
@@ -180,11 +258,14 @@ def render(f, rgb):
     elif act == "calm":
         power *= 0.5
     size = (0.34 + 0.3 * h.level) * f.size
+    if opening:
+        power = max(power, 0.85 * awake * f.knob["ball"] * s.hero_light)
+        size = max(size, 0.7 if act == "deal" else 1.6 - 0.2 * (s.since % 4))
     orb = inside(ball(st["views"]["floor"] - spot, size))
     green = np.maximum(np.maximum(orb, peek), 0.7 * st["thread"]) * min(1.0, power)
     hide = np.maximum(orb, 0.8 * np.maximum(st["thread"], peek)) * min(1.0, 2 * power)
     lit = hide > 0
     rgb[lit] *= (1 - hide[lit])[:, None]
     add(rgb, green, c["ball"])
-    rgb += (inside(ball(st["views"]["floor"] - spot, size * 0.45)) * power * 0.6 * h.level)[:, None]
+    add(rgb, inside(ball(st["views"]["floor"] - spot, min(0.3, size * 0.45))) * power * 0.6 * h.level, np.ones(3, np.float32))
     np.clip(rgb, 0, 1, out=rgb)

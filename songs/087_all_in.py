@@ -4,14 +4,17 @@ nineteen hard pockets, red, black (truly off) and one green zero.
 
 The bass is the croupier. Every growl knocks the wheel on by a pocket and makes the white ball skip over
 the frets the other way, and the pocket it lands in lights up. The intro is a dark table: the ball rolls
-alone while each kick puts a gold chip on a stack. ALL IN: before the drop every chip on the table is
-pushed along the frame into one corner. The drop is the payout, rows of gold chips bursting back out of
-that corner with the red wheel spinning up behind them.
+alone while each kick puts a gold chip on somebody's stack, and one player is far ahead. ALL IN: before the drop every chip on the table is
+pushed along the frame into one corner. The drop is the payout, counted out on the beat:
+three solid gold edges, then six, then the last three, cream wherever they cross a red pocket of the wheel.
 
 Every eight bars is a new bet on a new diagonal: the wheel; the table, where the bass throws down stacks
 of chips and the croupier's rake sweeps them off; two hubs turning against each other; and everything on
 one number, a single wedge hunting through the dark. Every other game lands on zero, and the house's
-green takes over from the red. In a breakdown the wheel runs down and the ball dawdles over its last few pockets.
+green takes over from the red. "No more bets": the last beat of each game is dark but for the ball, then that
+table pays in its own way: a stack slammed up from the floor, both hubs at once, a giant chip flying through.
+The later games raise the stakes: the giant chip tumbles through the wheel, bets land in pairs, a second wedge
+hunts the first. In a breakdown a lamp, one flat sheet of light, turns slowly and shows only what it cuts.
 """
 import numpy as np
 from cube_dance.songkit import TAU, Hero, Place, Score
@@ -41,7 +44,8 @@ def wheel(cube, hub):
     order = np.argsort(where)
     near = np.abs(cube.xyz - c[hub]).sum(1) < np.abs(cube.xyz - c[hub ^ 7]).sum(1)
     return {"turn": turn(cube.xyz).astype(np.float32), "rim": rim, "spoke": ~rim, "side": np.where(near, 1, -1),
-            "path": path[order], "where": where[order], "hub": hub}
+            "path": path[order], "where": where[order], "hub": hub, "deep": (cube.xyz @ axis).astype(np.float32),
+            "u": u, "v": v, "axis": axis}
 
 
 def setup(cube):
@@ -52,7 +56,7 @@ def setup(cube):
             "stripe": [((x[:, a] + 1.4) / 0.26 % 1.0 < 0.68) for a in range(3)],
             "ang": 0.0, "goal": 0.0, "ball": 0.2, "to": 0.2, "vel": 0.0, "trail": np.zeros(cube.n, np.float32),
             "won": np.zeros(cube.n, np.float32), "stack": np.zeros(4), "tall": np.zeros(4), "chips": 0,
-            "bets": np.zeros(12), "laid": 0, "pay": 99.0, "scene": 0, "push": 0.0, "wait": 0.0, "knock": 0.0, "fret": 0.0, "roll": 0.0}
+            "bets": np.zeros(12), "laid": 0, "pay": 99.0, "pile": None, "rest": False, "woke": False, "scene": 0, "push": 0.0, "wait": 0.0, "knock": 0.0, "fret": 0.0, "roll": 0.0}
 
 
 def render(f, rgb):
@@ -63,23 +67,38 @@ def render(f, rgb):
     if f.discontinuity:
         st["trail"][:] = st["won"][:] = 0
         st["bets"][:] = st["stack"][:] = 0
-        st.update(chips=0, laid=0, pay=99.0, scene=s.scene, push=0.0)
+        st.update(chips=0, laid=0, pay=99.0, pile=None, rest=False, woke=False, scene=s.scene, push=0.0)
     alive = min(1.0, 4 * f.energy)
     song = f.track if f.track and f.track.phrase else None
     playing = s.drops > 0 or (song.phrase.kind != "intro" if song else s.opened > 40)  # the table is open
     calm = float(np.clip((s.calm - 3) / 5, 0, 1))
+    # The bass is back after a breakdown: that table pays as well
+    turn = s.scene != st["scene"]
+    count = (ear.beats - s._began) % 32
+    back = (st["rest"] and playing and ear.beat and count < 24 and count % 4 == 0
+            and (ear.drop or s.calm == 0 or ear.drive > 0.5))
+    st["rest"] = (st["rest"] or s.calm > 9) and not back and not s.drop and not (s.calm == 0 and st["pay"] < 8)
+    st["woke"] = back or st["woke"] and s.calm > 0 and (st["pay"] < 8 or ear.drive > 0.3)
+    if st["woke"]:
+        calm = 0.0
     game = s.scene + max(0, s.drops - 1)              # each drop starts on a different bet
     w = st["wheels"][game % 4]
     house = (game // 4 + max(0, s.drops - 1)) % 2 == 1
     main, other = (c["zero"], c["red"]) if house else (c["red"], c["zero"])
-    corner = w["hub"] ^ 2                             # the number everything is on: always on the rim
+    late = game >= 4
+    if s.togo > 5 and st["push"] == 0 and st["pay"] > 8:
+        st["pile"] = None
+    corner = w["hub"] ^ 2 if st["pile"] is None else st["pile"]  # the number everything is on: always on the rim
 
     # --- the bass knocks the wheel one way and the ball the other -------------
     st["pay"] += n
     if s.drop:
         st["pay"], st["scene"] = 0.0, s.scene
         st["stack"][:] = st["bets"][:] = 0
-    elif s.scene != st["scene"]:
+    elif back:
+        st["pay"], st["scene"] = 0.0, s.scene
+        st["bets"][:] = 0
+    elif turn:
         st["scene"] = s.scene
         st["bets"][:] = 0
         if playing and not calm:
@@ -91,6 +110,8 @@ def render(f, rgb):
         st["to"] -= (3 if playing else 1) / POCKETS
         st["knock"] = 1.0
         st["bets"][st["laid"] * 5 % 12] = 1.0
+        if late:
+            st["bets"][(st["laid"] * 5 + 6) % 12] = 1.0
         st["laid"] += 1
     st["ang"] += (st["goal"] - st["ang"]) * (1 - np.exp(-n / 0.10))
     was = st["ball"]
@@ -106,19 +127,18 @@ def render(f, rgb):
     if h.note:
         np.maximum(st["won"], 1.0 * (w["rim"] & solid & (pocket == landed)), out=st["won"])
 
-    # the payout uncovers the wheel as it goes, and the push before the drop clears the table
-    out = 0.35 + st["pay"] * 1.3
+    # the push before the drop clears the table, and so does "no more bets", the last beat of a game
     far = st["steps"][corner]
-    open_ = (far < out - 0.35).astype(np.float32) if st["pay"] < 4 else 1.0
-    if s.since < 1.2:
-        open_ = np.maximum(open_, max(0.0, 1.2 - s.since))  # the number comes up: the wheel shows on the hit, then the chips
     push = float(np.clip((5 - s.togo) / 3.6, 0, 1)) if s.togo < 5 else 0.0
     if push == 0 and st["push"] > 0.9 and st["pay"] > 4 and st["wait"] < 3 and s.togo > 90:
         push, st["wait"] = st["push"], st["wait"] + n  # the bass is late: the chips sit there until it lands
     else:
         st["wait"] = 0.0
     st["push"] = push
-    table = open_ * (1 - push) * alive
+    if push > 0:
+        st["pile"] = corner
+    shut = playing and calm < 0.5 and st["pay"] > 6 and count == 31
+    table = (1 - push) * alive * (not shut)
     chip = st["stripe"][1]
     look = game % 4
 
@@ -126,7 +146,7 @@ def render(f, rgb):
     if not playing:
         # One chip on a stack for every kick. Four stacks, the fifth round starts again
         if ear.beat:
-            k = st["chips"] % 4
+            k = (0, 2, 0, 1, 0, 2, 0, 3)[st["chips"] % 8]
             st["stack"][k] = st["stack"][k] % 10 + 1
             st["chips"] += 1
         st["tall"] += (st["stack"] - st["tall"]) * (1 - np.exp(-n / 0.12))
@@ -137,65 +157,105 @@ def render(f, rgb):
         rgb += (0.30 * gold + 0.6 * top * ear.thump)[:, None] * c["gold"] * (1 - push) * alive
         rgb += (w["rim"] & zero & solid)[:, None] * c["zero"] * 0.35 * (1 - push) * alive
     elif calm > 0.5:
-        # The wheel runs down: only the frets, the zero, and a cold hub
-        lit = w["rim"] & zero & solid
-        rgb += lit[:, None] * c["zero"] * 0.7 * table_(table)
-        rgb += (w["rim"] & red & (inside < 0.28))[:, None] * main * 0.45 * table_(table)
+        # A lamp over a dark table: a sheet that turns with the ball and shows only what it cuts
+        lean = (st["ball"] * 0.5 + 0.1) * TAU
+        normal = np.cos(lean) * w["u"] + np.sin(lean) * w["v"] + 0.35 * w["axis"]
+        cut = np.abs(st["xyz"] @ (normal / np.linalg.norm(normal)).astype(np.float32))
+        lamp = cut < 0.20 + 0.24 * h.level
+        rgb += (lamp & w["rim"] & red & solid)[:, None] * main * 0.9 * table
+        rgb += (lamp & w["spoke"])[:, None] * c["ball"] * (0.25 + 0.45 * h.level) * table
+        rgb += (w["rim"] & zero & solid)[:, None] * c["zero"] * 0.7 * table
     elif look == 0:
-        beat = 0.42 + 0.58 * max(st["knock"], 0.5 * h.level)
+        beat = 0.5 + 0.5 * max(st["knock"], 0.5 * h.level)
         rgb += ((w["rim"] & red & solid) * beat * table)[:, None] * main
         rgb += ((w["rim"] & zero & solid) * table)[:, None] * other
         hub = (st["steps"][w["hub"]] < 0.15 + 0.55 * ear.thump) | (st["steps"][w["hub"] ^ 7] < 0.15 + 0.55 * ear.thump)
         rgb += (hub * (0.15 + 0.6 * ear.thump) * table)[:, None] * c["gold"]
+        if late:
+            # The giant chip tumbles through the wheel, a push for every growl. Cream where it cuts a pocket
+            tip = st["ang"] * TAU * 1.6
+            normal = np.cos(tip) * w["axis"] + np.sin(tip) * w["u"]
+            disc = np.abs(st["xyz"] @ normal.astype(np.float32)) < 0.24
+            hit = disc & w["rim"] & red & solid
+            rgb *= 1 - disc[:, None]
+            rgb += (disc & ~hit)[:, None] * c["gold"] * 0.8 * table
+            rgb += hit[:, None] * c["ball"] * 0.9 * table
     elif look == 1:
         # Each growl throws a stack on an edge. The rake takes them, once every four bars
         rake = (ear.beats - s._began) % 16 + min(1.0, f.audio.beat)
-        st["bets"] *= np.exp(-n / 7)
+        st["bets"] *= np.exp(-n / (4 if late else 10))
         edge = st["bets"][g.edge]
         colour = np.where((g.edge % 2 == 0)[:, None], main, c["gold"])
         x = st["xyz"][:, 0] * (1 if game // 4 % 2 == 0 else -1)
         line = -1.6 + 3.2 * np.clip((rake - 13) / 2.6, 0, 1)
         kept = x > line if rake > 13 else True
-        along = stripes(st, g)
+        along = stripes(st)
         fresh = np.clip(edge * 2.2 - 0.9, 0, 1) * (edge > 0.42)
-        rgb += (along * fresh * kept * (0.45 + 0.55 * (edge > 0.93)) * table)[:, None] * colour
+        rgb += (along * fresh * kept * (0.6 + 0.4 * (edge > 0.93)) * table)[:, None] * colour
         if rake > 13:
             rgb += ((np.abs(x - line) < 0.06) * 0.9 * table)[:, None] * c["ball"]
         elif rake < 0.3:
             st["bets"] *= 0.5
     elif look == 2:
         # Two hubs, turning against each other like a wheel and its cone
-        spin = st["ang"] * w["side"] * 1.5
-        blade = (w["turn"] - spin) % (1 / 3) * 3
-        reach = np.minimum(st["steps"][w["hub"]], st["steps"][w["hub"] ^ 7])
-        fan = (blade < 0.45) & (reach < 1.05 + 0.45 * h.level)
-        rings = (reach * 5 - 1.0 * st["ang"] * POCKETS) % 1.0 < 0.62
-        rgb += ((fan & rings) * (0.45 + 0.55 * st["knock"]) * table)[:, None] * np.where((w["side"] > 0)[:, None], main, c["gold"])
+        # Each fan reaches past the middle, and where the two cross the chips turn cream
+        fans = []
+        for hub, way in ((w["hub"], 1), (w["hub"] ^ 7, -1)):
+            reach = st["steps"][hub]
+            blade = (w["turn"] - way * st["ang"] * 1.5) % (1 / 3) * 3
+            rows = (reach * 5 - st["ang"] * POCKETS) % 1.0 < 0.72
+            fans.append((blade < 0.4) & (reach < 1.45 + 0.55 * h.level) & rows)
+        one, two = fans
+        glow = (0.6 + 0.4 * st["knock"]) * table
+        rgb += (one & ~two)[:, None] * main * glow
+        rgb += (two & ~one)[:, None] * c["gold"] * glow
+        rgb += (one & two)[:, None] * c["ball"] * glow
     else:
         # Everything on one number: a single wedge, hub to hub, that follows the ball
         gap = np.abs((w["turn"] - st["ball"] + 0.5) % 1.0 - 0.5)
         wide = 0.045 + 0.06 * h.level
         wedge = gap < wide
-        rgb += (wedge * (0.5 + 0.5 * st["knock"]) * table)[:, None] * main
+        rgb += (wedge * (0.6 + 0.4 * st["knock"]) * table)[:, None] * main
+        if late:
+            # A second bet comes the other way round, and they flare cream as they pass
+            rival = np.abs((w["turn"] + 1.5 * st["ball"] + 0.5) % 1.0 - 0.5) < 0.07
+            rgb *= 1 - (rival & wedge)[:, None]
+            rgb += (rival & ~wedge & stripes(st))[:, None] * other * 0.9 * table
+            rgb += (rival & wedge)[:, None] * c["ball"] * 0.9 * table
         rgb += (((gap > wide + 0.02) & (gap < wide + 0.045)) * 0.8 * st["fret"] * table)[:, None] * c["gold"]
     if playing and calm < 0.5 and look != 1:
         # The snare rattles the frets
-        rgb += (w["rim"] & ((inside < 0.07) | (inside > 0.93)))[:, None] * c["ball"] * (0.7 * st["fret"] * table_(table))
+        rgb += (w["rim"] & ((inside < 0.07) | (inside > 0.93)))[:, None] * c["ball"] * (0.7 * st["fret"] * table)
     rgb *= s.light
 
     # --- all in: every chip is pushed into one corner ------------------------
-    along = stripes(st, g)
+    along = stripes(st)
     if push > 0:
         edge_of = 3.0 * (1 - push)
-        rgb += ((along & (far > edge_of) & (far < edge_of + 0.9 - 0.45 * push)) * 0.9 * alive)[:, None] * c["gold"]
+        rgb += ((along & (far > edge_of) & (far < edge_of + 0.9 - 0.45 * push)) * 0.9 * alive * (s.togo > 1))[:, None] * c["gold"]
         rgb += ((far < 0.32) * push**2 * alive)[:, None] * c["gold"] * s.hero_light
-    if st["pay"] < 8:
-        # and the payout: three rows of chips burst out of it
-        first = st["scene"] == 0
-        for k in range(3 if first else 1):
-            d = far - (out - 0.75 * k)
-            rgb += ((along & (d < 0) & (d > -0.42)) * (1.0 - 0.15 * k))[:, None] * c["gold"]
-        rgb += ((far < 0.36) * (1 - st["pay"] / 8) * (0.6 + 0.4 * ear.thump))[:, None] * (other if not first else c["gold"])
+    pay, kind = st["pay"], 0 if s.since < 8 and s.drops < 2 else look
+    if pay < 3:
+        # The payout, one hard shape a beat. Behind it the wheel is already turning
+        step, solid_ = int(pay), pay < 1
+        if kind == 0:    # counted out of the winning corner: three edges, six, three
+            won, tint = (far >= step) & (far < step + 1.02), c["gold"]
+        elif kind == 1:  # a stack slammed up from the floor
+            up = st["xyz"][:, 1]
+            won, tint = (up > (-2.0, -0.45, 1.05)[step]) & (up < (-0.45, 1.05, 2.0)[step]), c["gold"]
+        elif kind == 2:  # both hubs at once, then the rim between them
+            won, tint = w["rim"] if step == 1 else w["spoke"], np.where((w["side"] > 0)[:, None], main, c["gold"])
+        else:            # one giant chip flies from hub to hub
+            won, tint, solid_ = np.abs(w["deep"] - 1.75 + 1.17 * pay) < 0.62, c["gold"], True
+        rgb *= 1 - won[:, None]
+        cross = won & w["rim"] & red & solid
+        body = won & ~cross & (True if solid_ else along)
+        bright = (1 - 0.3 * (pay % 1.0)) * alive
+        rgb += body[:, None] * tint * bright + cross[:, None] * c["ball"] * bright
+    elif look == 0 and not late and calm < 0.5 and pay < 32 and not shut:
+        # and it goes on paying: a row of chips runs out of the corner every other bar
+        d = far - (pay - 3) % 8 * 0.8
+        rgb += ((along & (d < 0) & (d > -0.45)) * 0.9 * alive * (1 - push))[:, None] * c["gold"]
 
     # --- the ball, on top -------------------------------------------------------
     st["trail"] *= np.exp(-n / (0.22 + 0.5 * calm))
@@ -210,14 +270,10 @@ def render(f, rgb):
     show = alive * s.hero_light * (1 - push)
     rgb *= 1 - (gap < 0.42**2)[:, None] * 0.9 * show  # a moat of dark, so it always reads
     rgb += (st["won"] * 0.75 * show * (gap >= 0.42**2))[:, None] * (c["gold"] if look != 3 else c["ball"])
-    rgb += (np.where(now, 1.0, 0.45 * st["trail"] ** 2) * show)[:, None] * c["ball"]
+    rgb += (np.where(now, 1.0, 0.65 * st["trail"] ** 2) * show)[:, None] * c["ball"]
 
 
-def table_(t):
-    return t[:, None] if np.ndim(t) else t
-
-
-def stripes(st, g):
+def stripes(st):
     """Chips seen edge on, stacked along whichever way each edge runs."""
     if "along" not in st:
         axis = np.abs(st["xyz"]).argmin(axis=1)
