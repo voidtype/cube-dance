@@ -407,7 +407,8 @@ class CubeWindow(mglw.WindowConfig):
             self.control_map.apply(self.controls, self.vparams)
             self.audio.update(frame_time)
             t, features = self.audio.visual_frame(
-                frame_time, forecast=getattr(self.link, "active_lookahead", None)
+                frame_time, forecast=getattr(self.link, "active_lookahead", None),
+                track=getattr(self.link, "active_track", None),
             )
             self._apply_perf_controls(features, frame_time)
         else:

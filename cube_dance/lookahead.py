@@ -287,10 +287,12 @@ class TrackLookahead:
         envelope_provider: Callable[[], WaveformEnvelope | None],
         playhead_s: float | None,
         bpm: float | None = None,
+        rate: float = 1.0,
     ) -> None:
         self._provider = envelope_provider
         self._playhead_s = playhead_s
         self.bpm = bpm
+        self.rate = rate if rate > 0 else 1.0  # callers think in real seconds, waveforms in track seconds
         self._resolved = False
         self._env: WaveformEnvelope | None = None
 
@@ -313,28 +315,29 @@ class TrackLookahead:
         if pair is None:
             return False
         env, t_s = pair
-        return env.is_quiet(t_s, ahead_s=ahead_s, window_s=window_s, threshold=threshold)
+        return env.is_quiet(t_s, ahead_s=ahead_s * self.rate, window_s=window_s * self.rate, threshold=threshold)
 
     def is_riser(self, ahead_s: float = 0.0, window_s: float = 6.0, *, min_rise: float = 0.14) -> bool:
         pair = self._get()
         if pair is None:
             return False
         env, t_s = pair
-        return env.is_riser(t_s, ahead_s=ahead_s, window_s=window_s, min_rise=min_rise)
+        return env.is_riser(t_s, ahead_s=ahead_s * self.rate, window_s=window_s * self.rate, min_rise=min_rise)
 
     def is_drop(self, ahead_s: float = 4.0, *, pre_s: float = 4.0, post_s: float = 4.0) -> bool:
         pair = self._get()
         if pair is None:
             return False
         env, t_s = pair
-        return env.is_drop(t_s, ahead_s=ahead_s, pre_s=pre_s, post_s=post_s)
+        return env.is_drop(t_s, ahead_s=ahead_s * self.rate, pre_s=pre_s, post_s=post_s)
 
     def drop_in(self, max_ahead_s: float = 16.0, *, pre_s: float = 4.0, post_s: float = 4.0) -> float | None:
         pair = self._get()
         if pair is None:
             return None
         env, t_s = pair
-        return env.drop_in(t_s, max_ahead_s=max_ahead_s, pre_s=pre_s, post_s=post_s)
+        found = env.drop_in(t_s, max_ahead_s=max_ahead_s * self.rate, pre_s=pre_s, post_s=post_s)
+        return None if found is None else found / self.rate
 
 
 # Standalone module-level helpers for direct calling on any Frame / Features / TrackLookahead

@@ -34,6 +34,7 @@ class Features:
     event_kinds: tuple = ("kick","snare","hat","perc")
     mono: bool = False
     lookahead: Optional[object] = None  # optional lazy TrackLookahead from Pro DJ Link
+    track: Optional[object] = None  # song.Track on the deck being heard, from Pro DJ Link
 
 
 

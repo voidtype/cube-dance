@@ -26,7 +26,38 @@ Open **Studio** from the toolbar, including while walking or in the booth. Choos
 
 In the desktop app, use `f.t` for time and `f.audio.events` for hits. The clock, beat phase and onsets follow audio samples. The deck display can keep scrolling independently when the input is silent or disconnected.
 
-With direct PRO DJ LINK, `f.is_riser()`, `f.is_quiet()`, `f.is_drop(4.0)` and `f.drop_in()` are waveform forecasts. For example, `is_drop(4.0)` can be true **four seconds before** a predicted drop. Use it to prepare a colour or effect. Trigger the accent on a fresh kick or bass attack in the live mix. Keep reacting to live sound when the prediction is missing or wrong. The helpers return `False` or `None` when no forecast is available.
+With direct PRO DJ LINK, `f.is_riser()`, `f.is_quiet()`, `f.is_drop(4.0)` and `f.drop_in()` are waveform forecasts. For example, `is_drop(4.0)` can be true **four seconds before** a predicted drop. Use it to prepare a colour or effect. Seconds allow for the deck's pitch. Trigger the accent on a fresh kick or bass attack in the live mix. Keep reacting to live sound when the prediction is missing or wrong. The helpers return `False` or `None` when no forecast is available.
+
+## Reading the song that's playing
+
+`f.track` describes the song on the deck the audience is hearing. It is `None` in the browser, without PRO DJ LINK, when no deck is on air, and while the live input is silent. **Always check for `None`** and make the visual work without it. Text fields are empty when the DJ's library doesn't have them.
+
+| Input | Meaning |
+| --- | --- |
+| `title`, `artist`, `album`, `genre`, `key`, `label`, `comment`, `year` | From the DJ's library. `comment` is a good place for a DJ to leave a note for the lights. |
+| `id` | Changes when a different track is loaded. Store it in `f.state` to notice a new song. |
+| `bpm`, `rate` | Tempo now, and playback speed where 1.0 is normal pitch. |
+| `elapsed`, `remaining`, `duration`, `progress` | Position in the track in track seconds, and 0–1. |
+| `bar`, `beat`, `next_bar_in`, `next_beat_in` | From the track's own beat grid. |
+| `phrase`, `next_phrase`, `next_phrase_in`, `phrase_progress`, `in_fill` | rekordbox's phrase analysis. A phrase has `name` ("Chorus 1"), `kind` ("chorus"), `time` and `end`. Kinds are intro, verse, bridge, up, down, chorus and outro. |
+| `mood` | rekordbox's "high", "mid" or "low", or empty. It decides which phrase kinds are used: up, down and chorus for high, verse, bridge and chorus for the others. |
+| `cues`, `next_cue`, `next_cue_in` | Hot cues, memory points and saved loops, each with `time`, `name`, `hot` ("A"–"H" or empty), `colour` and `loop_end`. |
+
+Everything ending in `_in` is real seconds from now, or `None` when there is nothing ahead or it isn't known. A DJ can loop, jump or mix out before it arrives. While two decks are on air, `f.track` stays with the one that was there first.
+
+**Prepare with the track and fire from the sound.** The deck data can be late or wrong, so never flash because a phrase or cue time was reached. Arm the effect and wait for a kick in `f.audio.events`.
+
+```python
+def render(f, rgb):
+    near = f.track.next_phrase_in if f.track else None
+    if near is not None and near < 4 and f.track.next_phrase.kind == "chorus":
+        f.state["armed"] = f.t
+    hit = any(e.kind == "kick" for e in f.audio.events or ())
+    if hit and f.t - f.state.pop("armed", -9) < 5 and (near is None or near > 4):
+        ...  # the chorus has landed, and we heard it
+```
+
+[Phrases](../examples/phrases.py) is a complete example. Through Beat Link Trigger only the title, artist, genre, key, album, label, mood, position and the current and next phrase are available. Phrases need the track to have been analysed for them in rekordbox.
 
 ## Your first Python file
 
@@ -85,6 +116,7 @@ Write into `rgb` in place. The host clears it to black before every frame. It is
 | `f.t`, `f.dt` | Seconds on the playback or capture clock and elapsed seconds. On the first frame or a jump, dt is zero. |
 | `f.discontinuity` | Time went backwards or advanced over half a second between renders. Reset trails as needed. Silent decks skip rendering and discard momentary hits. |
 | `f.audio` | Level, bands, waveform and detected events, detailed below. |
+| `f.track` | The song on the deck being heard, or `None`. See [Reading the song that's playing](#reading-the-song-thats-playing). |
 | `f.energy` | Smoothed level for slower movement, 0–1. |
 | `f.state` | The result of optional `setup(cube)`, defaulting to an empty dictionary. Use it for per-deck state and precomputed arrays. |
 | `f.reverse`, `f.freeze`, `f.size` | Performance hints for your code. The mixer handles faders, output clipping, mono, sync pulse and blackout. |

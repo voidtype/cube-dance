@@ -42,7 +42,7 @@ class AudioSource:
         self._is_live = bool(getattr(audio, "is_live", False))  # source is a live input
         self._analyzed_frame = 0
         self.accept_deck_updates = False
-        self._forecast = None
+        self._forecast = self._track = None
         self._disconnects = 0
         self.error = None
         self._device = DeviceStream(self._open_stream, self._lost)
@@ -72,10 +72,10 @@ class AudioSource:
         """Stream-analyse the window at the current position -> dynamic Features."""
         return self.visual_frame(dt)[1]
 
-    def visual_frame(self, dt: float, *, forecast=None):
+    def visual_frame(self, dt: float, *, forecast=None, track=None):
         """Return the audio timestamp and features of the very same window.
 
-        An optional LINK forecast is sampled *after* the audio analysis. It
+        An optional LINK forecast and song are sampled *after* the audio analysis. They
         cannot supply time, phase, events or audio samples.
         """
         frame_dt = dt
@@ -91,7 +91,7 @@ class AudioSource:
                 # Never infer a tempo from onsets on opposite sides of an outage.
                 self._disconnects = disconnects
                 self._silent_for = float("inf")
-                self._forecast = None
+                self._forecast = self._track = None
                 self.events = EventDetector(self.audio.sr, win=self.analyzer.win)
                 # A quieter replacement device must not inherit the last
                 # input's peak levels. Retain the operator's gain settings.
@@ -126,7 +126,12 @@ class AudioSource:
             self._forecast = None
         elif self.accept_deck_updates:
             self._forecast = forecast()
+        if track is None or not enabled:
+            self._track = None
+        elif self.accept_deck_updates:
+            self._track = track()
         feats.lookahead = self._forecast
+        feats.track = self._track
         return stamp, feats
 
     # --- Lifecycle / transport ----------------------------------------------

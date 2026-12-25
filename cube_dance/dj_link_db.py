@@ -28,10 +28,20 @@ import struct
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from PIL import Image, ImageDraw
+
+from .song import (
+    BeatGrid,
+    Cue,
+    Structure,
+    parse_beat_grid,
+    parse_cues,
+    parse_extended_cues,
+    parse_structure,
+)
 
 PORTMAPPER_PORT = 12523
 PORTMAPPER_QUERY = b"\x00\x00\x00\x0fRemoteDBServer\x00"
@@ -59,8 +69,11 @@ MSG_INVALID_DATA = 0x0001
 MSG_TEARDOWN_REQ = 0x0100
 MSG_REKORDBOX_METADATA_REQ = 0x2002
 MSG_WAVE_PREVIEW_REQ = 0x2004
+MSG_CUE_LIST_REQ = 0x2104
 MSG_UNANALYZED_METADATA_REQ = 0x2202
+MSG_BEAT_GRID_REQ = 0x2204
 MSG_WAVE_DETAIL_REQ = 0x2904
+MSG_CUE_LIST_EXT_REQ = 0x2B04
 MSG_ANLZ_TAG_REQ = 0x2C04
 MSG_RENDER_MENU_REQ = 0x3000
 MSG_MENU_AVAILABLE = 0x4000
@@ -69,16 +82,21 @@ MSG_UNAVAILABLE = 0x4003
 MSG_MENU_ITEM = 0x4101
 MSG_MENU_FOOTER = 0x4201
 MSG_WAVE_PREVIEW = 0x4402
+MSG_BEAT_GRID = 0x4602
+MSG_CUE_LIST = 0x4702
 MSG_WAVE_DETAIL = 0x4A02
+MSG_CUE_LIST_EXT = 0x4E02
 MSG_ANLZ_TAG = 0x4F02
 
 # Menu identifiers
+MENU_MAIN = 0x01
 MENU_TRACK_INFO = 0x03
 MENU_DATA = 0x08
 
 # ANLZ tag / file type constants (FourCC packed big-endian as uint32)
 ANLZ_TAG_COLOR_PREVIEW = 0x34565750  # "4VWP" -> PWV4
 ANLZ_TAG_COLOR_DETAIL = 0x35565750   # "5VWP" -> PWV5
+ANLZ_TAG_SONG_STRUCTURE = 0x49535350  # "ISSP" -> PSSI
 ANLZ_FILE_EXT = 0x00545845           # "TXE"  -> .EXT
 
 LEADING_COLOR_JUNK_BYTES = 28
@@ -319,6 +337,10 @@ class TrackBundle:
     meta: TrackMeta | None = None
     preview: WaveformData | None = None
     detail: WaveformData | None = None
+    # Fetched after the rest, so they never hold up a title or waveform.
+    grid: BeatGrid | None = None
+    cues: tuple[Cue, ...] = ()
+    structure: Structure | None = None
 
 
 def parse_menu_items(items: list[DbMessage]) -> TrackMeta:
@@ -685,6 +707,30 @@ class DbServerClient:
                 return WaveformData(blob[LEADING_BLUE_DETAIL_JUNK_BYTES:], is_color=False, is_detail=True)
         return None
 
+    def fetch_grid(self, slot: int, track_type: int, rekordbox_id: int) -> BeatGrid | None:
+        rmst = build_rmst(self.requesting_player, MENU_DATA, slot, track_type or 1)
+        resp = self._exchange(self._next_tx(), MSG_BEAT_GRID_REQ, rmst, int4(rekordbox_id))
+        blob = self._extract_binary(resp) if resp.msg_type == MSG_BEAT_GRID else None
+        return parse_beat_grid(blob) if blob else None
+
+    def fetch_cues(self, slot: int, track_type: int, rekordbox_id: int) -> tuple[Cue, ...]:
+        rmst = build_rmst(self.requesting_player, MENU_DATA, slot, track_type or 1)
+        resp = self._exchange(self._next_tx(), MSG_CUE_LIST_EXT_REQ, rmst, int4(rekordbox_id), int4(0))
+        if resp.msg_type == MSG_CUE_LIST_EXT:
+            blob = self._extract_binary(resp)
+            return parse_extended_cues(blob, int(resp.args[4].value)) if blob else ()
+        # Players before the NXS2 only have the plain list, without names or colours
+        resp = self._exchange(self._next_tx(), MSG_CUE_LIST_REQ, rmst, int4(rekordbox_id))
+        blob = self._extract_binary(resp) if resp.msg_type == MSG_CUE_LIST else None
+        return parse_cues(blob) if blob else ()
+
+    def fetch_structure(self, slot: int, track_type: int, rekordbox_id: int) -> Structure | None:
+        rmst = build_rmst(self.requesting_player, MENU_MAIN, slot, track_type or 1)
+        resp = self._exchange(self._next_tx(), MSG_ANLZ_TAG_REQ, rmst, int4(rekordbox_id),
+                              int4(ANLZ_TAG_SONG_STRUCTURE), int4(ANLZ_FILE_EXT))
+        blob = self._extract_binary(resp) if resp.msg_type == MSG_ANLZ_TAG else None
+        return parse_structure(blob) if blob else None
+
 
 # --- Background non-blocking metadata & waveform cache -----------------------
 
@@ -737,6 +783,8 @@ class MetadataCache:
         self._host_ports: dict[str, tuple[int | None, float]] = {}
         self._failed_keys: dict[CacheKey, float] = {}
         self._queue: queue.Queue[tuple[CacheKey, int] | None] = queue.Queue()
+        # (due time, key, player number, field, tries left): grid, cues and phrases
+        self._extras: list[tuple[float, CacheKey, int, str, int]] = []
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._worker, name="dj-link-db", daemon=True)
         self._thread.start()
@@ -812,11 +860,42 @@ class MetadataCache:
                 self._host_ports.pop(ip, None)
             return None
 
+    def _fetch_extra(self) -> None:
+        """Fetch one due grid, cue list or phrase list, on a connection of its own.
+
+        A player that drops or garbles one of these must not cost us its title.
+        """
+        now = time.monotonic()
+        job = next((j for j in self._extras if j[0] <= now), None)
+        if job is None:
+            return
+        self._extras.remove(job)
+        _, key, asking, name, tries = job
+        with self._lock:
+            before = self._cache.get(key)
+        port = self._resolve_port(key[0]) if before is not None else None
+        if before is None:
+            return  # unloaded meanwhile
+        try:
+            if port is None:
+                raise OSError("no dbserver")
+            with DbServerClient(key[0], port, requesting_player=asking, timeout=self.timeout) as client:
+                value = getattr(client, f"fetch_{name}")(*key[1:])
+        except (OSError, EOFError, ValueError, LookupError, TypeError, struct.error):
+            if tries > 1:
+                self._extras.append((now + self.retry_after, key, asking, name, tries - 1))
+            return
+        with self._lock:
+            # A reload can put another stick's track under the same key meanwhile.
+            if value and self._cache.get(key) is before:
+                self._cache[key] = replace(before, **{name: value})
+
     def _worker(self) -> None:
         while not self._stop.is_set():
             try:
-                job = self._queue.get(timeout=0.25)
+                job = self._queue.get(timeout=0.01 if self._extras and self._extras[0][0] <= time.monotonic() else 0.25)
             except queue.Empty:
+                self._fetch_extra()
                 continue
             if job is None or self._stop.is_set():
                 break
@@ -831,5 +910,8 @@ class MetadataCache:
                     while len(self._cache) > self.max_entries:
                         self._cache.popitem(last=False)
                     self._failed_keys.pop(key, None)
+                    self._extras = [j for j in self._extras if j[1] != key]
+                    self._extras += [(now, key, requesting_player, n, 3) for n in ("grid", "structure", "cues")]
+                    self._extras.sort(key=lambda j: j[0])
                 else:
                     self._failed_keys[key] = now

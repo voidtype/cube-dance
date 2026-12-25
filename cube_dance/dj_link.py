@@ -13,6 +13,7 @@ from http.client import HTTPConnection, HTTPException
 from PIL import Image, ImageDraw
 
 from .lookahead import TrackLookahead, WaveformEnvelope  # here, as a first import mid-show drops frames
+from .song import Phrase, Track
 
 DEFAULT_PORT = 17081
 WAVE_SIZE = (408, 56)
@@ -29,6 +30,7 @@ class TrackInfo:
     phrase: str
     next_phrase: str
     next_ms: int | None
+    phrase_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ def _track_info(track: dict, elapsed: float | None) -> TrackInfo | None:
     year = track.get("year")
     date = str(year) if type(year) is int and 1000 <= year <= 9999 else _text(track.get("date"))
     current = upcoming = ""
-    next_ms = None
+    next_ms = phrase_ms = None
     phrases = track.get("phrases")
     if elapsed is not None and isinstance(phrases, list):
         # Use original track position, so a seek or loop also moves the labels.
@@ -93,9 +95,9 @@ def _track_info(track: dict, elapsed: float | None) -> TrackInfo | None:
             if ms > position:
                 upcoming, next_ms = name, ms
                 break
-            current = name
+            current, phrase_ms = name, ms
     if any((genre, key, album, label, date, mood, current, upcoming)):
-        return TrackInfo(genre, key, album, label, date, mood, current, upcoming, next_ms)
+        return TrackInfo(genre, key, album, label, date, mood, current, upcoming, next_ms, phrase_ms)
     return None
 
 
@@ -210,6 +212,8 @@ def read_overlay(port: int) -> Snapshot:
 class LinkMonitor:
     """Publish complete snapshots without blocking the render loop on HTTP."""
 
+    _following: int | None = None
+
     def __init__(self, port: int):
         self.port = port
         self._stop = threading.Event()
@@ -270,6 +274,35 @@ class LinkMonitor:
         self._displayed = snapshot, waves, zoomed, panel
         return panel
 
+    def active_track(self) -> Track | None:
+        """The song being heard, as far as Beat Link Trigger's overlay describes it."""
+        stamp, snapshot = self._latest
+        now = time.monotonic()
+        if now - stamp > 2:
+            return None
+        known = any(d.on_air is not None for d in snapshot.decks)
+        heard = [d for d in snapshot.decks if d.state == "PLAYING" and (d.on_air or not known)]
+        deck = (next((d for d in heard if d.number == self._following), None) if known else None) or next(
+            (d for d in heard if d.master), None) or (heard[0] if heard else None)
+        self._following = deck.number if deck else None
+        if deck is None:
+            return None
+        info = deck.info
+        text = {k: getattr(info, k) for k in ("genre", "key", "album", "label", "mood")} if info else {}
+        elapsed = deck.elapsed
+        duration = elapsed + deck.remaining if elapsed is not None and deck.remaining is not None else None
+        phrases = ()
+        if info and elapsed is not None:
+            # The overlay reader keeps only the current phrase's name and the next one's time.
+            coming = info.next_ms / 1000 if info.next_ms is not None else (duration or elapsed)
+            if info.phrase:
+                phrases += (Phrase(info.phrase_ms / 1000, info.phrase, max(coming, elapsed + 1e-3)),)
+            if info.next_phrase:
+                phrases += (Phrase(coming, info.next_phrase, max(coming, duration or coming)),)
+        return Track(id=repr(deck.source[1:]), title="" if deck.title == "Unknown track" else deck.title,
+                     artist=deck.artist, bpm=deck.bpm, duration=duration, elapsed=elapsed,
+                     phrases=phrases, **{**text, "mood": text.get("mood", "").lower()})
+
     def close(self) -> None:
         self._stop.set()
         self._refresh.set()
@@ -285,6 +318,8 @@ class DirectLinkMonitor:
     _wave_cache: dict[int, tuple[tuple, Image.Image | None]] | None = None
     _bundles: dict[int, object] = {}
     _env_cache: dict[object, object] = {}
+    _following: int | None = None
+    _phrases = None
 
     def __init__(
         self,
@@ -460,27 +495,81 @@ class DirectLinkMonitor:
         deck = next((d for d in self._cached.decks if d.number == num), None)
         return None if deck is None else (deck, self._bundles.get(num))
 
+    def _heard(self):
+        """``(player, bundle, seconds into the track)`` for the deck being heard, else ``None``.
+
+        Stays with one deck while it qualifies, so a mix doesn't swap songs back and forth.
+        """
+        snap = self._rx.snapshot()
+        now = time.monotonic()
+
+        def heard(num):
+            p = snap.players.get(num)
+            return (p is not None and p.is_playing and p.status_fresh(now, snap.stale_timeout)
+                    and (p.is_on_air or not snap.on_air_known))
+
+        if not (snap.on_air_known and heard(self._following)):
+            self._following = snap.active_player if heard(snap.active_player) else None
+        if self._following is None:
+            return None
+        player = snap.players[self._following]
+        if self._track_key(snap, player) != self._loaded.get(player.number):
+            return None  # what we hold is still the previous track's
+        bundle = self._bundles.get(player.number)
+        ms = player.live_time_ms(now)
+        seconds = ms / 1000 if ms is not None else None
+        grid = getattr(bundle, "grid", None)
+        if seconds is None and grid is not None and player.beat_number > 0 and player.beat_at > 0:
+            # Players before the CDJ-3000 send no position, but they do count beats.
+            # The count and the beat arrive in different packets, so either can be newer.
+            count = player.beat_number
+            beat = next((n for n in (count, count + 1, count - 1)
+                         if 1 <= n <= len(grid.beats) and grid.beats[n - 1] == player.anchor_beat), count)
+            start = grid.time_of(beat)
+            late = max(0.0, now - player.beat_at) * player.pitch_multiplier
+            seconds = min(start + late, max(start, grid.time_of(beat + 1)))
+        return player, bundle, seconds
+
+    @staticmethod
+    def _duration(player, bundle) -> float | None:
+        if player.track_length_ms > 0:
+            return player.track_length_ms / 1000
+        meta = getattr(bundle, "meta", None)
+        return float(meta.duration) if meta and meta.duration else None
+
+    def active_track(self) -> Track | None:
+        """The song being heard, with its beats, phrases and cues, for programs."""
+        heard = self._heard()
+        if heard is None:
+            return None
+        player, bundle, seconds = heard
+        if bundle is None:
+            return None
+        meta = bundle.meta
+        grid, structure = getattr(bundle, "grid", None), getattr(bundle, "structure", None)
+        held = self._phrases
+        if held is None or held[0] is not grid or held[1] is not structure:
+            held = self._phrases = (grid, structure, structure.phrases(grid) if structure else ())
+        text = {k: getattr(meta, k) for k in
+                ("title", "artist", "album", "genre", "key", "label", "comment", "year")} if meta else {}
+        return Track(
+            id=f"{player.track_source_player}:{player.track_source_slot}:{player.track_type or 1}:{player.rekordbox_id}",
+            **text, bpm=player.tempo, duration=self._duration(player, bundle), elapsed=seconds,
+            rate=0.0 if player.is_playing_backwards else player.pitch_multiplier,
+            grid=grid, cues=getattr(bundle, "cues", ()), phrases=held[2],
+            mood=structure.mood if structure else "",
+        )
+
     def active_lookahead(self):
         """Return a lazy ``TrackLookahead`` for the active playing deck (zero work until queried)."""
-        snap = self._rx.snapshot()
-        active_num = snap.active_player
-        pstate = snap.players.get(active_num)
-        if pstate is None or not pstate.is_playing or (snap.on_air_known and not pstate.is_on_air):
+        heard = self._heard()
+        if heard is None:
             return None
-        if self._track_key(snap, pstate) != self._loaded.get(active_num):
-            return None  # the waveform we hold is still the previous track's
-        bundle = self._bundles.get(active_num)
+        pstate, bundle, playhead_s = heard
         wf = getattr(bundle, "detail", None) or getattr(bundle, "preview", None) if bundle is not None else None
         if wf is None:
             return None
-        now = time.monotonic()
-        ms = pstate.live_time_ms(now)
-        playhead_s = (ms / 1000.0) if ms is not None else None
-        dur_s = (
-            (pstate.track_length_ms / 1000.0)
-            if pstate.track_length_ms > 0
-            else (float(bundle.meta.duration) if getattr(bundle, "meta", None) and bundle.meta.duration else None)
-        )
+        dur_s = self._duration(pstate, bundle)
         if not wf.is_detail and not dur_s:
             return None  # an overview has no times without the track's length
         env_cache = self._env_cache
@@ -496,7 +585,8 @@ class DirectLinkMonitor:
                     env_cache[cache_key] = cached
             return cached
 
-        return TrackLookahead(_provide, playhead_s=playhead_s, bpm=pstate.tempo)
+        return TrackLookahead(_provide, playhead_s=playhead_s, bpm=pstate.tempo,
+                              rate=pstate.pitch_multiplier)
 
     def close(self) -> None:
         if self._meta is not None:

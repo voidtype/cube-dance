@@ -8,8 +8,22 @@ import numpy as np
 
 from .audio.events import Event
 from .hardware.model import build_hardware_model
+from .song import BeatGrid, Cue, Phrase, Track
 from .visuals.base import Features
 from .visuals.engine.mixer import DeckMixer
+
+
+def song(t):
+    """A made-up track with everything filled in, a phrase change and a cue."""
+    return Track(
+        id="check", title="Test Track", artist="Nobody", album="Test", genre="House", key="Am",
+        label="Test", comment="Test", year=2026, bpm=120.0, duration=240.0, elapsed=60 + t,
+        grid=GRID, cues=(Cue(61.5, "Drop", "A", (1.0, 0.0, 0.0)),), mood="high",
+        phrases=(Phrase(48.0, "Up 1", 61.5, 61.25), Phrase(61.5, "Chorus 1", 80.0)),
+    )
+
+
+GRID = BeatGrid(np.arange(480) / 2, np.arange(480) % 4 + 1)
 
 
 def trace():
@@ -36,6 +50,7 @@ def trace():
                 buckets_r=bands,
                 wave=np.column_stack((wave, wave)),
                 mono=True,
+                track=song(t) if i >= 60 else None,  # often there's no deck to ask
             ),
         )
 

@@ -145,6 +145,11 @@ class Frame:
     size: float
     lights: dict = field(default_factory=dict)
 
+    @property
+    def track(self):
+        """The song on the deck being heard (see song.Track), or None if that isn't known."""
+        return getattr(self.audio, "track", None)
+
     def light(self, pad, rgb, brightness=1.0):
         """Set this frame's pad light independently of the colour being drawn."""
         if pad not in self.pad:

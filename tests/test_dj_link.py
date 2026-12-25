@@ -271,7 +271,7 @@ def test_track_tags_and_raw_phrase_boundaries_follow_seeks():
         return dj_link.parse_params({"players": {"1": p}}).decks[0].info
 
     assert info_at(16552) == dj_link.TrackInfo("Electronica", "6A", "Annual", "RAM", "2014",
-                                              "HIGH", "Up 1", "Chorus 2", 88276)
+                                              "HIGH", "Up 1", "Chorus 2", 88276, 16552)
     assert info_at(88276).phrase == "Chorus 2" and info_at(90000).next_ms is None
     assert info_at(16551).phrase == "Intro 2"
     assert info_at(0).phrase == "" and info_at(0).next_ms == 17
