@@ -121,6 +121,10 @@ class Device:
             raise OSError("read error")
         if self.queue:
             return list(self.queue.pop(0))
+        if timeout <= 0:  # the real one waits here until somebody touches it
+            while Device.plugged:
+                time.sleep(0.01)
+            raise OSError("read error")
         time.sleep(timeout / 1000)
         return []
 
@@ -137,6 +141,29 @@ def until(check, seconds=6):
     while not check() and time.monotonic() < end:
         time.sleep(0.02)
     return check()
+
+
+def test_lights_keep_following_after_a_touch(monkeypatch):
+    monkeypatch.setitem(sys.modules, "hid", types.SimpleNamespace(device=Device, enumerate=lambda v, p: [{}]))
+    monkeypatch.setattr(Device, "plugged", True)
+    monkeypatch.setattr(Device, "written", [])
+    state = ControlState()
+    f1 = F1Usb(state)
+    f1.start()
+    try:
+        assert until(lambda: len(state.gestures) == 1)
+        for number, deck in ((11, 2), (88, 3)):
+            state.p, state.focus_deck = number, deck
+            f1.display([("", (number, 0, 0), False)] * 16)
+            want = lights(f1._cells, state)
+            assert until(lambda: Device.written[-1:] == [want], 1)
+    finally:
+        f1.close()
+
+
+def test_a_held_button_lights():
+    assert lights(None, ControlState(), ["BROWSE"])[17] == 127
+    assert lights(None, ControlState())[17] == 12
 
 
 def test_unplug_lets_go_and_it_comes_back(monkeypatch):

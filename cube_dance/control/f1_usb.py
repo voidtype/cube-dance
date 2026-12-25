@@ -21,15 +21,18 @@ FULL, DIM = 127, 12
 STILL = 16  # of 4096: a knob or fader at rest can wobble by a few
 
 
-def lights(cells, state):
-    """The report that shows these pads and the state's buttons, deck and number."""
+def lights(cells, state, held=()):
+    """The report that shows these pads and the state's buttons, deck and number.
+
+    ``held`` buttons light too, or BROWSE, which acts at once and stays off, would seem dead.
+    """
     out = bytearray(81)
     out[0] = LIGHTS
     for shift, digit in ((8, state.p // 10 % 10), (0, state.p % 10)):
         for segment in DIGITS[digit]:
             out[SEGMENTS[segment] + shift] = FULL
     for name, at in LAMPS.items():
-        out[at] = FULL if state.buttons[name] or (name == "TYPE" and state.colour_page) else DIM
+        out[at] = FULL if state.buttons[name] or name in held or (name == "TYPE" and state.colour_page) else DIM
     for i, (_, (r, g, b), _) in enumerate(cells or ()):
         out[25 + 3 * i:28 + 3 * i] = bytes(max(0, min(FULL, int(v) // 2)) for v in (b, r, g))
     for deck in range(4):  # two lamps each, deck 4 first
@@ -89,15 +92,17 @@ class F1Usb(MidiInput):
         self.active = self.output_active = True
         shown, next_frame, refresh = None, 0.0, 0.0
         while not self._stop.is_set():
+            # Always with a time limit: 0 means wait for the next touch, and the lights would wait too
             report = device.read(64, 10)
-            while report:
+            if report:
                 self._report(bytes(report))
-                report = device.read(64, 0) if not self._stop.is_set() else None
             now = time.monotonic()
             if now < next_frame:
                 continue
             next_frame = now + 0.05
-            wanted = lights(self._cells, self.state)
+            down = self._last or bytes(22)
+            held = [name for name, (byte, bit) in SWITCHES.items() if down[byte] & bit]
+            wanted = lights(self._cells, self.state, held)
             if wanted != shown or now >= refresh:  # turning the encoder can clear the lights
                 if device.write(wanted) < 0:
                     raise OSError("the F1 stopped answering")
