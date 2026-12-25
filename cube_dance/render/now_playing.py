@@ -11,6 +11,7 @@ _FONT = lru_cache(maxsize=4)(_load_font)
 _WHITE = "#f6f8ff"
 _MUTED = "#a8b6ca"
 _MINT = "#64edca"
+_AMBER, _INK = "#ffb020", "#241500"
 _WIDTH = WAVE_SIZE[0] + 32
 _HEADER, _ROW = 36, 140
 _INFO = 60
@@ -114,12 +115,23 @@ def _info_strip(info: TrackInfo | None):
     return img
 
 
+def _warning(draw, y, text):
+    """An amber box around the whole deck, and what to do in a solid one where the waveform goes."""
+    draw.rounded_rectangle((5, y + 3, _WIDTH - 6, y + _ROW - 4), 9, outline=_AMBER, width=2)
+    top = y + _WAVE_Y - 4
+    draw.rounded_rectangle((_WAVE_X, top, _WIDTH - _WAVE_X, top + 54), 7, _AMBER)
+    draw.polygon(((44, top + 11), (28, top + 41), (60, top + 41)), fill=_INK)
+    draw.line((44, top + 21, 44, top + 31), fill=_AMBER, width=4)
+    draw.rectangle((42, top + 34, 45, top + 37), fill=_AMBER)
+    draw.multiline_text((74, top + 27), text, font=_FONT(14), fill=_INK, anchor="lm", spacing=5)
+
+
 def draw_panel(snapshot: Snapshot) -> Image.Image:
     row_height = _row_height(snapshot)
     img = _background(len(snapshot.decks), snapshot.simulated, row_height).copy()
     draw = ImageDraw.Draw(img)
     if not snapshot.decks:
-        draw.text((16, _HEADER + 4), snapshot.status, font=_FONT(14), fill=_WHITE if snapshot.hint else _MUTED)
+        draw.text((16, _HEADER + 4), snapshot.status, font=_FONT(14), fill=_MUTED)
     for i, deck in enumerate(snapshot.decks):
         y = _HEADER + i * row_height
         timing = []
@@ -128,18 +140,18 @@ def draw_panel(snapshot: Snapshot) -> Image.Image:
         if deck.remaining is not None:
             timing.append("-" + _clock(deck.remaining))
         img.alpha_composite(_labels(deck.number, deck.state, deck.on_air, deck.master, deck.bpm,
-                                    deck.title, deck.artist, bool(deck.beat), "   ".join(timing)), (0, y))
+                                    "Not connected" if deck.hint else deck.title, deck.artist, bool(deck.beat), "   ".join(timing)), (0, y))
         if deck.beat:
             for j in range(4):
                 x = _WIDTH - 61 + j * 12
                 draw.rounded_rectangle((x, y + 39, x + 8, y + 44), 2,
                                        _MINT if j + 1 == deck.beat else "#394961")
-        if deck.waveform is not None:
+        if deck.hint:
+            _warning(draw, y, deck.hint)
+        elif deck.waveform is not None:
             img.alpha_composite(deck.waveform, (_WAVE_X, y + _WAVE_Y))
         else:
-            hint = snapshot.hint if deck.state == "BEAT" else ""
-            draw.multiline_text((_WIDTH // 2, y + 104), hint or "Waveform unavailable", font=_FONT(13),
-                                fill=_WHITE if hint else _MUTED, anchor="mm", align="center")
+            draw.text((_WIDTH // 2, y + 104), "Waveform unavailable", font=_FONT(13), fill=_MUTED, anchor="mm")
         if row_height > _ROW:
             img.alpha_composite(_info_strip(deck.info), (0, y + _ROW))
     return img

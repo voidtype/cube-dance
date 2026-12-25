@@ -48,13 +48,10 @@ class Deck:
     beat: int | None = None
     source: tuple = ()
     info: TrackInfo | None = None
+    hint: str = ""  # what someone has to do before this deck tells us its song
 
     def wave_key(self, detail: bool):
         return self.number, self.source, self.title, self.artist, detail
-
-
-# With no deck to show there's only room for one line. Whether we announce ourselves: text
-SHORT_HINT = {True: "Press SOURCE on the CDJ, allow unencrypted", False: "For song names, add --dj-link-announce"}
 
 
 @dataclass(frozen=True)
@@ -62,7 +59,6 @@ class Snapshot:
     decks: tuple[Deck, ...] = ()
     status: str = ""
     simulated: bool = False
-    hint: str = ""  # what to do about decks that send only beats
 
 
 def _number(value) -> float | None:
@@ -439,9 +435,9 @@ class DirectLinkMonitor:
             return Snapshot(status=f"UDP ports unavailable ({ports}); close Beat Link Trigger or use --dj-link")
         if snap.packet_count == 0:
             return Snapshot(status="Waiting for Pro DJ Link UDP packets (50000-50002)")
-        hint = self._hint(snap)
+        shut = self._shut_decks(snap)
         if snap.stale:
-            return Snapshot(status=hint and SHORT_HINT[self._announce] or "Pro DJ Link UDP feed stalled", hint=hint)
+            return self._with_hints(Snapshot(status="Pro DJ Link UDP feed stalled"), shut)
 
         params = snap.to_blt_params()
         bundles: dict[int, object] = {}
@@ -481,9 +477,7 @@ class DirectLinkMonitor:
                     entry["track"] = merged
 
         self._bundles = dict(bundles)
-        parsed = parse_params(params)
-        if hint:
-            parsed = replace(parsed, status=parsed.status and SHORT_HINT[self._announce], hint=hint)
+        parsed = self._with_hints(parse_params(params), shut)
         if not bundles:
             return parsed
         decks = tuple(
@@ -492,8 +486,20 @@ class DirectLinkMonitor:
         )
         return replace(parsed, decks=decks)
 
-    def _hint(self, snap) -> str:
-        """What to press when a deck is there but tells us nothing. The Terminal hears once a deck.
+    def _with_hints(self, snapshot, shut) -> Snapshot:
+        """Say what to press on each deck that needs it. A paused one sends no beats, so give it a row."""
+        if not shut:
+            return snapshot
+        hint = ("Press SOURCE on this CDJ, then allow\nthe unencrypted (insecure) connection" if self._announce
+                else "For song names, start with\n--dj-link-announce")
+        decks = {d.number: d for d in snapshot.decks}
+        for n in shut:
+            deck = decks.get(n) or Deck(n, "Unknown track", "", "LOCKED", None, None, None, None)
+            decks[n] = replace(deck, hint=hint)
+        return replace(snapshot, decks=tuple(decks[n] for n in sorted(decks)), status="")
+
+    def _shut_decks(self, snap) -> set[int]:
+        """Decks that are there but tell us nothing about their song. The Terminal hears once a deck.
 
         A CDJ-3000 on firmware 3.64 sends only beats until someone lets this computer in on its screen.
         """
@@ -505,15 +511,11 @@ class DirectLinkMonitor:
             self._told.discard(n)
             print(f"[link] Deck {n} is connected.")
         shut = {n for n in shut if now - self._shut_since[n] >= 4}  # a deck answers within a second or so
-        if not shut:
-            return ""
-        if not self._announce:
-            return "For song names, start with\n--dj-link-announce"
-        for n in sorted(shut - self._told):
+        for n in sorted(shut - self._told) if self._announce else ():
             self._told.add(n)
             print(f"[link] Deck {n} isn't sharing its song yet. On that CDJ: press SOURCE, "
                   "then allow the unencrypted (insecure) connection for cube-dance.")
-        return "On the CDJ: press SOURCE, then allow the\nunencrypted (insecure) connection"
+        return shut
 
     @staticmethod
     def _track_key(snap, pstate):

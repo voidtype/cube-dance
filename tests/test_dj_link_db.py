@@ -491,22 +491,27 @@ def test_a_deck_that_has_not_let_us_in_says_what_to_press(monitor, monkeypatch, 
     monitor._announce, monitor._shut_since, monitor._told = True, {}, set()
 
     def look(*players):
-        return monitor._hint(SimpleNamespace(players={p.number: p for p in players}))
+        return monitor._shut_decks(SimpleNamespace(players={p.number: p for p in players}))
 
     def deck(n, status):
         return PlayerState(number=n, name="CDJ-3000", address=f"10.0.0.{n}", last_seen=now[0], status_at=status)
 
-    assert look(deck(2, 0.0), deck(3, 10.0)) == ""  # it may still be answering
+    assert look(deck(2, 0.0), deck(3, 10.0)) == set()  # it may still be answering
     now[0] = 15.0
-    assert "press SOURCE" in look(deck(2, 0.0), deck(3, 15.0))
+    assert look(deck(2, 0.0), deck(3, 15.0)) == {2}
+    playing = dj_link.Deck(3, "Song", "", "PLAYING", True, 120.0, 1.0, 2.0)
+    shown = monitor._with_hints(dj_link.Snapshot((playing,)), {2}).decks  # deck 2 is paused, so it had no row
+    assert [d.number for d in shown] == [2, 3] and "Press SOURCE" in shown[0].hint and not shown[1].hint
+    assert monitor._with_hints(dj_link.Snapshot((playing,)), set()).decks == (playing,)
     look(deck(2, 0.0), deck(3, 15.0))
     out = capsys.readouterr().out
     assert out.count("[link] Deck 2") == 1 and "Deck 3" not in out and "unencrypted" in out
     now[0] = 16.0
-    assert look(deck(2, 16.0), deck(3, 16.0)) == ""
+    assert look(deck(2, 16.0), deck(3, 16.0)) == set()
     assert "Deck 2 is connected" in capsys.readouterr().out
     monitor._announce = False
     now[0] = 30.0
-    assert look(deck(2, 0.0)) == ""  # it was let in a moment ago
+    assert look(deck(2, 0.0)) == set()  # it was let in a moment ago
     now[0] = 34.0
-    assert "--dj-link-announce" in look(deck(2, 0.0))
+    assert look(deck(2, 0.0)) == {2} and not capsys.readouterr().out
+    assert "--dj-link-announce" in monitor._with_hints(dj_link.Snapshot(status="x"), {2}).decks[0].hint
