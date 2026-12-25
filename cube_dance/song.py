@@ -148,11 +148,11 @@ _MID = {**_VERSES, **{i: f"Verse {i - 1}" for i in range(2, 8)}}
 
 def _phrase_name(mood: int, kind: int, k1: int, k2: int, k3: int) -> str:
     if mood == 1:
-        if kind in (1, 5):
-            return f"{'Intro' if kind == 1 else 'Chorus'} {1 if k1 == 1 else 2}"
+        if kind in (1, 5, 6):
+            return f"{({1: 'Intro', 5: 'Chorus', 6: 'Outro'}[kind])} {1 if k1 == 1 else 2}"
         if kind == 2:
             return "Up 3" if k2 else "Up 2" if k3 else "Up 1"
-        return {3: "Down", 6: "Outro"}.get(kind, "Unknown")
+        return "Down" if kind == 3 else "Unknown"
     return (_LOW if mood == 3 else _MID).get(kind, "Unknown")
 
 

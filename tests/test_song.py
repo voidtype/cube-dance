@@ -74,6 +74,8 @@ def test_phrases_plain_and_scrambled(scramble):
     assert (intro.time, intro.end, up.fill, chorus.end) == pytest.approx((0.6, 8.6, 14.6, 24.6))
     assert chorus.kind == "chorus" and intro.fill is None
     assert s.phrases(None) == ()
+    high = parse_structure(structure_blob(1, scramble, [(1, 3, 0, 0, 0, 0, 0), (9, 6, 1, 0, 0, 0, 0), (17, 6, 0, 0, 0, 0, 0)]))
+    assert [e[1] for e in high.entries] == ["Down", "Outro 1", "Outro 2"]
     low = parse_structure(structure_blob(3, scramble, [(1, 4, 0, 0, 0, 0, 0), (9, 10, 0, 0, 0, 0, 0)]))
     assert low.mood == "low" and [e[1] for e in low.entries] == ["Verse 1", "Outro"]
 
