@@ -7,6 +7,18 @@ uniform vec3 u_left;
 uniform vec3 u_right;
 uniform sampler2D u_noise;
 
+// The LED boards behind the cube light the trees: their colour, places and direction.
+uniform vec3 u_wash;
+uniform vec3 u_wash_a;
+uniform vec3 u_wash_b;
+uniform vec3 u_wash_dir;
+vec3 boardLight(vec3 world) {
+    vec3 a = world - u_wash_a, b = world - u_wash_b;
+    float near = max(0., dot(normalize(a), u_wash_dir)) / (1. + .055*dot(a, a))
+               + max(0., dot(normalize(b), u_wash_dir)) / (1. + .055*dot(b, b));
+    return u_wash * near;
+}
+
 float cloud(vec2 p) {
     return texture(u_noise, p / 128.0).r;
 }

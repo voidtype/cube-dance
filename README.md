@@ -517,6 +517,16 @@ fixtures = ["*-2"]
 A pixel never spans two universes unless `split_pixels = true`. That matches
 MadMapper: 170 RGB pixels per universe, last two channels unused.
 
+### The LED boards
+
+Luke's two extra boards (15 strips of 60 WS2812Bs each) are drawn on the ends of the speaker arms. `L` moves them in front
+of the subs, then behind the cube to light the trees, then off. `--boards trees` starts with them there. Positions and size
+are in `cube_dance/stage.toml`. The size is an estimate from a photo.
+
+They're for atmosphere and strobes, and will be on WiFi, so they keep to what a slow link can carry: a soft wash in the
+cube's colours, 20 pictures a second, and a flash when the whole cube flashes, at most four a second. Every look works
+with them. Nothing is sent to the real boards yet.
+
 ### The night
 
 **Before leaving home, with internet:** run `uv sync` after any update, then start the show once.

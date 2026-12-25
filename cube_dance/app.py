@@ -56,7 +56,7 @@ def _control_lines(mode: str, paused: bool, audio_line: str | None = None,
         "Tab  switch nav mode    M  free-look    H  hide help    C  controls",
         "F  find a song's look    G  back to the look of the song that's playing    N  next look",
         "L  profiles, and which looks play for each genre    I  more or less about the decks",
-        "R  reset view    V  record    0  blackout    Esc twice  quit",
+        "R  reset view    V  record    T  move the tree panels    0  blackout    Esc twice  quit",
     ]
     if mode == "orbit":
         head = ["NAV: ORBIT (3D-editor)", "Left-drag orbit | Shift/right-drag pan | Scroll zoom"]
@@ -102,6 +102,7 @@ class CubeWindow(mglw.WindowConfig):
     profile: str | None = None
     profiles_folder: str | None = None
     map_config: str | None = None
+    boards: str = ""  # where the extra LED boards go: a spot in stage.toml, "off", or "" for the usual one
     led_watch = None
     led_sink = None  # set by the CLI (a DmxSink) to drive the real cube
     initial_zoom: frozenset[int] = frozenset()
@@ -124,6 +125,8 @@ class CubeWindow(mglw.WindowConfig):
                 raise SystemExit(f"The LED map has {self.led_sink.n_leds} lights and this cube has {self.model.n}.")
             self.leds = LedOutput(self.led_sink, watch=self.led_watch)
         self.scene = CubeScene(self.ctx, self.model)
+        if self.scene.boards and type(self).boards:
+            self.scene.boards.spot = type(self).boards
         self.hud = HudOverlay(self.ctx)
 
         # Audio source + visual selection: VU meter when audio is loaded, else
@@ -543,6 +546,8 @@ class CubeWindow(mglw.WindowConfig):
         if self.leds is not None:
             self.leds.show(self.model.colors)
         self.scene.update_colors()
+        if self.scene.boards:
+            self.scene.boards.update(self.model.colors, frame_time, dark=self.audio is not None and self.vparams.blackout)
 
         self.ctx.clear(0.02, 0.02, 0.03)
         cam = self._cam()
@@ -706,6 +711,8 @@ class CubeWindow(mglw.WindowConfig):
                     self.mix_panel or not getattr(self.audio, "_is_live", False)):  # a live feed can't pause
                 self.audio.toggle()
                 self._refresh_hud()
+            elif key == keys.T and self.scene.boards:
+                print(f"[boards] {self.scene.boards.next_spot()}")
             elif key == keys.J and self.audio is not None:
                 self.audio.restart()
                 self._refresh_hud()
@@ -1155,6 +1162,7 @@ def run(
     match_tolerance: float = 0.5,
     profile: str | None = None,
     profiles_folder: str | None = None,
+    boards="",
     led_sink=None,
     led_watch=None,
     map_config: str | None = None,
@@ -1182,6 +1190,7 @@ def run(
     CubeWindow.match_tolerance = match_tolerance
     CubeWindow.profile = profile
     CubeWindow.profiles_folder = profiles_folder
+    CubeWindow.boards = boards
     CubeWindow.led_sink = led_sink
     CubeWindow.led_watch = led_watch
     CubeWindow.map_config = map_config

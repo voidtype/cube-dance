@@ -25,6 +25,7 @@ from ..stage import GROUND_IMAGE, load_stage
 from ..stump import load_image, load_stump
 from ..stump_lights import lights
 from ..truss import build_truss
+from .boards import BoardView
 from .night import AIR, Night
 
 # Emissive LED strip: colour sampled per-pixel from the LED color texture.
@@ -289,6 +290,7 @@ class CubeScene:
         self.ambient = ambient
         stage = load_stage(self.cfg)
         self.night = Night(ctx, stage, self.cfg.show_bushes)
+        self.boards = BoardView(ctx, stage, model.positions) if self.cfg.show_speakers and stage.boards else None
 
         self.strip_prog = ctx.program(
             vertex_shader=LED_STRIP_VERTEX_SHADER, fragment_shader=LED_STRIP_FRAGMENT_SHADER
@@ -463,6 +465,8 @@ class CubeScene:
         ctx.enable(mgl.DEPTH_TEST)
         ctx.disable(mgl.BLEND)  # whole 3D scene is opaque; the HUD blends separately
 
+        if self.boards:
+            self.night.wash = self.boards.wash()
         self.night.begin(view_bytes, proj_bytes, seconds)
         if self.solid_vao is not None:
             self.night.shade(self.solid_prog)
@@ -509,6 +513,9 @@ class CubeScene:
             self.metal_prog["u_proj"].write(proj_bytes)
             _set(self.metal_prog, "u_color", (0.40, 0.42, 0.45))
             self.truss_vao.render(mgl.TRIANGLES, vertices=self._truss_n)
+
+        if self.boards:
+            self.boards.render(view_bytes, proj_bytes)
 
         self._color_tex.use(0)
         if self.panels is not None:

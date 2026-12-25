@@ -81,7 +81,8 @@ class Stage:
     stump: dict | None = None
     tripods: tuple[Tripod, ...] = ()
     sky: dict | None = None
-    board: dict | None = None
+    board: dict | None = None  # the Set Times notice
+    boards: bool = False  # Luke's extra LED boards, see boards.py
 
     @property
     def sub_footprints(self):
@@ -155,4 +156,5 @@ def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) ->
 
     arms = tuple((np.array(m["from"], dtype=float), float(m["length"]), float(m["width"]))
                  for m in data.get("arm", []))
-    return Stage(ground, tuple(boxes), arms, hill, data.get("stump"), tuple(tripods), data.get("sky"), data.get("board"))
+    return Stage(ground, tuple(boxes), arms, hill, data.get("stump"), tuple(tripods), data.get("sky"), data.get("board"),
+                 "boards" in data)

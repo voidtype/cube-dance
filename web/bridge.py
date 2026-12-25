@@ -25,6 +25,7 @@ if np.intp(0).itemsize < 8:  # pragma: no cover - only true under Pyodide/WASM
     np.choose = _safe_choose
 
 from cube_dance.hardware.model import build_hardware_model
+from cube_dance.boards import BoardLook, board_mesh, load_boards
 from cube_dance.stage import load_stage
 from cube_dance.panel_mesh import PanelMesh
 from cube_dance.scenery import build_dj_gear, build_ground, build_tripods
@@ -69,6 +70,9 @@ class Bridge:
         self.out = self.model.colors
         self.studio_rgb = np.zeros_like(self.out)
         self.feat = np.zeros(_F, np.float32)
+        self.boards = BoardLook(self.model.positions)  # Luke's extra LED boards
+        self.board_rgb = self.boards.colors
+        self._board_at = 0.0
 
     @property
     def eng(self):
@@ -89,6 +93,10 @@ class Bridge:
     def gear(self):
         stage = load_stage(self.model.cfg)
         return np.vstack([build_dj_gear(stage, interactive=True), build_tripods(stage)]).ravel()
+
+    def boards_mesh(self):
+        size, spots = load_boards(load_stage(self.model.cfg))
+        return board_mesh(size, next(iter(spots.values()))).ravel()
 
     def heights(self):
         grid = np.linspace(-24.0, 24.0, 193)
@@ -167,6 +175,7 @@ class Bridge:
             {
                 "subs": stage.sub_footprints,
                 "booth": LAYOUT,
+                "boards": load_boards(stage)[0].tolist() if stage.boards else None,
                 "raffle": [*_RAFFLE, float(stage.hill.height(*_RAFFLE))],
                 "workshop": [*_WORKSHOP, float(stage.hill.height(*_WORKSHOP))],
                 "fire": _FIRE,
@@ -351,6 +360,8 @@ class Bridge:
         external = (studio_deck, self.studio_rgb) if studio_deck >= 0 else None
         self.mixer.update(self.model, float(t), feats, external=external)
         self.panel_means[:] = self.panels.average(self.out)
+        self.boards.update(self.out, float(t) - self._board_at, dark=self.mixer.vparams.blackout)
+        self._board_at = float(t)
 
 
 BRIDGE = Bridge("atlas")

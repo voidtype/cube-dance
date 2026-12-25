@@ -75,6 +75,27 @@ crowd_face = [1.15, 0.32, 2.25]
 ground = true
 facing = "crowd"
 
+# Luke's extra LED boards, one each side: 15 strips of 60 LEDs. Size is an estimate from a
+# photo. x and z are the middle of the board; without y it stands on the ground. tilt =
+# degrees looking up, upright = strips run up and down. The first spot is the usual one.
+[boards]
+size = [1.03, 0.64]
+[boards.spot.truss]      # on the ends of the speaker arms, above the tops
+x = 1.15
+y = 1.38
+z = 2.35
+upright = true
+tilt = -8
+[boards.spot.subs]       # on the ground, 40 cm in front of each sub
+x = 1.15
+z = 2.75
+tilt = 20
+[boards.spot.trees]      # on the ground behind the cube, throwing light up at the gums
+x = 1.4
+z = -2.6
+tilt = 50
+facing = "trees"
+
 # Approximate booth dimensions. Z is the table centre, height is measured
 # from the flat stage. Foldbacks face in from tripods on the ground outside the cube.
 [booth]

@@ -72,6 +72,7 @@ class Night:
         self.ctx = ctx
         self.noise = ctx.texture((128, 128), 1, np.random.default_rng(8).bytes(128 * 128))
         self.left = self.right = (0.0, 0.0, 0.0)
+        self.wash = {}  # from LED boards aimed at the trees
         self.sky = self.leaves = None
         self.trunks = np.empty((0, 9), dtype="f4")
         if not enabled:
@@ -123,6 +124,9 @@ class Night:
         prog["u_left"].value = self.left
         prog["u_right"].value = self.right
         prog["u_noise"].value = 3
+        for name, value in self.wash.items():
+            if name in prog:  # only the trees use it
+                prog[name].value = value
 
     def draw_leaves(self, view, proj):
         if self.leaves:

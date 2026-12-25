@@ -19,6 +19,7 @@ void main() {
         c += vec3(.11,.14,.16) * pow(diff, 3.) * grain;
         vec2 offset = v_pos.xz - vec2(-1.63,-6.3);
         float uplight = exp(-dot(offset, offset)*.68 - .056*pow(abs(v_pos.y-2.),2.));
+        c += boardLight(v_pos) * vec3(.62,.58,.52) * grain * (.35 + .65*max(0.,n.z));
         c += vec3(.46,.43,.23) * uplight * grain * max(0.,n.z);
     }
     f_color = vec4(air(c, v_pos), 1.0);
