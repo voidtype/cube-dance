@@ -157,7 +157,7 @@ class Score:
         self.span = 0.46
 
     def _clear(self):
-        self.storm = self.calm = self._steady = self._wait = 0.0
+        self.storm = self.calm = self._steady = self._even = self._wait = 0.0
         self.opened = self.drops = self._began = 0
         self.since, self.togo = 999.0, 99.0
         self.drop = self._raging = self._rested = self._ready = self._verse = False
@@ -179,7 +179,8 @@ class Score:
         self.since = min(999.0, self.since + beats)
         settled = self.since > 20 and self.opened >= 8
         self._steady = self._steady + beats if ear.drive > 0.8 else 0.0
-        if self._steady > 5 or self.opened < 8 and ear.beat and ear.rumble > 0.4:
+        self._even += (ear.drive - self._even) * (1 - np.exp(-beats / 4))  # bouncy music dips on most beats
+        if self._even > 0.8 or self.opened < 8 and ear.beat and ear.rumble > 0.4:
             self._raging = True
         elif ear.drive < 0.4 and settled:
             self._raging = False
@@ -216,7 +217,7 @@ class Score:
         came = came or bool(chorus and self._fresh and ear.beat and heard and (song.next_phrase_in or 0) > 16 * span and max(ear.drive, ear.rumble) > 0.5)
         if song and not chorus:
             self._fresh = False
-        self.drop = bool(came or self._ready and ear.beat and (togo > 90 and not (chorus and self._looped and self._in < 0.2) or togo < 0.3 and not self._looped)
+        self.drop = bool(came or self._ready and ear.beat and (togo > 90 and (song or not 0.3 < self._left < 32) and not (chorus and self._looped and self._in < 0.2) or togo < 0.3 and not self._looped)
                          or self._wait > 0 and (soon or not song and self._left < 0.15 and a.beat < 0.4) and heard)
         if self.drop:
             self._before = (self._raging, self._rested, self.calm, self.since, self._began, self.drops, self.storm)
@@ -230,7 +231,7 @@ class Score:
         elif self._verse:
             self._late += beats
             self._verse = self._late < 2.5
-        full = self.drive * (1.0 if chorus or not song else 0.55 if self.drops else 0.35)
+        full = (max(self.drive, self._even) if self._raging else self.drive) * (1.0 if chorus or not song else 0.55 if self.drops else 0.35)
         full = 1.0 if self.since < 20 else full
         self.storm += (full - self.storm) * (1 - np.exp(-dt / (1.0 if full > self.storm else 2.0)))
         self.scene = (ear.beats - self._began) // 32

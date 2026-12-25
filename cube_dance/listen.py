@@ -74,6 +74,7 @@ class Listener:
         self.beats = 0
         self._loud = self._slow = self._full = 0.0
         self._quiet = 0.0  # seconds spent below full weight
+        self._song = None  # the deck's track, to weigh each one afresh
         self._due = 0.0  # seconds left for a kick to confirm the deck's chorus
         self._since_drop = 9.0
         self._maybe = None  # [seconds, kicks] since something that may have been a drop
@@ -125,6 +126,11 @@ class Listener:
             loud = float(np.sqrt(np.mean(np.square((total[n:] - total[:-n]) / n))))
         self._loud = ease(self._loud, loud, 0.25, 0.5)
         self._slow = ease(self._slow, loud, 1.5, 1.5)
+        name = getattr(song, "id", None)
+        if name and name != self._song:  # another song may be mastered much quieter
+            if self._song:
+                self._loud = self._slow = self._full = self._quiet = 0.0
+            self._song = name
         self._full = max(self._slow, self._full * math.exp(-dt / 300))
         weight = self._loud / self._full if self._full > 1e-3 else 0.0
         self.drive = min(1.0, max(0.0, (weight - 0.45) / 0.30))

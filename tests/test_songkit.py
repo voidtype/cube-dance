@@ -108,10 +108,10 @@ def test_the_beat_before_a_chorus_goes_dark_even_without_a_breakdown():
     assert min(light[17 * 60:31 * 60]) > 0.95
 
 
-def _deck(moves, phrases, quiet=()):
+def _deck(moves, phrases, quiet=(), lost=(0, 0)):
     """Play a deck that jumps about: ``moves`` are (from, to) places in the song, None a second of silence.
 
-    Returns where in the song each drop landed. 120 bpm, and no drums in ``quiet`` (from, to).
+    Returns where in the song each drop landed. 120 bpm, and no drums in ``quiet`` (from, to). No deck data in ``lost``.
     """
     score, landed, i = kit.Score(), [], 0
     score.ear = SimpleNamespace(hear=lambda f: ear)
@@ -123,7 +123,7 @@ def _deck(moves, phrases, quiet=()):
             n = int(round(at * 60)) if move else 0
             ear = SimpleNamespace(drive=full, beat=bool(full) and n % 30 == 0, thump=full, rumble=full, beats=i // 30, drop=False)
             track = None
-            if move:
+            if move and not lost[0] <= at < lost[1]:
                 kind = [x for s, x in phrases if s <= at][-1]
                 nxt = next(((s, x) for s, x in phrases if s > at), None)
                 track = SimpleNamespace(elapsed=at, phrase=SimpleNamespace(kind=kind),
@@ -155,3 +155,32 @@ def test_a_song_brought_in_at_its_chorus_opens_with_the_drop():
     song = [(0, "verse"), (40, "chorus"), (80, "verse"), (96, "chorus")]
     assert _deck([(50, 100)], song)[0] < 51
     assert _deck([(77, 100)], song) == [96.0]  # but not for the last bars of one
+
+
+def test_a_bouncy_beat_is_not_taken_for_a_breakdown():
+    score, i = kit.Score(), 0
+    score.ear = SimpleNamespace(hear=lambda f: ear)
+
+    def play(seconds, drive):
+        nonlocal ear, i
+        for _ in range(int(seconds * 60)):
+            level = drive(i)
+            ear = SimpleNamespace(drive=level, beat=i % 30 == 0, thump=level, rumble=level, beats=i // 30, drop=False)
+            score.follow(SimpleNamespace(audio=SimpleNamespace(bpm=120, beat=i % 30 / 30), dt=1 / 60, energy=0.5,
+                                         discontinuity=False, track=None))
+            i += 1
+        return score.drive
+
+    ear = None
+    dips = lambda i: 0.7 if i % 30 > 24 else 1.0  # thins out a little before every beat
+    play(20, dips)
+    play(0.2, lambda i: 0.2)  # one gap in the beat
+    assert play(8, dips) > 0.5
+    assert play(8, lambda i: 0.1) < 0.1  # a real breakdown still counts
+
+
+def test_losing_the_deck_just_before_a_chorus_does_not_bring_the_drop_forward():
+    song, quiet = [(0, "verse"), (40, "chorus"), (80, "verse")], ((20, 36),)
+    assert _deck([(0, 60)], song, quiet) == [40.0]
+    assert _deck([(0, 60)], song, quiet, lost=(35, 60)) == [40.0]
+    assert _deck([(0, 60)], song, quiet, lost=(35, 36.5)) == [40.0]
