@@ -2,13 +2,13 @@
 the bass throws a steel bolt down an edge, always in the same secret order of four: the combination.
 
 Intro: the dial alone, a notch per beat, left then right. Tumblers join on the posts, then the mark grows
-into a spoke through the whole safe, and every time it clicks onto a corner a full edge lights.
+into a spoke through the whole safe, and one post after another is unlocked and stands solid yellow.
 Breakdown: an ear against the door. A ball too thin to see creeps round the dark frame, only the points
 where its skin cuts the truss are lit. Four tumblers drift, flare as it passes and settle one by one at
 the same height. In the later build a red sheet searches the frame and burns yellow on the tumblers.
 Then the drop: instead of opening, the door slams dead on the downbeat and bolts run back from it.
 1. One door slams. 2. Two doors jam in each other's way, the bass shoving one and the snare the other.
-3. Two doors on opposite sides slam in turn, one-two. 4. The lid slams, and the deadbolt itself, a great
+3. Two doors on opposite sides slam together, then in turn, one-two. 4. The lid slams, and the deadbolt itself, a great
 square bar, is thrown from post to post through a red sheet, yellow where they cut each other.
 In between, two rings of bolts turn against each other, and a tilted sheet levels as tumblers line up.
 """
@@ -130,7 +130,7 @@ def render(f, rgb):
     scene = PLAN[max(0, s.drops - 1) % 4][int(s.scene) % 4]
     st["heard"] += ear.beat and not calm
     act = 3 if s.drops else min(5, st["heard"] // 32)
-    pins = max(roll * (0.0, 0.7, 0.35, 0.7, 0.0, 0.0)[act], hush, storm * (scene == "level"))
+    pins = max(roll * (0.0, 0.7, 0.35, 0.7, 0.9, 0.9)[act], hush, storm * (scene == "level"))
     ghost = None
     if hush > 0.01:  # the listening ball
         w = st["float"] * TAU / 32
@@ -141,6 +141,8 @@ def render(f, rgb):
         good = st["set"][q]
         paint("steel", there * (1 - good) * (0.55 + 0.35 * storm - 0.2 * hush))
         paint("brass", there * good * (1 - 0.4 * hush))
+        if act >= 4 and roll > 0.01:  # one whole post is unlocked at a time, faster as the door nears
+            paint("brass", st["posts"] * (q == n // (4 if act == 4 else 2) % 4) * (1 - there) * 0.9 * roll)
         if ghost is not None:
             paint("flare", there * inside(ghost) * 0.8 * hush)
         if st["set"].min() > 0.95 and storm > 0.1:  # all in line: the gate shoots up and down the posts
@@ -177,7 +179,10 @@ def render(f, rgb):
             twin = scene == "twin"
             for k in range(1 + twin):
                 bar = (now + 2 * k) % 4
-                if k and s.since < 2:
+                both = twin and s.since < 1  # the drop itself: both doors strike together, the sides stay black
+                if both:
+                    bar = min(s.since, 0.99)  # not the beat count: an early beat would strike twice
+                elif k and s.since < 1:
                     continue
                 opened = 1.45 * np.clip((bar - 0.9) / 2.3, 0, 1) ** 0.7
                 angle = opened * (1 - np.clip((bar - 3.45) / 0.5, 0, 1) ** 2)
@@ -190,6 +195,8 @@ def render(f, rgb):
                 if bar < 1:  # white hot where it struck, for a moment
                     paint("brass" if k else "flare", leaf * np.exp(-bar / 0.25) * 0.7 * storm)
                 # and the shock runs back through the frame as short bars
+                if both or scene == "bolt":  # the thrown bolt and its red sheet need the dark
+                    continue
                 back = 1 - 2 * bar / 1.4
                 deep = -door["w"] if k else door["w"]
                 paint(late, block(deep - back, 0.42 if twin else 0.2) * (bar < 1.6) * (deep < 0.84) * storm)

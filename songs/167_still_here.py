@@ -6,9 +6,11 @@ as far as the note is loud, and the last room is left glowing like a coal. Kicks
 walking round the floorboards. A car goes by outside and throws a slanting window of cold light.
 Then the guests arrive, one more every eight bars: dots that walk the frame and light each room
 they come into. In the breakdown the house sleeps, and a crescent moon slides over the frame.
+Until the party somebody is up with a light on the stairs: thick stepped flights slant from floor
+to roof up two facing walls, and every bar the light leaves them and climbs the other two.
 
 First drop, the party: four windows burst on in gold, the other four answer on the next beat, and
-they swap while the shadows of dancers pass. Second drop, the front door: it's flung open and half
+they trade places for a bar, then swap slower while the shadows of dancers pass. Second drop, the front door: it's flung open and half
 the house is gold up to a dead straight diagonal, the other half black. Then it narrows to a beam
 with the dancers in it. Later two doors open at once, one low and one high, gold where they cross.
 """
@@ -37,12 +39,25 @@ def setup(cube):
         dx, dz = np.abs(x - c[0]), np.abs(z - c[2])
         doors.append((np.arctan2(dz, dx) / (np.pi / 2)).astype(np.float32))
     around = (np.arctan2(z, x) / TAU % 1).astype(np.float32)
+    # A flight of six treads up every wall, cut where the frame crosses it. Facing walls are pairs.
+    flights = []
+    for up, wall in ((x, z), (-z, x), (-x, -z), (z, -x)):
+        go = np.clip((up + 1.3) / 2.6, 0, 0.999) * 6
+        tread = (go // 1) / 6 * 2.6 - 1.3
+        flights.append((wall > 0.95) & (y > tread - 0.9) & (y < tread + 0.6) & ((go % 1 > 0.16) | (np.abs(up) > 1)))
+    # A door ajar: its post, the lintel along one wall and the sill along the other, a big square Z
+    ajar = []
+    for c in corner[[0, 5, 1, 4]]:
+        dx, dz = np.abs(x - c[0]), np.abs(z - c[2])
+        ajar.append(((dz < 0.36) & (y > 1.0) & (dx < 2.0)) | ((dx < 0.36) & (y < -1.0) & (dz < 2.0)))
     return {"hero": Hero("voice", 280, 1100), "score": Score(), "at": Place(cube),
             "rooms": rooms, "bars": bars, "wide": ((rooms < 1.2) & bars).astype(np.float32),
             "hall": ((rooms < 0.62) & bars).astype(np.float32),
             "xyz": cube.xyz.astype(np.float32), "y": y, "doors": doors,
             "hinge": [np.hypot(x - c[0], z - c[2]) < 0.2 for c in corner[[0, 5, 1, 4]]],
-            "around": around, "boards": (y < -1.0) & (around * 20 % 1 < 0.55),
+            "stairs": [np.any([np.hypot(x - c[0], z - c[2]) < 0.36 for c in corner[list(two)]], axis=0)
+                       for two in ((0, 5), (1, 4))],
+            "flights": flights, "rise": (x, -z, -x, z), "ajar": ajar, "around": around, "boards": (y < -1.0) & (around * 20 % 1 < 0.55),
             "even": np.array([bin(i).count("1") % 2 == 0 for i in range(8)]),
             "tint": np.array([0, 1, 1, 0, 1, 0, 0, 1]),
             "guests": Walkers(cube, 6), "trail": np.zeros((cube.n, 3), np.float32),
@@ -177,6 +192,24 @@ def render(f, rgb):
     if cellar > 0.02 and not scene:
         rgb += st["boards"][:, None] * c["coal"] * (cellar * alive)
 
+    # A light on the stairs: up two facing walls, then the other two. Shut away before the party.
+    if not scene and (not s.drops or calm > 0.02):
+        turn, t = divmod(st["clock"] / 4, 1)
+        climb = min(1.0, t * 4 / 1.5) * 2.8 - 1.4
+        high = -1.4 + 2.8 * np.clip((s.togo - 2) / 10, 0, 1)
+        up = gone = False
+        for i, (flight, along) in enumerate(zip(st["flights"], st["rise"])):
+            if i % 2 == int(turn) % 2:
+                up = up | (flight & (along < climb))
+            elif climb < 1.35:
+                gone = gone | (flight & (along > climb))
+        night = c["moon"] * 0.6 + c["glass"] * 0.3
+        tone = c["lamp"] * (1 - calm) + night * calm if s.drops else c["lamp"]
+        there = 1.0 if not s.drops else calm
+        lit = (up | gone) & (y < high)
+        post = tone * (max(alive, 0.45) * (0.85 - 0.25 * h.shine) * there)
+        rgb[lit] = np.maximum(rgb[lit], post) if s.drops else post  # fades in over what's there
+
     # The guests, a few in the verse and a crowd at the party
     crowd = scene == "guests"
     visit(st, c, 6 if crowd else arrived, 0.5 if crowd else 0.25, beats,
@@ -192,15 +225,17 @@ def render(f, rgb):
             want[(0, 1, 5, 4)[st["beats"] % 4] + 2 * (1 - packed)] = 1.0
         else:
             want[st["even"] == turn] = 1.0
-        if s.since < 2 and s.drops == 1:  # gold, then the answer
-            want[:] = st["even"] == (s.since < 1)
+        if s.since < 4 and s.drops == 1:  # gold, then the answer, there and back for a bar
+            want[:] = st["even"] == (s.since % 2 < 1)
     st["party"] += (want - st["party"]) * (1 - np.exp(-beats / np.where(want > st["party"], 0.04, 0.16)))
     if st["party"].max() > 0.02:
-        first = s.drops == 1 and s.since < 1
+        first = s.drops == 1 and s.since < 4
         tone = np.tile(c["flame"], (8, 1)) if first else np.stack((c["rose"], c["paper"]))[st["tint"]]
         lit = (st["party"] * (0.75 + 0.25 * ear.thump if not first else 1.0))[:, None] * tone
         shade = 1.0 if first else dancers(st, 5, sway)[:, None]
         rgb += (st["wide"].T @ lit.astype(np.float32)) * shade * (power * (1 - 0.2 * h.shine))
+        if first:  # and two whole posts with them, from the floor to the roof
+            rgb[st["stairs"][int(s.since) % 2]] = c["flame"] * power
 
     # The front door, thrown open again every bar from another post
     if scene in ("door", "cross"):
@@ -221,6 +256,8 @@ def render(f, rgb):
         else:
             rgb += (beam * shade)[:, None] * (c["flame"] if flung else c["lamp"]) * glow
         frame = leaf | st["hinge"][post]
+        if not flung:  # and when it's nearly shut, light still shows over it and under it
+            frame = frame | st["ajar"][post]
         rgb[frame] = c["paper"] * (power * hush)
     # One dark beat before a chorus, even with no breakdown to fall out of
     held = 0.0 if s.togo < 1 and s.hero_light < 0.5 else 1.0

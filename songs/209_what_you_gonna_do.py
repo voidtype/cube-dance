@@ -4,12 +4,13 @@ Each post is a signal: red lamp at the top, amber, then green. The waterline run
 of the cube, and the puddle below it reflects the WRONG answer: red above green, green above red.
 The voice works the lights. Every sung syllable is asked at another post, whose lamp flares white
 hot, and the signals change with the phrase.
-Intro: one signal alone, rain falling to the waterline and its reflection rising to meet it.
+Intro: one signal alone, its whole post counting down: red climbs it while you wait, green drains
+away while you may go. Then the next post joins with the other answer, then the stop lines.
 Breakdown: the junction is out of order, a single amber blinking, and one lone car wanders the empty
 streets with its headlights on. Drop: a green wall and a red wall jump the lights, one move on every
 beat, and the post where they collide burns amber: the crash walks round the junction. Then traffic
 that really waits at red, two leaning sheets of light that cross, a zebra crossing, and a yellow box
-junction hatched across one side at a time. Second drop: the puddle wins, and red and green
+junction hatched across two facing sides at a time. Second drop: the puddle wins, and red and green
 slosh through each other, floor to ceiling. Third: they finally agree. Every post goes green at once
 and the crossing opens in all directions.
 """
@@ -38,7 +39,7 @@ def setup(cube):
             "deck": deck, "post": post, "rail": rail, "reach": np.zeros(4),
             # which way the signals point: 0 lets the first street go, 1 the other
             "way": 0, "changed": 99.0, "travel": np.zeros(2), "speed": np.zeros(2), "fall": 0.0,
-            "flare": np.zeros(4), "ask": 0, "lean": 0.0, "rings": [], "beat": 0,
+            "flare": np.zeros(4), "ask": 0, "lean": 0.0, "rings": [], "beat": 0, "swapped": False, "heard": 0.0,
             "car": Walkers(cube, 1), "road": [], "alone": 0.0}
 
 
@@ -55,11 +56,11 @@ def stepped(p, turns):
     return was + (now - was) * go * go * (3 - 2 * go)
 
 
-def crash(f, g, st, s, kind):
-    """Eight beats of nobody (or everybody) stopping: green, red and amber masks, and white."""
+def crash(f, g, st, s, kind, size):
+    """Eight beats of nobody (or everybody) stopping: green, red and amber masks, and white. ``size`` widens them."""
     p, xyz = s.since, f.cube.xyz
     white = np.zeros(len(xyz), np.float32)
-    wide = 0.27 - 0.02 * p
+    wide = (0.27 - 0.02 * p) * size
     if kind == 1:  # green takes one side, red the next, and they move in turn
         a = np.abs(g.x - 0.9 * stepped(p, lambda n: (n + 1) // 2)) < wide
         b = np.abs(g.z - 0.9 * stepped(p, lambda n: n // 2)) < wide
@@ -67,11 +68,11 @@ def crash(f, g, st, s, kind):
         tip = 0.27 * stepped(p, lambda n: (n + 1) // 2)
         level = turned(xyz, 0.6, 0.0, tip)[:, 1]
         high = 1.0 * stepped(p, lambda n: n // 2)
-        a, b = np.abs(level - high) < 0.32, np.abs(level + high) < 0.32
+        a, b = np.abs(level - high) < 0.32 * size, np.abs(level + high) < 0.32 * size
     else:  # all green. The posts stand solid, then shutter upwards, and white stripes cross every way
-        a = st["post"] & ((p < 1) | ((g.up * 1.5 - 0.5 * p) % 1.0 < 0.62))
+        a = st["post"] & ((p < 1) | ((g.up * 1.5 - 0.5 * p) % 1.0 < 0.62 * size))
         b = np.zeros(len(xyz), bool)
-        white = (st["rail"] & ((g.arm * 1.5 + 0.5 * p) % 1.0 < 0.42)).astype(np.float32)
+        white = (st["rail"] & ((g.arm * 1.5 + 0.5 * p) % 1.0 < 0.42 * size)).astype(np.float32)
     return a & ~b, b & ~a, a & b, white
 
 
@@ -91,6 +92,7 @@ def render(f, rgb):
         st["rings"].clear()
         st["flare"][:] = 0
         st["road"].clear()
+        st["heard"], st["swapped"] = 0.0, False
     alive = min(1.0, 4 * f.energy)
     flipped, agree = s.drops % 3 == 2, s.drops > 0 and s.drops % 3 == 0
     up = 1 - g.up if flipped else g.up
@@ -107,6 +109,10 @@ def render(f, rgb):
             or f.pad["change"].pressed):
         st["way"] ^= 1
         st["changed"] = 0.0
+    if s.drop:
+        st["swapped"] = False
+    elif f.pad["change"].pressed:  # in a crash the two walls trade colours at once
+        st["swapped"] = not st["swapped"]
     amber = st["changed"] < 0.75
     st["flare"] *= np.exp(-beats / (2.2 if h.on else 0.9))
 
@@ -138,6 +144,20 @@ def render(f, rgb):
         for there, size, tint, power in ((way[-1], 0.36, c["lamp"], 1.3), (way[back], 0.26, c["stop"], 1.2)):
             spot = np.square(f.cube.xyz - there).sum(axis=1) < size * size
             rgb[spot] += tint * (power * st["alone"] * alive * k["traffic"])
+
+    # --- waiting: the post itself counts down. Red climbs it, green drains out of it --------------
+    st["heard"] += beats * alive
+    if s.drops == 0 and not broken and storm < 0.9:
+        count = min(1.0, st["changed"] / 4)
+        gain = alive * k["signals"] * (1 - storm) * (0.6 + 0.2 * ear.thump)
+        for post in (0, 1)[:1 if st["heard"] < 48 else 2]:
+            free = post == st["way"]  # neighbours never agree
+            tall = 1.0 - 0.6 * count if free else 0.4 + 0.6 * count
+            here = st["column"] & (g.quarter == post) & (g.up < tall)
+            rgb += lamps[1 if amber else 2 if free else 0] * (here * gain)[:, None]
+        if st["heard"] >= 72:  # and the street that has to wait gets stop lines drawn across it
+            line = st["rail"] & (st["axis"] == (2, 0)[st["way"]]) & (g.arm < 0.3 + 0.9 * count)
+            rgb += c["stop"] * (line * gain)[:, None]
 
     # --- the two streets -----------------------------------------------------------------
     act = (s.scene + (3, 0, 2)[s.drops % 3]) % 4 if s.drops else 0
@@ -180,16 +200,15 @@ def render(f, rgb):
             # whoever has to wait stands behind a solid red line
             line = st["rail"] & (st["axis"] == 2 - axis) & (up < 0.5)
             rgb += c["stop"] * (line * gain * 0.55)[:, None]
-        else:  # a yellow box junction: hatching across one side, the next side every two beats
-            face = st["beat"] // 2 % 4
-            out, along = (g.x, g.z) if face % 2 == 0 else (g.z, g.x)
-            out = out * (1 if face < 2 else -1)
-            hatch = ((along + (1 if face < 2 else -1) * g.y) * 1.3 + 0.25 * (st["beat"] % 2)) % 1.0 < 0.5
+        else:  # a yellow box junction: hatched across two facing sides, the other two every two beats
+            turn = st["beat"] // 2 % 2
+            out, along = (g.x, g.z) if turn == 0 else (g.z, g.x)
+            hatch = ((along + np.sign(out) * g.y) * 1.3 + 0.25 * (st["beat"] % 2)) % 1.0 < 0.5
             glow = gain * (0.75 + 0.35 * ear.thump)
-            rgb += c["wait"] * ((out > 0.8) * hatch * glow)[:, None]
-            # and somebody is stuck on the far side of it
-            stuck = (out < -0.8) & st["rail"] & ((up > 0.5) == late)
-            rgb += c["stop"] * (stuck * gain * 0.6)[:, None]
+            rgb += c["wait"] * ((np.abs(out) > 0.8) * hatch * glow)[:, None]
+            # and somebody is stuck between them, until they all agree and it clears
+            stuck = (np.abs(out) < 0.8) & st["rail"] & ((up > 0.5) == late)
+            rgb += c["go" if agree else "stop"] * (stuck * gain * 0.75)[:, None]
 
     # --- the crash: both streets go at once ------------------------------------------------
     if jam:
@@ -197,10 +216,13 @@ def render(f, rgb):
     rgb *= (1 - 0.4 * h.shine) * s.light
     if jam:
         p = s.since
-        go, stop, hit, white = crash(f, g, st, s, 3 if agree else 2 if flipped else 1)
+        go, stop, hit, white = crash(f, g, st, s, 3 if agree else 2 if flipped else 1, 0.4 + 0.6 * k["traffic"])
         # Full on for the first beat, then each move lands and sinks a little
-        fade = (1.0 if p < 1 else 1 - 0.35 * (p % 1.0)) * min(1.0, 8 - p) * s.light
-        rgb += c["go"] * (go * fade)[:, None] + c["stop"] * (stop * fade)[:, None]
+        fade = (1.0 if p < 1 else 1 - 0.35 * (p % 1.0)) * min(1.0, 8 - p) * s.light * (0.2 + 0.8 * k["signals"])
+        ours, theirs = (c["stop"], c["go"]) if st["swapped"] else (c["go"], c["stop"])
+        if f.pad["out of order"].held:
+            ours = theirs = c["wait"]
+        rgb += ours * (go * fade)[:, None] + theirs * (stop * fade)[:, None]
         rgb += (c["wait"] + 0.15 * c["lamp"]) * (hit * 1.3 * fade)[:, None] + c["lamp"] * (white * fade)[:, None]
 
     # --- the signals, worked by the voice -----------------------------------------------------

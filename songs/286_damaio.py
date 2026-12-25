@@ -57,7 +57,7 @@ def setup(cube):
         "along": along.astype(np.float32), "fresh": np.zeros(8), "rest": 9.0,
         "deep": np.zeros(8), "want": np.zeros(8), "heat": np.zeros(8), "seam": np.zeros(8),
         "blow": 0, "last": 0, "age": 0.0, "weld": 0.0, "glint": 0.0, "yaw": 0.0, "flick": 0.0,
-        "roll": 0.0, "beat": 0.0, "blink": 0, "bite": 0,
+        "roll": 0.0, "mend": 99.0, "beat": 0.0, "blink": 0, "bite": 0,
         "sp": {"corner": np.zeros(SPARKS, int), "way": np.zeros(SPARKS, int), "pos": np.zeros(SPARKS),
                "vel": np.zeros(SPARKS), "life": np.zeros(SPARKS)}, "next": 0,
     }
@@ -100,9 +100,11 @@ def render(f, rgb):
     if f.discontinuity:
         for a in (deep, want, heat, seam, fresh, st["sp"]["life"]):
             a[:] = 0
-        st.update(wrecked=False, blow=0, age=0.0, weld=0.0, bite=0)
+        st.update(wrecked=False, blow=0, age=0.0, weld=0.0, bite=0, mend=99.0)
+    st["mend"] += beats
     if f.pad["repair"].pressed:
         want[:] = seam[:] = 0
+        st["mend"] = 0.0
     alive = min(1.0, 4 * f.energy)
     st["age"] += beats * alive
     st["glint"] += beats * 0.045
@@ -279,6 +281,20 @@ def render(f, rgb):
         if int((st["weld"] - beats / 8) * 16) != int(st["weld"] * 16):
             _spray(st, k, max(0.1, deep[k]), 3, 0.45)
     _draw_sparks(st, rgb, beats, c, gain * knob["sparks"])
+    if st["mend"] < 4:
+        _repair(st, rgb, c)
+
+
+def _repair(st, rgb, c):
+    """The repair pad: new silver panel rolls out of every corner behind a violet arc and meets mid-edge."""
+    age = st["mend"]
+    front = 0.50 + 0.90 * min(1.0, age / 1.5)       # metres from the corner
+    fade = min(1.0, (4 - age) / 2)
+    new = st["paint"] * (st["gap"] < front) * fade  # it covers whatever was there
+    rgb *= (1 - new)[:, None]
+    rgb += (new * 0.85)[:, None] * c["silver"]
+    if age < 1.7:
+        rgb += (st["paint"] * (np.abs(st["gap"] - front) < 0.06))[:, None] * c["arc"]
 
 
 def _jaws(rgb, st, c, h, axis, gain, half=0.17, red=False):

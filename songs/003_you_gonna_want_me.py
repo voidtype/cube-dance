@@ -11,7 +11,8 @@ new pose on every stab of the riff, like someone vogueing at the glass. The othe
    beat late. Every drop breaks its own way: shards; two fat sheets crossing, white where they meet; a glass
    ceiling that falls out through the floor; a hall of mirrors, one bare square, then its
    reflection, then slices shrinking away into the pane.
-   Then two tilted panes swing on the same hinge, a click a beat, the reflection a click behind: they burn
+   Then someone stands at the glass, one whole post, and swaps sides every bar; the reflection swaps a beat late.
+   Two tilted panes swing on the same hinge, a click a beat, the reflection a click behind: they burn
    green only where they cut through each other. Red dots wander the frame and each has a silver twin on the
    wrong side of the glass, a beat late. Each scene hangs the glass another way.
    From the second drop the mirror has stepped through: green leads and the red half has to follow. By the
@@ -113,8 +114,6 @@ def render(f, rgb):
     if ear.beat and s.drive > 0.4:
         st["kicks"] = st["kicks"][-3:] + [[now, ear.beats % 2]]
     wall = deep > 0.93
-    if storm > 0.3:  # after the break only two opposite corners answer, and they swap
-        wall = wall & (np.abs(v) > 0.7) & (np.abs(w) > 0.7) & ((v * w > 0) ^ bool(ear.beats % 2))
     for born, odd in st["kicks"]:
         age = now - born
         side = red ^ bool(odd)
@@ -123,11 +122,11 @@ def render(f, rgb):
         tone = c["lips"] if not odd else (c["envy"] if through else c["silver"])
         hit = 1.15 * np.exp(-age / 0.18) - 0.15
         if hit > 0:
-            rgb += tone * (wall * side * hit * s.drive * (0.20 + 0.18 * storm))[:, None]
+            rgb += tone * (wall * side * hit * s.drive * 0.20 * (1 - min(1.0, storm * 2)))[:, None]
         if age < 1.1:  # the knock: from the far side to the glass in a beat
             head = 1 - age
             run = (np.abs(deep - head) < 0.08) * (deep < 0.72) * side
-            rgb += tone * (run * s.drive * 0.8)[:, None]
+            rgb += tone * (run * s.drive * 0.8 * (1 - min(1.0, storm * 2)))[:, None]
     # The pane itself, a cold ring of glints where it cuts the frame
     pane = deep < 0.05
     rgb += c["glass"] * (pane * alive * (0.15 + 0.5 * ear.thump * s.drive) * (act > 0))[:, None]
@@ -150,10 +149,17 @@ def render(f, rgb):
             yield inside(np.abs(way_round * u * np.cos(a) + v * np.sin(a) + 0.35 * w) - half)
 
     hall = s.drops and kind == 3 and s.scene == 0
+    # After the break someone stands at the glass, one whole post, and changes sides every bar. The reflection
+    # stands opposite and changes a beat late.
+    stand = min(1.0, storm) * float(np.clip((b - 2) * 2, 0, 1)) * (0.65 + 0.2 * ear.thump)
+    if s.drops and stand > 0.02 and not hall and not (kind == 1 and b < 3):
+        for side, late, tone in ((first, 0.0, lead), (~first, lag, copy)):
+            place = 1 if int((now - late) // 4) % 2 else -1
+            rgb += tone * (side * (deep > 0.74) * (w * place > 0.74) * stand)[:, None]
     if s.drops and amount > 0.03 and not hall and not (kind == 1 and b < 3):
         panes = list(sheets(0.08))
         both = panes[0] * panes[1]
-        power = amount * (0.5 + 0.4 * ear.thump)
+        power = amount * (0.3 + 0.3 * ear.thump)
         rgb += (lead * (panes[0] - both)[:, None] + copy * (panes[1] - both)[:, None]) * power
         rgb += (c["glass"] if through else c["envy"]) * (both * amount)[:, None]
     if s.drops and amount > 0.03:
@@ -210,12 +216,13 @@ def render(f, rgb):
         lean = u + 0.42 * v + 0.28 * w
         depth = np.log(np.maximum(np.abs(lean), 0.05) / 1.7) / np.log(0.42)
         step = depth - st["swing"][0] * 4 / np.pi  # half a slice a click
-        shut = 0.28 + 0.55 * np.exp(-b / 0.8)
-        slices = ((step % 1) < shut) * (np.abs(lean) > 0.12)
+        shut = 0.42 + 0.41 * np.exp(-b / 0.8)
+        slices = ((step % 1) < shut) * (np.abs(lean) > 0.3)  # big slices only, the tiny ones read as scraps
         near = (lean > 0) == through
         if b < 2:  # it opens on one bare square, the frame of the first mirror, then its reflection
             slices = slices * (deep < 0.72) + (deep > 0.88) * (near ^ (b >= 1))
-        there = slices * (near if b < 1 else ~near + near * (deep < 0.72) if b < 2 else 1.0) * storm * f.knob["shards"]
+        there = slices * (near if b < 1 else ~near + near * (deep < 0.72) if b < 2 else 1.0) * storm
+        there = there * (1.0 if b < 3 else 0.4 + 0.6 * f.knob["shards"])  # the knob never blanks the drop
         tone = np.where(near[:, None], lead + _flare(c, b * 0.6), copy + _flare(c, b - 1) * 0.5)
         rgb += tone * (there * (1.0 if b < 2 else 0.75 + 0.25 * ear.thump))[:, None]
 
@@ -268,5 +275,10 @@ def render(f, rgb):
             half = st["ways"][one["way"]][0] < 0
             half = half ^ (through ^ bool(late))
             rgb += tone * (mask * half * glow * dim)[:, None]
+    if f.pad["lie"].held:  # the reflection turns its back and strikes its own pose, upside down, in any section
+        wrong_side = ~first
+        rgb[wrong_side] *= 0.15
+        mask = st["poses"][way][3][int(now / 2) % 8]
+        rgb += c["envy"] * (mask * wrong_side)[:, None]
     f.light("lie", c["envy"], 0.2 + 0.8 * storm)
     f.light("shatter", c["glass"], 0.2 + 0.8 * press)

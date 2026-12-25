@@ -55,7 +55,7 @@ def setup(cube):
             "floor": np.flatnonzero(p.up < 0.09), "hero": Hero("stab", 330, 1900), "score": Score(), "at": p, "mouth": mouths, "eye": eyes,
             "blob": blob, "wave": wrap(cube, WAVE), "other": wrap(cube, OTHER), "xyz": np.array(cube.xyz),
             "push": 0.0, "head": 0.0, "chop": 0.3, "drips": [], "n": 0, "grin": 99.0, "act": "calm", "blink": 0.0,
-            "kick": 0.0, "slosh": 0.0, "look": 0, "beats": 0.0, "hit": 99.0}
+            "kick": 0.0, "slosh": 0.0, "look": 0, "beats": 0.0, "hit": 99.0, "swell": 0.0}
 
 
 def worm(at, head, length, chop):
@@ -167,13 +167,20 @@ def render(f, rgb):
     rgb *= (1 - (0.45 - 0.25 * storm) * h.shine) * score.light
 
     # --- the 303 ---------------------------------------------------------------------
-    if h.note:
-        s["push"] += way * (0.5 + 0.5 * h.pitch)
+    crossing = act == "wave"
+    if h.note:                                    # three long waves share the frame, so shorter shoves there
+        s["push"] += way * (0.5 + 0.5 * h.pitch) * (0.6 if crossing else 1.0)
     move = (s["push"] - s["head"]) * (1 - np.exp(-d / 0.12))  # it slides into each note
     s["head"] += move + way * d * 0.12 * h.level
     s["chop"] += (h.pitch - s["chop"]) * (1 - np.exp(-d / 0.3))
     loud = k["squiggle"] * alive * score.hero_light * min(1.0, 0.15 + 1.1 * h.level)
     size = ((0.7 if act in ("grin", "bath") else 1.5) * h.level + (2.0 if act == "wave" else 0.7)) * f.size
+    # The two crossing waves cover most of the frame, so they stay lit between notes: each note shoves
+    # them and whitens their heads, and only the sound's slow swell changes their length and light
+    s["swell"] += (h.level - s["swell"]) * (1 - np.exp(-d / (1.0 if h.level > s["swell"] else 6.0)))
+    if crossing:
+        loud = k["squiggle"] * alive * score.hero_light * (0.75 + 0.25 * s["swell"])
+        size = (2.1 + 1.1 * s["swell"]) * f.size
     line = worm(s["wave"], s["head"], size, s["chop"])
     if act == "wave":
         # Two square waves in opposite directions, and violet sparks where they cross
@@ -183,7 +190,7 @@ def render(f, rgb):
         rgb += c["smiley"] * (back * loud * 0.9)[:, None]
         cross = np.minimum(line, back) > 0.2
         rgb[cross] = c["pool"] * loud
-        eye = s["eye"][side] * s["blink"]
+        eye = s["eye"][side] * (0.4 + 0.6 * s["blink"])
         rgb += c["smiley"] * (eye * storm * 0.8)[:, None]
     white = (np.clip(line * 2.5 - 1.5, 0, 1) * h.level)[:, None]
     rgb += (c["acid"] * (1 - white) + c["hot"] * white) * (line * loud * 1.2)[:, None]

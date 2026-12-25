@@ -4,8 +4,9 @@ A star photographed through a telescope has spikes. Here one corner is the star 
 leaving it are its spikes: every note of the song throws one of them out, long as the note is loud, and
 wakes a faint distant star in another corner. Four ideas:
 
-- Cloud. At first there's only cold dust, curdling and sinking towards that corner. The more it
-  has eaten the bluer and whiter the star burns.
+- Cloud. At first there's cold dust, and every two bars one hard-edged shell of gas falls in from the
+  far corner, quicker as it nears, and is swallowed. The more the star has eaten the wider the shells
+  and the whiter it burns.
 - Giant. When the beat first arrives the star swells beat by beat into a boiling red ball that
   swallows the edges round it. Then its core gives way: it all falls back into a point, and black.
 - Nova. The drop goes off from that corner, not across the cube: a solid white ball with a hard
@@ -58,7 +59,7 @@ def setup(cube):
         "grain": rng.random(cube.n).astype(np.float32), "dir": p / np.linalg.norm(p, axis=1)[:, None],
         "high": (p @ axis), "turn": np.arctan2(p @ other, p @ side) / TAU % 1.0,
         "side": side, "other": other, "axis": axis,
-        "mass": 0.0, "giant": 0.0, "sink": 0.0, "clock": 0.0, "spin": 0.0, "shells": [], "wink": np.zeros(8), "at": 0,
+        "mass": 0.0, "giant": 0.0, "sink": 0.0, "clock": 0.0, "spin": 0.0, "infall": 0.0, "eaten": 0, "held": 0.0, "shells": [], "wink": np.zeros(8), "at": 0,
         "blast": 99.0, "twin": 0.0, "jet": 0.0, "born": np.zeros(8), "beat": 0.0, "novas": 0, "began": 0, "rested": False,
     }
     return {n: v.astype(np.float32) if getattr(v, "size", 0) == cube.n or n == "dir" else v for n, v in state.items()}
@@ -72,7 +73,8 @@ def render(f, rgb):
     if f.discontinuity:
         st["shells"].clear()
         st["bolts"].clear()
-        st.update(mass=0.0, giant=0.0, blast=99.0, twin=0.0, jet=0.0, wreck=0.0, novas=0, began=0, rested=False)
+        st.update(mass=0.0, giant=0.0, blast=99.0, twin=0.0, jet=0.0, wreck=0.0, novas=0, began=0, rested=False,
+                  infall=0.0, eaten=0, held=0.0)
         st["wink"][:] = st["born"][:] = 0
 
     def ease(name, to, up, down=None):
@@ -105,6 +107,10 @@ def render(f, rgb):
     falling = float(np.clip(1 - s.togo / 5, 0, 1)) if s.togo < 5 and before > 0.5 else 0.0
     last = float(s.togo > 0.7)
     double = st["novas"] >= 2
+    # The pad's giant swells at once and pushes the wreck aside, whatever the song is doing
+    ease("held", float(f.pad["giant"].held), 0.35, 0.7)
+    held = st["held"]
+    after *= 1 - 0.9 * held
     r1 = gaps[:, STAR]
     r = np.minimum(r1, gaps[:, TWIN]) if double else r1
 
@@ -121,10 +127,27 @@ def render(f, rgb):
         add(c["blue"], fall * lump * cold * (0.12 + 0.5 * st["mass"]))
         if st["novas"]:  # the second cloud is made of what the first star threw out
             add(c["oxygen"], np.clip(-curd * 6 - 4.4, 0, 1) * cold * 0.5)
+        # A shell of gas falls in every two bars, lit only where the frame cuts it
+        st["infall"] += step / 8
+        if st["infall"] >= 1 or ear.beat and ear.beats % 8 == 0 and st["infall"] > 0.6:
+            st["infall"], st["eaten"] = 0.0, st["eaten"] + 1
+        meal = st["eaten"]
+        thick = 0.09 + 0.02 * st["mass"]
+        pair = int(meal >= 2)  # once the star is feeding, a second shell chases the first
+        for j in range(1 + pair):
+            whose = meal - int(j and st["infall"] < 0.5)  # it keeps its colour and corner until it lands
+            if j and whose < 2:
+                continue
+            towards = gaps[:, TWIN if st["novas"] and whose % 2 else STAR]
+            way = (st["infall"] + 0.5 * j) % 1.0
+            front = 1.65 * (1 - way**1.3)
+            shell = np.clip((thick * (1 - 0.3 * pair) - np.abs(towards - front)) * 40, 0, 1)
+            gone = before * alive * (1 - st["giant"]) * (1 - falling) * min(1.0, 12 * way)
+            add(c[("blue", "hydrogen", "oxygen")[(2 * whose + j) % 3]], shell * gone * k["gas"] * 1.1)
 
     # --- the red giant -----------------------------------------------------------------
-    size = 0.92 * st["giant"] * (1 - falling) ** 1.6 * (1 + 0.07 * st["beat"])
-    if st["giant"] > 0.02 and before > 0.01:
+    size = 0.92 * max(st["giant"] * (1 - falling) ** 1.6, held) * (1 + 0.07 * st["beat"])
+    if max(st["giant"] * before, held) > 0.02:
         for corner, much in ((STAR, 1.0), (TWIN, st["twin"])):
             if much < 0.05:
                 continue
@@ -132,7 +155,7 @@ def render(f, rgb):
             rim = np.exp(-np.square((gaps[:, corner] - size * much) / 0.03)) * min(1, 3 * size)
             boil = np.square(np.sin(d + 1.3 * st["clock"]) * np.sin(1.6 * b - 0.9 * st["clock"]))
             cell = np.clip(boil * 9 - 1.6 + 0.7 * st["beat"], 0, 1)  # hot cells, black between them
-            glow = before * alive * last
+            glow = max(before * alive * last, held)
             add(c["giant"], ball * (0.05 + 0.75 * cell) * glow)
             add(c["boil"], (ball * np.clip(boil * 3 - 1.7, 0, 1) * 0.8 + rim) * glow)
 
@@ -198,10 +221,10 @@ def render(f, rgb):
             st["jet"] = 1.0
         tilt = 0.16 * np.sin(TAU * (st["turn"] - st["clock"] / 13))
         off = np.abs(st["high"] - tilt * 1.5)
-        disc = np.clip((0.17 - off) * 25, 0, 1)
+        disc = np.clip((0.22 - off) * 25, 0, 1)
         arm = (2 * (st["turn"] - st["spin"]) + 0.55 * off) % 1.0
-        hot = np.clip((0.42 - arm) * 12, 0, 1)
-        add(c["sulphur"], disc * (0.10 + 0.95 * hot) * after)
+        hot = np.clip((0.55 - arm) * 12, 0, 1)
+        add(c["sulphur"], disc * (0.32 + 0.78 * hot) * after)
         add(c["white"], disc * (arm < 0.07) * after * 0.9)
         head = 0.75 * (1 - st["jet"])
         jet = np.exp(-np.square((r - head) / 0.07)) * st["jet"]
@@ -213,40 +236,42 @@ def render(f, rgb):
     # --- the nova -------------------------------------------------------------------------
     t = st["blast"]
     if t < 9:
-        rgb *= min(1.0, max(0.0, t - 7))  # nothing but the shells for the first two bars
+        rgb *= min(1.0, max(0.0, t - 7, held))  # nothing but the shells for the first two bars
         # The first beat: a solid ball of light with a hard side, then hollowed out from its heart
         if t < 5:
             if double:
-                edge, hole = min(1.3, 0.62 + 0.25 * t), 1.3 * (1 - math.exp(-max(0.0, t - 0.3)))
+                edge = 0.80 + 0.12 * min(1.0, t) + 0.08 * min(2.0, max(0.0, t - 1.0))
+                hole = 1.3 * (1 - math.exp(-max(0.0, t - 1.0) / 0.7))
                 one, two = (np.clip((edge - gaps[:, i]) * 40, 0, 1) for i in (STAR, TWIN))
                 both = one * two
-                empty = np.clip((r - hole) * 40, 0, 1) * math.exp(-max(0.0, t - 2.5) / 0.8)
+                empty = np.clip((r - hole) * 40, 0, 1) * math.exp(-max(0.0, t - 3.2) / 0.8)
                 add(c["white"], (one - both) * empty * 1.4)
                 add(c["hydrogen"], (two - both) * empty * 1.4)
                 add(c["sulphur"], both * min(1.0, 5 - t) * 1.4)
             else:
-                edge = 0.78 + 0.25 * min(1.0, t) + 0.35 * max(0.0, t - 1)
-                hole = 2.13 * (1 - math.exp(-max(0.0, t - 1) / 1.6)) + 0.12 * min(1.0, max(0.0, t - 0.7) * 4)
+                edge = 0.78 + 0.25 * min(1.0, t) + 0.27 * max(0.0, t - 1)
+                hole = 2.13 * (1 - math.exp(-max(0.0, t - 1) / 1.4)) + 0.12 * min(1.0, max(0.0, t - 0.7) * 4)
                 shell = np.clip((edge - r) * 40, 0, 1) * np.clip((r - hole) * 40, 0, 1)
                 add(c["white"], shell * (r < edge - 0.12) * 1.5)
                 add(c["blue"], shell * (r >= edge - 0.12) * 1.5)
         # Its layers leave a beat apart, thin and hard, slowing as they go. Black in between.
         far = 1.0 if double else 1.85
-        for name, wait, thick in (("blue", 0.0, 0.0), ("hydrogen", 1.0, 0.09), ("sulphur", 2.0, 0.09),
+        for name, wait, wide in (("blue", 0.0, 0.0), ("hydrogen", 1.0, 0.09), ("sulphur", 2.0, 0.09),
                                   ("oxygen", 3.0, 0.09), ("hydrogen", 4.5, 0.06), ("oxygen", 6.0, 0.06)):
             age = t - wait
-            if age < 0 or double and name == "sulphur":
+            if age < 0 or double and (name == "sulphur" or wait == 4.5):
                 continue
             front = far * (1 - math.exp(-age / 1.6)) * (1.7 if double else 1.15) + 0.03
             behind = front - r
+            wide *= 0.65 if double else 1.0  # two of everything, so half as thick
             if name == "blue":  # sparks thrown off the back of the first one
                 spark = np.clip(np.sin(d - 9 * age) * 8 - 6, 0, 1)
-                add(c["blue"], spark * (behind > 0.1) * (behind < 0.7) * math.exp(-age / 1.5) * 1.2)
+                add(c["blue"], spark * (behind > 0.1) * (behind < (0.35 if double else 0.55)) * math.exp(-age / 1.5) * 1.2)
             else:
-                hard = np.clip((thick - np.abs(behind - thick)) * 40, 0, 1)
+                hard = np.clip((wide - np.abs(behind - wide)) * 40, 0, 1)
                 add(c[name], hard * math.exp(-max(0, age - 2) / 1.5) * 1.3)
-        if double and t > 1.6:  # where the two shells hit, a belt halfway between that stays alight
-            belt = np.clip((0.10 + 0.12 * math.exp(-(t - 1.6) / 1.2) - np.abs(st["high"])) * 25, 0, 1)
+        if double and t > 2.5:  # where the two shells hit, a belt halfway between that stays alight
+            belt = np.clip((0.10 + 0.12 * math.exp(-(t - 2.5) / 1.2) - np.abs(st["high"])) * 25, 0, 1)
             add(c["sulphur"], belt * min(1.0, max(0.25, 9 - t)) * 1.1)
 
     # --- the star, and its spikes: the hero --------------------------------------------------
@@ -260,12 +285,12 @@ def render(f, rgb):
     shine = k["star"] * alive * s.hero_light * last
     young = before * (1 - st["giant"])
     core = 0.06 + 0.07 * st["mass"] + 0.05 * h.level
-    long = (0.06 + (0.34 + 0.45 * max(st["mass"], after)) * h.level) * (1 - 0.8 * falling)
+    long = (0.06 + 0.12 * young + (0.42 + 0.45 * max(st["mass"], after)) * h.level) * (1 - 0.8 * falling)
     # What's left of the star after the nova: spikes, a cinder, an ember, nothing at all, a cinder
-    left = 1 - after * (1 - (0.75, 0.45, 0.25, 0.0, 0.35)[scene]) * min(1.0, max(0.0, t - 5) / 2)
+    left = 1 - after**3 * (1 - (0.75, 0.45, 0.25, 0.0, 0.35)[scene]) * min(1.0, max(0.0, t - 5) / 2)
     long = long * left
     shine, core, long = float(shine), float(core), float(long)
-    tone = c["white"] * (0.35 + 0.65 * max(st["mass"], after, falling)) + c["hydrogen"] * 0.5 * young * (1 - st["mass"])
+    tone = c["white"] * (0.55 + 0.45 * max(st["mass"], after, falling)) + c["hydrogen"] * 0.5 * young * (1 - st["mass"])
     for corner, much in ((STAR, 1.0), (TWIN, st["twin"])):
         if much < 0.05:
             continue
@@ -277,7 +302,7 @@ def render(f, rgb):
         alone = 0.94 * young * (1 - falling)
         pick = 1 - alone * (1 - arms[st["count"] % 3])
         spike = np.clip((long * f.size - near) * 25, 0, 1) * pick
-        add(tone, (np.exp(-np.square(near / core)) * (0.22 + 1.0 * h.level) + spike * (0.10 + 1.1 * h.level)) * shine * much * left)
+        add(tone, (np.exp(-np.square(near / core)) * (0.22 + 1.0 * h.level) + spike * (0.10 + 0.25 * before + 1.1 * h.level)) * shine * much * left)
         add(c["blue"], np.exp(-np.square((near - long) / 0.05)) * pick * 1.2 * h.level * shine * much * (1 - st["giant"]) * left)
     for bolt in st["bolts"]:  # debris: one hard-ended streak for each note, splitting where the edge does
         bolt[0] += step

@@ -6,11 +6,12 @@ outlines show where the next steps go. FLOW: a ribbon of light glides along the 
 catching the feet up, and it swells with the melody.
 The intro is one dancer on a black floor, one step a kick, then the dashed chart, then a partner.
 In a breakdown the shoes come off and the chart goes out: two long slides pass each other over a thin
-blue floor, and the notes leave soft prints that melt away.
+blue floor between two pale legs that stretch and sink on opposite posts, and the notes leave soft prints that melt away.
 Every drop is giant shoes dancing the two-step (kick, snare, kick-snare), slanted soles that land solid
 with a pale rim, turn on the heel and go hollow while the rest is black. Drop one stamps LEFT, then
 RIGHT, in red and jade. Drop two is the night class: violet on the FLOOR, lemon on the CEILING. On drop
-three both classes jump: red and jade land together on opposite corners, then violet and lemon on the others.
+three both classes jump: red and jade land together on opposite corners, then violet and lemon on the others,
+and between stamps a whole post stays lit under each standing foot.
 Between stamps the dance is solid: two sheets that pivot against each other, or a couple of round bodies
 that circle, part and meet, or one thick two-tone sole that tumbles, a notch per footfall, and changes
 colour where bodies cross. The lead is always the spark: each note flicks a pale dot off the toe that
@@ -58,7 +59,9 @@ def setup(cube):
                     idx, along = legs[a ^ mask, fig[(k + 1) % len(fig)] ^ mask]
                     path[idx] = k + along
             charts[i, many] = path, path >= 0
-    return {"hero": Hero("lead", 290, 800), "score": Score(), "at": at, "legs": legs, "prints": prints,
+    column = np.minimum(np.abs(cube.xyz[:, 0]), np.abs(cube.xyz[:, 2])) > 0.85
+    columns = [np.flatnonzero(column & (at.quarter == q)) for q in range(4)]
+    return {"columns": columns, "taught": 9.0, "hero": Hero("lead", 290, 800), "score": Score(), "at": at, "legs": legs, "prints": prints,
             "far": far, "charts": charts, "xyz": cube.xyz.astype(np.float32), "turn": 0.0, "face": 0.0, "steps": [], "n": 0, "pos": 0.0, "wait": 0.0,
             "giants": [], "due": [], "scene": 0, "extra": 0, "sparks": [], "slide": 0.0, "dash": 0.0, "swell": 0.0}
 
@@ -80,6 +83,7 @@ def render(f, rgb):
     left, right = classes[int(night)]
     if f.pad["new figure"].pressed:
         st["extra"] += 1
+        st["taught"] = 0.0
 
     # --- which figure, and how many dance it
     act = s.opened // 32
@@ -140,23 +144,28 @@ def render(f, rgb):
         a, move = st["turn"], (s.scene + max(s.drops, 1) - 1 + st["extra"]) % 3
         x, y, z = st["xyz"].T
         power = min(1.0, (storm - 0.4) / 0.4) * alive * (0.68 + 0.32 * ear.thump) * (1 - 0.2 * h.shine)
+        wide = 0.11 if ball else 0.2  # slimmer beside the standing posts
         if move == 0:  # two leaning sheets pivot opposite ways
             lean = 0.75 if night else 0.4
-            one = np.abs(x * np.cos(a) + z * np.sin(a) + lean * y) - 0.2
-            two = np.abs(x * np.cos(a + 0.8) - z * np.sin(a + 0.8) - lean * y) - 0.2
+            one = np.abs(x * np.cos(a) + z * np.sin(a) + lean * y) - wide
+            two = np.abs(x * np.cos(a + 0.8) - z * np.sin(a + 0.8) - lean * y) - wide
         elif move == 1:  # a couple circles, parts and meets
             apart = np.pi * (0.62 + 0.38 * np.cos(a * 0.5))
             spots = [(1.25 * np.cos(v), 0.0, 1.25 * np.sin(v)) for v in (a * 0.5, a * 0.5 + apart)]
-            one = tube(turned(st["xyz"], roll=0.18, at=spots[0]), 0.74)
-            two = tube(turned(st["xyz"], roll=-0.18, at=spots[1]), 0.74)
+            one = tube(turned(st["xyz"], roll=0.18, at=spots[0]), 0.54 + wide)
+            two = tube(turned(st["xyz"], roll=-0.18, at=spots[1]), 0.54 + wide)
         else:  # one thick sole tumbles, a colour on each face
             q = turned(st["xyz"], yaw=0.5 + a * 0.25, roll=a)
-            one = slab(q - np.array([0, 0.27, 0], np.float32), 0.24)
-            two = slab(q + np.array([0, 0.27, 0], np.float32), 0.24)
+            one = slab(q - np.array([0, 0.27, 0], np.float32), 0.04 + wide)
+            two = slab(q + np.array([0, 0.27, 0], np.float32), 0.04 + wide)
         first, second = inside(one), inside(two)
         both = first * second
         rgb += left * ((first - both) * power)[:, None] + right * ((second - both) * power)[:, None]
         rgb += c["chalk"] * (both * power)[:, None]
+        if ball and storm > 0.6 and s.since > 6:  # the last dance never leaves the ground: a whole post for each standing foot
+            for foot, tone in enumerate((left, right)):
+                idx = st["columns"][(st["n"] // 8 + 2 * foot) % 4]
+                rgb[idx] = tone * (1.25 * power)
 
     # --- breakdown: shoes off, two long slides that pass each other
     if calm > 0.02:
@@ -166,6 +175,12 @@ def render(f, rgb):
             height = 0.5 + 0.42 * np.sin(6.283 * (g.around + 0.5 * foot) + 0.9 * st["slide"])
             track = inside(np.abs(g.up - height) - 0.11)
             rgb += tone * (track * np.maximum(0, 1 - behind / 0.32) ** 1.2 * calm * alive * (0.65 + 0.5 * h.shine))[:, None]
+
+        for half in (0, 2):  # two pale legs stand across from each other: one stretches up, one sinks
+            idx = st["columns"][(int(st["slide"] // 1) + half) % 4]
+            lift = st["slide"] % 1.0 if half else 1 - st["slide"] % 1.0
+            on = np.abs(g.up[idx] - 0.25 - 0.5 * lift) < 0.2
+            rgb[idx[on]] = np.maximum(rgb[idx[on]], c["chalk"] * (0.8 * calm * alive))
 
     # --- the drop: two giant soles stamp, left and then right
     fresh = s.drop or f.pad["stamp"].pressed
@@ -206,6 +221,17 @@ def render(f, rgb):
             rgb += c["chalk"] * (edge * rim * press)[:, None]
         giant[0] += beats
     st["giants"] = [x for x in st["giants"] if x[0] < 1.9]
+
+    # --- a new figure is shown once around, in solid legs of red and jade, the moment it's asked for
+    if st["taught"] < 5:
+        path, drawn = st["charts"][which, 1]
+        head = 1 + st["taught"] * size / 4
+        on = drawn & (path <= head) & (path > head - 2)
+        lead = on & (path > head - 0.12)
+        odd = path.astype(int) % 2 == 1
+        for part, tone in ((on & ~odd, left), (on & odd, right), (lead, c["chalk"])):
+            rgb[part] = tone * (1.2 * s.hero_light)
+        st["taught"] += beats
 
     # --- the flow
     show = k["flow"] * alive * (0.15 + 0.85 * st["swell"]) * s.hero_light * (0.0 if s.drops == 0 and act < 1 else 1.0)

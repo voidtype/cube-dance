@@ -9,8 +9,10 @@ Tilt: somebody shakes the cabinet, and the whole heap slides from one post to th
 The big claw: the cube itself is the claw, two diagonal fingers at a time. Their tips snap shut along the floor
 on each growl, then the other two take over.
 Nearly: in the breakdown the cabinet is unplugged. The prize floats loose along the frame, leaping on with every
-syllable, and a chrome shell drifts after it, closes round it and loses it again. A thin pane of violet glass
-turns through the dark. When the song ends the shell has it at last, and it's gold.
+syllable, its reflection in the glass doing the same on the post across, and a chrome shell drifts after it, closes
+round it and loses it again. The cabinet's own glass has come loose too: one thick violet pane leans right across the
+cube from a top rail to the opposite floor, and each syllable shoves it round. When the wait gets long the pane narrows to a
+line and the shell and reflection go out, until only the prize is left. When the song ends the shell has it at last, and it's gold.
 The first drop throws the prizes: four fat plush balls burst chrome-white from two opposite corners, hop round the
 cabinet in opposite directions, and turn chrome where two collide. Later a huge two-coloured capsule tumbles through
 and cracks open on each growl. On the second drop the machine pays out: one giant gold jackpot ball with a mint skin
@@ -60,7 +62,7 @@ def setup(cube):
             "cx": centre[:, 0], "cz": centre[:, 2], "seed": cube.rng.random(343)[code],
             "finger": finger, "bulb_no": np.rint(per * 2.5).astype(int),
             "bulb": np.square(np.clip(np.cos(2 * np.pi * per * 2.5), 0, 1)) * (at.up > 0.95), "chute": np.min(gap, axis=0) < 0.12, "lane": np.floor(side + along + 0.5) % 4,
-            "claws": [], "next": 0, "clock": 0.0, "low": 0.0, "snap": 0.0, "shut": 0.0, "level": 0.1, "jolt": 0.0,
+            "claws": [], "next": 0, "paid": 0.0, "clock": 0.0, "low": 0.0, "snap": 0.0, "shut": 0.0, "level": 0.1, "jolt": 0.0,
             "want": 0, "lift": -1.0, "wish": 0.0, "wait": 9.0, "play": 0.0, "thump": 0.0,
             "deep": 0.0, "goal": 0.5, "prize": 0.5, "chase": 0.0, "crack": 0.0}
 
@@ -121,12 +123,15 @@ def render(f, rgb):
     fall("play", s.drive, 0.5, 2.0)
     st["thump"] = 1.0 if ear.beat else st["thump"] * np.exp(-beats / 0.45)
     play, storm = st["play"], s.storm
-    payout = s.drops >= 2 and storm > 0.3 or f.pad["payout"].held
+    held, pressed = f.pad["payout"].held, f.pad["grab"].pressed
+    st["paid"] = st["paid"] + beats if held else 0.0  # beats since the pay-out pad went down
+    payout = s.drops >= 2 and storm > 0.3 or held
     act = int(s.scene) % 4 if s.drops else int(s.opened // 32) % 2  # the big claw waits for the drop
     act = ((3, 2, 1, 3) if payout else (0, 1, 2, 4 if s.drops else 0))[act]  # grab, tilt, big claw, pay-out, capsule
+    act = 3 if held else act
     twins = payout and s.drops and int(s.scene) % 4 == 3
     st["wait"] += beats
-    grab = play > 0.4 and st["wait"] > (0.9 if act in (2, 4) else 0.45) and (bass.note or ear.beat and st["wait"] > (0.9 if act == 2 else 1.8)) or f.pad["grab"].pressed
+    grab = play > 0.4 and st["wait"] > (0.9 if act in (2, 4) else 0.45) and (bass.note or ear.beat and st["wait"] > (0.9 if act == 2 else 1.8)) or pressed
 
     # --- the pile ---------------------------------------------------------------
     if s.drop:
@@ -176,16 +181,19 @@ def render(f, rgb):
         rgb += c["chrome"] * (np.clip(many - 1, 0, 1) * air * (1 - st["jolt"]))[:, None]
 
     # --- paying out: the jackpot bounces from post to post, capsules pour across from it
+    if held:
+        air = k["prizes"]
     if payout and act == 3 and air > 0.05:
         hops = 1 + (s.since if s.since < 900 else clock % 512) / 2
         way = hops // 1 + np.clip((hops % 1) * 1.6 - 0.3, 0, 1)  # it squats on a post, then leaps
         d = _plush(st, way, 1.5 * np.sin(np.pi * np.clip((hops % 1) * 1.25 - 0.125, 0, 1)), 0.78 + 0.2 * bass.level + 0.65 * st["jolt"] ** 2)
         rgb *= (d > 0.06)[:, None]
-        if s.since < 6:  # it lands, and the coins ring out from it with black between them
-            ring = (d - 1.1 * s.since) / 0.8
-            coin = (d > 0.12) * (np.abs(ring % 1.0 - 0.5) < 0.24) * (ring < 1) * (d > 0.9 * s.since - 1.2)
+        since = st["paid"] % 6 if held else s.since
+        if since < 6:  # it lands, and the coins ring out from it with black between them
+            ring = (d - 1.1 * since) / 0.8
+            coin = (d > 0.12) * (np.abs(ring % 1.0 - 0.5) < 0.24) * (ring < 1) * (d > 0.9 * since - 1.2)
             two = (np.floor(ring) % 2)[:, None]
-            rgb += (c["gold"] * two + c["mint"] * (1 - two)) * (coin * air * min(1.0, (6 - s.since) / 2))[:, None]
+            rgb += (c["gold"] * two + c["mint"] * (1 - two)) * (coin * air * min(1.0, (6 - since) / 2))[:, None]
         rgb += c["gold"] * (1, 0.75, 0) * (inside(d + 0.1, 0.015) * air)[:, None] + c["mint"] * (skin(d, 0.09) * air)[:, None]
         if twins:  # the other jackpot goes round the other way, mint with a gold skin, chrome where they meet
             back = 1 - way
@@ -251,15 +259,21 @@ def render(f, rgb):
         st["goal"] += (0.42 if h.note else 0.0) + 0.03 * beats
         fall("prize", st["goal"], 0.22, 0.22)
         fall("chase", st["prize"], 0.3 if won else 1.8, 0.3)
-        glass = np.abs(slab(turned(st["xyz"], np.pi * clock / 24, 1.0, 0.5 * np.sin(np.pi * clock / 32)), 0.0)) < 0.07
-        rgb += c["grape"] * (glass * 0.55 * s.light * loose)[:, None]
-        d = ball(st["xyz"] - _roam(st["prize"]).astype(np.float32), 0.24 + 0.24 * h.level)
-        e = ball(st["xyz"] - _roam(st["chase"]).astype(np.float32), 0.62 if not won else 0.55)
-        plush, shell = inside(d, 0.015), (np.abs(e) < 0.06) * 1.0
+        few = np.clip((s.calm - 86) / 8, 0, 1) if s.drops == 0 else 0.0  # the long wait before the prizes fly: down to one
+        # The cabinet's glass, corner to corner through the dark. Its slope never lets it lie along a post
+        pane = slab(turned(st["xyz"], 0.35 * st["prize"], 0.82, 0.0), 0.17 if s.drops else 0.25 - 0.19 * few)
+        glass = pane < 0
+        rgb += c["grape"] * (inside(pane, 0.015) * (0.9 - 0.2 * few) * s.light * loose)[:, None]
+        near, far = _roam(st["prize"]).astype(np.float32), _roam(st["chase"]).astype(np.float32)
+        d, e = 9.0, 9.0
+        for flip in (np.float32((1, 1, 1)), np.float32((-1, 1, -1)))[:1 if few >= 1 else 2]:  # and its reflection, on the post across
+            d = np.minimum(d, ball(st["xyz"] - near * flip, (0.46 + 0.22 * h.level) * (1 - few * (flip[0] < 0))))
+            e = np.minimum(e, ball(st["xyz"] - far * flip, 0.90))
+        plush, shell = inside(d, 0.015), (np.abs(e) < 0.08 * (1 - few)) * 1.0
         rgb *= (1 - loose * np.maximum(plush, shell))[:, None]
         tint = c["gold"] if won else c["candy"]
-        rgb += tint * (plush * (0.55 + 0.45 * h.level) * loose * (1 - shell))[:, None]
-        rgb += c["chrome"] * (np.maximum(shell * (0.45 + 0.4 * h.shine), plush * glass) * loose * k["claw"])[:, None]
+        rgb += tint * (plush * (0.75 + 0.25 * h.level) * loose * (1 - shell))[:, None]
+        rgb += c["chrome"] * (np.maximum(shell * (0.6 + 0.4 * h.shine), plush * glass) * loose * k["claw"])[:, None]
     calm *= 1 - deep
     if calm > 0.02:
         up, post = st["lift"], st["want"]
@@ -280,15 +294,15 @@ def render(f, rgb):
         st["next"] = (st["next"] + 1) % 4
         st["wait"] = 0.0
         pair = [st["next"], (st["next"] + 2) % 4] if payout else [st["next"]]
-        st["claws"] = [one for one in st["claws"] if one[0] not in pair] + [[p, 0.0] for p in pair]
+        st["claws"] = [one for one in st["claws"] if one[0] not in pair] + [[p, 0.0, pressed] for p in pair]
     for one in st["claws"]:
         one[1] += beats
-        post, age = one
+        post, age, mine = one  # one thrown by the pad is always at full light
         down = min(1.0, (age / 0.3) ** 2)
         rise = np.clip((age - 0.7) / 1.5, 0, 1)
         high = 0.92 - 0.74 * down + 0.74 * rise
         shut = np.clip((age - 0.3) * 6, 0, 1)
-        fade = np.clip((3.2 - age) * 1.2, 0, 1) * s.hero_light * max(play, 0.3) * (0.35 if act == 2 or payout else 1)
+        fade = np.clip((3.2 - age) * 1.2, 0, 1) * (1.0 if mine else s.hero_light * max(play, 0.3) * (0.35 if act == 2 or payout else 1))
         on = st["by"][post]
         rgb[on] *= (1 - 0.75 * fade * (st["by_gap"][post] < 0.13) * (st["by_y"][post] > 0.12))[:, None]
         _claw(rgb, st, post, high, shut, fade * k["claw"] * (1.0 if age < 1.2 else 0.6), c["chrome"], c["grape"])

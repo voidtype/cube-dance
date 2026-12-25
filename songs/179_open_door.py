@@ -29,7 +29,7 @@ def setup(cube):
     walls = [(x, 1 - z), (z, 1 + x), (-x, 1 + z), (-z, 1 - x)]
     return {"hero": Hero("stab", 320, 1500), "score": Score(), "lantern": Walkers(cube, 3), "y": y,
             "walls": walls, "wall": 0, "scene": -1, "open": 0.05, "swing": 0.0, "thump": 0.0, "side": 0,
-            "people": [], "next": 1, "glow": 0.0, "turn": 0.0, "hall": 0.0, "stride": 0.0, "walk": 0.0}
+            "people": [], "next": 1, "glow": 0.0, "turn": 0.0, "hall": 0.0, "stride": 0.0, "walk": 0.0, "flung": 99.0, "behind": 2}
 
 
 def spill(w, y, lamp, high, middle, half):
@@ -67,13 +67,14 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
         s["people"].clear()
-        s.update(open=0.05, scene=-1, thump=0.0)
+        s.update(open=0.05, scene=-1, thump=0.0, flung=99.0)
     s["thump"] *= np.exp(-abs(beats) / 0.4)
     if ear.beat:
         s["thump"], s["side"] = 1.0, 1 - s["side"]
         s["stride"] += 0.5
     if m.drop or f.pad["open"].pressed:
         s["open"] = 0.0
+    s["flung"] = 0.0 if f.pad["open"].pressed else s["flung"] + abs(beats)
     floats = m.drive < 0.45 and m.since > 4 or f.pad["shut"].held
     slam = float(np.exp(-m.since / 1.6))  # the drop's first two beats: the door bangs on the wall
     closing = float(np.clip((m.togo - 2) / 30, 0, 1))  # and before it, it's drawn shut over eight bars
@@ -190,4 +191,14 @@ def render(f, rgb):
         rgb *= keep[:, None]
         rgb += c["person"] * (shape * (0.55 + 0.9 * p[3]) * f.knob["people"] * alive * m.hero_light * dark)[:, None]
     s["people"] = [p for p in people if abs(p[0]) < 1.12]
+    # --- the "open" pad: the door behind you is thrown open, whatever the show is doing, and falls shut again
+    if s["flung"] == 0:
+        s["behind"] = (s["wall"] + 2) % 4
+    if s["flung"] < 4:
+        swung = 0.35 + 0.55 * (1 - np.exp(-s["flung"] / 0.25))
+        lit, leaf = hinge(s["walls"][s["behind"]], swung * min(1.0, (4 - s["flung"]) / 1.5))
+        lit = lit * (y < 0)  # its light spills across the floor; the door itself stands full height
+        rgb *= (1 - np.maximum(lit, leaf))[:, None]
+        rgb += c["lamp"] * (lit * (1 - leaf) * (0.55 + 0.45 * np.exp(-s["flung"])))[:, None]
+        rgb += c["person"] * leaf[:, None]
     f.light("open", c["lamp"], 0.3 + 0.7 * s["thump"])

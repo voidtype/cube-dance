@@ -4,7 +4,8 @@ One idea, the RUMOUR: a word made of six cells, some lit and some blank, that yo
 Four things happen to it:
   whisper  In the intro one ice-blue word creeps along one edge at a time through the dark. Each corner
            that hears it changes a cell and sours the colour (ice, acid, coral, magenta), then passes it
-           on. Every sixteen beats someone else starts telling it too.
+           on. Every sixteen beats someone else starts telling it too. The first word has a twin across
+           the room, so both sides see it.
   shout    The drop is a chain reaction. The first corner yells the word as rings of light, and every
            corner yells its own version the moment those rings reach it. Each sung syllable is a yell.
   gossip   Then every eight bars, after one held breath: six words race along the edges, or fingers point
@@ -13,6 +14,8 @@ Four things happen to it:
            two voices, two accused and more gossips. After the hush the row is the truth against the lie.
   twist    In the breakdown the truth is a flat blue sheet and the lie a magenta one lying on it. Every
            syllable wrings the lie further away, and only where they still agree is it white.
+Through every shouted scene two far posts stand solid: whoever has the floor, and the one who denies it.
+Everything else stops for a held breath before the subject changes, but those two stay lit.
 The drop after the long hush is the mob: four corners burst as solid balls, then the four between them.
 """
 import numpy as np
@@ -57,6 +60,8 @@ def setup(cube):
                     p = turned(cube.xyz - cube.corner_xyz[a], yaw=yaw, pitch=-np.arccos(d[1]))
                 aim[a, b] = inside(cone(p, 0.27)) , (p[:, 1] / 2.6).astype(np.float32)
     s["aim"] = aim
+    up = max((1, 2, 4), key=lambda d: abs(cube.corner_xyz[d, 1] - cube.corner_xyz[0, 1]))
+    s["post"] = [cube.route(a, a ^ up) for a in range(8)]
     clear(s)
     return s
 
@@ -64,7 +69,7 @@ def setup(cube):
 def clear(s):
     s.update(tellers=[teller(s["rng"])], yells=[], points=[], said=np.zeros(8), gen=np.zeros(8), clock=0.0,
              words=[TRUTH.copy() for _ in range(8)], turn=0, twist=0.0, spin=0.0, quiet=9.0, me=7, mob=0.0, calm=0.0, away=99.0, act=0, riot=False,
-             chorus=0.0, lively=False, lull=0.0, began=0, row=[0.7, 0.7], held=0.0)
+             chorus=0.0, lively=False, lull=0.0, began=0, row=[0.7, 0.7], held=0.0, floor=0, stood=9.0)
 
 
 def render(f, rgb):
@@ -120,8 +125,8 @@ def render(f, rgb):
         st["act"] += 1
     st["away"] = 0.0 if chorus > 0.3 else st["away"] + beats
     act = st["act"]
-    if s.drop:
-        st["began"] = ear.beats
+    # The scenes' own count, so the breath still lands on the change after a jump or a loop
+    st["began"] = getattr(s, "_began", ear.beats if s.drop else st["began"])
     lap = 0  # how many times this act has been through its scenes
     mode = "whisper"
     if chorus > 0.3:
@@ -147,10 +152,11 @@ def render(f, rgb):
         part = s.since - n
         gap = st["gaps"][st["parity"] == n % 2].min(axis=0)
         size = 0.40 + 0.22 * min(1.0, 4 * part)
-        body = inside(gap - size) * (1.0 if n < 2 else spell(np.array([1, 1, 0, 1, 1, 0]), gap, 0.11))
+        size += 0.14 * (n >= 2)
+        body = inside(gap - size) * (1.0 if n < 2 else spell(np.array([1, 1, 0, 1, 1, 0]), gap, 0.17))
         rim = inside(np.abs(gap - size + 0.05) - 0.05)
         tone, other = (c["acid"], c["magenta"]) if n % 2 == 0 else (c["magenta"], c["acid"])
-        rgb += (body * (1 - rim) * (1 - 0.45 * part))[:, None] * tone + (rim * (1 - 0.45 * part))[:, None] * other
+        rgb += (body * (1 - rim) * (1 - 0.3 * part))[:, None] * tone + (rim * (1 - 0.45 * part))[:, None] * other
         rgb += (inside(gap - 0.13) * (1 - part))[:, None] * c["white"]
 
     # --- shouting ------------------------------------------------------------------------------
@@ -219,13 +225,22 @@ def render(f, rgb):
             st["gen"][one["at"]] = one["gen"]
         if show < 0.01:
             continue
-        cell = 0.11 if racing else 0.095
+        cell = 0.14 if racing else 0.13 if act == 0 else 0.095
         idx, along = f.cube.route(one["at"], one["to"])
         rgb[idx] += (spell(one["word"], one["gone"] - along, cell) * show * (0.8 + 0.4 * h.level))[:, None] * shade(one["gen"])
+        twin = act == 0 and one is st["tellers"][0]
+        if twin:  # the first voice is heard on the far side too, and holds its corner lit
+            idx, along = f.cube.route(one["at"] ^ 7, one["to"] ^ 7)
+            rgb[idx] += (spell(one["word"], one["gone"] - along, cell) * show)[:, None] * shade(one["gen"])
+            for who in (one["at"], one["at"] ^ 7):
+                rgb += (inside(st["gaps"][who] - 0.15) * 0.6 * show)[:, None] * shade(one["gen"])
         if "last" in one:  # the tail of the last version is still leaving the edge before
             was, word, gen = one["last"]
             idx, along = f.cube.route(was, one["at"])
             rgb[idx] += (spell(word, 1 + one["gone"] - along, cell) * show * 0.8)[:, None] * shade(gen)
+            if twin:
+                idx, along = f.cube.route(was ^ 7, one["at"] ^ 7)
+                rgb[idx] += (spell(word, 1 + one["gone"] - along, cell) * show * 0.8)[:, None] * shade(gen)
 
     # --- fingers pointing at the one it's about --------------------------------------------------
     if mode == "point" and settled:
@@ -262,8 +277,8 @@ def render(f, rgb):
             if ear.beat and loud and ear.beats % 2 == 0:
                 st["words"][who], st["said"][who] = retell(st["words"][who], rng), 1.0
             gap = st["gaps"][who]
-            reach = 0.26 + 0.34 * max(h.level, ear.thump) if loud else 0.14
-            word = st["words"][who][((st["mob"] - gap * 11) % CELLS).astype(int)]
+            reach = 0.55 + 0.30 * max(h.level, ear.thump) if loud else 0.2
+            word = st["words"][who][((st["mob"] - gap * 7) % CELLS).astype(int)]
             rgb += (word * (gap < reach) * (1.0 if loud else 0.35) * chorus)[:, None] * shade(8 if half else 3)
 
     # --- the breakdown: the truth, wrung a little further by every syllable ------------------------
@@ -291,6 +306,18 @@ def render(f, rgb):
             heard = max(heard, 0.05 + 0.05 * np.sin(0.8 * f.t) ** 2)
         if mouth > 0.03 or heard > 0:
             rgb += (inside(st["gaps"][who] - 0.10 - 0.07 * mouth) * max(heard, mouth * alive))[:, None] * shade(st["gen"][who])
-    if chorus > 0.5 and s.since > 20 and (ear.beats - st["began"]) % 32 == 31 and st["held"] < 1.1:
+    # --- the breath, and the two posts that keep the floor -------------------------------------------
+    counted = ear.beats - st["began"]
+    breath = chorus > 0.5 and s.since > 20 and counted % 32 == 31 and st["held"] < 1.1
+    if breath:
         rgb *= 0.06  # everyone holds their breath before the subject changes
+    st["stood"] += beats
+    if ear.beat and counted % 4 == 0:
+        st["floor"] = st["me"] if mode == "point" else (0, 7, 2, 5, 1, 6, 3, 4)[counted // 4 * 3 % 8]
+        st["stood"] = 0.0
+    if chorus > 0.3 and settled and (breath or mode in ("shout", "race", "point")):
+        for who, tone in ((st["floor"], c["coral"]), (st["floor"] ^ 7, c["acid"] if mode == "point" else c["magenta"])):
+            idx, along = st["post"][who]
+            stands = along < 0.35 + 1.6 * st["stood"]  # it shoots out of the one who is talking
+            rgb[idx] = np.where(stands[:, None], tone * (0.7 + 0.3 * h.level) * chorus * alive, rgb[idx])
     rgb *= max(s.light, s.hero_light * 0.6 * calm)

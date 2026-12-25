@@ -3,7 +3,9 @@
 Five thin petals radiate from the cube's long diagonal, so the frame cuts each one into a hard-sided dash.
 Every petal is printed three times, in rose, ochre and blue. Lined up they make pale petal pink. Tape wobble
 slides the plates apart and the edges of each dash fringe into raw colour. Each clear note presses one petal
-and shakes a grain of pollen loose, which runs off along the frame.
+and shakes a grain of pollen loose, which runs off along the frame. Under the petals lies the stem, in one ink:
+it climbs half a post, bends over the corner and droops along the next edge, both ends cut on the slant, with
+one short leaf at the bend. It creeps over the corner, then is pulled out root first. A second lies opposite.
 1. Bud: the intro is a closed bud in one corner, a petal or two reaching along its edges.
 2. Verse: one slender flower, one pane of glass that taps it on the kick.
 3. Before a drop the page goes dark but for a bud in the corner where the next flower will open.
@@ -23,8 +25,24 @@ SONG = {"title": "Dedicated", "artist": "Sweet Trip", "bpm": 101.99, "seconds": 
 SWATCHES = {"rose": "#FF2458", "ochre": "#A8620C", "blue": "#1838F0", "glass": "#9CE8E0"}
 PETALS = 5
 GRAINS = 4
+SLANT = 1.3
 DIAGONALS = ((1, 1, 1), (-1, 1, 1), (1, 1, -1), (-1, 1, -1))
 ONE_EACH = np.array([[1, 0, 0, 1, 0], [0, 1, 0, 0, 0], [0, 0, 1, 0, 1]], float)  # the ink each petal keeps
+BENDS = ((3, 4), (1, 1), (5, 4), (7, 1))  # the corner each stem bends over, and the axis it droops along (4 = x, 1 = z)
+
+
+def bent(cube, corner, droop):
+    """A stem's LEDs and how far along it each is: the post is below 0, the drooping end above, then the leaf's."""
+    away = np.abs(cube.xyz01 - [corner >> 2 & 1, corner >> 1 & 1, corner & 1])
+    x = {4: 0, 1: 2}[droop]
+    post, arm, leaf = (cube.route(corner, corner ^ to)[0] for to in (2, droop, 5 - droop))
+    far = np.full(len(away), np.nan)
+    far[post] = -away[post, 1] - SLANT * away[post, x]
+    far[arm] = away[arm, x] + SLANT * away[arm, 1]
+    far[cube.corner[corner]] = 0
+    stem = np.flatnonzero(~np.isnan(far))
+    leaf = np.setdiff1d(leaf, stem)
+    return stem, far[stem], leaf, away[leaf, 2 - x] + SLANT * away[leaf, 1]
 
 
 def setup(cube):
@@ -38,6 +56,7 @@ def setup(cube):
         pages.append(((cube.xyz @ n).astype(np.float32), np.hypot(x, y).astype(np.float32),
                       (np.arctan2(y, x) / TAU * PETALS).astype(np.float32)))
     return {"hero": Hero("voice", 330, 900), "score": Score(), "pages": pages, "pollen": Walkers(cube, GRAINS),
+            "stems": [[bent(cube, c, a) for c, a in BENDS], [bent(cube, 7 - c, a) for c, a in BENDS]], "second": 0.0,
             "env": np.zeros(PETALS), "grain": np.zeros(GRAINS), "next": 0, "shed": 0, "t": 0.0, "turn": 0.0,
             "goal": 0.0, "knock": 0.0, "open": 0.0, "squeeze": 0.0, "loose": 0.0, "wild": 0.0, "raw": 0.0}
 
@@ -145,6 +164,24 @@ def render(f, rgb):
         whole.append(most)
     if pair:
         rgb += np.minimum(whole[0], whole[1])[:, None] * (0.4 + 0.6 * f.colour["glass"])
+
+    # The stems hold a clear line under the scraps. Each lasts two bars and the second is a bar behind,
+    # so there's always one standing. A chorus has only the one, and a fresh drop has none.
+    second = ease("second", float(s.opened > 16 and wild < 0.5), 1.0)
+    strength = playing * max(0.0, 1 - 2 * fresh) * (0.7 + 0.3 * max(m["squeeze"] * s.drive, m["knock"]))
+    for j, much in enumerate((1.0, second)):
+        n, age = divmod(t + 4 * j, 8.0)
+        pixels, along, leaf, reach = m["stems"][j][int(n) % 4]
+        pulled = max(0.0, age - 7)
+        root = -0.62 + 0.02 * age
+        tip = root + 1.25 * min(1.0, age / 1.5)
+        root += 1.3 * pulled
+        line = np.clip((tip - along) * 60, 0, 1) * np.clip((along - root) * 60, 0, 1)
+        blade = np.clip((0.5 * min(1.0, max(0.0, age - 0.75)) * (1 - pulled) - reach) * 60, 0, 1)
+        i = (int(n) + j) % 3  # never the same ink twice at once
+        ink = inks[i] * (strength * much * (1.5 if i == 1 else 1.0))
+        rgb[pixels] += line[:, None] * ink
+        rgb[leaf] += blade[:, None] * ink
 
     # The glass: in from the two far corners on the drop, then on the kick. A verse has one pane.
     height = m["pages"][first][0]

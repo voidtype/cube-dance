@@ -3,13 +3,14 @@ hard blocks climb them a notch per kick, going from cold teal through amber to r
 one glass fills, then the next. Every syllable of the talkbox shears a bolt: a white-hot bar
 snaps open on a rail and on the one diagonally opposite, as wide as the voice is loud, then cools to a line of cherry rivets.
 
-In the breakdown the kitchen is dark and cold: only the needle of one gauge creeps up alone, bolts
+In the breakdown the kitchen is dark and cold: one solid needle sways up and down two far posts, bolts
 cool to teal and wisps of steam leak out. Then all four needles climb to red, and it goes black.
 Each drop breaks a different part, in four beats of hard brass: the lid blows up through the frame,
 the boiler cracks in two and the halves fly apart, the valve wheel spins loose. What was thrown
 keeps flying after it: a tumbling lid, hopping bolts and a swinging pipe; then crossed lids, crossed
 pipes and a swashplate that pumps the glasses; last the boiler itself, turning on its corner, cut
-by the lid. Brass and red turn to steam wherever they cross.
+by the lid. Brass and red turn to steam wherever they cross. Under it all each chorus keeps its own
+wreck standing in solid light: the lid's rim, the split posts, then two bent spokes of the wheel.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -43,7 +44,16 @@ def setup(cube):
         other = (across * way < -0.7) & (g.y * top < -0.7)
         rails.append((np.flatnonzero(one | other), along))
     rails = [(i, np.abs(along[i]), np.abs(along[i] * 4 % 1 - 0.5) < 0.17) for i, along in rails]
-    return {"hero": Hero("voice", 280, 1300), "score": Score(), "at": g, "xyz": cube.xyz.astype(np.float32),
+    # what each drop leaves standing: a few whole edges, four ways round
+    high, low, wreck = g.y > 0.7, g.y < -0.7, []
+    wreck.append([np.flatnonzero(high & (np.abs((g.x, g.z)[n % 2]) > 0.7)) for n in range(4)])
+    wreck.append([np.flatnonzero(glass & (g.quarter % 2 == n % 2)) for n in range(4)])
+    spokes = []
+    for n in range(4):
+        out = g.x * (0, -1, 0, 1)[n] + g.z * (1, 0, -1, 0)[n]
+        spokes.append(np.flatnonzero(glass & (g.quarter % 2 == n % 2) | high & (out > 0.7) | low & (out < -0.7)))
+    wreck.append(spokes)
+    return {"wreck": wreck, "hero": Hero("voice", 280, 1300), "score": Score(), "at": g, "xyz": cube.xyz.astype(np.float32),
             "tilt": (cube.xyz @ np.array([0.30, 0.93, -0.20])).astype(np.float32), "crack": crack.astype(np.float32),
             "wheel": (np.arctan2(wheel[:, 2], wheel[:, 0]) / (2 * np.pi) % 1).astype(np.float32),
             "glass": np.flatnonzero(glass), "mark": mark, "slot": g.up * MARKS % 1 < 0.78, "rails": rails,
@@ -121,6 +131,14 @@ def render(f, rgb):
     tint = np.where(warm < 0.5, c["cold"], np.where(warm < 0.8, c["amber"], c["red"]))
     if calm:                                # just the needle, the glass under it is dark
         lit &= mark >= top - 3
+        if s.togo >= 32:                    # and in the breakdown it is one solid bar, on two far posts
+            pos = 0.5 + 0.36 * np.sin(st["clock"] * np.pi / 8)
+            bar = (np.abs(g.up[i] - pos) < 0.13) & (q % 2 == int(st["clock"] // 32) % 2)
+            lit = head = np.zeros(len(i), bool)
+            hue = c["cold"] if pos < 0.5 else c["amber"] if pos < 0.76 else c["red"]
+            tip = np.abs(g.up[i] - pos) < 0.025
+            rgb[i[bar]] = hue * (0.95 * alive)
+            rgb[i[bar & tip]] = c["white"] * alive
     glow = lit * (0.38 + 0.4 * st["thump"]) + lit * head * (0.6 + 0.4 * st["thump"])
     rgb[i] += tint * (glow * k["gauge"] * alive * (0.7 if calm else 1.0))[:, None]
 
@@ -193,6 +211,14 @@ def render(f, rgb):
         elif act == "boiler":               # the pot itself, turning on its corner, cut by the lid
             pot = np.abs(box(turned(xyz, a * 0.7, 0.62, 0.78), 0.95, 0.95, 0.95)) < 0.19
             cut(np.abs(turned(xyz, -a * 0.5, 0.5 + a * 0.8, 0.3)[:, 1]) < 0.2, pot)
+
+    if storm and not blast and s.drops:     # the wreck of this drop, whole edges that shift every bar
+        kind, n = (s.drops - 1) % 3, int(st["clock"] // 4) % 4
+        j = st["wreck"][kind][n]
+        if kind == 1:                       # the split: each post is broken in the middle, wider on the kick
+            j = j[np.abs(g.y[j]) > 0.14 + 0.16 * st["thump"]]
+        hue = np.where((g.y[j] < 0)[:, None], c["red"], c["brass"]) if kind else c["brass"]
+        rgb[j] = np.maximum(rgb[j], hue * (s.storm * alive * (0.8 + 0.2 * st["thump"])))
 
     # --- steam: a jet runs out along the edges of its corner, its tail chasing the front
     if f.pad["valve"].pressed:

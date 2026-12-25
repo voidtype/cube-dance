@@ -3,9 +3,11 @@
 The switch: every sung syllable flicks one window on, white-hot, at the height of the note. It cools to
 the lamp that flat owns (tungsten, a blue telly, a pink bulb) and stays on, so the voice fills the building.
 The lift: a small white car rides one stairwell, a floor a beat, and somebody gets out and turns a lamp on each bar.
+Every eight bars it wakes more of the block: two stairwells, then all four, then a neon sign on the roof.
 The power cut: after the first chorus only the tellies are left, and a car's headlights slide past across
 the glass. Then two torches walk the stairwells and wake the flats they pass. Then the power climbs back
-floor by floor behind drawn curtains, the lift goes mad and lights only the floor it is passing, and just before the drop the fuse blows, from the roof down.
+floor by floor behind drawn curtains, the lift goes mad and throws open every curtain on the floor it is passing. For the last 24 beats
+the neighbours go to bed, flat by flat, until one floor in a black tower is awake, and then the fuse blows, from the roof down.
 The party: on the drop every second flat throws its switch white-hot and next door answers on the beat. Then the
 parties start, one per bar, each in its own colour: curtains yanked open by the bass, neighbours joining in.
 The second drop throws whole walls: two sides of the tower slam on, then one side at a time, a beat each.
@@ -56,6 +58,10 @@ def paint(rgb, amount, colour):
     """Add light only where there is some, which is far cheaper than touching every lamp."""
     i = np.flatnonzero(amount > 0.002)
     rgb[i] += amount[i, None] * colour
+
+
+def paint_at(rgb, where, amount, colour):
+    rgb[where] = np.maximum(rgb[where], amount[:, None] * colour)
 
 
 def render(f, rgb):
@@ -139,7 +145,20 @@ def render(f, rgb):
             level = np.rint((m["mid"][:, 1] + 1.2) / 2.4 * 5)
             stop = 5 - abs(m["beats"] % 10 - 5)
             lit = (level == stop) | (s.calm > 128) & (level == 5 - stop)
-        lamp = np.where(lit, np.maximum(lamp, 0.75 * alive * flicker), 0.0)
+            # Near the drop everybody goes to bed, and one lift is left calling at one wall of a dark building
+            late = 25 - s.togo if s.togo < 90 else s.calm - 137
+            if late > 0:
+                way = m["beats"] // 10 % 4
+                facing = m["mid"][:, (2, 0, 2, 0)[way]] * (1 if way < 2 else -1) > 0.74
+                lit = (level == stop) & (facing | (stop % 5 > 0))
+            # Everybody's home behind the curtains, and the lift's floor throws them wide open
+            glass = np.where(lit[flat], np.clip((0.94 - pane) / 0.04, 0, 1), glass)
+            lamp = np.where(lit, 0.95, 0.42) * alive * flicker
+            if late > 0:
+                lamp *= lit | (np.arange(72) * 29 % 72 >= 18 * late)
+            tint = np.where(lit[:, None], c["lamp" if m["beats"] // 10 % 2 == 0 else "bulb"], tint)
+        else:
+            lamp = np.where(lit, np.maximum(lamp, 0.75 * alive * flicker), 0.0)
     rgb += (glass * lamp[flat])[:, None] * tint[flat]
 
     # The lift car, a floor a beat, and its shaft barely there
@@ -149,6 +168,23 @@ def render(f, rgb):
         car = np.clip((0.055 - np.abs(g.up[shaft] - 0.04 - 0.92 * m["lift"])) / 0.012, 0, 1)
         rgb[shaft] += (car * alive * 0.9)[:, None] * c["switch"]
         rgb[shaft] += 0.05 * alive * (np.abs(g.up[shaft] * 24 % 1 - 0.5) < 0.2)[:, None] * c["telly"]
+
+        # Every eight bars the landlord finds another switch: two opposite stairwells fill with light below the
+        # car, then the other two empty as they fill, then a neon sign goes round the roof, a side a bar
+        act = s.scene % 4
+        solid = np.clip((0.95 - pane) / 0.04, 0, 1)
+        below = max(2, round((0.04 + 0.92 * m["lift"]) * 6)) / 6
+        if act in (1, 2):
+            for i in (0, 2):
+                stairs = m["posts"][(m["shaft"] + i) % 4]
+                paint_at(rgb, stairs, solid[stairs] * (g.up[stairs] < below) * 0.8 * alive, c["lamp"])
+                if act == 2:
+                    stairs = m["posts"][(m["shaft"] + i + 1) % 4]
+                    paint_at(rgb, stairs, solid[stairs] * (g.up[stairs] > below - 1 / 6) * 0.9 * alive, c["telly"])
+        if act == 3:
+            n = m["beats"] // 4 % 4
+            sign = np.maximum(m["side"][n], m["side"][(n + 2) % 4]) * (g.y > 0.74)
+            paint(rgb, sign * solid * 0.9 * alive, c["bulb" if n % 2 else "acid"])
 
     # Headlights going past a quiet building: a leaning sheet, seen only in the glass
     if cut == 2:

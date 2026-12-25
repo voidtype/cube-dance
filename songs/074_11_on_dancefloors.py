@@ -16,6 +16,8 @@ The choruses: first a door between two rooms slams to and fro on the bar. After 
 kicks in two doors from opposite posts, a wall splits the cube and two rooms play side by side. Eight
 bars at a time, twice over, then it's a trapdoor from the ceiling and a revolving door with a room in
 each of two quarters, then the slamming doors in a pair. Each new one starts with one dark beat.
+Every room after the first keeps its door posts lit, two opposite ones: solid, one in its own colour and
+one in that of the room across the building.
 The second time round the building every room is upside down and in the next room's colours.
 """
 import numpy as np
@@ -33,6 +35,14 @@ RIGS = np.array([[[.35, 1, .75], [.05, .35, .3]], [[.75, .7, 1], [1, .25, .6]], 
                  [[1, .05, .55], [1, .75, 0]], [[1, .03, .02], [1, .3, 0]], [[1, .5, .04], [.1, .25, 1]],
                  [[.4, .05, 1], [.95, .1, 1]], [[1, .1, .35], [0, .65, 1]], [[0, .8, .9], [0, .15, 1]],
                  [[1, .3, .03], [0, .9, .6]], [[1, .6, .08], [.15, .2, .9]]], np.float32)
+
+# The paint on each room's door and door posts: its strongest colour
+PAINT = np.array([[.15, 1, .65], [1, .25, .6], [.05, 1, .1], [1, .05, .55], [1, .08, .03], [1, .5, .04],
+                  [.5, .1, 1], [0, .65, 1], [0, .85, .9], [0, .95, .55], [1, .6, .08]], np.float32)
+
+
+def paint(i):
+    return PAINT[(i + i // 11) % 11]
 
 
 def ease(x):
@@ -154,7 +164,7 @@ def setup(cube):
     lamps = np.linalg.norm(p[:, None] - cube.corner_xyz[None], axis=2)
     return {"hero": Hero("lead", 330, 1200), "score": Score(), "lane": lane, "lace": np.array(cube.diagonals),
             "p": (p, p * np.array([1, -1, -1], np.float32)), "gaps": lamps, "walk": Walkers(cube, 3),
-            "room": 0, "was": 0, "beats": 0, "n": 0, "u": 0.0, "door": 9.0, "swing": 2.0, "hinge": 0, "run": 0,
+            "room": 0, "was": 0, "beats": 0, "n": 0, "knock": 9.0, "u": 0.0, "door": 9.0, "swing": 2.0, "hinge": 0, "run": 0,
             "wild": False, "party": 0.0, "burst": 9.0, "act": 0, "count": 0, "slit": 0.0, "post": 0,
             "beam": [[tuple(np.array(v) for v in cube.route(c, c ^ b)) for b in (4, 2, 1)] for c in range(8)],
             "way": np.zeros(3, int), "age": np.full(3, 9.0),
@@ -195,6 +205,14 @@ def enter(g, swing):
         g["u"] = 0.0
 
 
+def door_posts(g, now, far):
+    """Two solid posts, opposite each other, drawing themselves up as the door swings."""
+    p = g["p"][0]
+    for turn, colour, y in ((0, paint(g["room"]), p[:, 1]), (2, paint(g["room"] + 5), -p[:, 1])):
+        sx, sz = ((-1, -1), (1, -1), (1, 1), (-1, 1))[(g["hinge"] + turn) % 4]
+        now[(sx * p[:, 0] > 1.0) & (sz * p[:, 2] > 1.0) & (np.abs(y) < 1.02) & (y < 2.1 * far - 1.05)] = colour
+
+
 def render(f, rgb):
     g, h = f.state, f.state["hero"]
     s = g["score"].follow(f, h)
@@ -208,6 +226,7 @@ def render(f, rgb):
     g["u"] += step
     g["door"] += step
     g["burst"] += step
+    g["knock"] += step
     song = f.track.phrase if f.track else None
     full = s.ear.drive > (0.35 if g["wild"] else 0.6) and (song.kind == "chorus" if song else True)
     full = g["kicked"] > 0 and (full or g["rest"] < 16) or not g["kicked"] and s.storm > 0.6
@@ -230,8 +249,12 @@ def render(f, rgb):
     elif g["run"] and s.ear.beat:
         g["run"] -= 1
         enter(g, 0.45 if g["run"] else 2.0)
-    elif g["beats"] >= 32 or f.pad["next room"].pressed:
+    elif g["beats"] >= 32:
         enter(g, 2.0)
+    if f.pad["next room"].pressed:  # always a new door at once, even over one that's flying
+        enter(g, 2.0)
+        g["knock"], g["burst"], g["run"] = 0.0, 9.0, 0
+    held = f.pad["corridor"].held
 
     # The room, and the one before it until the door has gone past
     k, r = float(s.ear.thump), float(min(1, s.ear.rumble))
@@ -248,13 +271,13 @@ def render(f, rgb):
             bar = int(g["u"] // 4)
             at = stops[bar % 4] + (stops[(bar + 1) % 4] - stops[bar % 4]) * ease((g["u"] % 4 - 3.3) / 0.7)
             now = np.where((angle < at)[:, None], now, other * (1.0 if g["kicked"] > 1 else 0.5))
-            shut = leaf(angle, reach, at, 0.17 if g["kicked"] > 1 else 0.13)
+            shut = leaf(angle, reach, at, 0.2)
             if g["kicked"] > 1:  # and its twin from the opposite post
-                twin = leaf(*hinged(p, g["hinge"] + 2), at, 0.17)
+                twin = leaf(*hinged(p, g["hinge"] + 2), at, 0.2)
                 now[twin] = f.colour["exit"]
                 now[shut & twin] = f.colour["both"]
                 shut = shut & ~twin
-            now[shut] = door * 0.9
+            now[shut] = paint(g["room"] + 5)
         else:
             turn = np.pi / 32 * g["u"]
             if style == 1:  # shoved round a bit over a quarter turn every bar
@@ -263,28 +286,32 @@ def render(f, rgb):
             if style == 1:
                 cross = p[:, 2] * np.cos(turn) - p[:, 0] * np.sin(turn)
                 now = np.where((lean > 0)[:, None], now, other) * (lean * cross > 0)[:, None]
-                now[np.minimum(np.abs(lean), np.abs(cross)) < 0.15] = door * 0.9
+                now[np.minimum(np.abs(lean), np.abs(cross)) < 0.18] = paint(g["room"] + 5)
             else:
                 now = np.where((lean > 0)[:, None], now, other) * (np.abs(lean) > 0.2)[:, None]
-                now[np.abs(lean) < 0.14] = door * 0.9
+                now[np.abs(lean) < 0.18] = paint(g["room"] + 5)
     if swung < 1:
         now = np.where((angle < swung)[:, None], now, show(g, g["was"], k, r) * (1.0 if g["run"] else 0.6))
-    away = float(s.calm > 4 and not g["wild"] or f.pad["corridor"].held)
-    g["away"] += (away - g["away"]) * (1 - np.exp(-step / 1.5))
+    if g["room"]:
+        door_posts(g, now, swung)
+    away = float(s.calm > 4 and not g["wild"] or held)
+    g["away"] += (away - g["away"]) * (1 - np.exp(-step / (0.12 if held else 1.5)))
     now *= (0.6 + 0.4 * max(min(1, s.drive), g["party"])) * (1 - g["away"])
     if swung < 1 and g["burst"] > 2:
-        now[leaf(angle, reach, swung, 0.14 if g["run"] else 0.11)] = door * 0.9 * (1 - g["away"])
+        now[leaf(angle, reach, swung, 0.14)] = (paint(g["room"]) if g["run"] else door * 0.9) * (1 - g["away"])
     if g["away"] > 0.02:  # a door ajar somewhere: one blade of light, sliding round the walls
         g["slit"] += step
         at = 0.5 - 0.42 * np.cos(g["slit"] * np.pi / 16)
         a, _ = RIGS[(g["room"] + g["room"] // 11) % 11]
         now[leaf(angle, reach, at, 0.10 + 0.10 * r) & (reach > 0.5)] = a * g["away"]
+        if held:  # the pad opens a second door opposite, so it shows in a breakdown too
+            now[leaf(*hinged(p, g["hinge"] + 2), at, 0.2)] = paint(g["room"] + 5)
     else:
         g["slit"] = 0.0
     if g["kicked"] >= 2 and g["wild"] and g["count"] == 63:
         now *= 0.08  # one dark beat before the next door goes
     now *= f.knob["rooms"] * (1 - 0.35 * h.shine * (g["burst"] > 2))
-    if g["burst"] < 2:  # the kick itself, with nothing lit beyond it
+    if g["burst"] < 2 and not held:  # the kick itself: bright, then in the new room's colour, with nothing lit beyond it
         fly = ease((g["burst"] - 0.6) / 0.6)
         if g["act"] % 3 == 1:  # a trapdoor: from the ceiling, down on to a wall
             q = np.stack((p[:, 0], p[:, 2], -p[:, 1]), 1)
@@ -292,16 +319,19 @@ def render(f, rgb):
             q = p
         angle, reach = hinged(q, g["post"])
         first = leaf(angle, reach, fly, 0.42)
+        coat = door if g["burst"] < 0.6 else paint(g["room"] + g["run"])
         now *= (angle < fly)[:, None] * (0.5 if g["burst"] > 1.2 else 0.0)
         if g["kicked"] >= 2 and g["act"] % 3 != 1:  # two doors, the far one only its top half
             second = leaf(*hinged(q, g["post"] + 2), fly, 0.42) & (p[:, 1] > 0)
             now[second] = f.colour["exit"]
-            now[first] = door
+            now[first] = coat
             now[first & second] = f.colour["both"]
         else:
-            now[first] = door
+            now[first] = coat
     rgb += now
-    rgb *= s.light
+    rgb *= max(s.light, g["away"] if held else 0)
+    if g["knock"] < 2:  # the door the pad threw shows whatever else is going on
+        rgb[leaf(angle, reach, swung, 0.2)] = paint(g["room"])
 
     # The dancers' lamps, last
     if h.note:
@@ -317,7 +347,7 @@ def render(f, rgb):
     for i in range(3):
         g["on"][i] = max(g["on"][i] * keep, 0.8 * h.level if h.on and i == g["who"] else 0)
     g["walk"].move(step / 7 * np.array([1, 0.8, 1.25]))
-    discs = np.zeros(len(p))
+    discs, beams = np.zeros(len(p)), np.zeros(len(p), bool)
     for i in range(3):
         if g["on"][i] > 0.03:
             discs = np.maximum(discs, (g["gaps"][:, g["spot"][i]] < 0.42) * g["on"][i] * (1 - 0.7 * g["away"]))
@@ -325,12 +355,14 @@ def render(f, rgb):
             on, far = g["beam"][g["spot"][i]][g["way"][i]]
             head = 0.3 + 0.9 * g["age"][i]
             lit = on[(far < head) & (far > head - 0.3)]
+            beams[lit] = g["wild"]
             discs[lit] = np.maximum(discs[lit], 0.9 * (1 - 0.6 * g["away"]))
     if g["away"] > 0.02:
         discs = np.maximum(discs, g["walk"].light(0.26).max(axis=1) * g["away"] * (0.45 + 0.55 * h.level))
-    if g["burst"] < 1.2:
+    if g["burst"] < 1.2 and not held:
         discs *= 0.0  # nobody's in front of the door when it goes
     discs = (discs * s.hero_light * min(1, f.knob["lamps"]))[:, None]
     rgb *= 1 - discs
-    rgb += discs * f.colour["lamp"] * max(1, f.knob["lamps"])
+    glow = np.where(beams[:, None], paint(g["room"]), f.colour["lamp"])  # in a chorus the beams take the room's colour
+    rgb += discs * glow * max(1, f.knob["lamps"])
     np.clip(rgb, 0, 1, out=rgb)

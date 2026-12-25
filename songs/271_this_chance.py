@@ -5,12 +5,13 @@ that corner, overshoots, snaps back like string and goes slack.
 Ideas: the BALL (each sung note spins it or kicks it along an edge), the NET (sprung rings, not a ripple),
 the KEEPER (a magenta sheet who hops on the beat and dives on snares) and four FLOODLIGHTS.
 Intro: a black ground where the rolling ball chalks the lines of the pitch behind it and lamps clunk on.
-Play: the goal is chalked up and the keeper dances, then beams rake the pitch, then the turf is mown.
-Breakdown: the walk up, one blue follow spot on a slow ball. Before the drop the lamps go out one by one
+Play: the goal is chalked up and the keeper dances, then beams rake the pitch, then the turf is mown
+while the keeper dives: a leaning magenta sheet that comes off its line a step a beat, then flips over.
+Breakdown: the walk up, one blue follow spot, a leaning blade of light, on a slow ball. Before the drop the lamps go out one by one
 and the ball waits on the spot. Drop: top corner. A solid white burst, the net bulging green behind it,
 the goal frame ringing. Then the keeper grows into a wall through the whole cube, and a giant football
 tumbles past him. The second drop is sudden death at the other end: a red ball takes the opposite corner
-and the two nets turn gold where they cross.
+the two nets turn gold where they cross, and each ball lights a hard-cut wedge of the corner it lands in, longest on the side it came from.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -37,12 +38,13 @@ def setup(cube):
     return {"hero": Hero("voice", 280, 1100), "score": Score(), "at": at, "xyz": cube.xyz.astype(np.float32),
             "x": at.x.astype(np.float32), "y": at.y.astype(np.float32), "mow": ((at.x + at.z) / 2).astype(np.float32),
             "corners": corners, "lamps": lamps, "ways": ways, "banks": [at.gaps[:, i] < 0.13 for i in lamps],
+            "posts": [(np.abs(at.x - np.sign(k[0])) < 0.32) & (np.abs(at.z - np.sign(k[2])) < 0.32) for k in corners],
             "ends": ends, "goals": {k: v & mouth for k, v in ends.items()}, "path": path,
             "dash": np.sin(path * 90) > -0.2, "dist": (at.gaps.T * 2.6).astype(np.float32).copy(), "turf": at.y < -0.86,
             "routes": {(a, a ^ b): cube.route(a, a ^ b) for a in range(8) for b in (4, 2, 1)},
             "rng": np.random.default_rng(271), "line": np.zeros(cube.n, np.float32),
             "from": 1, "to": 1, "last": 1, "go": 1.0, "idle": 0.0, "power": 0.0, "nets": [], "roll": 0.0,
-            "keeper": 0.0, "goalie": 0.0, "dive": 0.0, "side": 1, "clock": 0.0, "lit": np.zeros(4), "frame": 9.0,
+            "keeper": 0.0, "lean": 1.0, "goalie": 0.0, "dive": 0.0, "side": 1, "clock": 0.0, "lit": np.zeros(4), "frame": 9.0,
             "flash": np.zeros(4), "end": 1, "hit": 1, "games": 0, "mark": 0, "full": 0.0, "rest": 0.0, "thin": 0.0, "loud": False, "spot": 0}
 
 
@@ -203,9 +205,12 @@ def render(f, rgb):
         bank = q["lit"][i] + 0.45 * q["flash"][i] * (not waiting)
         if bank > 0.03:
             rgb[q["banks"][i]] += bank * (c["dusk"] if floating else c["lamp"])
-        if floating and i == follow:  # the pool of light opens with the voice
+        if floating and i == follow:  # a leaning blade from the lamp through the ball, and a pool that opens with the voice
             aim = p - q["corners"][corner]
-            pool = q["ways"][i] @ (aim / np.linalg.norm(aim)) > 0.972 - 0.03 * h.level
+            tilt = np.cross(aim, (np.sign(aim[0]) or 1.0, 0.45, -0.6 * (np.sign(aim[2]) or 1.0)))
+            blade = np.abs((q["xyz"] - q["corners"][corner]) @ (tilt / np.linalg.norm(tilt)).astype(np.float32))
+            rgb[blade < 0.4 + 0.1 * h.level] = (0.6 + 0.25 * h.level) * alive * c["dusk"]
+            pool = q["ways"][i] @ (aim / np.linalg.norm(aim)) > 0.955 - 0.03 * h.level
             rgb[pool] = 0.75 * alive * c["dusk"]
         elif raking and not waiting and (i - ear.beats // 8) % (4 if early else 2) == 0:
             turn = q["clock"] * np.pi / 8 + i * np.pi / 2
@@ -217,8 +222,8 @@ def render(f, rgb):
     if scene == 2 and not waiting:
         row = q["clock"] / 8 % 2
         cut = q["mow"] < 2.2 * row - 1.1 if row < 1 else q["mow"] > 2.2 * (row - 1) - 1.1
-        stripe = np.floor((q["mow"] + 1) * 4 + ear.beats % 2) % 2 > 0
-        rgb[q["turf"] & ~cut] += 0.14 * alive * c["turf"]  # still long
+        stripe = np.floor((q["mow"] + 1) * 2.5 + ear.beats // 2 % 2) % 2 > 0
+        rgb[q["turf"] & ~cut] += 0.2 * alive * c["turf"]  # still long
         rgb[q["turf"] & stripe & cut] += (0.55 + 0.45 * ear.thump) * alive * c["turf"]
         at = 2.2 * row - 1.1 if row < 1 else 2.2 * (row - 1) - 1.1
         rgb[(np.abs(q["mow"] - at) < 0.09) & (q["y"] < 0.2)] = alive * c["chalk"]  # the mower
@@ -236,7 +241,11 @@ def render(f, rgb):
     # --- the goal ---------------------------------------------------------------------
     if (scene == 0 or waiting) and not floating:
         drawn = q["path"] < min(1.0, (ear.beats - q["mark"]) % 96 / 10 + 0.05) if not waiting else True
-        rgb[q["goals"][end] & q["dash"] & drawn] += 0.3 * alive * c["chalk"]
+        if waiting:
+            rgb[q["goals"][end] & q["dash"]] += 0.3 * alive * c["chalk"]
+        else:  # both goals in solid paint, the one under attack in white
+            rgb[q["goals"][end] & drawn] = 0.7 * alive * c["chalk"]
+            rgb[q["goals"][-end] & drawn] = 0.5 * alive * c["turf"]
     if wild and ear.beat and s.since > 12 and round(s.since) % 16 == 0:
         q["frame"] = 1.0  # another one goes in
     if q["frame"] < 9 and s.drops:
@@ -254,7 +263,7 @@ def render(f, rgb):
         d = np.sqrt(np.einsum("ij,ij->i", v, v))
         giant = d < 1.32 + 0.12 * ear.thump
         a, b = np.cos(turn), np.sin(turn)
-        panel = np.sin(3.2 * (v[:, 0] * a + v[:, 2] * b)) * np.sin(3.2 * (v[:, 1] * a + v[:, 2] * a - v[:, 0] * b)) > -0.12
+        panel = np.abs(np.sin(2.1 * (v[:, 0] * a + v[:, 2] * b)) * np.sin(2.1 * (v[:, 1] * a + v[:, 2] * a - v[:, 0] * b))) > 0.1  # white, with thin dark seams
         rgb[giant] = 0.0  # it hides whatever is behind it
         rgb[giant & panel] = 0.85 * (c["gold"] if sudden else c["chalk"])
 
@@ -273,6 +282,19 @@ def render(f, rgb):
         rgb[wall] = (0.6 + 0.4 * ear.thump) * alive * c["keeper"]
         if giant is not None:  # where he gets a hand to it
             rgb[wall & giant] = c["ball"]
+
+    # --- in open play he dives: a sheet leaning corner to corner, a step further off his line each beat ---
+    if scene in (1, 2) and not waiting:
+        q["lean"] += ((1 if ear.beats // 4 % 2 else -1) - q["lean"]) * (1 - np.exp(-beats / 0.22))
+        a = 0.785 * q["lean"]
+        body = np.abs(q["x"] * np.cos(a) + q["y"] * np.sin(a) - 0.12 * q["dive"] * q["side"]) < 0.24 + 0.08 * ear.thump
+        rgb[body & (g.z * end > -0.05 - 0.33 * (ear.beats % 4))] = (0.65 + 0.3 * ear.thump) * alive * c["keeper"]
+    # --- sudden death: each ball cuts a wedge out of its corner, longest back the way it came -------
+    if sudden and giant is None:
+        for mirror, tone in ((0, c["gold"]), (7, c["away"])):
+            a, b, u, _ = place(q, mirror)
+            reach = np.where(np.abs(b - a) > 1, 2.0, 1.15) * (0.55 + 0.45 * u)
+            rgb[np.abs(q["xyz"] - b) @ (1 / reach).astype(np.float32) < 1] = 0.95 * alive * tone
 
     # --- top corner -----------------------------------------------------------------------
     if s.since < 4 and s.drops:

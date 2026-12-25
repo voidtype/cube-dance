@@ -4,7 +4,7 @@ outside along an edge, speed up, and stop dead with a click on the next beat.
 Intro: a white dowel runs along an edge, drawing a dotted line, and a part follows it in. Before a
 drop the floor is cleared: one part hurries from edge to edge, then nothing.
 Drop one is built WRONG: a plywood table with a side missing, and a big red board jammed through it at
-an angle. Drop two is wrong another way: the table's upside down and a red crate drops on one corner
+an angle, then a red lid that won't sit straight. Drop two is wrong another way: the table's upside down and a red crate drops on one corner
 after another. Wood caught inside something red burns white. Breakdown: the drawing in blue, only
 visible inside a sheet that slowly turns through the dark.
 Then the rebuild, mint and square. Drop three clicks together, stands on a new side every bar, and two
@@ -38,6 +38,7 @@ def setup(cube):
         "n": 0, "torn": False, "tilt": np.zeros(3), "want": np.zeros(3), "drift": 0.0,
         "joint": 0, "hush": 0.0, "bolts": [], "shut": 9.0, "side": 0, "thump": 0.0,
         "lead": 0.0, "wait": 4, "spot": np.zeros(3), "corner": 0, "yaw": 0.785, "yaw_to": 0.785, "level": 0.0, "level_to": 0.0,
+        "held": 0.0, "jam": False,  # a pad's table stays put for a bar, whatever the song is doing
         "bolt_routes": [[cube.route(c, c ^ bit) for bit in (4, 2, 1)] for c in range(8)],
     }
 
@@ -109,6 +110,7 @@ def render(f, rgb):
         st["age"][:] = 9.0
         st["click"][:] = 0
         st["queue"], st["bolts"], st["torn"], st["shut"] = [], [], False, 9.0
+        st["held"] = 0.0
     alive = min(1.0, 4 * f.energy)
     playing = s.drive > 0.4
     if s.calm > 16 and s.drops:
@@ -120,6 +122,7 @@ def render(f, rgb):
     st["click"][(was < 1) & (st["age"] >= 1)] = 1.0
     st["thump"] = 1.0 if ear.beat else st["thump"] * np.exp(-beats / 0.4)
     st["shut"] += beats
+    st["held"] = max(0.0, st["held"] - beats)
     st["drift"] += beats * (-1 if f.reverse else 1)
     st["lead"] += beats
     scene = s.scene % 4
@@ -128,7 +131,9 @@ def render(f, rgb):
     hit = float(np.exp(-s.since / 1.5))
 
     # --- the builder ----------------------------------------------------------------
-    if s.drop or f.pad["click"].pressed or f.pad["jam"].pressed:
+    pressed = f.pad["click"].pressed or f.pad["jam"].pressed
+    if s.drop or pressed:
+        st["held"], st["jam"] = 4.0 * pressed, f.pad["jam"].pressed
         fine = good and s.drop or f.pad["click"].pressed
         table(st, rng, 2, fine or not late, fine, True)
         st["side"], st["n"], st["shut"] = 0, 0, 2.0 if fine else 9.0  # a good one lands already shut
@@ -137,6 +142,8 @@ def render(f, rgb):
         st["spot"] = 0.8 * CORNERS[6]
         st["yaw"] = st["yaw_to"] = 0.785
         st["level"] = st["level_to"] = 0.0
+    elif st["held"] > 0:
+        pass
     elif rush:  # clear the floor: one part hurries round, then nothing
         if ear.beat:
             st["n"] += 1
@@ -155,8 +162,8 @@ def render(f, rgb):
         if good:
             if n % 2 == 0:
                 st["yaw_to"] += np.pi / 4
-                st["level_to"] = (0.0, 0.75, 0.0, -0.75)[n // 2 % 4]
-            if scene == 3 or scene == 0 and not late:  # the finished table, stood on another side each bar
+                st["level_to"] = (1.15, -1.15)[n // 4 % 2]  # a whole top or a whole floor
+            if scene in (0, 3):  # the finished table, stood on another side each bar
                 if n % 4 == 3:
                     st["side"] += 1
                     bit, top = ((2, True), (4, True), (2, False), (1, True), (4, False), (1, False))[st["side"] % 6]
@@ -187,7 +194,7 @@ def render(f, rgb):
                     e = int(e)
                     pull(st, e)
                     st["queue"].append(e)
-                    send(st, e, rng.choice([0.25, 0.4, 0.6, 0.75]), 0.22, WRONG if len(st["queue"]) % 2 else PLY, rng.choice([-1, 1]))
+                    send(st, e, rng.choice([0.35, 0.5, 0.65]), 0.32, WRONG if len(st["queue"]) % 2 else PLY, rng.choice([-1, 1]))
                 for e in range(12):
                     if e not in st["queue"][-5:]:
                         pull(st, e)
@@ -206,7 +213,8 @@ def render(f, rgb):
                     pull(st, q)
             st["queue"] = keep
     float_ = (1 - min(1.0, s.drive / 0.4)) * float(np.clip((s.calm - 3) / 3, 0, 1))
-    if s.calm > 2 and float_ > 0:
+    alive = max(alive, min(1.0, st["held"]))
+    if s.calm > 2 and float_ > 0 and not st["held"]:
         for e in range(12):
             pull(st, e)
 
@@ -236,16 +244,15 @@ def render(f, rgb):
     # --- the drawing, only where a turning sheet cuts it ------------------------------------
     if float_ > 0.01:
         p = turned(xyz, st["drift"] * 0.045, 1.15, 0.0)
-        d = slab(p, 0.42)
+        d = slab(p, 0.6)
         for e, (idx, along) in enumerate(st["routes"]):
             seen = d[idx] < 0
-            if not seen.any():
-                continue
+            dots = (along * 12) % 1.0 < 0.3  # the whole plan, faint, and solid ink where the sheet lies on it
             gap = np.abs(along - 0.5 - 0.33 * np.sin(st["drift"] * 0.10 + 1.7 * e))
-            part = (gap < 0.17) & (np.abs(gap - 0.09) > 0.018)
-            rgb[idx] += c["ink"] * (seen * np.where(part, 1.0, 0.45 * ((along * 12) % 1.0 < 0.3)) * float_ * alive)[:, None]
+            part = (gap < 0.3) & (np.abs(gap - 0.21) > 0.02)
+            rgb[idx] += c["ink"] * (np.where(seen & part, 1.0, np.where(seen, 0.6, 0.28) * dots) * float_ * alive)[:, None]
         rim = (np.abs(d) < 0.03) & (p[:, 1] > 0)  # its leading side is a hard thin line
-        rgb += c["bolt"] * (rim * 0.7 * float_ * alive)[:, None]
+        rgb += c["bolt"] * (rim * 0.9 * float_ * alive)[:, None]
 
     # --- big solids. Wood inside one turns white ------------------------------------------------
     ease = 1 - np.exp(-beats / 0.12)
@@ -254,9 +261,13 @@ def render(f, rgb):
     st["yaw"] += (st["yaw_to"] - st["yaw"]) * ease
     st["level"] += (st["level_to"] - st["level"]) * ease
     punch = min(1.0, 0.62 + 0.3 * st["thump"] + hit) * alive
-    if storm and not rush and not good and scene != 1:
-        if late:  # the crate, dropped on a corner
-            wide = 0.72 + 0.4 * hit
+    jam = st["held"] > 0 and st["jam"]
+    if storm and not rush and not good or jam:
+        if scene in (1, 2) and not jam and hit < 0.2:  # the lid, or the floor, that won't sit straight
+            q = turned(xyz, 0.0, *(0.4 * np.clip(st["tilt"][1:], -0.8, 0.8)))
+            red = np.abs(q[:, 1] - (1.05 if st["n"] // 8 % 2 else -1.05)) < 0.3
+        elif late and not jam:  # the crate, dropped on a corner
+            wide = 0.72 + 0.75 * hit
             q = np.abs(turned(xyz, *(0.5 * st["tilt"]), at=st["spot"])) < wide
             red = q[:, 0] & q[:, 1] & q[:, 2]
         else:  # the board, jammed through at an angle
@@ -277,17 +288,17 @@ def render(f, rgb):
         paint_on(rgb, flat, c["ply"] * punch)
         paint_on(rgb, flat & wood, c["bolt"] * punch)
     # --- two halves that close on the middle -------------------------------------------------
-    if storm and not rush and good and not late and st["shut"] < 4:
+    if storm and not rush and good and not late and st["shut"] < 4 or st["held"] > 0 and not st["jam"]:
         gone = min(1.0, st["shut"] / 2)
         gap = 1.3 * (1 - gone**2)
         axis = st["n"] // 4 % 3
         off = np.abs(xyz[:, axis]) - gap
         lit = (off > 0) & (off < 0.2)
-        paint_on(rgb, lit, (c["bolt"] if gone >= 1 else c["ply"]) * alive * min(1.0, (4 - st["shut"]) / 1.5))
+        paint_on(rgb, lit, (c["bolt"] if gone >= 1 else c["ply"]) * alive * float(np.clip((4 - st["shut"]) / 1.5, 0, 1)))
 
     # One black beat, whatever came before. s.light stays up if the DJ is looping, and so does this
     st["hush"] = float(s.togo < 1 and s.light < 0.6)
-    rgb *= (1 - 0.45 * h.shine * (1 - hit)) * s.light * (1 - st["hush"])
+    rgb *= (1 - 0.45 * h.shine * (1 - hit)) * max(s.light * (1 - st["hush"]), min(1.0, st["held"]))
 
     # --- the hex key -------------------------------------------------------------------------
     if h.note:

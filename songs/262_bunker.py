@@ -10,7 +10,8 @@ One: two leaves of the wall go, the right on the beat and the left a beat later.
 blown up off the floor. Three: the box shears corner to corner, hazard one side, alarm the other.
 Four: a blast rolls out of one low corner. Five: both walls at once, white where they cross.
 
-The intro has one door jamb and the crack. A breakdown is a power cut: a thin red beacon turns alone,
+The intro has a doorway torn in two, a corner of it up high and the other down low, and the crack. A breakdown is
+a power cut: a tilted red beacon turns alone, one beam aimed up and one down, each slicing a corner clean off the frame,
 yellow where it cuts the daylight, and one torch walks the frame a step at a time. A chorus moves on
 every eight bars: doors heaved across, doors on hinges, an airlock clamping shut round the beacon, and
 the vault wheel, its front spokes cranked one way and its back ones the other by each bass note. Two
@@ -27,6 +28,12 @@ KNOBS = {"doors": Knob(1.0, 0.2, 1.4), "dust": Knob(1.0, 0, 2), "crack": Knob(1.
 PADS = {"breach": Pad("fire", "day"), "lockdown": Pad("hold", "alarm")}
 HINGES = ((-1, -1), (1, 1), (1, -1))  # the posts the three doors hang on
 
+
+def torn(p, x, z, up):
+    """Half a doorway: a jamb snapped off on a slant, and the sill or lintel it still holds."""
+    side, y = np.abs(p[:, 2] - z) < 0.2, p[:, 1] * up
+    along = np.abs(p[:, 0] - x)
+    return side & ((along < 0.2) & (y > 0.05 + 0.8 * (along - 0.1)) | (y > 0.8) & (along < 1.35))
 
 
 def breach(p, bars, b, kind):
@@ -56,6 +63,7 @@ def breach(p, bars, b, kind):
     both = one & two & (x * z > 0)  # two posts go white, one hazard, one alarm
     return one & ~both & bars & (z < 0), two & ~both & ~bars & (x < 0), both | (one ^ two) & (y > 0.75) & (b < 1)
 
+
 def setup(cube):
     p = np.asarray(cube.xyz, np.float32) / np.abs(cube.xyz).max()
     # Dust falls in thin columns, so a rail shows it as single points and a post as a trickle
@@ -70,7 +78,7 @@ def setup(cube):
             "pos": np.array([-1.0, -1.0, -1.0]), "goal": np.array([-1.0, -1.0, -1.0]),
             "glow": np.zeros(3), "door": 0, "swing": np.zeros(3), "turn": np.zeros(3),
             "wheel": 0.0, "crank": 0.0, "quiet": 0.0, "count": 0, "steps": 0.0, "torch": Walkers(cube, 1),
-            "round": np.arctan2(p[:, 1], p[:, 0]), "clamp": 1.0, "shut": 1.0, "breach": 99.0}
+            "round": np.arctan2(p[:, 1], p[:, 0]), "clamp": 1.0, "shut": 1.0, "breach": 99.0, "kind": 0, "pads": 0, "drops": 0}
 
 
 def render(f, rgb):
@@ -82,10 +90,17 @@ def render(f, rgb):
     if f.discontinuity:
         st["glow"][:], st["breach"] = 0, 99.0
     st["breach"] += beats
-    if s.drop or f.pad["breach"].pressed:
-        st["breach"] = 0.0
+    if s.drops < st["drops"] and not f.discontinuity and st["count"]:
+        st["count"] -= 1  # the score took that one back: it was only the end of a loop
+        st["breach"] = 99.0
+    st["drops"] = s.drops
+    if s.drop:
+        st["breach"], st["kind"] = 0.0, st["count"] % 5
         st["count"] += 1  # not s.drops, which starts again when the DJ jumps
-    kind = (max(st["count"], 1) - 1) % 5
+    elif f.pad["breach"].pressed:  # a breach of its own, that doesn't use up one of the song's
+        st["pads"] += 1
+        st["breach"], st["kind"] = 0.0, (st["count"] + 1 + st["pads"] % 3) % 5
+    kind = st["kind"]
     raging = s.storm > 0.55 or f.pad["lockdown"].held
     st["roll"] += beats * 0.12
     st["fall"] += beats * (0.05 + 0.10 * s.storm)
@@ -109,7 +124,7 @@ def render(f, rgb):
     st["wheel"] += (st["crank"] - st["wheel"]) * pull
     keep = np.exp(-beats / 2.2)
     st["glow"] = np.maximum(st["glow"] * keep, 0)
-    st["glow"][st["door"]] = max(st["glow"][st["door"]], 0.85 * h.level)
+    st["glow"][st["door"]] = max(st["glow"][st["door"]], 0.85 * h.level, 0.6 * raging)
 
     # The crack of daylight, and the dust that only shows in it
     st["gap"] += ((0.045 + 0.17 * lead.level) * (1 - 0.45 * st["quiet"]) * f.knob["crack"] - st["gap"]) * (1 - np.exp(-beats / 0.5))
@@ -121,12 +136,13 @@ def render(f, rgb):
     seen = np.clip(1 - sheet / 0.75, 0.0, 1) ** 1.5
     rgb += (np.maximum(crack, mote * seen * 0.8 * f.knob["dust"]) * dim)[:, None] * day
 
-    # The beacon: one blade of red. Alone in the dark when the power's cut, yellow where it meets daylight
+    # The beacon: a red lamp with two heads. Alone in the dark when the power's cut, yellow where it meets daylight
     act = (max(st["count"], 1) - 1 + s.scene) % 4
     ray = np.zeros(len(p), bool)
     if st["quiet"] > 0.02 or raging and act == 2:
-        turn = np.arctan2(p[:, 2] + 0.25, p[:, 0] - 0.3) - st["beacon"] * 2 * np.pi
-        ray = np.abs((turn + np.pi) % (2 * np.pi) - np.pi) < 0.17 + 0.12 * st["quiet"]
+        # Its two beams point opposite ways, one up and one down: each cuts a corner, then a whole rail, off the frame
+        a = st["beacon"] * 2 * np.pi
+        ray = np.abs(0.816 * (p[:, 0] * np.cos(a) + p[:, 2] * np.sin(a)) + 0.577 * p[:, 1]) > 1.1
     if st["quiet"] > 0.02:
         meet = ray & (sheet < st["gap"] + 0.12)
         rgb[ray] = red * st["quiet"]
@@ -134,7 +150,7 @@ def render(f, rgb):
         # One torch, a step a beat, resting between
         st["steps"] += beats
         st["torch"].move(beats * 0.8 * max(0.0, np.sin(st["steps"] * 2 * np.pi)))
-        lamp = st["torch"].light(0.3)[:, 0] > 0.35
+        lamp = st["torch"].light(0.42)[:, 0] > 0.35
         rgb[lamp] = day * st["quiet"]
 
     # Bolts
@@ -155,10 +171,11 @@ def render(f, rgb):
         a, c, d = breach(p, bars, b, kind)
         paint, hot, lip = a * fade, c * fade, d * np.exp(-b / 4) * fade
     elif not raging:
-        # One jamb at a time: the doorway is there, the door isn't moving yet
+        # A doorway at a time, corner to corner: the door isn't moving yet
         x, z = HINGES[st["door"]]
-        jamb = (np.abs(p[:, 0] - x) < 0.2) & (np.abs(p[:, 2] - z) < 0.2)
-        paint = (jamb & bars) * (0.12 + 0.88 * st["glow"][st["door"]]) * (0.25 + 0.75 * min(1, s.drive * 1.5))
+        up = 1 if st["door"] % 2 else -1
+        jamb = np.maximum(torn(p, x, z, up), 0.6 * torn(p, -x, -z, -up))
+        paint = jamb * bars * (0.5 + 0.5 * st["glow"][st["door"]]) * (0.5 + 0.5 * min(1, s.drive * 1.5))
         paint = paint * (1 - st["quiet"])
     elif act < 2:
         doors = np.zeros((3, len(p)), np.float32)
@@ -184,7 +201,7 @@ def render(f, rgb):
         # The clamp closes on each axis in turn, so the frame always cuts its jaws
         size, k = st["clamp"], st["door"]
         far = np.abs(p[:, k]) - size
-        jaw = (np.abs(far) < 0.17) * max(0.15, st["glow"][k])
+        jaw = (np.abs(far) < 0.17) * max(0.4, st["glow"][k])
         paint = jaw * bars * ~ray
         lip = np.maximum((np.abs(far + 0.17 + sill) < sill) * min(1.0, 3 * abs(st["shut"] - size)), jaw * ray)
         hot = ray * (jaw == 0)

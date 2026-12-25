@@ -5,7 +5,8 @@
 2. THE TENOR: one bell bigger than the cube. You only see where the frame cuts it: a bronze piece with two hard gold
    lips, and a pale clapper that lags behind. A drop strikes it so hard that it glows gold, then cools back to bronze.
 3. THE ROPES: the posts are bell ropes with a striped red and cream sally, the woolly grip, yanked down on the beat.
-4. FIRING: what ringers call it when bells go off together. Four corners that never touch, then the other four.
+4. FIRING: what ringers call it when bells go off together. Four corners that never touch, then the other four,
+   while two opposite posts stand lit from end to end and change over every bar.
 5. UP: a breakdown is green with age: at first only the spark, the struck bell and the tenor's outline. Then the metal
    fills in and swings higher. Every drop lands on another shape: one bell to the side, a pair leaning apart, one
    mouth up and going right over, and last two crossed bells, gold where one passes through the other.
@@ -51,7 +52,8 @@ def setup(cube):
             "order": [round_[i] for i in hunt()], "posts": posts, "side": side.argmin(axis=0),
             "is_post": np.array(cube.posts) | (side.min(axis=0) < 0.12), "far": far,
             "ring": np.zeros(8), "place": 0, "rims": [], "pull": np.zeros(4), "beats": 0.0, "last": 0, "amp": 0.3,
-            "big": 0.0, "ropes": 0.0, "old": 0.0, "slam": 0.0, "hush": 0.0}
+            "big": 0.0, "ropes": 0.0, "old": 0.0, "slam": 0.0, "hush": 0.0,
+            "toll": 0.0, "toll_at": np.zeros(len(xyz), bool), "stand": np.zeros(2)}
 
 
 def tenor(f, rgb, g, angle, clap, across, pivot, mask, power, old, wide=0.36, heat=0.0, cold="bronze"):
@@ -113,8 +115,8 @@ def render(f, rgb):
     kind = g["kind"]
     ease("big", 1.0 if calm or mode in TENORS else 0.0, 0.5, 0.4)
     ease("ropes", 1.0 if not calm and (not storm or mode in ("ropes", "pulls")) else 0.0, 0.5)
-    # In a breakdown the bell is an outline for seven bars, then its metal fills in
-    ease("fill", float(np.clip((s.calm - 28) / 16, 0, 1)) if calm else 1.0, 2, 0.3)
+    # In a breakdown the bell is an outline for seven bars, then its metal fills in, sooner if a drop is coming
+    ease("fill", float(np.clip(max((s.calm - 28) / 16, 1.6 * build - 0.3), 0, 1)) if calm else 1.0, 2, 0.3)
     if s.drop:
         g["big"], g["fill"], g["old"], g["amp"] = 1.0, 1.0, 0.0, f.knob["swing"]
     g["slam"] *= np.exp(-step / 1.2)
@@ -136,7 +138,7 @@ def render(f, rgb):
     if g["big"] > 0.02:
         power = g["big"] * alive * (0.8 if calm else 1.0)
         heat = max(min(1.0, 2.2 * g["slam"]), 0.0 if calm else 0.5 * g["strike"])
-        swell = 0.32 * min(1.0, 1.5 * g["slam"])
+        swell = (0.55 if over else 0.32) * min(1.0, 1.5 * g["slam"])  # the later drops open widest
         if kind == "pair":  # one on each side, always against each other
             tenor(f, rgb, g, angle, clap, 0, pivot, at.z > 0.75, power, 0.0, 0.42 + swell, heat)
             tenor(f, rgb, g, -angle, -clap, 0, pivot, at.z < -0.75, power, 0.0, 0.42 + swell, heat)
@@ -157,6 +159,21 @@ def render(f, rgb):
             spot = np.zeros(3)
             spot[across], spot[1] = 1.3 * np.sign(turn), 1.3 if over else -0.2
             g["rims"].append([0.0, np.linalg.norm(g["xyz"] - spot, axis=1), 1.0 if s.drop or toll else 0.5])
+
+    if toll:  # the pad: a whole side of the frame rings gold at once, whatever else is on
+        g["toll"], g["toll_at"] = 1.0, g["xyz"][:, across] * (1 if turn >= 0 else -1) > 1.0
+    g["toll"] *= np.exp(-step / 1.0)
+
+    # Two opposite ropes held taut for a bar, then the other two: a firing hangs on them, and a build climbs them
+    taut = 1.0 if mode == "fire" else 0.0 if storm else float(np.clip(3 * build - 0.8, 0, 1)) if calm else 0.5 + 0.5 * build
+    for i in (0, 1):
+        g["stand"][i] += ((taut if int(p // 4) % 2 == i else 0.0) - g["stand"][i]) * (1 - np.exp(-step / 0.25))
+        if g["stand"][i] > 0.03:
+            post = g["is_post"] & (g["side"] % 2 == i)
+            top = 1.4 if storm else -1.3 + 2.7 * (0.45 + 0.55 * build)
+            v = float(g["stand"][i]) * alive
+            rgb += c["bronze"] * (post * (at.y < top) * v * 0.9)[:, None]
+            rgb += c["gold"] * (post * (np.abs(at.y - top) < 0.12) * v)[:, None]
 
     # --- the ropes -----------------------------------------------------------------
     if ear.beat and s.drive > 0.4:
@@ -186,7 +203,7 @@ def render(f, rgb):
     if mode == "fire":
         for d, v, metal in zip(g["fours"], g["fire"], ("gold", "sally")):
             if v > 0.15:
-                size = 0.2 + 0.8 * v
+                size = 0.35 + 0.75 * v
                 rgb += c[metal] * ((d < size) * min(1.0, 1.3 * v) * alive)[:, None]
                 rgb += c["cream"] * ((np.abs(d - size) < 0.06) * v * alive)[:, None]
 
@@ -232,4 +249,8 @@ def render(f, rgb):
         near = np.einsum("ij,ij->i", gap, gap) < (0.17 - 0.015 * i) ** 2
         np.maximum(lit, near * (1 - 0.17 * i), out=lit)
     rgb += metal * (glow * ring_light)[:, None] + c["cream"] * ((white + lit * shine) * ring_light)[:, None]
+    if g["toll"] > 0.03:
+        v = float(g["toll"])
+        rgb *= (1 - v * g["toll_at"])[:, None]
+        rgb += (c["gold"] * (1 - v**3) + c["cream"] * v**3) * (g["toll_at"] * v)[:, None]
     np.clip(rgb, 0, 1, out=rgb)

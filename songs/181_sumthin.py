@@ -30,7 +30,7 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 1100), "score": Score(fade=False), "at": Place(cube),
             "x": x, "h": y + 1.3, "z": z,
             "facing": np.arctan2(y, x) / (2 * np.pi), "flat": np.arctan2(z, x) / (2 * np.pi),
-            "rim": np.abs(y) > 1.12, "sheet": 0.0, "goal": 0, "turn": 0.0, "push": 0.0, "needle": 0.0,
+            "rim": np.abs(y) > 1.12, "sheet": 0.0, "goal": 0, "turn": 0.0, "push": 0.0, "grab": 0.0, "needle": 0.0,
             "bells": [], "blown": 0, "kick": 0.0, "speck": np.zeros(cube.n, np.float32), "last": 9.0,
             "scene": -1, "landed": 99.0, "disc": -1, "togo": 99.0}
 
@@ -85,6 +85,7 @@ def render(f, rgb):
         s["bells"].clear()
         s["speck"][:] = 0
         s["last"] = 9.0
+        s["grab"] = 0.0
     s["last"] += beats
     s["landed"] += beats
     s["kick"] *= np.exp(-beats / 0.8)
@@ -97,6 +98,7 @@ def render(f, rgb):
     s["sheet"] += (s["goal"] - s["sheet"]) * (1 - np.exp(-beats / 0.28))
     if ear.snap or f.pad["scratch"].pressed:
         s["push"] = 1.0
+    s["grab"] = 1.0 if f.pad["scratch"].pressed else s["grab"] * np.exp(-beats / 1.2)
     s["push"] *= np.exp(-beats / 0.45)
     s["turn"] = (s["turn"] + beats * (0.085 - 0.45 * s["push"] * f.knob["scratch"])) % 1.0
 
@@ -114,6 +116,11 @@ def render(f, rgb):
         fan = 3.6 if sc.drops else min(3.6, 1.0 + sc.opened / 6)
         sleeves(s, c, rgb, alive * (0.35 + 0.65 * sc.drive), reach=fan)
     rgb *= 1 - 0.55 * h.shine * (1 - playing * np.exp(-s["landed"] / 2))
+
+    # The scratch pad with no record on: one jumps out of the crate, is dragged back and drops in again
+    if not playing and s["grab"] > 0.03:
+        rgb *= 1 - 0.85 * s["grab"]
+        record(s, c, rgb, s["grab"] * max(alive, 0.6), 0, 3.0)
 
     # --- needle and dust
     s["needle"] = (s["needle"] + beats / 16) % 1.0

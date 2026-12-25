@@ -12,7 +12,8 @@ from the ceiling; on the second he breaches from the floor, tilted; on the third
 his mate, in brass, from the next, pink where they cross. The splash flies back the way each one came.
 When the beat goes away the disco shuts: one brass searchlight walks round the hull and his tail is a black shape
 in it. Scenes swap how he sings: the tail, his jaws gaping, calls that boom from corner to corner, and in the later
-choruses two whales as great round bodies that lunge at each other on every growl.
+choruses two whales as great round bodies that lunge at each other on every growl. Through every chorus his body
+stands in two opposite posts, solid white, and each growl drives it up or down the bar.
 """
 import numpy as np
 
@@ -39,7 +40,8 @@ def setup(cube):
             "tiles": cube.rng.random((7, 18)).astype(np.float32), "row": np.minimum(6, (g.up * 7).astype(int)),
             "seed": cube.rng.random((3, 4)).astype(np.float32)[:, g.quarter], "ring": np.exp(-np.square((g.arm - 0.24) / 0.09)),
             "face": 0.0, "aim": 0.0, "hits": 0, "began": 0, "rose": 9.0, "pings": [], "calls": [], "turn": 0, "wait": 0.0, "gape": 0.0,
-            "tail": -0.6, "speed": 0.0, "to": 0.7, "sea": 0.0, "slap": 99.0, "port": np.zeros(8), "dark": 1.0, "lunge": 0.0, "lamp": 0.0}
+            "tail": -0.6, "speed": 0.0, "to": 0.7, "sea": 0.0, "slap": 99.0, "port": np.zeros(8), "dark": 1.0, "lunge": 0.0, "lamp": 0.0, "hush": 0.0,
+            "stand": (np.abs(g.x) > 0.78) & (np.abs(g.z) > 0.78)}
 
 
 def fluke(g, u, v, height, bend):
@@ -68,6 +70,11 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     st["sea"] += way * b * (0.6 + 0.6 * s.storm)
     sea, storm = float(st["sea"]), float(s.storm)
+    song = f.track if f.track and f.track.phrase else None
+    chorus = song.phrase.kind == "chorus" if song else True
+    singing = bool(st["hits"] or song) and chorus and s.calm < 16  # a beat that only thins doesn't stop him
+    if singing:
+        storm = max(storm, 0.85 * alive)
     # The bass leaves holes in the middle of a chorus. Only a drop the tail rose for earns a slap.
     st["rose"] += b
     big = s.drop and (st["rose"] < 3 or f.track is None or not st["hits"])
@@ -84,7 +91,9 @@ def render(f, rgb):
     st["slap"] += b
     slap = float(st["slap"])
     roll = float(k["roll"] * 0.16 * np.sin(sea * 0.196))
-    hush = float(np.clip((0.72 - storm) * 6, 0, 1)) if st["hits"] else 0.0  # the beat has gone
+    gone = float(np.clip((0.72 - storm) * 6, 0, 1)) if st["hits"] and not singing else 0.0  # the beat has gone
+    st["hush"] += (gone - st["hush"]) * (1 - float(np.exp(-b / 1.0)))
+    hush = st["hush"] if st["hush"] > 0.02 else 0.0
     party = storm if st["hits"] else float(np.clip(3 * storm - 1.6, 0, 1))  # the disco is shut until the first drop
     level = g.up + roll * g.x  # heights in a room that rocks
 
@@ -100,6 +109,7 @@ def render(f, rgb):
         corner = (0, 6, 3, 5)[st["turn"] % 4]
         st["pings"] = st["pings"][-3:] + [[0.0, corner, 0.9 if f.pad["ping"].pressed else 0.0]]  # a ping from the pad shows in a chorus too
     quiet = (1 - storm) ** 0.5
+    asked = np.zeros(g.n, np.float32)  # pings from the pad go on top of everything, blackouts too
     for one in st["pings"]:
         one[0] += b
         for corner, late, much in ((one[1], 0.0, 1.0), (7 - one[1], 3.2, 0.40)):
@@ -107,7 +117,10 @@ def render(f, rgb):
             if 0 < age < 5:
                 gap = float(age * 0.45) - g.gaps[:, corner]
                 shell = np.clip(2 - np.abs(gap) / 0.032, 0, 1) + 0.35 * (np.abs(gap - 0.15) < 0.018)
-                shine(rgb, c["sonar"], shell * much * max(quiet, one[2]) * alive * np.exp(-age / 3))
+                if one[2]:
+                    asked += shell * much * float(np.exp(-age / 3))
+                else:
+                    shine(rgb, c["sonar"], shell * much * quiet * alive * np.exp(-age / 3))
 
     # --- bubbles
     many = k["bubbles"] * alive * (0.35 + 0.4 * ear.air) * (1 - 0.8 * storm) * (1 - hush) * (s.opened >= 40)
@@ -182,7 +195,8 @@ def render(f, rgb):
             else:
                 t -= 1.15
                 jet = -1 + (0.75 + 1.5 * g.lane) * (1.35 * t - 0.34 * t * t)  # each strip throws its own drop
-                drop = np.clip((0.15 - np.abs(jet - y)) * 16, 0, 1) * (y > -0.93)
+                drop = np.clip((0.22 - np.abs(jet - y)) * 16, 0, 1) * (y > -0.93)
+                shine(rgb, c[water], (y < jet - 0.24) * (y > jet - 0.95) * 0.6 * min(1.0, (5 - t) / 2))  # the water under it
                 shine(rgb, c[skin_colour], drop * min(1.0, (5 - t) / 2))
                 shine(rgb, c["pink"], (y < -0.86) * float(np.exp(-t / 1.2)))  # still ringing where he landed
         if len(seen) == 2:  # where the two bodies cross
@@ -209,7 +223,7 @@ def render(f, rgb):
     st["gape"] += ((0.10 + 0.75 * h.level * (0.5 + 0.5 * h.pitch)) * h.on - st["gape"]) * (1 - np.exp(-b * 5))
     loud = float(h.level * (0.25 + 0.75 * h.shine))
     power = k["whale"] * alive * s.hero_light * (0.0 if slap < 2 else 1.0)
-    glow = power * (0.30 + 0.70 * loud) * (1 - hush) * float(np.clip(1.4 * storm - 0.1 if st["hits"] else 3 * storm - 1.4, 0, 1))
+    glow = power * (0.50 + 0.50 * loud) * (1 - hush) * float(np.clip(1.4 * storm - 0.1 if st["hits"] else 3 * storm - 1.4, 0, 1))
     if rising:
         glow = power * (0.25 + 0.75 * rising) * (s.togo > 0.9)  # gone for the last beat
     if glow > 0.01:
@@ -254,6 +268,22 @@ def render(f, rgb):
             shine(rgb, c["foam"], skin(his + 0.08, 0.16) * (1 - shared) * glow * 1.1)
             shine(rgb, c["brass"], skin(hers + 0.08, 0.16) * (1 - shared) * glow)
             shine(rgb, c["pink"], shared * glow * 1.1)
+    # --- his body: two opposite posts, solid, so there's a whale from every side
+    if singing and not rising and power * (1 - hush) > 0.01:
+        much = power * (1 - hush) * (0.6 + 0.4 * loud) * float(np.clip((slap - 2) / 2, 0, 1))
+        pair = int(st["aim"] // 1.571) % 2
+        for n in (pair, pair + 2):
+            mate = n > 1
+            up = -g.y if mate else g.y  # one stands on the floor, the other hangs from the ceiling
+            top = float(np.clip(0.15 + 0.75 * st["tail"], -0.45, 0.85))
+            here = st["stand"] & (g.quarter == n)
+            if sing == 1:  # the jaws: both posts open in the middle
+                body, water = np.abs(g.y) > 0.12 + st["gape"], np.abs(g.y) < st["gape"] - 0.05
+            else:
+                body, water = up < top, (up > top + 0.12) & (up < top + 0.5)
+            rgb[here] *= 1 - 0.9 * much / max(1.0, much)
+            shine(rgb, c["brass"] if mate and sing == 3 else c["foam"], (here & body) * much)
+            shine(rgb, c["pink"], (here & water) * much * 0.9)
     for one in st["calls"]:
         one[0] += b
         if one[0] < 4 and slap > 1.5:
@@ -263,5 +293,6 @@ def render(f, rgb):
             fade = float(np.exp(-one[0] / 1.6) * power * storm)
             shine(rgb, c["pink"], boom * fade)
             shine(rgb, c["foam"], np.clip((0.085 - np.abs(gap)) * 25, 0, 1) * fade * 1.2)
+    shine(rgb, c["sonar"], asked)
     np.clip(rgb, 0, 1, out=rgb)
     f.light("slap", c["foam"], 0.3 + 0.7 * rising)

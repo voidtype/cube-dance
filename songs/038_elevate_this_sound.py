@@ -9,7 +9,8 @@ the floor lamps come on one by one round the roof.
 First drop: the platform is fired from pit to roof in a beat and leaves a stack of coloured floors below,
 which switch off from the bottom. Then the ride, a new floor every beat with landings on alternating sides;
 four lifts that never agree; a tumbling crate; and a paternoster, cabins up one side and down the other.
-Second drop: two lifts pass, one up and one down, and the paternoster leads.
+Second drop: no rainbow stack. Two solid pink lifts go up as two blue ones go down on the other diagonal,
+white-hot where they pass, and lock the roof and the pit; then a two-colour paternoster, a whole edge long.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -114,6 +115,9 @@ def render(f, rgb):
             if act == 3:  # goods aboard: a crate turning on the platform
                 p = turned(st["xyz"], yaw=st["turn"], roll=0.6, at=(0, mid * 0.5, 0))
                 add(level, skin(box(p, 1.15, 0.62, 1.15), 0.09) * (verse * world * kick))
+                near = np.abs(y - mid)  # and the platform under it, on all four posts
+                add(level, (near < 0.17) * (verse * world * 0.8 * kick))
+                add(c["lamp"], (np.abs(near - 0.19) < 0.022) * (verse * world))
             else:
                 near = np.abs(y - mid)
                 add(level, (near < 0.22) * (g.quarter % 2 == st["stop"] // 8 % 2) * (verse * world * 0.75 * kick))
@@ -140,10 +144,17 @@ def render(f, rgb):
         elif ride_now == 2:  # the crate has come loose
             p = turned(st["xyz"], yaw=1.7 * st["turn"], pitch=st["turn"], roll=0.7)
             solid = box(p, 0.95, 0.95, 1.9)
-            add(paint[st["stop"] // 4 % 5], skin(solid, 0.10) * full * kick * 1.2)
+            add(paint[st["stop"] // 4 % 5], skin(solid, 0.17) * full * kick * 1.2)
             add(paint[(st["stop"] // 4 + 2) % 5], inside(np.maximum(solid, slab(p, 0.13))) * full * 0.8)
         else:  # a paternoster: cabins up one side, over and down the other
             for k, loop in enumerate(st["loops"]):
+                if st["drops"] >= 2:  # pink climbs one side while blue sinks down the other
+                    v = (loop + (-ride if k == 0 else ride) / 4) * 0.5 + 400
+                    v = v % 1
+                    cabin = (loop > -1) & (v < 0.56)
+                    add(c["paint" if k == 0 else "weld"], cabin * full * 0.95 * (0.3 + 0.7 * kick))
+                    add(c["lamp"], cabin * (np.abs(v - 0.28) > 0.255) * full * 0.9)
+                    continue
                 spin = ride / 4 * (1 if k == 0 or st["drops"] < 2 else -1)
                 v = (loop - spin) * 1.0 + 40
                 cabin = (loop > -1) & (v % 1 < 0.46)
@@ -178,17 +189,29 @@ def render(f, rgb):
     # --- the launch --------------------------------------------------------------------
     if launch < 5:
         climb = -1.08 + 2.2 * (1 - (1 - min(1.0, launch / 1.1)) ** 2)
-        two = st["drops"] >= 2
-        # The second time they pass each other, on opposite halves of the shaft
-        h_y = np.where(g.x > 0, y, -y) if two else y
-        cell = np.clip((h_y + 1) * 2.5, 0, 4.99)
-        n = cell.astype(int)
-        gone = np.clip((launch - 1.6 - 0.62 * n) / 0.15, 0, 1)  # off from the bottom, one after another
-        blind = st["sides"][n % 4, np.arange(g.n)] > 0  # each floor is walled up on one side
-        bands = (h_y < climb) & (cell % 1 > 0.22) & ~blind
         rgb *= np.clip(launch - 3.5, 0, 1)
-        add(paint[n], bands * (1 - gone) * alive * 0.95)
-        add(c["lamp"], (np.abs(h_y - climb) < 0.07) * float(launch < 1.5) * 1.3)
+        if st["drops"] >= 2:  # this time they pass: one diagonal pair up, the other pair down
+            up = g.quarter % 2 == 0
+            beam = ~g.post
+            h_y = np.where(up, y, -y)
+            leave = -1.4 + 2.8 * float(np.clip((launch - 2.6) / 1.8, 0, 1))  # and they drain the same way
+            shaft = ~beam & (h_y < climb) & (h_y > leave)
+            # Home: pink takes two roof beams, blue the two pit beams across them
+            dock = beam & np.where(y > 0, np.abs(g.z) > 0.7, np.abs(g.x) > 0.7)
+            dock = dock & (launch > 0.45) & (launch < 4.2)
+            pink = np.where(beam, y > 0, up)
+            add(c["paint"], ((shaft | dock) & pink) * (alive * 1.0))
+            add(c["weld"], ((shaft | dock) & ~pink) * (alive * 1.0))
+            edge = climb if launch < 1.5 else leave
+            add(c["lamp"], (~beam & (np.abs(h_y - edge) < 0.09)) * (alive * 1.3))
+        else:
+            cell = np.clip((y + 1) * 2.5, 0, 4.99)
+            n = cell.astype(int)
+            gone = np.clip((launch - 1.6 - 0.62 * n) / 0.15, 0, 1)  # off from the bottom, one after another
+            blind = st["sides"][n % 4, np.arange(g.n)] > 0  # each floor is walled up on one side
+            bands = (y < climb) & (cell % 1 > 0.22) & ~blind
+            add(paint[n], bands * (1 - gone) * alive * 0.95)
+            add(c["lamp"], (np.abs(y - climb) < 0.07) * float(launch < 1.5) * 1.3)
 
     # All stop: the lights drop out just before the lift goes
     halt = float(np.clip((s.togo - 0.6) / 2.5, 0, 1)) if s.togo < 4 and not st["peak"] else 1.0
@@ -212,4 +235,7 @@ def render(f, rgb):
         tall = np.abs(y)
         add(paint[floor], side * (tall < gap) * shine * 0.9)
         add(c["lamp"], side * (np.abs(tall - gap) < 0.055) * shine * 1.35)
+    if out:  # emergency beacon: two opposite posts, swapping with the other two every two beats
+        post = int(st["swing"] / 2) % 2
+        add(c["outage"], ((g.quarter % 2 == post) & g.post) * (0.9 * f.knob["factory"]))
     f.light("launch", c["lamp"], 0.2 + 0.8 * st["lift"])

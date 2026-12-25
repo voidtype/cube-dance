@@ -4,14 +4,15 @@ Four looks. REELS: the posts are fruit-machine reels, coloured blocks clunking u
 kicks, each with its own answer, that spin, stop one by one and hit the jackpot in one colour.
 SIGNPOSTS: dashes with a sharp front march along the edges, every edge pointing its own way, then
 all the same way. THE QUESTION MARK: in the breakdown a line draws a big ? on one side of the cube,
-hook, stem and a dot that hops on the beat, and it wonders its way round to the next side.
+hook, stem and a dot that hops on the beat (its twin on the far side), and then wonders round to the next.
 THE ARROWHEAD: the bass (the hero) is a cream chevron, a corner with its three arms, that points
 somewhere else on every growl. "There? No, there."
 
 The intro is one lonely reel of thin outlines, then more that disagree, but never all four. The first
 drop is the jackpot: all four reels solid in one colour, and coins roll out of the corners. The second
 drop is THE ARGUMENT: one corner claims the answer with its three whole edges, a rival corner grows a
-beat at a time in another colour, and where the two overlap is a third. Then it goes dark, the rival has
+beat at a time in another colour, and where the two overlap is a third. The claim's own post and the
+one opposite it stay solid, so every side of the cube can see who is talking. Then it goes dark, the rival has
 won, and the next doubt starts. Later they argue twice as fast, and it ends on the biggest jackpot.
 """
 
@@ -51,6 +52,10 @@ def setup(cube):
         "way": rng.choice([-1.0, 1.0], 12), "march": np.zeros(12), "paint": np.arange(12) * 5 % 3,
         "arrow": 7, "last": 7, "flip": 9.0, "beats": 0.0, "answer": 2, "asked": 0.0, "kick": 0.0, "shrug": 0.0,
         "pull": 0.0, "chosen": -1, "rival": 5, "moved": np.zeros(4, bool),
+        "loud": 0.0, "storming": False,
+        # The posts with their corner pieces, and which one each corner stands on
+        "column": (g.post | g.corner) & (np.minimum(1 - np.abs(g.x), 1 - np.abs(g.z)) < 0.12),
+        "stands": (np.arctan2(cube.corner_xyz[:, 2], cube.corner_xyz[:, 0]) / (np.pi / 2) % 4).astype(int),
         "coins": Walkers(cube, 4), "xyz": np.stack((g.x, g.y, g.z), 1),
     }
 
@@ -61,14 +66,17 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, db = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(beats=0.0, asked=0.0, flip=9.0)
+        st.update(beats=0.0, asked=0.0, flip=9.0, storming=False)
     alive = min(1.0, 3 * f.energy)
     pal = np.stack((c["mustard"], c["pink"], c["teal"]))
     st["beats"] += db
     st["flip"] += db
     st["kick"] = 1.0 if ear.beat else st["kick"] * np.exp(-db / 0.45)
     st["shrug"] = 1.0 if ear.snap else st["shrug"] * np.exp(-db / 0.5)
-    raging = s.storm > 0.6 and s.drops > 0
+    # A bar without kicks inside a chorus isn't its end. That takes the loudness going too.
+    st["loud"] += (f.energy - st["loud"]) * (1 - np.exp(-db / 3))
+    st["storming"] = s.drops > 0 and (s.storm > 0.6 or st["storming"] and st["loud"] > 0.85)
+    raging = st["storming"]
     now = s.since if raging else st["beats"]
     bar4 = (now + 12) % 16 if raging else now % 16  # a round of the machine. A drop lands on the jackpot.
     round_, scene = int((now + 12) // 16), int(now // 32)
@@ -103,7 +111,8 @@ def render(f, rgb):
         if agree or raging and bar4 >= 8:
             st["goal"][stopped] = np.round(st["goal"][stopped])
         st["reel"] += (st["goal"] - st["reel"]) * (1 - np.exp(-db / 0.12))
-        n = 4 if raging or agree else 1 + min(2, s.opened // 24)
+        n = 4 if raging or agree else 1 + min(2, s.opened // 12)
+        order = np.array([0, 2, 1, 3])[g.quarter]  # the second reel stands opposite the first
         spot = g.up * 3 + st["reel"][g.quarter]
         cell = np.floor(spot).astype(int)
         gap = np.abs(spot - cell - 0.5)
@@ -113,17 +122,21 @@ def render(f, rgb):
         elif raging and bar4 >= 8:
             sym = np.where(stopped[g.quarter], round_ % 3, sym)
         # Apart, blocks differ in size too. Agreed, they are one bold set.
-        solid = agree and raging and bar4 < 14  # the jackpot itself: whole posts, then they break into blocks
+        solid = f.pad["agree"].active or agree and raging and bar4 < 14  # the jackpot itself: whole posts, then they break into blocks
         half = 0.51 if solid else 0.40 if agree else np.array([0.42, 0.3, 0.16] if raging else [0.36, 0.2, 0.1])[sym]
         full = gap < half
-        if not raging and not agree:  # still wondering: only outlines, and the reel that moved fills in
-            full &= (gap > half - 0.07) | (st["moved"][g.quarter] & (st["kick"] > 0.45))
-        on = full & (g.post | g.corner) & (np.minimum(1 - np.abs(g.x), 1 - np.abs(g.z)) < 0.12)
-        on &= g.quarter < n
+        bold = np.zeros(len(gap), bool)
+        if not raging and not agree:  # still wondering: outlines, and one big solid block a reel that clunks along
+            bold = (cell % 3 == 1) & (gap < 0.46)
+            full = bold | full & (gap > half - 0.07)
+        on = full & st["column"] & (order < n)
         level = (0.72 + 0.28 * st["kick"]) if agree else 0.68 + 0.22 * st["kick"] if raging else 0.4 + 0.2 * st["kick"]
         if raging and 11.5 <= bar4 < 12:
             level = 0.0  # the breath before the jackpot
-        rgb += pal[sym] * (on * level * alive * k["machine"])[:, None]
+        rgb += pal[sym] * (on * np.where(bold, level + 0.3, level) * alive * k["machine"])[:, None]
+        if f.pad["agree"].active:  # held by hand, it ties the posts together over the top
+            tie = (g.y > 0.86) & (np.abs(g.z) > 0.86) & ~st["column"]
+            rgb += pal[round_ % 3] * (tie * 0.95 * alive * k["machine"])[:, None]
         if agree and raging:  # it pays out: coins roll from the corners along the rails, later the top ones too
             rail = (st["axis"] != 1) & ~g.post & ((g.y < 0) | (now >= 64))
             coin = rail & ((g.arm * 2.5 - bar4 * 1.25) % 1.0 < (0.14 if now >= 64 else 0.22))
@@ -155,7 +168,7 @@ def render(f, rgb):
             shown = 7 if raging else 3 + min(3, s.opened // 48)
             on = (e * 7 + int(now // 8) * 5) % 12 < shown
             paint = st["paint"][e]
-        head = 0.55 if raging else 0.72
+        head = 0.5
         dash = np.where(phase > head, 1.0, np.where(phase > head - 0.22, 0.22, 0.0))  # a hard head and a dim tail
         if half_way:  # the growl runs along the sharp ends, and no arrowhead gets in the way
             rgb += pal[(round_ + 1) % 3] * (gate * ~on * 0.9 * alive * k["machine"])[:, None]
@@ -177,11 +190,13 @@ def render(f, rgb):
         claim = d < 0.93  # a solid ball nearly as big as the edge: three edges, not the corners past them
         size = 0.0 if u < 2 else min(0.93, 0.30 + 0.13 * np.floor((u - 1) * 8 / period))
         doubt = e < size
-        one = claim & ((u < 1.5) | ((d * 2.2 + st["pull"]) % 1.0 < 0.55)) & ~doubt
-        two = doubt & ~claim & ((e * 3 + st["pull"]) % 1.0 < 0.6)
+        one = claim & ((u < 1.5) | ((d * 2.2 + st["pull"]) % 1.0 < 0.62))
+        here = st["stands"][st["answer"]]
+        one = (one | st["column"] & ((g.quarter == here) | (g.quarter == (here + 2) % 4))) & ~doubt
+        two = doubt & ~claim & ((e * 3 + st["pull"]) % 1.0 < 0.7)
         both = claim & doubt
         # As it's claimed, the rest of the frame points at it
-        shaft = ~claim & (u < 2) & (period == 8) & ((d * 2.6 + 2 * st["pull"]) % 1.0 < 0.3)
+        shaft = ~claim & ~one & (u < 2) & (period == 8) & ((d * 2.6 + 2 * st["pull"]) % 1.0 < 0.45)
         level = (0.72 + 0.28 * st["kick"]) * alive * k["machine"] * (0.0 if u > period - 0.4 else 1.0)
         for part, tone in ((one, turn), (two, turn + 1), (both, turn + 2), (shaft, turn + 1)):
             rgb += pal[tone % 3] * (part * level)[:, None]
@@ -190,13 +205,17 @@ def render(f, rgb):
     if look == "ask":
         turn = int(st["asked"] // 16)
         t = st["asked"] % 16
-        path, dot, face = st["marks"][turn % 4]
         drawn, gone = np.clip(0.15 + t / 4, 0, 1), np.clip((t - 14) / 2, 0, 1)
-        line = (path <= drawn) & (path >= gone) & (path < 2)
-        tip = np.clip(1 - np.abs(path - drawn) / 0.05, 0, 1) * (drawn < 1)
-        rgb += c["doubt"] * (line * 0.95 * alive)[:, None] + c["cream"] * (tip * alive)[:, None]
-        hop = 0.14 + 0.2 * max(st["kick"], ear.thump) if t > 3.4 and gone < 1 else 0.0
-        rgb += c["pink"] * ((dot < hop) * alive)[:, None]
+        sides = (turn, turn + 2)
+        if f.pad["ask"].active:  # asked by hand: all four sides, whole, at once
+            drawn, gone, sides = 1.0, 0.0, range(4)
+        hop = 0.14 + 0.2 * max(st["kick"], ear.thump) if drawn == 1 and gone < 1 else 0.0
+        for side in sides:
+            path, dot, _ = st["marks"][side % 4]
+            line = (path <= drawn) & (path >= gone) & (path < 2)
+            tip = np.clip(1 - np.abs(path - drawn) / 0.05, 0, 1) * (drawn < 1)
+            rgb += c["doubt"] * (line * 0.95 * alive)[:, None] + c["cream"] * (tip * alive)[:, None]
+            rgb += c["pink"] * ((dot < hop) * alive)[:, None]
 
     # --- the shrug: on the snare both shoulders come up ---
     if s.drive > 0.5 and look != "argue" and not (raging and agree):

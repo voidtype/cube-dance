@@ -30,7 +30,7 @@ TEETH = 12
 # Which faces are cogs in each scene, as (axis, side). A pair turns opposite ways, so it meshes.
 PAIRS = (((1, 1), (1, -1)), ((0, 1), (0, -1)), ((2, 1), (1, -1)), ((2, 1), (2, -1)))
 # What each chorus is made of, eight bars at a time
-PLAY = (("pair", "pair", "wheels", "pair", "wheels"), ("boxes", "wheels", "pair"), ("wheels", "boxes", "wheels", "boxes"))
+PLAY = (("pair", "pair", "wheels", "pair", "wheels"), ("boxes", "wheels", "pair"), ("boxes", "wheels", "boxes", "wheels"))
 BOXES = (((0, 1), (1, 1), (2, 1)), ((0, -1), (1, -1), (2, -1)), ((0, 1), (1, -1), (2, -1)))
 
 
@@ -43,7 +43,7 @@ def setup(cube):
             "mark": np.clip((at.arm - 0.86) / 0.04, 0, 1).astype(np.float32),
             "rabbit": Walkers(cube, 1), "crowd": Walkers(cube, 7), "went": np.zeros(7), "spring": 0,
             "flip": 99.0, "scene": 0, "hop": 0.0, "shadow": None, "flash": 0.0,
-            "tick": 0, "ago": 9.0, "swing": 0.0, "wound": 99.0, "stop": 0.0}
+            "tick": 0, "ago": 9.0, "swing": 0.0, "wound": 99.0, "stop": 0.0, "held": 0.0}
 
 
 def snap(u):
@@ -62,15 +62,17 @@ def cog(turn, angle):
 
 
 def wheel(p, angle, half):
-    """A thick toothed disc through the middle of the cube. The frame cuts a broken band out of it."""
-    return inside(slab(p, half)) * np.clip(6 * (np.cos(10 * (np.arctan2(p[:, 2], p[:, 0]) - angle)) + 0.45), 0, 1)
+    """A thick toothed disc through the middle of the cube. The frame cuts a notched band out of it."""
+    teeth = np.clip(6 * (np.cos(10 * (np.arctan2(p[:, 2], p[:, 0]) - angle)) + 0.45), 0, 1)
+    return np.maximum(inside(slab(p, half)) * teeth, inside(slab(p, 0.55 * half)))  # an unbroken rim under the teeth
 
 
 def lid(xyz, add, angle, way, amount):
-    """The watch glass: a thick sheet tumbling over, a brass and a red one late behind it."""
+    """The watch glass: a thick sheet tumbling over, a brass and a red one late behind it.
+    At angle 0 it stands on edge, corner to corner, and two whole posts are solid with it."""
     free = 1.0
     for i, name in enumerate(("rabbit", "brass", "late")):
-        sheet = inside(slab(turned(xyz, yaw=0.6, roll=angle - way * 0.42 * i), 0.36 - 0.03 * i))
+        sheet = inside(slab(turned(xyz, yaw=np.pi / 4, roll=np.pi / 2 + angle - way * 0.42 * i), 0.36 - 0.03 * i))
         add(sheet * free, name, amount)
         free = free * (1 - sheet)
 
@@ -106,7 +108,10 @@ def render(f, rgb):
     slow = q["tick"] - way + way * snap(q["ago"] - late)
     hit = float(np.exp(-2.6 * q["ago"]))
     q["stop"] += (float(s.drive < 0.4 or f.pad["stop"].held) - q["stop"]) * (1 - np.exp(-f.dt / (0.5 * s.span)))
-    stop, going = q["stop"], 1 - q["stop"]
+    q["held"] += (float(f.pad["stop"].held) - q["held"]) * (1 - np.exp(-f.dt / (0.12 * s.span)))
+    held = q["held"]  # the pad stops everything at once, a drop too
+    stop = max(q["stop"], held)
+    going = 1 - stop
     act = s.opened // 32
     scene = max(0, int(s.scene))
     big = s.storm > 0.6
@@ -156,20 +161,20 @@ def render(f, rgb):
 
     # --- pendulums ---
     if stop > 0.02:  # one, blue, in the dark. White is for the rabbit alone.
-        long = float(np.clip((s.calm - 40) / 8, 0, 1))
-        glow = alive * stop
+        long = max(float(np.clip((s.calm - 40) / 8, 0, 1)), held)  # the pad brings it in a breakdown too
+        glow = max(alive, held) * stop
         sheets = []
         for i in range(3):
             a = 0.62 * np.cos(np.pi * (q["swing"] - i * 0.3) / 2)
-            sheets.append(inside(slab(turned(xyz, roll=a + np.pi / 2, at=(0, 1.3, 0)), 0.13 - 0.03 * i)))
-            add(sheets[i], "moon", glow * (0.75, 0.28, 0.12)[i])
+            sheets.append(inside(slab(turned(xyz, roll=a + np.pi / 2, at=(0, 1.3, 0)), 0.18 - 0.04 * i)))
+            add(sheets[i], "moon", glow * (1.0, 0.28, 0.12)[i])
         if long > 0:  # the other one swings across it, a beat late
             a = 0.62 * np.cos(np.pi * (q["swing"] - 1) / 2)
             cross = inside(slab(turned(xyz[:, [2, 1, 0]], roll=a + np.pi / 2, at=(0, 1.3, 0)), 0.11))
             add(cross, "ear", 0.4 * glow * long)
             add(cross * sheets[0], "late", glow * long)
         # The hours, one more every bar. The hand is gone, but its beat still goes round them.
-        lit = max(1.0, min(12.0, s.calm / 4))
+        lit = 12.0 if held > 0.5 else max(1.0, min(12.0, s.calm / 4))
         hours = np.clip(lit - at.edge, 0, 1) * (0.07 + 0.75 * (at.edge == int(q["swing"]) % int(lit)) * np.exp(-1.5 * (q["swing"] % 1)))
         add(q["mark"] * hours, "brass", glow)
     if works > 0.004 and not big and (act == 1 and not s.drops or act >= 3):
@@ -193,7 +198,7 @@ def render(f, rgb):
     if q["wound"] < 8:
         w = q["wound"]
         run = 1 - np.exp(-max(0.0, w - 0.4) / 2.2)
-        fade = min(1.0, (8 - w) / 3)
+        fade = min(1.0, (8 - w) / 3) * (1 - held)
         rgb *= 1 - 0.97 * fade
         if q["spring"] == 0:  # the mainspring
             a = np.pi / 4 + way * TAU * 3 * run
@@ -212,12 +217,14 @@ def render(f, rgb):
             add(hand(q["turn"][2], a - way * 0.9, 0.32) * (1 - one) * (1 - two), "late", fade)
             add(both, "rabbit", fade)
         else:  # the lid
-            lid(xyz, add, 0.5 + way * TAU * 1.5 * run, way, fade)
+            run = 1 - np.exp(-max(0.0, w - 1) / 2.2)  # it stands a whole beat before it falls
+            lid(xyz, add, way * TAU * 1.5 * run, way, fade)
     elif q["flip"] < 2:
         w = q["flip"]
-        rgb *= 1 - 0.8 * min(1.0, 2 - w)
-        lid(xyz, add, 0.5 + way * np.pi * (1 - np.exp(-3 * w)), way, min(1.0, 2 - w))
-    rgb *= s.light
+        fade = min(1.0, 2 - w) * (1 - held)
+        rgb *= 1 - 0.8 * fade
+        lid(xyz, add, way * np.pi * (1 - np.exp(-3 * w)), way, fade)
+    rgb *= max(s.light, held)
 
     # --- the rabbit, and the shadow that's always behind ---
     r = q["rabbit"]

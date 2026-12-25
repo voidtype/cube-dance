@@ -5,12 +5,14 @@ Four ideas. The SPINE: a single lit edge, all there is at the start, hit by the 
 eight mirrored blades that fan down from folded to fully spread, and beat with the snare. The BLADE is
 the hero: each growl of the bass draws one white feather out of the wing, serrated while it growls.
 The HALO: a cold violet ring, only ever seen where it cuts the frame.
-Intro: the spine draws itself, then single feathers are tried, one pair a beat. Breakdown: the wings
+Intro: the spine draws itself, then single feathers are tried, one pair a beat, and later one long
+feather lies whole along the top edge and down a post, changing sides every bar. Breakdown: the wings
 fold, the halo hangs tilted and loose feathers fall. Before a drop the spine shrinks to one point.
 First drop: both wings slam open as slatted white steel, then flap, scissor, give way to a toothed halo
 run through by a sword (white where the two solids meet), and turn as a three-bladed propeller.
 Second drop: a fallen twin rises in red from the opposite post and the pairs cross blades. Third: the
-cube is split, one white wing against one red, then a red halo on the sword, then two propellers.
+cube is split, one white wing against one of red and white slats, then heavy red and blue blades cross, then the propellers
+and a red halo on the sword.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score, donut, slab, turned
@@ -37,19 +39,25 @@ def setup(cube):
     x, y, z = cube.xyz.T
     spines = [np.flatnonzero(np.hypot(x - v * 1.3, z - v * 1.3) < 0.42) for v in (1, -1)]
     posts = [np.flatnonzero(np.hypot(x - a * 1.3, z - b * 1.3) < 0.42) for a, b in ((-1, 1), (1, -1), (-1, -1))]
-    return {"hero": Hero("bass", 60, 260), "score": Score(), "y": y.astype(np.float32),
+    path = []                                # from the spine out along the top edge, then down the next post
+    for i, out, up in wing(cube, 1, 1):
+        far, top = out > 2.17, up + SHOULDER > 0.87
+        post = np.hypot(np.abs(x[i]) - 1.3, np.abs(z[i]) - 1.3) < 0.3
+        keep = far & post | top & ~far
+        path.append((i[keep], np.where(far, 3.5 - (up + SHOULDER), out)[keep].astype(np.float32)))
+    return {"path": path, "plume": np.full(2, 9.0), "hero": Hero("bass", 60, 260), "score": Score(), "y": y.astype(np.float32),
             "wings": [wing(cube, 1, 1), wing(cube, -1, -1)], "spines": spines, "posts": posts,
             "xyz": cube.xyz.astype(np.float32), "around": np.arctan2(z, x).astype(np.float32),
             "open": 0.0, "flap": 0.0, "kick": 0.0, "turn": 0.0, "tilt": 0.0, "saw": 0.0, "fall": 0.0,
             "try": np.zeros(N), "blades": [], "count": 0, "halo": 0.0, "beat": 0, "scissor": 0.0, "growl": 0.0}
 
 
-def slats(part, lead, trail, step=SWEEP / (N - 1)):
+def slats(part, lead, trail, duty=0.25, step=SWEEP / (N - 1)):
     """A wing as steel slats, seen only between two angles: hard sides and black gaps."""
     _, out, up = part
     a = np.arctan2(up, out)
     grain = 28 * np.maximum(out, 0.5)
-    gap = 0.25 * step - np.abs((a / step) % 1.0 - 0.5) * step
+    gap = duty * step - np.abs((a / step) % 1.0 - 0.5) * step
     return np.clip(np.minimum(np.minimum(a - lead, trail - a), gap) * grain + 0.5, 0, 1)
 
 
@@ -69,12 +77,14 @@ def render(f, rgb):
     if f.discontinuity:
         st["blades"].clear()
         st["try"][:] = 0
+        st["plume"][:] = 9.0
     way = 0 if f.freeze else -1 if f.reverse else 1
     storm, calm = s.storm, 1 - s.drive
     raging = storm > 0.45
-    order = {1: (0, 1, 2, 3), 2: (1, 0, 3, 2)}.get(s.drops, (2, 3, 0, 1))
+    order = {1: (0, 1, 2, 3), 2: (1, 0, 3, 2)}.get(s.drops, (0, 3, 2, 1))
     scene = order[s.scene % 4] if raging else -1
     twin = s.drops >= 2 and raging
+    broad = s.drops >= 3 and scene == 0        # the last chorus: fewer, heavier blades, red across blue
     hush = 1.0 if raging else float(np.clip((s.togo - 1) / 7, 0, 1))   # 1, then 0 as a drop comes near
 
     if ear.beat:
@@ -92,7 +102,7 @@ def render(f, rgb):
     # How far the wings are open: folded in a breakdown, bursting at the drop, beating in the storm
     goal = 0.0
     if raging:
-        goal = {0: 1.0, 1: 0.27, 2: 0.2, 3: 1.0}[scene] * (1 - 0.45 * st["flap"] * (s.since > 2))
+        goal = {0: 1.0, 1: 0.27, 2: 0.2, 3: 1.0}[scene] * (1 - (0.18 if broad else 0.45) * st["flap"] * (s.since > 2))
     elif s.drive > 0.4:
         goal = 1.0
     elif s.calm > 8:
@@ -111,6 +121,8 @@ def render(f, rgb):
         if scene == 3:                          # a propeller: three broad blades, the twin's turn the other way
             way_round = -1 if w else 1
             return TOP - np.radians(150) * ((np.arange(3) / 3 + way_round * st["turn"] * 0.5) % 1.0)
+        if broad:                               # five blades from the top edge right down to the floor
+            return TOP - np.radians(132) * st["open"] * np.arange(5) / 4
         k = np.arange(N) / (N - 1)
         shift = 0.0
         if scene == 1:                          # one wing up while the other is down
@@ -126,8 +138,9 @@ def render(f, rgb):
                 break
             if raging:
                 # the twin's feathers sit in the gaps between the angel's, or strike from the other side
-                angles = fan(side if scene == 1 else side ^ w, w) - (scene != 3) * w * SWEEP * 0.5 * min(st["open"], 1.0) / (N - 1)
-                lit = cut(part, angles, 0.24 if scene == 3 else 0.085 if twin else 0.125).max(axis=0) * storm * (0.75 + 0.45 * st["flap"])
+                step = np.radians(132) / 4 if broad else SWEEP / (N - 1)
+                angles = fan(side if scene == 1 else side ^ w, w) - (scene != 3) * w * step * 0.5 * min(st["open"], 1.0)
+                lit = cut(part, angles, 0.24 if scene == 3 else 0.115 if broad else 0.085 if twin else 0.125).max(axis=0) * storm * (0.75 + 0.45 * st["flap"])
                 lit *= 0.9
             elif s.drive > 0.4:                 # one or two glints, never the whole wing
                 lit = (cut(part, fan(side), 0.14) * np.minimum(1, 1.5 * st["try"])[:, None]).max(axis=0) * hush
@@ -139,6 +152,22 @@ def render(f, rgb):
             rgb[idx] += (root * (1 - mix) + tip * mix) * (lit * alive)[:, None]
             if not raging and s.drive > 0.4:    # late in a build the fresh feather is struck white at its tip
                 rgb[idx] += c["steel"] * (np.clip(2 * lit - 1, 0, 1) * (out > 1.5) * min(1.0, s.opened / 96) * alive)[:, None]
+
+    # --- the long feather: once the beat has settled in, one whole blade is drawn along the top edge and down
+    # the next post, solid, and changes sides every bar
+    if st["plume"][0] < 9 or st["plume"][1] < 9:
+        st["plume"] += beats
+    if ear.beat and not raging and s.drive > 0.4 and s.opened >= 64 and st["beat"] % 4 == 0:
+        st["plume"][st["beat"] // 4 % 2] = 0.0
+    if not raging and s.drive > 0.4:
+        for side, (i, along) in enumerate(st["path"]):
+            age = st["plume"][side]
+            if age < 4.2:
+                lit = np.clip((min(5.4, 7.0 * age) - along) * 14, 0, 1) * np.clip((along - 5.4 * (age - 3.2) / 0.8) * 14, 0, 1)
+                lit *= (0.62 + 0.38 * st["kick"]) * hush * alive
+                rgb[i] *= (1 - lit)[:, None]
+                tip = np.clip((along - 2.2) * 14, 0, 1)[:, None]
+                rgb[i] += (c["violet"] * (1 - tip) + (0.6 * c["ice"] + 0.4 * c["steel"]) * tip) * lit[:, None]
 
     # --- the spine: draws itself out from the shoulder, and the kick runs its whole length
     for w in range(2 if twin else 1):
@@ -187,19 +216,24 @@ def render(f, rgb):
         far = np.radians(152)
         front = far * (1 - np.exp(-(s.since + 0.08) / 0.10))
         back = far * np.clip((s.since - 0.9) / 1.6, 0, 1) ** 1.5
+        duty = 0.195 if s.drops >= 3 else 0.25
         for w in range(2 if s.drops >= 2 else 1):
             for side, part in enumerate(st["wings"][w]):
                 if s.drops >= 3 and side != 0:          # the third: half the cube white, half red
                     continue
                 if w:                                   # the twin comes up from the ground
-                    lit = slats(part, TOP - far + back, TOP - far + (front if s.drops >= 3 else 0.52 * front) + 0.02)
+                    lit = slats(part, TOP - far + back, TOP - far + (front if s.drops >= 3 else 0.52 * front) + 0.02, duty)
                     if s.drops == 2:
                         rgb[part[0]] *= (1 - lit)[:, None]
                 else:
-                    lit = slats(part, TOP - (0.52 * front if s.drops == 2 else front), TOP + 0.02 - back)
-                rgb[part[0]] += (c["wound"] if w else c["steel"]) * (1.3 * lit)[:, None]
+                    lit = slats(part, TOP - (0.52 * front if s.drops == 2 else front), TOP + 0.02 - back, duty)
+                colour = c["wound"] if w else c["steel"]
+                if w and s.drops >= 3:                  # red and white slats by turns
+                    odd = np.floor(np.arctan2(part[2], part[1]) / (SWEEP / (N - 1))) % 2
+                    colour = np.where(odd[:, None] > 0, c["steel"], colour)
+                rgb[part[0]] += colour * (1.3 * lit)[:, None]
             edge = np.clip((1.9 * (1 - (s.since - 0.9) / 1.6) - np.abs(st["y"][st["spines"][w]] - SHOULDER)) * 14, 0, 1)
-            rgb[st["spines"][w]] += (c["wound"] if w else c["steel"]) * edge[:, None]
+            rgb[st["spines"][w]] += (c["wound"] if w and s.drops == 2 else c["steel"]) * edge[:, None]
 
     # --- the hero: each growl draws one blade. An open sound cuts high, a dark one low
     st["growl"] += way * beats * (2 + 5 * h.pitch)

@@ -57,7 +57,7 @@ def setup(cube):
             "trees": [plant(cube, r) for r in ROOTS], "lens": lens, "which": 0, "grow": 0.35, "wilt": 0.0,
             "gild": np.zeros(20), "next": 0, "lean": np.zeros(2), "push": np.zeros(2), "tall": 0.0, "rise": 0.0,
             "way": 0.0, "clock": 0.0, "eye": 0.0, "jelly": 0.0, "puff": np.zeros(3), "turn": 0, "since": 999.0, "drops": 0, "loud": 0.0, "hush": 0.0, "dish": False,
-            "sap": np.full(6, -1.0), "spill": 0, "swirl": 0.0, "stir": 0.0, "fell": False}
+            "sap": np.full(6, -1.0), "spill": 0, "swirl": 0.0, "stir": 0.0, "fell": False, "poked": 99.0, "poke": 0, "spot": 0}
 
 
 def springs(q, beats, height):
@@ -96,7 +96,9 @@ def render(f, rgb):
         q["lean"][:] = q["push"][:] = 0
         q["sap"][:] = -1
         q.update(fell=False, since=999.0, drops=0, dish=False, tall=0.0, rise=0.0, grow=0.8, wilt=0.0, jelly=0.0)
+        q["poked"] = 99.0
     q["clock"] += beats
+    q["poked"] += beats
     # One pudding per course: a gap in the bass during a drop isn't a new drop
     q["since"] += beats
     drop = s.drop and q["since"] > 96
@@ -112,6 +114,10 @@ def render(f, rgb):
         q["dish"] = False
     served = q["dish"] or s.storm > 0.6
     way = -1 if f.reverse else 1
+
+    if f.pad["poke"].pressed:
+        q["poked"], q["poke"] = 0.0, q["poke"] + 1
+        q["spot"] = ROOTS[q["which"]] ^ (4, 1, 5)[q["poke"] % 3]  # a bottom corner the tree isn't in
 
     # Every growl shoves the jelly, a new way each time
     if bass.note or drop or f.pad["poke"].pressed:
@@ -256,4 +262,16 @@ def render(f, rgb):
                 idx = leaves[i][1]
                 rgb[idx] = rgb[idx] * (1 - show) + (leaf_tint * (0.08 + 0.92 * shine)
                                                     + c["pearl"] * 0.5 * max(0.0, shine - 0.75) * 4) * show
+
+    # --- poked with no jelly on the table: a helping plops out of the lawn beside the tree, quivers and sinks ---
+    if q["poked"] < 4 and tree > 0.5:
+        age = q["poked"]
+        quiver = 0.30 * f.knob["wobble"] * float(np.exp(-age / 1.6) * np.cos(2 * np.pi * age / 1.5))
+        size = 1.35 * min(1.0, (4 - age) / 1.5)
+        spot = f.cube.corner_xyz[q["spot"]]
+        # Flat and wide, then tall and thin: what it loses in height it gains in girth
+        away = np.linalg.norm((xyz - spot) / np.array([1 + quiver, 1 - quiver, 1 + quiver]), axis=1) - size
+        rgb[away < 0] = 0  # dark lines between the tiers
+        rgb[(away < 0) & (away * 4 % 1.0 > 0.2)] = c["rose"]
+        rgb[np.abs(away + 0.05) < 0.05] = c["pearl"]
     np.clip(rgb, 0, 1, out=rgb)

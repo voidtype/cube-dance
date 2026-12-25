@@ -51,7 +51,8 @@ def setup(cube):
             "path": delta.sum(axis=2).astype(np.float32),  # the way along the frame from each corner
             "gap": np.sqrt(np.square(delta).sum(axis=2)).astype(np.float32),
             "strays": Walkers(cube, 5), "rng": cube.rng, "phase": 0.4, "laps": 0, "hits": [], "tick": [0, 0.0],
-            "last": 0, "pace": 8.0, "red": 0.0, "calm": 0.0, "pole": 0.0, "flip": 0}
+            "last": 0, "pace": 8.0, "red": 0.0, "calm": 0.0, "pole": 0.0, "flip": 0,
+            "rod": 0.75, "rest": 9.0, "open": 0.0}
 
 
 def collide(s, corner, big, back=False, kind=0):
@@ -71,21 +72,22 @@ def strike(kind, age, here, there):
         return (here < size) & (here > size * np.clip((age - 1.0) / 1.2, 0, 1)), none, none
     if kind == 2:  # the whole ring, then down the drain
         fall = np.clip((age - 1.0) / 1.2, 0, 1) ** 1.5
-        return (here > 2.55 * (1 - fall)) & (here < 0.2 + 3.45 * (1 - fall)), none, none
-    size = 1.8 + 2.6 * np.clip((age - 0.9) / 1.6, 0, 1)  # both ends at once, then two shells cross
+        return (here > 2.25 * (1 - fall)) & (here < 0.2 + 3.45 * (1 - fall)), none, none
+    size = 2.25 + 2.35 * np.clip((age - 0.9) / 1.6, 0, 1)  # both ends at once, then two shells cross
     core = size * np.clip((age - 0.9) / 0.5, 0, 1) - 0.8 * (age > 0.9)
     blue, red = (here < size) & (here > core), (there < size) & (there > core)
     if age < 0.9:
-        return ((here < size - 0.35) | (there < size - 0.35)), here < size, there < size
+        return ((here < size - 0.25) | (there < size - 0.25)), here < size, there < size
     return blue & red, blue, red
 
 
-def bunch(u, on, where, way, train):
-    """A solid head and a train of dashes behind it, in edges."""
+def bunch(u, on, where, way, train, rod):
+    """A solid rod with a white tip and a train of dashes behind it, in edges."""
     back = ((where - u) * way) % 6.0
-    head = (back < 0.16) | (back > 5.90)
+    tip = (back < 0.16) | (back > 5.90)
+    head = tip | (back < rod)
     dash = (back < train) & (back % 0.3 < 0.17)
-    return on * np.maximum(head, dash * 0.6 * np.clip(1 - back / (train + 0.3), 0, 1)), on * head
+    return on * np.maximum(head, dash * 0.6 * np.clip(1 - back / (train + 0.3), 0, 1)), on * tip
 
 
 def render(f, rgb):
@@ -130,19 +132,20 @@ def render(f, rgb):
     # --- what comes out
     if s.drop or f.pad["collide"].pressed:
         st["hits"].clear()
+        st["open"] = 2.5 if f.pad["collide"].pressed else 0.0
         kind = (max(s.drops, 1) - 1) % 3 + 1
         if kind == 3:
             collide(st, meeting ^ 7, True)
         collide(st, meeting, True, kind == 2, kind)
         st["plate"][1] = 0.0
         st["last"] = meeting
-    elif storm > 0.4 and s.since > 3.5 and h.note and (not st["hits"] or st["hits"][-1]["age"] > 0.45):
+    elif storm > 0.4 and s.since > 3.5 and h.note and (not st["hits"] or st["hits"][-1]["age"] > 0.9):
         st["flip"] += 1
         big = ear.beats % 8 == 0 and s.since > 7
         # later on the two meeting corners take turns, so the spray answers itself
         corner = ring[2][3 * (st["flip"] % 2)] if late else st["last"]
         collide(st, corner, big, late and st["flip"] % 4 == 0)
-    sprayed, solid = 0.0, None
+    sprayed, solid, stood = 0.0, None, 0.0
     for e in st["hits"]:
         e["age"] += beats
         path, age = st["path"][e["corner"]], e["age"]
@@ -158,6 +161,7 @@ def render(f, rgb):
         rgb += (lit * (0.4 + 0.6 * (1 - behind / long)) * power)[:, None] * c["track"]
         rgb += (lit & (behind < 0.14))[:, None] * (power * 0.7) * c["white"]
         if e["kind"] and age < 2.5:
+            stood = age
             solid = strike(e["kind"], age - 0.3, st["gap"][e["corner"]], st["gap"][e["corner"] ^ 7])
         elif e["big"] and age < 2.5 and s.since > 4:  # the shock: a thin hard shell running ahead of the tracks
             r = 4.7 * (1 - age / 2.5 if e["back"] else age / 2.5)
@@ -171,7 +175,9 @@ def render(f, rgb):
     # The detector plates: each growl drops one across the ring's diagonal, further along when it's open
     d = (s.scene + s.drops) % 4
     cut = None
-    if h.note and storm > 0.4 and s.since > 3.5 and h.since < 0.01 and st["plate"][1] < 0.6:
+    st["rest"] += beats  # beats since the last plate fell: never more than about 2.5 a second
+    if h.note and storm > 0.4 and s.since > 3.5 and h.since < 0.01 and st["rest"] > 0.8:
+        st["rest"] = 0.0
         st["plate"] = [float(np.clip(h.pitch * 3.4 - 1.7, -1.7, 1.7)), 1.0]
     st["plate"][1] *= np.exp(-beats / (0.5 + 1.2 * h.level))
     if st["plate"][1] > 0.12 and sprayed < 0.6:
@@ -205,22 +211,25 @@ def render(f, rgb):
         rgb += (np.clip(dots * 2, 0, 1) * st["calm"] * (0.35 + 0.5 * ear.voice) * alive)[:, None] * c["track"]
     if solid is not None:  # the strike has hard sides and nothing muddies it
         gold, blue, red = solid
+        rgb *= np.clip((stood - 1.2) / 0.5, 0, 1)  # it stands alone in the dark before the tracks get out
         rgb[blue], rgb[red] = c["blue"], c["red"]
         rgb[gold] = c["track"]
-    rgb *= s.light
+    st["open"] = max(0.0, st["open"] - beats)
+    rgb *= max(s.light, min(1.0, st["open"]))  # the pad's strike shows even in the black before a drop
 
     # --- the beams, last and on top
     growl = h.level * alive
-    glow = f.knob["beams"] * alive * s.hero_light * (0.55 + 0.45 * growl) * (1 - 0.6 * sprayed)
+    glow = f.knob["beams"] * alive * s.hero_light * (0.55 + 0.45 * max(growl, 0.7 * (storm < 0.4))) * (1 - 0.6 * sprayed)
     train = 0.35 + 2.2 * growl * (1 if storm > 0.4 else 0.6) + (0.9 if pace <= 2 and storm < 0.4 else 0)
     if s.drops and storm < 0.4 and s.calm > 6 and pace > 2:
-        train *= 1 - st["calm"]
+        train *= 1 - 0.5 * st["calm"]
+    st["rod"] += ((0.16 if storm > 0.4 else 0.75) - st["rod"]) * (1 - np.exp(-beats / 0.5))
     clear = 1.0 if solid is None else ~(solid[0] | solid[1] | solid[2])
-    pairs = [ring] + ([st["rings"][(s.scene + s.drops + 1) % 4]] if late and storm > 0.4 else [])
+    pairs = [ring] + ([st["rings"][(s.scene + s.drops + 1) % 4]] if late and storm > 0.4 and solid is None else [])
     for k, (u, on, _, _) in enumerate(pairs):
         for way, name, much in ((1, "blue", 1.0), (-1, "red", st["red"])):
             if much > 0.02:
-                light, head = bunch(u, on, way * (st["phase"] + 1.5 * k), way, train)
+                light, head = bunch(u, on, way * (st["phase"] + 1.5 * k), way, train, st["rod"])
                 light, head = light * clear, head * clear
                 np.maximum(rgb, (light * glow * much)[:, None] * c[name], out=rgb)
                 rgb += (head * glow * much * 0.3)[:, None] * c["white"]

@@ -7,7 +7,7 @@ Intro: one lamp swinging over a dark ring, then the ropes go up and the two men 
 shadow box with short arms. Breakdown: they slump on their stools under the lamp while a
 referee's count of ten climbs the post, then stand and square off. The drop is one huge blow each: a solid red ball
 and a solid blue one slam together over the empty corner, brass and bone where they cut into each other, all
-else black, and the bell rings out of the dent. Then the rounds: jabs, long hooks round a corner, uppercuts that
+else black, wheeling round the ring as they grapple, and the bell rings out of the dent. Then the rounds: jabs, long hooks round a corner, uppercuts that
 knock stars loose, and against the ropes. The ropes are dark until somebody hits them. In the late rounds both
 men swing at once.
 Second drop: the ring itself has been knocked loose. Its three rope levels tip over and roll
@@ -42,7 +42,7 @@ def setup(cube):
             "corner": np.asarray(cube.corner_xyz), "punches": [], "hits": [], "turn": 0, "step": 0,
             "gap": 9.0, "bell": 99.0, "bell_at": 3, "bob": np.array([0.5, 0.5]), "swing": 0.0, "pluck": 0.0,
             "side": 1, "roll": 0.0, "blocks": [9.0, 9.0], "count": 0.0, "home": 0, "warm": 0.0, "lull": 0.0, "bouts": 0, "near": [1, 1],
-            "quiet": 99.0, "stars": Walkers(cube, 5), "dizzy": 0.0}
+            "quiet": 99.0, "black": False, "rings": [], "stars": Walkers(cube, 5), "dizzy": 0.0}
 
 
 def throw(s, kind, top, reach):
@@ -62,7 +62,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     men = (c["red"], c["blue"])
     if f.discontinuity:
-        st["punches"].clear(), st["hits"].clear()
+        st["punches"].clear(), st["hits"].clear(), st["rings"].clear()
         st.update(bell=99.0, pluck=0.0, count=0.0, warm=0.0, lull=0.0, bouts=0, blocks=[9.0, 9.0], dizzy=0.0, quiet=99.0)
     alive = min(1.0, 4 * f.energy)
     # A one-bar fill is not the end of the round: only a few beats without the drums is
@@ -89,7 +89,11 @@ def render(f, rgb):
     st["bell"] += beats
     st["pluck"] = 1.0 if ear.snap else st["pluck"] * np.exp(-beats / 0.6)
 
-    if s.drop or f.pad["bell"].pressed:
+    if f.pad["bell"].pressed and not s.drop and st["bell"] < 6:
+        st["rings"].append(0.0)  # rung again before the last one died: just another stroke of the bell
+        del st["rings"][:-3]
+    elif s.drop or f.pad["bell"].pressed:
+        st["black"] = bool(s.drop)  # only the song's own drop clears the ring
         st["bell"], st["bell_at"] = 0.0, RING[(st["home"] + 1) % 4] + 2
         st["punches"].clear()
         for _ in range(2):  # both at once, meeting in the same corner
@@ -114,9 +118,9 @@ def render(f, rgb):
     else:
         # Knocked loose: the three levels tip and roll as one, and jolt on the snare
         st["roll"] += beats * (0.10 + 0.25 * st["pluck"])
-        p = turned(st["xyz"], 0.6 * st["roll"], 0.62 * np.sin(st["roll"]), 0.55 * np.cos(0.7 * st["roll"]))
-        ring = inside(np.abs(np.abs(np.abs(p[:, 1]) - 0.45) - 0.45) - 0.085)  # three sheets, at -0.9, 0 and 0.9
-        rgb += (ring * (0.16 + 0.34 * st["pluck"]) * alive)[:, None] * c["bone"]
+        p = turned(st["xyz"], 0.6 * st["roll"], 0.80 * np.sin(st["roll"]), 0.70 * np.cos(0.7 * st["roll"]))
+        ring = inside(np.abs(np.abs(np.abs(p[:, 1]) - 0.45) - 0.45) - 0.10)  # three sheets, at -0.9, 0 and 0.9
+        rgb += (ring * (0.24 + 0.30 * st["pluck"]) * alive)[:, None] * c["bone"]
 
     # --- the lamp over the ring, when nobody is fighting
     lamp = (1.0 if act < 2 else 0.4 + 0.6 * rest) * (not fight) * alive
@@ -135,11 +139,24 @@ def render(f, rgb):
         i, y = st["posts"][(st["home"] + 2 * m) % 4]
         goal = 0.5 + 0.17 * st["side"] * (1 - 2 * m) if rest < 0.5 else 0.2 + 0.03 * np.sin(np.pi * st["swing"] / 4 + m)
         st["bob"][m] += (goal - st["bob"][m]) * (1 - np.exp(-beats / 0.13))
-        tall = 0.15 + 0.15 * h.level if fight else 0.24 - 0.12 * rest  # he swells with the growl
+        tall = 0.26 + 0.12 * h.level if fight else 0.24 - 0.12 * rest  # he swells with the growl
         if round_ == 2 and st["bob"][m] > 0.4:
             st["bob"][m] = 0.4  # crouched, loading the uppercut
         body = np.abs(y - st["bob"][m]) < tall
         rgb[i] += (body * (0.75 if fight else 0.5) * alive * (1 - 0.35 * rest))[:, None] * men[m]
+
+        if fight:  # feet planted both ways along the canvas, his weight rocking from one to the other
+            lean = float(np.clip((st["bob"][m] - 0.5) / 0.17, -1, 1))
+            for way in (1, -1):
+                i, p = st["arms"][(st["home"] + 2 * m) % 4, way, 0]
+                rgb[i] += ((p < 0.36 + 0.20 * way * lean) * 0.75 * alive)[:, None] * men[m]
+
+    # In the rounds of the great fists one man hauls himself up the post beside him, a new grip every bar
+    if loose and fight and s.scene % 2 == 0:
+        grip = int(st["swing"] // 4)
+        i, y = st["posts"][(st["home"] + 1 + 2 * (grip % 2)) % 4]
+        climb = 0.45 + 0.45 * min(1.0, (st["swing"] % 4) / 0.5)
+        rgb[i] = ((y < climb) * 0.7 * alive)[:, None] * men[grip // 2 % 2]
 
     # --- the count of ten, up the empty post, a mark every two beats
     if rest > 0.5:
@@ -152,7 +169,7 @@ def render(f, rgb):
     else:
         st["count"] = 0.0
     rgb *= s.light
-    if st["bell"] < 1.5:
+    if st["bell"] < 1.5 and st["black"]:
         rgb[:] = 0  # nothing but the two of them while the big one lands
 
     # --- the hero: every bass note is a blow
@@ -237,9 +254,11 @@ def render(f, rgb):
         if st["bouts"] < 2:  # a ball from each man, meeting over the empty corner
             spot = st["corner"][st["bell_at"]]
             solids = []
+            # Locked together they wheel round the ring, so every side sees both men
+            wheel = turned(st["xyz"], np.pi * 0.9 * np.clip((age - 0.25) / 3, 0, 1), 0.0, 0.0)
             for m in (0, 1):
                 man = st["corner"][RING[(st["home"] + 2 * m) % 4]] * (1, 0, 1)
-                solids.append(ball(st["xyz"] - (0.62 * man + 0.38 * spot).astype(np.float32), 1.6 * shove))
+                solids.append(ball(wheel - (0.62 * man + 0.38 * spot).astype(np.float32), 1.6 * shove))
         else:  # the ring is split on a slant, he comes from above and the other from below
             lean = 1 if st["bouts"] % 2 == 0 else -1
             u = st["xyz"] @ np.array([0.55 * lean, 0.72, 0.42], np.float32)
@@ -259,4 +278,8 @@ def render(f, rgb):
             rung = age - 1.5 - 1.5 * k
             if rung > 0:
                 rgb += ((np.abs(far - 0.36 * rung) < 0.085) * strength * (1 - rung / 9))[:, None] * c["brass"]
+    st["rings"] = [a + beats for a in st["rings"] if a < 5]
+    for a in st["rings"]:
+        rung = np.abs(at.gaps[:, st["bell_at"]] - 0.15 - 0.6 * a) < 0.11
+        rgb[rung] = c["brass"] * (1 - a / 7)
     np.clip(rgb, 0, 1, out=rgb)

@@ -8,6 +8,11 @@
    White light only where they overlap. The snare chinks two facing corners.
 4. The swirl. The cube is one glass being rolled in the hand: a tilted waterline circles the posts.
 
+Whatever is poured stays, as wine in a tipped glass: a solid wedge fills one floor corner, up its post and out
+along both rails, cut off by one steep slanted surface. It slops from rail to rail with the two-step until the
+next corner takes the wine. The chorus hangs a second wedge, of the other wine, from the rim corner opposite.
+The rose button pours two solid rose posts at any moment, and turns the breakdown's glass rose.
+
 The verse is one thin pour in a dark room. The breakdown is a still glass: one waterline that lifts
 and sinks with her voice over a little bottle green. Each drop is its own party trick. First a cork: a
 solid jet from one top corner. Then a toast: a gold glass and a rose one crash together, white where
@@ -46,6 +51,10 @@ def setup(cube):
         d[top] = gone[top]
         d[floor] = 5 - gone[floor]
         flows.append(d.astype(np.float32))
+    posts = [np.where((d > 2.04) & (d < 2.96), d - 2, 99).astype(np.float32) for d in flows]  # 0 at the lip, 1 at the foot
+    # Each corner as a tipped glass: how far a light is up (or down) its post, and out along either rail, 0 to 1
+    tips = [[np.float32([abs(up - rim), (1 - x * np.sign(cube.corner_xyz[foot][0])) / 2, (1 - z * np.sign(cube.corner_xyz[foot][2])) / 2])
+             for foot in FEET] for rim in (0, 1)]
     # Running over: from the middle of each top rail to the corners, down, and in along the floor
     arm = np.minimum(np.abs(x), np.abs(z))
     over = np.where(top, arm, np.where(floor, 3 - arm, 2 - up))
@@ -56,7 +65,7 @@ def setup(cube):
             post = cube.route(foot | start, foot | end)
             rails = [cube.route(foot | end, FEET[(i + j) % 4] | end) for j in (1, -1)]
             paths.append((post, rails))
-    return {"hero": Hero("voice", 300, 1300), "score": Score(), "at": at, "flows": flows, "over": over.astype(np.float32),
+    return {"hero": Hero("voice", 300, 1300), "score": Score(), "at": at, "flows": flows, "posts": posts, "tips": tips, "rosy": 0.0, "over": over.astype(np.float32),
             "paths": paths, "pearls": [], "count": 0, "again": 0.0, "clock": 0.0, "chink": 0.0, "pair": 0, "pop": 99.0,
             "sway": 0.0, "corks": 0, "party": 0.0, "still": 0.0, "lull": 0.0, "surface": 0.0, "half": half_of(x, z), "xyz": cube.xyz.astype(np.float32), "beads": cube.rng.random(cube.n).astype(np.float32)}
 
@@ -115,6 +124,24 @@ def render(f, rgb):
         busy *= 0.06
     jolt = float(np.exp(-fill / 0.7)) if clock > 16 else 0.0
 
+    # --- the tipped glasses: what has been poured slops in one corner until the next takes it ----
+    if verse > 0.02 or busy > 0.02:
+        turn, head = int(clock // 8), clock % 8 / 8 * 7.5
+        poured = float(np.clip((head - 2.4) / 1.3, 0, 1))  # it changes hands as the pour lands
+        slop = 0.18 * np.sin(np.pi * clock / 2)
+        for rim, tone, much in ((0, wine, 0.85 * busy + 0.6 * verse), (1, other, 0.85 * busy)):
+            if much < 0.02:
+                continue
+            # the pour comes down opposite the corner it starts from; the second wedge hangs across from the first
+            for n, amount in ((0, poured), (3, 1 - poured)):
+                if amount < 0.05:
+                    continue
+                fall, left, right = st["tips"][rim][(turn + n + (0 if rim else 2)) % 4]
+                size = amount * (1 + 0.1 * ear.thump) * (0.72 if rim else 1)  # the hanging one is the smaller glass
+                way = slop if rim == 0 else -slop
+                surface = fall / (0.68 * size) + left / ((0.38 + way) * size) + right / ((0.38 - way) * size)
+                add((surface < 1) * much, tone)
+                add((np.abs(surface - 0.91) < 0.09) * much, c["pearl"])
     # --- the pour: one ribbon in the verse, a fat one in the chorus ----------------------
     if verse > 0.02 or busy > 0.02 and scene == 0:
         for lag in ((0, 4) if busy > 0.3 else (0,)):
@@ -151,7 +178,7 @@ def render(f, rgb):
         level = xyz[:, 1] - lean * tilt - quiet * float(np.clip(st["surface"], -0.95, 0.95))
         level -= 0.12 * ear.thump * busy
         rim = inside(np.abs(level) - (0.13 * busy + 0.045 + 0.04 * h.shine * quiet))
-        add(rim * (0.95 * busy + (0.5 + 0.5 * h.shine) * quiet), wine * busy + c["gold"] * (1 - busy))
+        add(rim * (0.95 * busy + (0.5 + 0.5 * h.shine) * quiet), wine * busy + c["rose" if f.pad["rose"].active else "gold"] * (1 - busy))
         if rich and busy > 0.3:  # a second glass rolls the other way: white where the two surfaces cross
             against = xyz[:, 1] + lean * (xyz[:, 0] * np.cos(roll) - xyz[:, 2] * np.sin(roll))
             rim2 = inside(np.abs(against) - 0.17)
@@ -161,7 +188,7 @@ def render(f, rgb):
             add(both * 1.2 * busy, c["pearl"])
         else:
             deep = inside(level + 0.16) * (level > (-0.6 if busy > 0.3 else -0.5))
-            add(deep * (0.55 * busy + 0.3 * quiet) * (1 if busy > 0.3 else st["half"]), c["bottle"])
+            add(deep * (0.55 * busy + 0.3 * quiet) * (1 if busy > 0.3 else st["half"]), c["rose" if f.pad["rose"].active and busy < 0.3 else "bottle"])
         # beads hang in the wine and drift to the surface
         bead = (st["beads"] > 0.975) * np.square(np.sin(np.pi * (st["beads"] * 90 + clock * 0.12 + g.lane)))
         add(bead * inside(level) * 0.8 * (quiet + 0.7 * busy), c["pearl"])
@@ -229,6 +256,16 @@ def render(f, rgb):
                 if pop > late and (n == 0 or late):
                     ring = inside(np.abs(away - 1.75 * (late == 0) - 3.0 * (pop - late)) - (0.22 - 0.05 * late))
                     add(ring * (1.2 - 0.3 * late), c["pearl"] if late == 0 else tone)
+
+    # --- the rose button: two facing posts fill from the lip within half a beat, in any section ---
+    pad = f.pad["rose"].active
+    st["rosy"] = min(1.0, st["rosy"] + 2 * beats) if pad else max(0.0, st["rosy"] - 2 * beats)
+    if st["rosy"] > 0:
+        for i in (1, 3):
+            deep = st["posts"][i]
+            on = (deep < st["rosy"])[:, None]
+            rgb[:] = np.where(on, c["rose"] * 0.95, rgb)
+            add((np.abs(deep - st["rosy"]) < 0.04) * float(st["rosy"] < 1), c["pearl"])
 
     # --- the singer's bubbles -----------------------------------------------------------------
     # The room holds its breath for the last beat and a half, unless the DJ is looping it

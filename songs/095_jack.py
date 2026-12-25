@@ -1,8 +1,8 @@
 """A clockwork jack-in-the-box. Four ideas:
 CRANK - a brass handle ratchets round one side of the cube, a notch for each hat. The intro is only that.
 LID - a tilting sheet, hinged at the back, that rattles harder and harder and leaks light at its lip.
-SPRING - a turquoise coil on the one post he stands on, with real weight: the kick squashes it, the bass throws it.
-JACK - the hero, a big two-colour harlequin head on the spring, hopping to a new corner on bass notes and snares, his two colours swapping as he lands.
+SPRING - a thick turquoise coil on the post he stands on and the one across from it, with real weight: the kick squashes it, the bass throws it.
+JACK - the hero, a big two-colour harlequin head on the spring, hopping to a new corner on bass notes and snares, his two colours swapping on some landings.
 The breakdown lets the head off its spring, to drift like a balloon while the crank slowly winds back. If it
 goes on, an ivory lid presses down from above and squeezes him back into the red box.
 First drop: Jack bursts out as big as half the cube and shrinks notch by notch. Later he's stuffed back and pops
@@ -37,7 +37,7 @@ def setup(cube):
     return {"hero": Hero("bass", 55, 260), "score": Score(), "views": views, "lap": lap,
             "face": p[:, 0] > 0.88, "crank": 0.0, "goal": 0.0, "jolt": 0.0, "air": 0.0, "drift": 0.0,
             "h": np.zeros(2), "v": np.zeros(2), "post": 0.0, "to": 0, "lid": 0.0, "bell": 0.0, "hop": 0.0, "wait": 9.0,
-            "pop": 9.0, "stuffed": False, "clash": 9.0, "met": False}
+            "coat": 0, "worn": 9.0, "pop": 9.0, "stuffed": False, "clash": 9.0, "met": False}
 
 
 def head(view, h, post, size):
@@ -68,6 +68,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["h"][:] = st["v"][:] = 0.0
         st["jolt"] = 0.0
+        st["pop"] = st["clash"] = st["worn"] = 9.0
     out = s.storm > 0.5
     floating = not out and s.calm > 3 and s.opened > 8
     two = out and s.drops > 1 and s.scene % 3 != 1
@@ -112,9 +113,13 @@ def render(f, rgb):
             st["h"][j] += st["v"][j] * beats / 3
         st["h"][j] = np.clip(st["h"][j], 0.02, 1.04)
     st["hop"] += beats
+    st["worn"] += beats
     if (hero.note or ear.snap) and out and s.since > 1.5 and st["hop"] > 0.8:
         st["to"] += 1
         st["hop"] = 0.0
+        if st["worn"] > 1.9:  # his coat turns over as he lands, but never so often that it flickers
+            st["coat"] ^= 1
+            st["worn"] = 0.0
     st["post"] += (st["to"] - st["post"]) * (1 - np.exp(-beats / 0.14))
     # The lid: rattles shut, flies right over when he's out
     shut = stuffed or not out
@@ -132,16 +137,18 @@ def render(f, rgb):
             floor = u < -0.93
             stands = 0.875 + 0.25 * (st["post"] if j == 0 else -st["post"])
             under = np.abs((turn - stands + 0.5) % 1.0 - 0.5) < 0.135
-            if two:  # only the side of the box behind this Jack
-                floor &= (turn * 4 + 0.5 - (st["to"] if j == 0 else -st["to"])) % 4 < 1
-            rgb[floor] += col["tin"] * 0.5
-            rgb[(np.abs(u - squash) < 0.07) & (under | (act != 0))] += col["tin"]
-            coil = (u > squash) & (u < 2 * h - 1) & under
-            phase = (u + 1) / max(2 * h, 0.2) * (3 if two else 5) + turn - 0.5 * s.since % 1.0
-            rgb[coil & (phase % 1.0 < 0.42)] += col["spring"] * (0.55 + 0.45 * ear.thump)
-            if not two:  # a fainter coil waits on the post he hops to next
-                ahead = np.abs((turn - stands - 0.25 + 0.5) % 1.0 - 0.5) < 0.115
-                rgb[(u > squash) & (u < 0.6) & ahead & (phase % 1.0 < 0.25)] += col["spring"] * 0.45
+            if two:  # only two facing sides of each box, swapping as he hops
+                floor &= (turn * 4 + 0.5 - (st["to"] if j == 0 else -st["to"])) % 2 < 1
+            rgb[floor] += col["tin"] * 0.85
+            rgb[np.abs(u - squash) < 0.07] += col["tin"]
+            rgb[(u >= -0.93) & (u < squash)] += col["tin"] * 0.85  # the solid tin corners of the box
+            # Thick turquoise turns on his post and on the one diagonally across, so every side sees a spring
+            across = np.abs((turn - stands) % 0.5 - 0.25) > 0.115
+            coil = (u > squash) & (u < 2 * h - 1)
+            phase = ((u + 1) / max(2 * h, 0.2) * (3 if two else 4) + turn - 0.5 * s.since) % 1.0
+            rgb[coil & across & (phase < 0.68)] += col["spring"] * (0.7 + 0.3 * ear.thump)
+            # thin ones wait on the posts he hops to next
+            rgb[coil & ~across & (phase < 0.25)] += col["spring"] * 0.45
         elif not floating and s.opened > 16:
             # The box is built edge by edge through the intro
             built = min(4, 1 + (s.opened - 16) // 12) if not s.drops else 4
@@ -185,11 +192,11 @@ def render(f, rgb):
         for j in range(2 if two else 1):
             view = st["views"][(first + 2 * j) % 4]
             h = st["h"][j] * (0.52 if two else 1.0)
-            size = (0.8 if two else 1.1) + 0.25 * hero.level + (1.0 if two else 1.45) * burst
+            size = (0.8 if two else 1.1) + 0.25 * hero.level + (1.25 if two else 1.45) * burst
             if two:
                 size *= 1.0 + 0.2 * j * ear.thump
             body, pied = head(view, h, st["post"] if j == 0 else -st["post"], size)
-            pied ^= st["to"] % 2 == 1  # his coat turns over with every hop
+            pied ^= st["coat"] == 1
             a, b = ("motley", "brass") if j == 0 else ("ivory", "tin")
             if burst > 0.7 and not two:
                 b = "ivory"

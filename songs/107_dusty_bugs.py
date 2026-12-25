@@ -9,8 +9,8 @@ First drop: a huge amber egg slams on in one corner, cracks and empties, and the
 shell polished. Then the cube itself is a beetle, with the top square as its wing cases and the posts as
 marching legs; then a column on parade; then dung beetles push striped balls. Second drop: two rival eggs,
 emerald and copper, in opposite corners. Their rings run through each other, white where they cross. Then two
-giant dung balls roll through the cube and light where they meet; and at the end the beetle takes off, its
-wing cases turning through the whole frame with a fan of amber veins that spreads on every growl.
+giant dung balls roll through the cube and light where they meet, each shining on the post across from it; and at the end the beetle takes off, its
+wing cases turning through the whole frame with an amber back between them, over two whole posts lit emerald and copper.
 """
 import numpy as np
 
@@ -57,7 +57,7 @@ def setup(cube):
         side[part] = 1 if i % 2 else -1
     return {"hero": Hero("bass", 60, 420), "score": Score(), "at": at, "side": side,
             "bugs": [Bug(i, cube.rng) for i in range(MANY)], "dust": np.ones(cube.n, np.float32),
-            "grit": np.clip((at.grain - 0.80) * 5, 0, 1), "wings": 0.0, "fright": 0.0, "nest": 0,
+            "grit": np.clip((at.grain - 0.80) * 5, 0, 1), "wings": 0.0, "fright": 0.0, "startle": 0.0, "polish": 0.0, "nest": 0,
             "step": 0.0, "parade": 0.0, "wait": 0.0, "fall": 0.0, "feet": 0.0, "roll": 0.0, "fly": 0.0, "dusty": True,
             "steps": [np.abs(cube.xyz - c).sum(axis=1) / 2.6 for c in cube.corner_xyz]}
 
@@ -86,7 +86,8 @@ def draw(f, s, rgb, legs, size, wings, bug, light, asleep=0.0):
         glint = np.clip(1 - np.abs(u - (0.5 + 0.5 * np.sin(0.5 * s["step"] + bug))) / 0.09, 0, 1)
         metal = metal * 0.62 + c["head"] * (0.6 * glint)[:, None]
         if s["dusty"]:  # nobody has seen what is under the dust yet
-            metal = metal * 0.22 + c["dust"] * 0.16
+            clean = s["polish"]  # the longer they walk, the more of it rubs off
+            metal = metal * (0.22 + 0.38 * clean) + c["dust"] * (0.16 - 0.12 * clean)
         colour = np.where(split[:, None], c["wing"] * (0.5 + 0.9 * wings) * (0.7 if s["dusty"] else 1), metal)
         eye = 1.0 if asleep < 0.5 else float(np.sin(s["fall"] * 2.2 + 2.4 * bug) > -0.2)
         body = (shell * (1 - 0.93 * asleep))[:, None] * colour + (face * eye)[:, None] * c["head"] * 1.2
@@ -120,7 +121,7 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
         st["dust"][:] = 1
-        st["fright"] = st["wings"] = 0.0
+        st["fright"] = st["wings"] = st["startle"] = 0.0
     calm = s.drive < 0.5 and s.calm > 3 and s.since > 4
     raging = s.storm > 0.45
     second = s.drops >= 2
@@ -136,6 +137,7 @@ def render(f, rgb):
 
     late = second and scene == 4
     st["dusty"] = not s.drops and not raging
+    st["polish"] = min(1.0, s.opened / 48)
 
     # Footsteps: a shove on each kick, then a trundle
     walk = f.knob["pace"] * alive * (0.18 + 0.85 * ear.thump * s.drive) * (0.35 if calm else 1)
@@ -155,6 +157,9 @@ def render(f, rgb):
             b.before, b.along = b.a ^ (2, 4, 1)[b.i % 3], 0.05 + 0.28 * (b.i // (6 if second else 3))
     st["fright"] *= np.exp(-beats / 0.45)
     fright = st["fright"]
+    if f.pad["scare"].pressed:
+        st["startle"] = 1.0
+    st["startle"] *= np.exp(-beats / 0.8)
 
     # Dust settles slowly, quickly in a breakdown
     st["dust"] += (1 - st["dust"]) * (1 - np.exp(-beats / (6 if calm else 14)))
@@ -173,6 +178,8 @@ def render(f, rgb):
     light = max(alive, 0.12) * s.hero_light
     if s.togo < 1 and not calm and s.since > 19:
         light *= s.hero_light ** 2  # no breakdown came first, so the beetles go dark too
+    if st["startle"] > 0.04:  # the pad: in every scene, eyes fly open at all eight corners
+        rgb += c["head"] * (g.corner * min(1.0, 1.2 * st["startle"]))[:, None]
     if s.since < 5:
         hatch(f, st, rgb, s.since, second, alive)
     if ear.beat:
@@ -187,11 +194,11 @@ def render(f, rgb):
         metal = c["emerald"] + (c["violet"] - c["emerald"]) * sheen[:, None]
         if second:  # the rivals have a wing case each
             metal[x > 0] = c["copper"]
-        rgb += metal * (case * 0.75 * light)[:, None]
+        rgb += metal * (case * 0.95 * light)[:, None]
         rgb += c["wing"] * ((roof & ~case) * wings * 1.2 * light)[:, None]
         # Legs: one diagonal pair is down while the other is drawn up
         down = (x * z > 0) == (int(st["feet"]) % 2 == 0)
-        reach = np.where(down, 0.95 * ear.thump, 0.22)
+        reach = np.where(down, 0.52 + 0.43 * ear.thump, 0.16)
         rgb += c["copper"] * ((g.post | (g.corner & ~roof)) * (g.up < reach) * (g.up < 0.85) * (0.8 * light))[:, None]
         eyes = g.corner & (z > 0.75) & (g.y < 0.86) & (g.y > 0.5)
         rgb += c["head"] * (eyes * (0.35 + 0.8 * fright) * light)[:, None]
@@ -215,8 +222,13 @@ def render(f, rgb):
             if k:
                 rgb[both] = c["head"] * light
             if not k:
-                vein = (off < gape - 0.08) & (np.sin(off * 17) > 0.45)
-                rgb += c["wing"] * (vein * (0.25 + 0.75 * wings) * light)[:, None]
+                vein = off < min(0.24, gape - 0.12)  # one broad amber back between the cases
+                rgb[vein] = np.maximum(rgb[vein], c["wing"] * (0.35 + 0.65 * wings) * light)
+        # Below, one whole post stands lit where it took off, the rival's in the far corner. They step every two bars
+        stand = ((1, 1), (1, -1), (-1, -1), (-1, 1))[int(ear.beats // 8 % 4)]
+        for k in range(2):
+            here = g.post & (g.x * stand[0] * (1 - 2 * k) > 0) & (g.z * stand[1] * (1 - 2 * k) > 0)
+            rgb[here] = (c["copper"] if k else c["emerald"]) * light
         return
     if scene == 2:  # on parade, nose to tail. Startled, the column backs up
         st["parade"] = (st["parade"] + beats * walk * 0.9 * (1 - 3.5 * fright)) % 8
@@ -248,18 +260,21 @@ def render(f, rgb):
             turn = way * 0.075 * st["roll"] + 0.4 + 2.4 * k
             out = np.array([np.cos(turn), 0, np.sin(turn)])
             v = f.cube.xyz - (1.45 * out + np.array([0, 0.9 * np.cos(2 * turn), 0]))
-            solid = np.square(v).sum(axis=1) < (0.95 + 0.35 * wings) ** 2
+            solid = np.square(v).sum(axis=1) < (1.10 + 0.30 * wings) ** 2
             ahead = way * (v[:, 2] * out[0] - v[:, 0] * out[2])
             stripe = np.sin(np.arctan2(v[:, 1], ahead) * 5 + st["roll"]) > -0.1
             rgb[solid & stripe] = (c["copper"] if k else c["emerald"]) * 0.95 * light
             rgb[solid & ~stripe] = 0
+            # It throws its shine on the post straight across, so there is one to see from every side
+            far = g.post & (g.x * out[0] < 0) & (g.z * out[2] < 0) & ~solid
+            rgb[far] = (c["copper"] if k else c["emerald"]) * 0.95 * light
             held.append(solid)
         rgb[held[0] & held[1]] = c["head"] * light
     for b in bugs:
         b.size += ((size if b.i < count else 0.0) - b.size) * (1 - np.exp(-beats / 0.5))
         if b.size < 0.06:
             continue
-        sleeping = calm and b.i > 0
+        sleeping = calm and b.i > 0 and st["startle"] < 0.25 and not f.pad["wings"].held
         if scare and scene != 3 and rng.random() < 0.8:
             b.turn(rng)
         goal = st["nest"] ^ (7 if second and b.i % 2 else 0)

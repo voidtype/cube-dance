@@ -93,7 +93,7 @@ def render(f, rgb):
         while q["colour"] % 6 != (2, 5, 3)[(q["events"] - 1) % 3]:  # a drop takes one of the brightest
             q["colour"] += 1
         q["front"], q["seen"], q["inward"], q["swap"], q["push"] = 9.0, s.scene, False, 0.0, 0.0
-    elif q["front"] > 7 and alive > 0.3 and (s.scene != q["seen"] or q["beats"] > 32 and act in ("fist", "breath")):
+    elif q["front"] > 7 and alive > 0.3 and not (raging and q["events"] % 3 == 0 and q["event"] < 32) and (s.scene != q["seen"] or q["beats"] > 32 and act in ("fist", "breath")):
         q["seen"], q["beats"] = s.scene, 0.0
         trade(q, q["fist"])
         if act == "fist":  # the fist opens and another corner closes on it
@@ -152,12 +152,12 @@ def render(f, rgb):
         p = p * p * (3 - 2 * p)
         a, b = f.cube.corner_xyz[q["was"]], f.cube.corner_xyz[q["fist"]]
         d = np.linalg.norm(xyz - (a + (b - a) * p), axis=1)
-        lit = hard(d - (0.92 + 0.45 * k), 0.03) * (0.7 + 0.3 * k)
+        lit = hard(d - ((1.08 if q["events"] else 0.92) + 0.4 * k), 0.03) * (0.7 + 0.3 * k)
         # its empty place: a thin outline where it was let go
         lit = np.maximum(lit, skin(np.linalg.norm(xyz - a, axis=1) - 1.05 - 0.5 * p, 0.10) * (1 - p))
         if q["events"]:
             a, b = f.cube.corner_xyz[q["rival_was"]], f.cube.corner_xyz[q["rival"]]
-            other = hard(np.linalg.norm(xyz - (a + (b - a) * p), axis=1) - (0.62 + 0.2 * sn), 0.03) * 0.8
+            other = hard(np.linalg.norm(xyz - (a + (b - a) * p), axis=1) - (0.8 + 0.2 * sn), 0.03) * 0.85
             paint = np.where((other > lit)[:, None], versus, paint)
             paint = np.where(((other > 0.3) & (lit > 0.3))[:, None], hot, paint)
             lit = np.maximum(lit, other)
@@ -181,7 +181,7 @@ def render(f, rgb):
                 paint = np.where((into < 0)[:, None], versus, paint)
                 lit = np.maximum(lit, skin(into, 0.10))
         elif kind == 1:
-            q["push"] += ((0.45 if q["inward"] else -0.45) - q["push"]) * (1 - np.exp(-beats / 0.35))
+            q["push"] += ((0.22 if q["inward"] else -0.22) - q["push"]) * (1 - np.exp(-beats / 0.35))
             turn = q["event"] * np.pi / 32
             across = xyz @ np.array([np.cos(turn), 0.5, np.sin(turn)], np.float32)
             off = across - q["push"]
@@ -197,21 +197,21 @@ def render(f, rgb):
             win = q["swap"]
             shapes = []
             for d, w in ((q["ours"], 1 - win), (q["theirs"], win)):
-                out = 0.2 + 0.6 * w + 0.07 * k
-                shapes.append(hard(d - out, 0.012) * hard(0.58 * w - 0.02 - d, 0.012))
+                out = 0.14 + 0.6 * w + 0.12 * k  # apart, until a kick drives them into each other
+                shapes.append(hard(d - out, 0.012) * hard(0.5 * w - 0.02 - d, 0.012))
             ours, theirs = shapes
             if s.scene % 2:  # a turning wall: behind it only the winners' rims are left
                 turn = q["event"] * np.pi / 32
                 wall = xyz @ np.array([np.cos(turn), 0.45, np.sin(turn)], np.float32)
                 keep = hard(wall - 0.25, 0.02)
                 ours, theirs = (np.maximum(v * keep, skin(d - r, 0.03) * 0.7) for v, d, r in
-                                ((ours, q["ours"], 0.8 - 0.6 * win), (theirs, q["theirs"], 0.2 + 0.6 * win)))
+                                ((ours, q["ours"], 0.74 - 0.6 * win), (theirs, q["theirs"], 0.14 + 0.6 * win)))
             enemy = old * mine + older * (1 - mine)
             both = (np.minimum(ours, theirs) > 0.3)[:, None]
+            if q["event"] < 32:  # two colours only at first; the third comes when it opens up
+                hot = new + (1 - new) * 0.55
             paint = np.where(both, hot, np.where((theirs > ours)[:, None], enemy, paint))
             lit = np.maximum(ours, theirs) * (0.6 + 0.4 * k)
-    if f.pad["clench"].held:
-        lit = hard(g.arm - 0.3) * 0.9
     dim = 1 - (0.3 if act == "storm" else 0.35) * h.shine
     u = q["event"]
     if act == "storm" and u < 3:  # the drop: a grip closes out of the dark, then opens from the inside
@@ -234,11 +234,14 @@ def render(f, rgb):
         paint = np.where((shell > 0.3)[:, None], flash, paint)
         lit = np.maximum(lit, shell)
         dim = 1.0
+    if f.pad["clench"].held:  # over everything, a drop's grip and the dark before it too
+        lit, dim = hard(g.arm - 0.3) * 0.9, 1.0
+        paint = np.broadcast_to(new, paint.shape)
     rgb += paint * (lit * gap * dim * alive * f.knob["hold"])[:, None]
     # The black gap has a lit lip, so a trade reads from far away
     if taken < 1.9:
         rgb += new * (skin(far - taken + 0.07, 0.03) * 0.6 * alive)[:, None]
-    rgb *= s.light
+    rgb *= max(s.light, 0.6) if f.pad["clench"].held else s.light
 
     # --- the voice: two hands on one edge ---------------------------------------
     if h.note:
@@ -248,6 +251,7 @@ def render(f, rgb):
             hand[2] = True
         q["hands"] = q["hands"][-1:] + [[tier[(q["turn"] * 3) % len(tier)], 0.0, False, 1.0]]
     heart = new + (1 - new) * 0.22  # paler, but still the same colour
+    torn = act == "storm" and q["events"] % 3 == 2 and q["event"] >= 3  # each hand takes the colour of the side it's on
     for hand in q["hands"]:
         hand[1] += beats
         if hand[2] or not h.on:
@@ -260,7 +264,12 @@ def render(f, rgb):
             idx, out, _ = q["edges"][edge]
             grip = hard(np.abs(out - inner - 0.14) - 0.14 * f.size, 0.02)
             tail = hard(inner - out, 0.02) * 0.22
+            if torn:
+                own = paint[idx]
+                pale = own + (1 - own) * 0.22
+            else:
+                own, pale = new, heart
             rgb[idx] *= (1 - 0.8 * min(1.0, hand[3]) * s.hero_light)
-            rgb[idx] += grip[:, None] * (heart + (1 - heart) * closed) * power + tail[:, None] * new * power
+            rgb[idx] += grip[:, None] * (pale + (1 - pale) * closed) * power + tail[:, None] * own * power
     q["hands"] = [x for x in q["hands"] if x[3] > 0.03]
     np.clip(rgb, 0, 1, out=rgb)

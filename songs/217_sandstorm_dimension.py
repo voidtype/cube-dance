@@ -1,8 +1,8 @@
 """A desert race at night, seen from the dunes. Every light is part of a vehicle or its dust.
 
 The riff is the ROLL BARS: a phrase flares one bar on the roof in acid halogen, the next phrase leaps
-to the opposite side, and every note drops a spark that runs down that side's legs to the ground. When
-the song is at full throttle the quick notes also weld the legs on, further down each time. Loud
+to the opposite side. One of its legs is a solid acid post that quick notes weld down to the ground, all
+the way at full throttle, and every note drops a spark down the other leg. Loud
 with the engines off, the floor edge straight across answers the bar instead. In a drop the bar tears loose and somersaults, one notch a note.
 INTRO: one buggy alone on the floor in pitch black, two hard headlights, a short beam and a red tail.
 More join as the kicks go by, and kicks throw hard-edged shells of violet dust from the back wheels.
@@ -50,7 +50,11 @@ def setup(cube):
     for v, sign in ((g.x, 1), (g.z, 1), (g.x, -1), (g.z, -1)):
         arches.append((v * sign > 0.86) & (g.post | (g.y > 0.86)))
         sills.append((v * sign < -0.86) & (g.y < -0.86))  # the floor edge straight across
-    return {"hero": Hero("lead", 400, 900), "score": Score(), "at": g, "arches": arches, "sills": sills,
+    struts = []  # each roll bar's two legs
+    for arch, v in zip(arches, (g.z, g.x, g.z, g.x)):
+        struts.append((arch & g.post & (v > 0), arch & g.post & (v <= 0)))
+    return {"struts": struts, "posts": [g.post & (g.quarter == q) for q in range(4)], "plumes": [],
+            "hero": Hero("lead", 400, 900), "score": Score(), "at": g, "arches": arches, "sills": sills,
             "floor": _track(g.x, g.z, g.y, -1), "roof": _track(g.x, g.z, g.y, 1),
             "loops": (_track(g.x, g.y, g.z, 1), _track(g.x, g.y, g.z, -1)),
             "go": 0.0, "rev": 0.0, "roll": 0.0, "turn": 0.0, "drift": 0.0, "count": 0, "kicks": 0, "held": 9.0, "gap": 9.0, "weld": 0, "flip": 0.0, "angle": 0.0, "spark": 0.0,
@@ -97,6 +101,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["dust"].clear()
+        st["plumes"].clear()
         st["sparks"].clear()
         st["bars"][:] = 0
         st["blast"], st["part"] = 99.0, 0
@@ -145,7 +150,7 @@ def render(f, rgb):
               alive * (1 - calm) * (0.6 + 0.4 * st["rev"]), 0.7)
 
     rolling = None
-    if big and part == (2 if second else 1) or big and part == 3 or f.pad["roll"].held:
+    if big and part == (2 if second else 1) or big and part == 3:
         rolling = cage(xyz, st["roll"], 0.4, wide=0.15 if second else 0.24)
         if second:  # a second one the other way, and white where they crash
             other = cage(xyz, -st["roll"], 1.97)
@@ -162,8 +167,15 @@ def render(f, rgb):
         both = np.minimum(a, b)
         rgb += (c["beam"] * (np.maximum(a, b) - both)[:, None] * 0.5 + c["halogen"] * both[:, None]) * alive
 
+    if big and s.since > 4 and (second or part % 2):
+        # The cage lands on a corner every other beat: that post takes the weight, and the one across from it
+        land = int(st["turn"] // 2)
+        hit = alive * (0.6 + 0.4 * np.exp(-(st["turn"] % 2) / 0.6))
+        for post, paint in ((land % 4, "tail" if second else "dust"), ((land + 2) % 4, "dust")):
+            rgb[st["posts"][post]] = c[paint] * hit
+
     # --- dust: a hard shell thrown up from the back wheels ---
-    if (ear.beat and (racing > 0.4 or big)) or f.pad["plume"].pressed or s.drop:
+    if (ear.beat and (racing > 0.4 or big)) or s.drop:
         st["kicks"] += 1
         if st["kicks"] % 2 or s.drop:
             if big and not second and part % 2 == 0:
@@ -187,6 +199,10 @@ def render(f, rgb):
 
     # --- engines off ---
     if calm > 0 and not big:
+        # The lamp always finds something: a hard bar of light climbs one post, then the next
+        leg = 4 * st["drift"]
+        lit = st["posts"][int(leg // 1) % 4] & (np.abs(g.up - 0.15 - 0.7 * (leg % 1)) < 0.28)
+        lamp = 0.9 * calm * min(1.0, max(alive, 25 * f.energy))
         night = calm * alive
         act = int(s.calm // 32) % 3
         if act == 0:  # a searchlight, looking for the track
@@ -205,6 +221,8 @@ def render(f, rgb):
             p = turned(xyz, 0.6, 0.3 * np.sin(4 * st["drift"]), 0, (0, -0.7, 0))
             rgb += c["dust"] * (inside(slab(p, 0.08), 0.02) * 0.7 * night)[:, None]
 
+        rgb[lit] = np.maximum(rgb[lit], c[("beam", "dust", "tail")[act]] * lamp)
+
     rgb *= (1 - (0.25 if big else 0.55) * h.shine) * s.light * hush
     if start:  # a rung for every four beats to go, all red for the last bar, then lights out
         rungs = np.floor((32 - s.togo) / 4 + 1) / 8
@@ -219,8 +237,8 @@ def render(f, rgb):
             corner = ((1, -1, 1), (-1, -1, 1), (-1, -1, -1), (1, -1, -1))[part]
             lamps = [(corner, 0.36 * np.exp(-age / 1.2), 0.9)]
         elif second:
-            lamps = [((-1, -1, 1), 0.42 * np.exp(-max(age - 1, 0) / 1.6), 1.1),
-                     ((1, 1, -1), 0.42 * np.exp(-max(age - 1, 0) / 1.6), 1.1)]
+            lamps = [((-1, -1, 1), 0.48 * np.exp(-max(age - 1, 0) / 1.6), 1.1),
+                     ((1, 1, -1), 0.48 * np.exp(-max(age - 1, 0) / 1.6), 1.1)]
         else:
             lamps = [((1, -1, 1), 0.48 * np.exp(-max(age - 1, 0) / 1.8), 1.0)]
         power = alive * min(1.0, 1.2 * np.exp(-max(age - 1, 0) / 2.0))
@@ -249,7 +267,7 @@ def render(f, rgb):
     if h.note:
         bars[newest] = 1.0
         st["legs"][newest] = 0.62 - 0.32 * st["weld"] if flat_out else 0.86
-        st["sparks"] = st["sparks"][-5:] + [[newest, 0.0]]
+        st["sparks"] = st["sparks"][-2:] + [[newest, 0.0, st["count"] // 4 % 2]]
     fade = np.full(4, np.exp(-beats / 0.8))
     if h.on:
         fade[newest] = 1.0
@@ -260,7 +278,7 @@ def render(f, rgb):
         # In the air the bar comes loose: a hoop somersaulting an eighth of a half turn per note
         st["sparks"].clear()  # none left waiting to fall when the bar lands again
         st["angle"] += (st["flip"] - st["angle"]) * (1 - np.exp(-beats / 0.12))
-        glow = max(float(h.shine), 0.25)
+        glow = max(float(h.shine), 0.45)
         tone = (c["acid"] * (1 - 0.6 * st["spark"]) + c["halogen"] * 0.6 * st["spark"]) * glow * show
         thick = 0.10 + 0.02 * st["weld"] if second else (0.28 if part % 2 else 0.20) + 0.04 * st["weld"]
         hoops = ((0.0, 1),) if not second else ((0.785, 1), (-0.785, -1))
@@ -272,18 +290,37 @@ def render(f, rgb):
                 rgb += lit * (rolling * show)[:, None] * c["halogen"]
     else:
         for n, arch in enumerate(st["arches"]):
-            if bars[n] > 0.03:
-                lit = arch & (g.y > st["legs"][n])
+            level = max(bars[n], 0.5 if n == newest and st["gap"] < 8 else 0.0)  # it glows between notes
+            if level > 0.03:
+                # One solid leg, down to the ground at full throttle, or a weld at a time
+                foot = -2.0 if flat_out else 0.2 - 0.45 * st["weld"] if n == newest else 0.2
+                lit = arch & (g.y > st["legs"][n]) | st["struts"][n][st["count"] // 4 % 2] & (g.y > foot)
                 hot = st["spark"] * (n == newest)
                 tone = c["acid"] * (1 - 0.6 * hot) + c["halogen"] * 0.6 * hot
-                rgb[lit] = np.maximum(rgb[lit] * (1 - bars[n]), tone * bars[n] ** 1.3 * show)
+                rgb[lit] = np.maximum(rgb[lit] * (1 - level), tone * level ** 1.3 * show)
                 if calm >= 0.5 and st["loud"] > 0.93:  # engines off but the riff roaring: the ground answers
                     rgb[st["sills"][n]] = c["halogen"] * bars[n] ** 1.3 * show
         for one in st["sparks"]:  # every note runs down the legs and hits the ground
             one[1] += beats
             y = 1 - 0.9 * one[1]
-            lit = st["arches"][one[0]] & g.post & (np.abs(g.y - y) < 0.10)
+            lit = st["struts"][one[0]][1 - one[2]] & (np.abs(g.y - y) < 0.14)
             rgb[lit] = c["halogen"] * show
         st["sparks"] = [d for d in st["sparks"] if d[1] < 2.2]
     if start and s.togo < 1.3 and not getattr(s, "_looped", False):
         rgb[:] = 0  # lights out
+
+    # --- the pads, on top of everything, so they show in any part of the song ---
+    if f.pad["roll"].held:
+        mine = cage(xyz, st["roll"], 0.4, wide=0.16)[:, None]
+        rgb *= 1 - mine
+        rgb += mine * c["acid"]
+    if f.pad["plume"].pressed:
+        st["plumes"] = st["plumes"][-1:] + [[0.0, _where(go - 0.35, 1, -1)]]
+    for one in st["plumes"]:
+        one[0] += beats
+        r = 0.5 + 3.2 * (1 - np.exp(-one[0] / 1.2))
+        off = xyz - one[1]
+        gap = np.einsum("ij,ij->i", off, off)
+        shell = (gap < r * r) & (gap > max(r - 0.8, 0) ** 2)
+        rgb[shell] = np.maximum(rgb[shell], c["dust"] * np.exp(-one[0] / 2))
+    st["plumes"] = [d for d in st["plumes"] if d[0] < 5]

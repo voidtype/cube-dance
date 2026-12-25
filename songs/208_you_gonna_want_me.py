@@ -7,12 +7,13 @@ syllable a photographer in one corner fires a white flash, and the chrome throws
 two edges, cyan one way and magenta the other, so nobody gets the picture.
 
 The intro is a pair of headlights circling an empty floor, then the trim is drawn upwards from the sills: one
-thin line low down, then to the waist, then to the roof. In a breakdown the engine is off: a hairline horizon
+thin line low down, then to the waist, then to the roof. Through every build two opposite door pillars stand lit, one
+cyan and one magenta, and each bar the pair steps a quarter turn round and is drawn up afresh. In a breakdown the engine is off: a hairline horizon
 breaks into glints that slip round the body and only the flashbulbs work. Every drop opens the car another way:
 gullwing doors parting to opposite corners, the bonnet, scissor doors swinging down from the roof, and last two
 sheets of light that cross and burn white where they cut each other. Behind them it turns, takes a tunnel of
 lamps, drifts on two wheels, and swings a long body through the frame. Late in the song a second car turns
-the other way and the two flare white where they overlap, and the wheels spin, five spokes against three.
+the other way and the two flare white where they overlap, and the wheels spin, five spokes against three, with their tyre treads rolling along the sides between them.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -39,6 +40,7 @@ def setup(cube):
         "voice": Hero("voice", 300, 1000), "engine": Hero("bass"), "score": Score(), "at": at,
         "xyz": cube.xyz.astype(np.float32), "out": out.astype(np.float32),
         "lap": (side + 0.5 + along / 2) % 4, "floor": at.y < -0.86,
+        "pillar": np.where((np.abs(at.x) > 0.86) & (np.abs(at.z) > 0.86), (at.x > 0) * 1 + (at.z > 0) * 2, -1),
         "wheel": (np.arctan2(at.y, at.z) / TAU).astype(np.float32),
         "hinge": np.arctan2(np.abs(at.x), at.y + 1.05).astype(np.float32),
         "ways": [[cube.route(c, c ^ d) for d in (4, 2, 1)] for c in range(8)],
@@ -130,6 +132,11 @@ def render(f, rgb):
             spin = 1.3 * yaw / TAU
             cyan += glow * (at.x > 0.86) * ((5 * (s["wheel"] - spin)) % 1.0 < 0.42)
             pink += glow * (at.x < -0.86) * ((3 * (s["wheel"] + spin)) % 1.0 < 0.36)
+            # The tyres seen edge on: hard blocks of tread rolling along the other two sides
+            tread, side = (np.abs(at.x) <= 0.86) & (np.abs(at.z) > 0.86), np.sign(at.z)
+            rolls = (at.x * side * np.sign(at.y) / 0.86 - 2 * spin) % 1.0 < 0.5
+            cyan += glow * tread * (at.z > 0) * rolls
+            pink += glow * tread * (at.z < 0) * rolls
             glint = 0.8 * np.sin(beats * TAU / 8)
             white += glow * s["floor"] * (at.z > 0.8) * (np.abs(at.x - glint) < 0.1)
         else:               # a long body swings through the frame, lit where it's cut
@@ -149,6 +156,14 @@ def render(f, rgb):
             cyan += glow * strip(turn, 0.12 + pace, 0.022 if act < 3 else 0.035)
         if act >= 2:
             pink += glow * strip(turn, 0.62 + pace, 0.022 if act < 3 else 0.035)
+        # Two opposite pillars, solid from the sill up. Each bar they step on a corner and draw themselves again.
+        bar, top = int(beats // 4), 0.0 if not act and not score.drops else 1.4
+        drawn = at.y < -1.3 + (top + 1.3) * min(1.0, 0.15 + (beats % 4) / 0.8)
+        solid = alive * k["panels"] * (0.65 + 0.35 * engine.level)
+        ring = (0, 1, 3, 2)
+        for part, other, corner in ((cyan, pink, ring[bar % 4]), (pink, cyan, ring[(bar + 2) % 4])):
+            post = (s["pillar"] == corner) & drawn
+            part[post], other[post] = solid, 0.0
     if calm > 0.02:         # engine off: the horizon tips round the body
         turn, high = mirror(s, 0.6 * yaw, 0.7 * np.sin(beats * TAU / 32), beats * TAU / 64)
         line = np.clip((0.035 - np.abs(high)) / 0.015, 0, 1) * alive * calm * 0.75

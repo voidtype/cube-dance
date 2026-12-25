@@ -9,8 +9,10 @@ THE BOOK. Before the drop all the ink runs back into one upright and goes out. O
 upright is a spine and two pages slam open from it, a white word on red paper on each,
 and on the next beat word and paper trade colours. The chorus turns a leaf every four bars: words stamped from face
 to face; two leaves swinging through each other, white where they cross; red and green hands
-arguing; then the leaves again with a line of green script ruled across them. If it goes on, the
-words become gaps and the leaves green and indigo. Each syllable is written on top in white.
+arguing between two solid posts, the spine and the one across from it, that trade the beat;
+then the leaves again with a line of green script ruled across them. If it goes on, the
+words become gaps and the leaves green and indigo. In the verse the edge a page will turn on
+is ruled in indigo. Each syllable is written on top in white.
 THE READER. Afterwards the old words lie in the dark, and a tilted lens turns through the cube
 and finds them, red inside it. Then a second hand replies, in the red it learned at the drop.
 """
@@ -58,11 +60,14 @@ def setup(cube):
     whole = {(k, w): _glyph(rim, letter)[0] for k, (_, rim, _) in folds.items() for w, letter in enumerate(letters)}
     face = [np.flatnonzero(on) for on in face]
     spine = [np.hypot(q[:, 0] - way[a][0], q[:, 2] - way[b][2]) / 2.83 for a, b in SPINES]
+    across = [np.flatnonzero(np.hypot(q[:, 0] + way[a][0], q[:, 2] + way[b][2]) / 2.83 < 0.09) for a, b in SPINES]
+    hinge = {k: np.flatnonzero(reach < 0.2) for k, (_, _, reach) in folds.items()}
     return {"hero": Hero("voice", 280, 900), "score": Score(fade=False), "face": face, "folds": folds,
-            "letters": letters, "whole": whole, "spine": spine, "hands": _hands(), "q": q, "wet": np.zeros((2, cube.n), np.float32),
+            "letters": letters, "whole": whole, "spine": spine, "across": across, "hinge": hinge, "hands": _hands(), "q": q, "wet": np.zeros((2, cube.n), np.float32),
             "dry": np.zeros(cube.n, np.float32), "clock": 0.0, "count": 0, "turn": 0, "open": 9.0,
             "press": 0.0, "book": 0, "after": 999.0, "raging": False, "loud": 0.0, "lens": 0.0,
-            "say": 0, "said": 9.0, "line": None}
+            "say": 0, "said": 9.0, "line": None,
+            "flip": 9.0, "leafed": False}
 
 
 def _hands():
@@ -97,7 +102,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["wet"][:] = 0
         st["dry"][:] = 0
-        st.update(hands=_hands(), open=9.0, press=0.0, clock=0.0, after=999.0, line=None)
+        st.update(hands=_hands(), open=9.0, press=0.0, clock=0.0, after=999.0, line=None, flip=9.0, leafed=False)
     wet, dry, hands, letters = st["wet"], st["dry"], st["hands"], st["letters"]
     alive = min(1.0, 4 * f.energy)
     # The drums leave halfway through this chorus but it only gets louder, so once open the book
@@ -107,6 +112,7 @@ def render(f, rgb):
     st["raging"] = raging
     leaf = int(s.since // 16) % 4 if raging else 0  # stamps, leaves, argument, leaves and script
     leaves = raging and leaf % 2 == 1
+    words = raging and not leaves
     late = raging and s.since >= 64  # second time through: the words are gaps, the leaves lose their red
     st["after"] = 0.0 if raging else min(999.0, st["after"] + beats)
     reading = s.drops > 0 and not raging and st["after"] < 52
@@ -118,7 +124,7 @@ def render(f, rgb):
     if tick:
         st["clock"], st["count"] = 0.0, st["count"] + 1
     st["press"] = 1.0 if s.ear.beat else st["press"] * np.exp(-beats / 0.35)
-    wet *= np.exp(-beats / (1.2 if leaves else 3.0 if raging else 5.0 if first else 10.0))
+    wet *= np.exp(-beats / (1.2 if leaves else 2.5 if late else 5.0 if raging or first else 10.0))
     dry *= np.exp(-beats / ((1.5 if leaves else 3.0 if raging else 30.0 if reading else 8.0) * f.knob["memory"]))
 
     def choose(hand):
@@ -170,6 +176,21 @@ def render(f, rgb):
                 on = st["face"][hand["at"]]
                 wet[i][on] = st["whole"][(hand["at"], hand["to"]), hand["word"]][on]
 
+    # After the leaves the words come back whole, not one at a time out of the dark
+    if words and st["leafed"] and not opening:
+        for i, hand in enumerate(hands):
+            on = st["face"][hand["at"]]
+            new = st["whole"][(hand["at"], hand["to"]), hand["word"]][on]
+            hand.update(done=9, stroke=1.0, fold=None, wait=0.0)
+            wet[i][on] = 1 - new if late else new
+    st["leafed"] = leaves
+    # Under the words two posts of the book stand solid and trade the beat
+    if words and not opening:
+        even = st["count"] % 2
+        post = 0.45 + 0.55 * st["press"]
+        rgb[spine < 0.09] += c["seal"] * ((post if even else 0.45) * alive)
+        rgb[st["across"][st["book"]]] += c["ink" if leaf == 2 or late else "print"] * ((0.6 if even else post) * alive)
+
     # --- the leaves: two pages swing through each other, a beat each way -------------------
     if leaves:
         go = min(1.0, st["clock"] / 0.85)
@@ -178,8 +199,8 @@ def render(f, rgb):
         one = np.abs(angle - to) * reach < 0.17
         two = np.abs(np.pi / 2 - angle - to) * reach < 0.17
         other = c["print"] if leaf == 1 or late else c["ink"]
-        _add(rgb, c["ink"] if late else c["seal"], 0.95 * (one & ~two) * alive)
-        _add(rgb, other, 0.95 * (two & ~one) * alive)
+        _add(rgb, c["ink"] if late else c["seal"], 0.7 * (one & ~two) * alive)
+        _add(rgb, other, 0.7 * (two & ~one) * alive)
         _add(rgb, c["nib"], 1.0 * (one & two) * alive)
         _add(rgb, c["seal"], (spine < 0.07) * (0.25 + 0.75 * st["press"]) * alive)
         if leaf == 3:  # a line of script ruled across, stepping down the page on the beat
@@ -198,6 +219,9 @@ def render(f, rgb):
         letter = letters[hand["word"]]
         hand["wait"] += beats
         tone = c["seal"] if raging and (leaf != 2 or i) or i and s.drops else c["ink"]
+        if not raging and not first:  # the edge this page will turn on, ruled before it goes
+            over = hand["fold"][0] if hand["fold"] else hand["to"]
+            rgb[st["hinge"][hand["at"], over]] += c["print"] * (0.75 * alive)
         if hand["fold"]:
             b, gone, quick = hand["fold"]
             hand["fold"][1] = gone = gone + beats / quick
@@ -230,7 +254,7 @@ def render(f, rgb):
                 leave(hand, 0.75)
         else:
             # A word left hanging is picked up again on the beat
-            stuck = tick and hand["wait"] > 2.6 and s.drive > 0.4
+            stuck = tick and hand["wait"] > (2.6 if s.drive > 0.4 else 5.0) and f.energy > 0.15
             if (h.note or stuck) and (stuck or not two or st["turn"] % 2 == i) and hand["stroke"] > 0.4:
                 if hand["done"] >= len(letter):
                     leave(hand, 2.0)
@@ -260,7 +284,7 @@ def render(f, rgb):
         way = np.array([0.55 * np.cos(a), 0.75, 0.55 * np.sin(a)], np.float32)
         lens = np.abs(st["q"] @ way - 0.55 * np.sin(a * 0.75)) - 0.42
         seen = inside(lens)
-        _add(rgb, c["nib"], skin(lens, 0.05) * (0.7 * alive))
+        _add(rgb, c["nib"], skin(lens, 0.09) * (0.7 * alive))
 
     # --- the ink on the pages ----------------------------------------------------------
     level = f.knob["ink"] * alive * (0.62 + 0.38 * st["press"])
@@ -298,5 +322,19 @@ def render(f, rgb):
         front = st["spine"][s.drops % 2] - 1.05 * left
         rgb *= (front < 0)[:, None]
         rgb += c["nib"] * ((np.abs(front) < 0.025) * (left > 0.02) * alive * 0.9)[:, None]
+    # --- the fold pad throws a page across the cube at once, whatever else is going on ----------
+    if f.pad["fold"].pressed:
+        st["flip"] = 0.0
+    if st["flip"] < 1:
+        a, b = (pages[0] ^ 1, pages[1] ^ 1) if leaves else pages
+        angle, _, reach = st["folds"][a, b]
+        to = np.pi / 2 * st["flip"]
+        off = (to - angle) * reach
+        page = np.abs(off) < 0.14
+        if not opening:  # everything else goes back into the dark while it crosses
+            rgb *= 0.1
+        rgb[(off >= 0.14) & (off < 0.5)] = c["ink"] * 0.9
+        rgb[page] = c["nib"]
+        st["flip"] += beats
     np.minimum(rgb, 1.0, out=rgb)
     f.light("open", c["seal"], 0.2 + 0.8 * s.storm)

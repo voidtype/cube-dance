@@ -4,12 +4,12 @@ twitch runs out from it both ways, each bone jerking out of line and settling ba
 opposite corner a small golden globe turns, glowing with the voice: the one being looked at, who
 never looks back. It's the only warm light, and any bone it touches blushes.
 
-Verse: one post, one spine, which moves house every eight bars: standing, hooked along the floor,
-or lying along a top rail. In the bridge the bones go out and a lone one is lit only while a note
+Verse: one post, one spine, which moves house every eight bars: standing, hooked round two sides
+of the floor, or lying round two top rails. In the bridge the bones sink low and a lone one flares only while a note
 runs through it, under a swollen globe. After the first chorus a second spine answers, late.
 Before a chorus the bones clench together, holding their breath, and it goes black.
 First drop: an arched back freezes into one unbroken line of ice, then cracks into bones.
-Second: two spines on opposite sides, one frozen on the first beat, the other on the next.
+Second: two spines on opposite sides, frozen together, one cracking a beat before the other.
 Third: a serpent round the frame, banded ice and blue, that comes apart from the neck down. Then the
 globe finally travels its whole length. Cold blue sheets of air pass through the choruses, one, then
 two that cross: a bone in the draught turns to ice. Gooseflesh stands up where the shiver has been.
@@ -46,8 +46,8 @@ def setup(cube):
     return {
         "hero": Hero("lead", 330, 900), "voice": Hero("voice", 280, 1100), "score": Score(), "at": at,
         "post": [spine(cube, away(c, 2, 0)) for c in homes],
-        "hook": [spine(cube, away(c, 2, 0, 1)) for c in homes],
-        "lying": [spine(cube, away(c, 6, 2)) for c in homes],
+        "hook": [spine(cube, away(c, 2, 0, 1, 5)) for c in homes],
+        "lying": [spine(cube, away(c, 6, 2, 3)) for c in homes],
         "arch": [spine(cube, away(c, 6, 2, 0, 1)) for c in homes],
         "serpent": [spine(cube, away(c, 2, 6, 4, 5, 7, 3, 1)) for c in homes],
         "ribs": [[spine(cube, away(c, 2 ^ w, w)) for w in (4, 1)] for c in homes],
@@ -99,7 +99,7 @@ def render(f, rgb):
         st["shivers"].append([0.0, 1.8, 0])
         st["crack"], st["wait"], st["hit"] = 1.0, -1.0, 0.0
         st["ride"] = st["air"] = 0.0
-    elif st["wait"] > 0.45 and (h.note or chorus and ear.snap and st["wait"] > 1.6):
+    elif st["wait"] > (0.95 if chorus else 0.7) and (h.note or chorus and ear.snap and st["wait"] > 1.6):
         # High notes land by the neck, low ones further down
         touch = int(np.clip(1 - h.pitch, 0, 0.99) * min(long, 2 * BONES)) if h.note else 0
         st["shivers"].append([0.0, 0.75 + 0.35 * h.level, touch])
@@ -130,7 +130,7 @@ def render(f, rgb):
         on, bone, place, count = body
         lit, thrown = twitch(count, late)
         b = bone.astype(int)
-        shift = 0.24 * f.knob["twitch"] * thrown[b] + (0.2 if chorus else 0.1) * st["jolt"] * s.drive * (1 - 2 * (b % 2))
+        shift = 0.24 * f.knob["twitch"] * thrown[b] + (0.2 if chorus else 0.1) * st["jolt"] * s.drive * (1 - 2 * (b % 2)) * (1 - np.minimum(lit[b], 1))
         # A thin disc at rest, a fat bone when it's hit, and clenched they nearly touch
         half = np.minimum(thin * (0.19 + 0.19 * np.minimum(lit[b], 1) + 0.17 * st["clench"]), 0.45)
         if frozen is not None:
@@ -154,13 +154,11 @@ def render(f, rgb):
     for i, body in enumerate(bodies):
         if hit < 5 and s.drops >= 3 and chorus:  # it comes apart from the neck down
             frozen = body[1] >= (hit - 1) * body[3] / 4
-        else:  # one unbroken line for a beat, the second spine on the next
-            frozen = np.full(len(body[0]), i <= hit < i + 1) if hit < 2 else None
-        rest = 0.42 if chorus else 0.34 * (1 - st["lone"]) * (0.5 if i else 1)
-        if hit < i:  # still black: its beat hasn't come
-            continue
+        else:  # one unbroken line for a beat; a second spine holds a beat longer
+            frozen = np.full(len(body[0]), hit < i + 1) if hit < 2 else None
+        rest = 0.42 if chorus else 0.44 * (1 - 0.65 * st["lone"]) * (0.6 if i else 1)
         # Fat bones in a chorus: pale, then every other one deep blue, the two spines opposite
-        draw(body, late=i * long * 0.5, rest=rest, frozen=frozen, thin=1.6 if chorus else 1.2,
+        draw(body, late=i * long * 0.5, rest=rest, frozen=frozen, thin=1.6 if chorus else 1.45,
              blue=(i if s.drops >= 2 else None) if chorus else None)
 
     # Sheets of cold air pass slowly through. A bone in the draught turns to ice.

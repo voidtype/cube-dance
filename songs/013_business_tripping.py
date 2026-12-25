@@ -7,7 +7,7 @@ TUBES: strip lights strike with a stutter, two edges at a time. CHAIR: a post-it
 wheels, kicked round by each note, lit only where the frame cuts it. A red telephone corner answers the snare.
 The intro is one faulty tube and a green exit sign. A quiet part is the empty office: the exit sign and one
 slow scan. On the drop the lift doors burst open across the whole cube. Four scenes later, or on a
-second drop, they jam and slam, and the machines return in pairs, getting in each other's way.
+second drop, they jam and slam, and the machines return in pairs, interrupting each other in turns.
 """
 import numpy as np
 
@@ -22,7 +22,7 @@ KNOBS = {"misbehave": Knob(1.0, 0.3, 1.8)}
 PADS = {"doors": Pad("fire", "amber"), "copy": Pad("fire", "cyan")}
 FLOORS = np.array([-1.12, -0.56, 0.0, 0.56, 1.12])
 VISITS = (0, 3, 1, 4, 2, 4, 0, 2, 3, 0, 4, 1)          # the lift never stops where you asked
-PAIRS = ((0, 6), (3, 9), (1, 7), (4, 10), (2, 8), (5, 11))
+PAIRS = ((0, 6), (3, 2), (1, 4), (10, 6), (0, 8), (2, 4))  # always a post, so every side sees a tube
 STUTTER = np.array([0.8, 0.8, 0.25, 0.25, 0.25, 1, 1, 1])  # a starter catching, over a beat
 TONER = ("cyan", "magenta", "yellow")
 SHIFTS = ("lift", "copier", "tubes", "chair")
@@ -39,7 +39,8 @@ def setup(cube):
             "rail": rail, "xyz": cube.xyz.astype(np.float32), "shaft": (cube.xyz[:, 0] * cube.xyz[:, 2] > 0),
             "post": at.post | at.corner & (np.abs(np.abs(cube.xyz[:, 0]) - np.abs(cube.xyz[:, 2])) < 0.25),
             "count": 0, "shift": 0, "jam": False, "car": np.array([-1.12, 1.12]), "ding": np.zeros(2), "bars": [],
-            "spin": 0.0, "push": 0.0, "ring": 0.0, "phone": 1, "doors": 99.0, "beats": 0.0, "lamp": 0, "sheet": 0, "glare": 0.0, "lit": 9.0, "swell": 0.0, "scan": 0.0}
+            "spin": 0.0, "push": 0.0, "ring": 0.0, "phone": 1, "doors": 99.0, "beats": 0.0, "lamp": 0, "sheet": 0, "glare": 0.0, "lit": 9.0, "swell": 0.0, "scan": 0.0,
+            "turn": 0, "since": 0.0}
 
 
 def render(f, rgb):
@@ -66,11 +67,14 @@ def render(f, rgb):
         st["doors"], st["jam"] = 0.0, True                    # four scenes on, the doors go wrong
     st["shift"] = s.scene
 
-    quiet = s.calm > 6 and h.held < 0.45 and f.energy < 0.4  # a busy bass keeps the office open
+    quiet = s.calm > 6 and h.held < 0.45 and (f.energy < 0.4 or h.since > 2)  # a busy bass keeps the office open
     intro = s.opened < 8 and s.drops == 0
     act = (s.scene + (1 if s.drops == 0 else 0)) % 4
     second = s.drops > 1 or s.scene >= 4                    # the machines start working in pairs
-    on = set() if quiet or intro else {SHIFTS[act]} | ({SHIFTS[(act + 2) % 4]} if second else set())
+    st["since"] += step
+    if h.note and st["since"] > 3.5:                        # the other machine cuts in, on a bass note
+        st["turn"], st["since"] = 1 - st["turn"], 0.0
+    on = set() if quiet or intro else {SHIFTS[(act + 2 * (second and st["turn"])) % 4]}
     n, lamp, lit, swell = st["count"], st["lamp"], st["lit"], st["swell"]
     doors = st["doors"]
     opening = doors < 8
@@ -131,10 +135,11 @@ def render(f, rgb):
         hit = np.zeros(len(xyz), np.float32)
         for go, axis, way in st["bars"]:
             p = xyz[:, axis] * way - (2.9 * go - 1.45)
-            head = np.clip((0.11 - np.abs(p)) / 0.03, 0, 1)
-            page = ((p < 0) & (p > -0.55)) * 0.16                # the warm sheet behind the bar
+            # thin across a face, a long hard dash on the four edges it runs along
+            wide = 0.11 + 0.24 * min(1, max(0, (1.1 - abs(2.9 * go - 1.45)) / 0.25))
+            head = np.clip((wide - np.abs(p)) / 0.03, 0, 1)
             soft = min(1, 6 * go, 6 * (1 - go)) * min(1, 1800 / (head.sum() + 1)) ** 0.6   # a whole face is a lot of light
-            add((head + page) * soft, TONER[axis], 1.05 * show)
+            add(head * soft, TONER[axis], 1.05 * show)
             hit += head
         add((hit >= 1.5).astype(np.float32), "tube", 1.0 * show)
 
@@ -142,16 +147,17 @@ def render(f, rgb):
     if "tubes" in on:
         a, b = PAIRS[lamp % 6]
         catch = STUTTER[int(lit * 8)] if lamp % 8 == 0 and lit < 1 else min(1, 0.15 + lit * 2.2)
-        add(st["tubes"][a] + st["tubes"][b], "tube", catch * (0.45 + 0.6 * swell) * show)
+        ends = 0.4 * min(1, max(0, lit - 1.2) / 0.3)    # after the hit they snap shorter, with hard ends
+        add((st["tubes"][a] + st["tubes"][b]) * (g.arm >= ends), "tube", catch * (0.45 + 0.6 * swell) * show)
         old = PAIRS[(lamp - 1) % 6]                               # the last pair cools from the ends
-        add((st["tubes"][old[0]] + st["tubes"][old[1]]) * (g.arm > min(1, lit / 2)), "magenta", 0.7 * show)
+        add((st["tubes"][old[0]] + st["tubes"][old[1]]) * (g.arm > lit) * (lit < 1), "magenta", 0.7 * show)
 
     # CHAIR
     st["push"] *= np.exp(-step / 0.8)
     st["spin"] += step * (0.1 + 1.2 * st["push"] * wild) * (1 if (n // 8) % 2 else -1)
     if "chair" in on:
         d = box(turned(xyz, st["spin"], 0.5 * np.sin(st["beats"] / 5), 0.35), 0.62, 1.05, 1.75)
-        edge = skin(d, 0.2)
+        edge = np.clip((skin(d, 0.2) - 0.3) * 5, 0, 1)             # hard sides, no glow
         most = min(1, 2400 / (edge.sum() + 1)) ** 0.7
         st["glare"] += (most - st["glare"]) * (1 - np.exp(-step / 0.3))
         add(edge, "yellow", (0.6 + 0.5 * swell) * min(most, st["glare"] + 0.15) * show)

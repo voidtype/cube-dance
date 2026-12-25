@@ -11,7 +11,9 @@ Every drop is one blow, and each a different one. First: a huge ball strikes a s
 the cube and the far corner is thrown. Then diagonal posts take turns, and gravity tips every eight bars. Second:
 two balls strike opposite corners at once, and a wrecking ball swings through the chorus. Third: the whole cube IS
 the cradle. Five square hoops hang from the ceiling, the end one swings out and climbs the posts, falls, and the
-click runs through the others to throw the far end. Every eight bars one more hoop swings."""
+click runs through the others to throw the far end. Every eight bars one more hoop swings.
+The posts are its gauges: the end that is out fills with violet, the end just struck glows molten. On the way to
+that drop the small cradle lies on its side, so the balls are thrown along the level edges, half molten, half violet."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, ball, inside, skin
 
@@ -62,7 +64,7 @@ def setup(cube):
     hoops = [(np.abs(xyz[:, i, None] - hang) < 0.10).astype(np.float32) for i in (0, 2)]
     far = np.stack([np.linalg.norm(xyz - c, axis=1) for c in np.asarray(cube.corner_xyz)], 1).astype(np.float32)
     return {"hoops": hoops, "hang": hang, "far": far, "calm": False, "blow": 9.0, "hero": Hero("lead", 300, 1200), "score": Score(), "at": Place(cube), "toys": toys, "xyz": xyz,
-            "half": float(half), "clock": 0.0, "mode": "one", "swing": 4.0, "turn": 0, "last": -1, "raging": False,
+            "half": float(half), "clock": 0.0, "mode": "one", "swing": 4.0, "turn": 0, "tip": 0, "side": False, "last": -1, "raging": False,
             "ring": np.zeros(5, np.float32), "heard": 0.0}
 
 
@@ -73,7 +75,7 @@ def render(f, rgb):
     ear, beats, xyz = s.ear, f.dt / s.span, st["xyz"]
     if f.discontinuity:
         st["ring"][:] = 0
-        st["last"] = -1
+        st["last"], st["blow"], st["calm"], st["raging"], st["scene"] = -1, 9.0, False, False, s.scene
     st["heard"] += (min(1.0, f.energy * 4) - st["heard"]) * (1 - np.exp(-beats / 2))
     # The toy's own clock leans on the beat, so impacts land with the drums
     st["clock"] += beats
@@ -108,11 +110,14 @@ def render(f, rgb):
             st["blow"] = 0.0
         st["calm"] = not st["raging"] and s.drive < 0.5 and s.calm < 64 and (s.drops > 0 or s.opened > 64)
         st["turn"] = s.scene if s.drops else act
+        # After the second drop the whole toy lies on its side, one way then the other
+        st["side"] = not st["raging"] and not st["calm"] and s.drops > 1 and mode != "float"
+        st["tip"] = st["turn"] % 4 if st["raging"] else 1 + 2 * (s.scene % 2) if st["side"] else 0
         count = int(clock / swing + 1e-6)
         st["last"] = count
     mode, swing, turn = st["mode"], st["swing"], st["turn"]
     p = clock / swing % 1.0
-    toy = st["toys"][turn % 4 if st["raging"] else 0]
+    toy = st["toys"][st["tip"]]
     stored, moving = f.colour["stored"], f.colour["moving"]
     # Everything thrown flies as a real ball does: fast at the bottom, slow at the top
     face, side = turn % 4, count % 2
@@ -161,7 +166,11 @@ def render(f, rgb):
         tone = stored + (moving - stored) * warm
         body = toy["wide"][:, k] + np.square((high - reach * lift) * tall) < r * r
         column = toy["post"][:, k] & (high < reach * lift)
-        add(column, tone * (0.22 + 0.33 * ear.rumble) * power)
+        if st["side"]:                            # molten at the root, ice violet past the middle
+            add(column & (high < 0.5), moving * 0.75 * power)
+            add(column & (high >= 0.5), stored * 0.85 * power)
+        else:
+            add(column, tone * (0.22 + 0.33 * ear.rumble) * power)
         add(body, tone * 1.1 * power)
         if mode == "round" and lift > 0.6:        # more than the post can hold: it spills along the ceiling
             spill = (lift - 0.6) / 0.4 * 0.48
@@ -191,6 +200,13 @@ def render(f, rgb):
         line = np.arange(5)[::-way]               # from the end that is out to the far one
         lean = CREST * 4 * p * (1 - p)
         tone = stored + (moving - stored) * np.clip(1.4 - 1.8 * 4 * p * (1 - p), 0, 1)
+        # The posts are the gauges: the end that is out fills as its hoop climbs, the end that
+        # took the last landing glows molten and cools, and neither ever runs quite empty
+        gauge, out = st["toys"][0]["post"].any(axis=1), x * way > 0
+        add(gauge & out & (y < (2 * max(0.35, 4 * p * (1 - p)) - 1) * st["half"]), tone * 0.95 * power)
+        add(gauge & ~out & (y < -0.3 * st["half"]), stored * 0.8 * power)
+        molten = moving + (f.colour["hit"] - moving) * np.exp(-p * swing * 1.6)
+        add(gauge & ~out & (y >= -0.3 * st["half"]), molten * (1.25 - 0.45 * p) * power)
         for n, k in enumerate(line):
             if n < many:
                 off = (x - st["hang"][k]) * way * np.cos(lean) + (y - st["half"]) * np.sin(lean)

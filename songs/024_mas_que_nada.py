@@ -5,7 +5,8 @@ The voice is the star. Every syllable, someone on the terrace pulls a striped gr
 snaps open from the middle, white-hot, next to the one before. High notes go to the upper tier, and after a
 breath the opposite stand answers. The intro turns on the floodlights one by one over a dark pitch. In the verses
 a white ball is passed from corner to corner, with a touch on each drum, or two stands hop in turn. Later verses add a
-gold ball that mirrors it across the ground. A chorus is a
+gold ball that mirrors it across the ground. Whoever strikes the ball lights a whole post of the ground in gold, and
+the post across from it in green, and both run down like a clock until the next touch. A chorus is a
 goal: the ball flies into a top corner of a stark white goalmouth and drags the net out behind it on a slant, then
 drops down the post. Then the crowd's wave goes round in blocks, with empty seats between, and the floodlights swing
 gold and green beams over the stands, white where they cross. The next goal is at the other end, with a gold wave and a
@@ -139,9 +140,10 @@ def render(f, rgb):
     elif song.phrase.kind == "bridge" if song else act % 3 == 2:
         search(v, c, paint, dim)
     elif act % 2:
-        stands(v, c, g, paint, crowd, 0.2)
+        stands(v, c, g, paint, crowd, 0.35)
     else:
         ball(v, c, xyz, ear, beats, paint, dim)
+        clock(v, c, g, paint, dim)
     rgb *= alive
     hush = 0.15 if shot < 1 else 1.0  # nobody sings as the ball goes in
 
@@ -197,13 +199,25 @@ def ball(v, c, xyz, ear, beats, paint, much):
     paint(light, c["chalk"], much)
 
 
+def clock(v, c, g, paint, much):
+    """The post the ball was struck from stands in gold and the one across the ground in green, each with a white tip.
+
+    They run down over the four beats of the pass: the time left to the next touch."""
+    a = np.sign(v["corner"][v["from"]])
+    high = 1.05 - 0.7 * min(1, v["pass"])
+    for way, colour in ((1, c["gold"]), (-1, c["grass"])):
+        post = (g.x * a[0] * way > 0.7) & (g.z * a[2] * way > 0.7) & (g.up < high)
+        paint(post, colour, much)
+        paint(post & (g.up > high - 0.09), c["chalk"], much)
+
+
 def stands(v, c, g, paint, much, seated):
     """Opposite stands hop in turn, two beats each, arms up from the lower rail."""
     turn = v["hops"] // 2 % 2
     who = (np.abs(g.x) if turn else np.abs(g.z)) > 0.88
     sign = (g.x if turn else g.z) * (1 if v["hops"] // 4 % 2 else -1) > 0
     high = g.up < seated + 0.5 * v["hop"]
-    crowd = who & sign & high
+    crowd = who & (sign & high | ~sign & (g.up < 0.3))  # the stand across the ground stays in its seats
     paint(crowd & v["block"], c["gold"], much)
     paint(crowd & ~v["block"], c["grass"], much)
 
@@ -263,11 +277,12 @@ def unfurl(v, c, g, xyz, goal, end, paint):
 def wave(v, c, g, beats, two, paint, much):
     """The crowd's wave: blocks of seats rise, throw their arms up and sit, with empty seats between them.
 
-    One lap in sixteen beats. When there are two, gold and green run at each other and lock together."""
+    One lap in sixteen beats, tall and gold, with a lower green one always on the far side of the ground. In a duel
+    gold and green run at each other and lock together."""
     v["wave"] = (v["wave"] + beats / 4) % 4
-    for i, at in enumerate([v["wave"], 1 - v["wave"]] if two else [v["wave"]]):
+    for i, at in enumerate([v["wave"], 1 - v["wave"] if two else v["wave"] + 2]):
         off = np.abs((v["lap"] - at + 2) % 4 - 2)
-        tall = (1.25 + 0.15 * v["hop"]) * np.clip(1 - (off / 0.75) ** 2, 0, 1)
+        tall = (1.25 + 0.15 * v["hop"]) * (1 if two or not i else 0.65) * np.clip(1 - (off / 0.75) ** 2, 0, 1)
         up = (g.up < tall) & (tall > 0.08) & (v["block"] == (i == 0))
         paint(up, c["grass"] if i else c["gold"], much)
         paint(up & (g.up > tall - 0.14), c["chalk"], much)

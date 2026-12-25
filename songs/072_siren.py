@@ -151,7 +151,7 @@ def render(f, rgb):
     ease("lamp", (1 - calm) * (1 - f.pad["lamp out"].held), 1.5, 3.0)
     q["turn"] += way * beats / 4  # it passes once a bar and is away for half of it
     bearing = (q["turn"] % 1.0) * 2 - 0.3
-    lamp = q["lamp"] * k["lamp"] * alive
+    lamp = q["lamp"] * k["lamp"] * alive * (1 - f.pad["lamp out"].held)
     wide = 0.055 + 0.035 * s.storm
     blade = np.clip((wide - np.abs(light["bearing"] - bearing)) / 0.015, 0, 1)
     tail = light["bearing"] - bearing  # what it has just left cools down behind it
@@ -218,6 +218,10 @@ def render(f, rgb):
             hers, his = ring(near, r), ring(over, r)
             rgb += c["coral"] * hers[:, None] + c["gold"] * his[:, None]
             rgb += c["lamp"] * (hers * his)[:, None]
+
+    # --- lamp out: the flame is gone at once, and the dead tower stands cold blue in the dark ---
+    if f.pad["lamp out"].held:
+        rgb[light["mast"] | (light["far"] < 0.75)] = c["deep"] * 1.7
 
     # --- her, last ---------------------------------------------------------------------------
     glow = s.hero_light * k["song"] * hush

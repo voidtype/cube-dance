@@ -2,7 +2,8 @@
 tilted slats of light, and two black figures cut out of them. The singing is the lamp behind the
 figures. Low notes backlight him in rose, high notes backlight her in peach, and each one sways.
 
-Verse: a few thin slats on two sides only, and the figures edge closer every bar. A sung note
+Verse: a few slats on two sides only, lamplight leaking down one window post beside each figure,
+and the figures edge closer every bar. A sung note
 opens the light behind its singer at the height of the tune. Before a hook the blind snaps shut
 and two faint outlines are left. Then every hook lands its own way: they step together at one
 post and headlights tear away from behind them; two hard beams from outside cross on them, and
@@ -36,7 +37,8 @@ def setup(cube):
             "hips": np.cos(4.2 * at.y - 0.6).astype(np.float32), "y": at.y.astype(np.float32),
             "place": np.array([0.35, 2.35]), "lamp": np.zeros(2), "sway": np.zeros(2),
             "lean": np.zeros(2), "tilt": 0.0, "open": 0.15, "turn": 0.0, "cars": [], "who": 0,
-            "kiss": 0.0, "inside": 0.0, "beats": 0.0, "beam": 0.0, "storm": 0.0, "hook": False, "tune": 0.0, "post": 2, "met": True,
+            "kiss": 0.0, "inside": 0.0, "beats": 0.0, "beam": 0.0, "storm": 0.0, "hook": False, "tune": 0.0, "post": 2, "met": True, "held": 0.0,
+            "frame": [np.clip((0.2 - np.abs(away(u, k))) * 40, 0, 1).astype(np.float32) for k in range(4)],
             "xyz": np.asarray(cube.xyz, np.float32), "high": at.y > 0.8}
 
 
@@ -100,8 +102,10 @@ def render(f, rgb):
     # --- where the two of them are -------------------------------------------------
     dance = hook and act in (1, 3)
     st["turn"] = (st["turn"] + way * step * (1 / 16 if dance else 1 / 32 if act == 2 and hook else 1 / 64)) % 4
-    if landing or f.pad["kiss"].held:
-        apart = 2.0 * float(np.clip(1 - s.since / 8, 0, 1)) if landing and kind == 3 else 0.0
+    held = f.pad["kiss"].held
+    st["held"] = ease(st["held"], float(held), 0.2)
+    if landing or held:
+        apart = 2.0 * float(np.clip(1 - s.since / 8, 0, 1)) if landing and kind == 3 and not held else 0.0
     elif not hook:
         apart = 2.0 - 1.1 * (st["beats"] / 64 % 1)               # edging closer over eight slow bars
     elif act == 2:
@@ -112,10 +116,10 @@ def render(f, rgb):
         apart = 1.0 + 1.0 * np.cos(np.pi * st["beats"] / 32)     # they part and cross
     middle = st["post"] if landing else st["turn"]
     goal = np.array([middle - apart / 2, middle + apart / 2])
-    st["place"] = (st["place"] + away(goal, st["place"]) * (1 - np.exp(-step / (0.12 if s.since < 4 or landing and kind == 3 else 2.5)))) % 4
+    st["place"] = (st["place"] + away(goal, st["place"]) * (1 - np.exp(-step / (0.12 if s.since < 4 or landing and kind == 3 else 0.4 if held else 2.5)))) % 4
     gap = abs(float(away(st["place"][0], st["place"][1])))
     st["kiss"] = ease(st["kiss"], float(np.clip(1 - gap / 0.28, 0, 1)) * (hook or f.pad["kiss"].held),
-                      0.12 if s.since < 4 or landing and kind == 3 else 1.2)
+                      0.12 if s.since < 4 or landing and kind == 3 else 0.3 if held else 1.2)
 
     # --- the voice is a lamp behind one of them --------------------------------------
     if h.note:
@@ -130,7 +134,7 @@ def render(f, rgb):
 
     # --- the blind --------------------------------------------------------------------
     shut = float(np.clip((s.togo - 1) / 3, 0, 1)) if s.togo < 8 and s.since > 16 else 1.0
-    st["open"] = ease(st["open"], (0.13 + 0.17 * hook + 0.07 * ear.thump) * shut, 0.25 if shut < 1 else 0.7)
+    st["open"] = ease(st["open"], (0.18 + 0.12 * hook + 0.07 * ear.thump) * shut, 0.25 if shut < 1 else 0.7)
     st["tilt"] += way * step * (0.035 + 0.06 * hook)
     wave = np.abs((st["slat"] + st["tilt"]) % 1.0 - 0.5) * 2
     cut = lambda wide: np.clip((wide - wave) * 18 + 0.5, 0, 1) * min(1.0, wide * 20)
@@ -140,7 +144,8 @@ def render(f, rgb):
                                  0.1 if s.since < 2 else 1.5)
     beam = st["beam"] = ease(st["beam"], float(hook and (kind in (1, 4) if landing else act == 1)),
                              0.1 if s.since < 2 else 1.0)
-    grown = inside * (0.20 if act == 2 else 0.05) + hit * (0.75 if kind == 2 else 0.38)
+    grown = inside * (0.20 if act == 2 else 0.05) + hit * (0.75 if kind == 2 else 0.38) \
+        + 0.2 * st["held"]
 
     bodies, rims, halos = [], [], []
     for i in (0, 1):
@@ -154,11 +159,11 @@ def render(f, rgb):
 
     # A verse has only two sides of the window, and the other two once a hook has been
     wall = 1.0 if hook else np.clip((g.x + g.z) * (-8 if s.drops % 2 else 8) + 0.5, 0, 1)
-    dim = 1 - 0.5 * h.shine
+    dim = 1 - 0.3 * h.shine
     # Four layers of light, one for each colour: the blind, the street, him and her
     paint = np.zeros((4, g.n), np.float32)
-    paint[0] = slats * (1 - shadow) * wall * (0.42 + 0.25 * hook + 0.35 * ear.thump) * dim * (1 - inside) \
-        * (1 - 0.92 * beam) * (1 - 0.8 * hit) \
+    paint[0] = slats * (1 - shadow) * wall * (0.62 + 0.05 * hook + 0.35 * ear.thump) * dim * (1 - 0.45 * inside) \
+        * (1 - 0.75 * beam) * (1 - 0.8 * hit) \
         * alive * f.knob["blind"]
 
     # --- headlights: a hard block of street light, broken up by the slats --------------------
@@ -198,6 +203,19 @@ def render(f, rgb):
             for k in (1, 2, 3):
                 line = np.abs(away(u, float(st["place"][i]) + 0.24 * k * goes + 0.05 * st["hips"]))
                 paint[2 + i] += np.clip(1.6 - line * 45, 0, 1) * (0.95 - 0.22 * k) * inside * shut * alive
+
+    # --- lamplight leaks down the window frame: one solid post beside each of them ----------------
+    leak = max(0.0 if hook else 1.0, inside) * (1 - hit) * (1 - st["held"]) * shut * alive
+    if leak > 0.01:
+        his = int(round(float(st["place"][0]))) % 4
+        hers = int(round(float(st["place"][1]))) % 4
+        if hers == his:
+            hers = (his + 1) % 4
+        for i, k in ((0, his), (1, hers)):
+            post = st["frame"][k]
+            glow = (0.32 + 0.68 * float(st["lamp"][i])) * leak
+            paint *= 1 - post * min(1.0, leak)
+            paint[2 + i] += post * glow
 
     # --- the two of them, on top --------------------------------------------------------------
     for i in (0, 1):

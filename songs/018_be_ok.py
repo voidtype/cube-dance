@@ -3,14 +3,16 @@
 Faces.    Four guests, each with a colour and a cut of eye: gold almonds, crimson diamonds, jade
           rounds, violet slits. The voice is the hero: whoever has the floor opens a mouth on every
           syllable, while the others look sideways at them. A new breath passes the word on.
-Intro.    Black. One pair of eyes opens and glances on the beat, then the guest across the room.
+Intro.    Black. One pair of eyes opens and glances on the beat, then the guest across the room. The mask
+          is on a stick: one solid gold post, that pours itself into the next post every four beats.
 Whisper.  When the word passes on, a bright dot runs round the bottom rail from mouth to mouth.
 Dissolve. In the breakdown the faces crumble into gold dust, and one mouth goes on singing. After the
           first unmasking a violet veil, one thin tilted line, sinks through the room and lights the dust.
 Drop 1.   The mask comes off: broad gold bands with thin crimson trim stand still for a beat, then an
           edge slides them off to show the faces underneath. They swap partners, eyes stepping one way
           round and mouths the other, so nobody keeps their own smile. Then a mask turns over them.
-Verses.   Two guests hide behind fans that snap open slat by slat over a post, the top and down again.
+Verses.   Two guests hide behind fans that snap open slat by slat over a post, the top and down again,
+          each held up by one solid post, on opposite corners of the room.
 Drop 2.   The heads roll. A tilted five-bladed pinwheel, mostly gold, clicks round on the beat while its
           blades fold away. Each face tumbles a quarter turn at a time, eyes over mouth, against its
           neighbour. Then two masks, gold and jade, turn against each other and go ivory where they cross.
@@ -44,7 +46,8 @@ def setup(cube):
             "talk": 0, "words": 0, "eyes": 0.0, "eyes_to": 0, "roll": np.zeros(4), "roll_to": np.zeros(4),
             "wink": np.zeros(4), "dust": 0.0, "fall": 0.0, "blade": 9.0, "turn": 0.0, "look": 0, "blink": 0.0,
             "fan": 0.0, "whisper": 9.0, "from": 0.0, "hop": 0, "veil": 0.0, "wind": 0.0,
-            "posts": posts, "post_ring": (flat % 4)[posts], "post_up": at.y[posts]}
+            "stick": 0, "stick_was": 0, "pour": 9.0, "lash": 9.0, "posts": posts, "post_ring": (flat % 4)[posts], "post_up": at.y[posts],
+            "post_side": np.round(flat[posts] - 0.5).astype(int) % 4}
 
 
 def on_square(q, inset):
@@ -154,8 +157,10 @@ def render(f, rgb):
             st["wink"][(n // 8) % 4] = 1.0
     if ear.snap and dancing:
         st["blink"] = 1.0
+    st["lash"] += beats
     if f.pad["wink"].pressed:
         st["wink"][:] = 1.0
+        st["lash"] = 0.0
     if not waltz and abs(st["eyes"] - st["eyes_to"]) < 0.02:
         st["eyes_to"] = 4 * round(st["eyes_to"] / 4)
     if not tumble:
@@ -197,7 +202,8 @@ def render(f, rgb):
         st["gaze"][j] = ease(st["gaze"][j], look, 0.12)
 
     # --- dust: what's left when a face dissolves ------------------------------------
-    st["dust"] = ease(st["dust"], float(quiet), 3.0 if quiet else 0.4)
+    held = f.pad["dissolve"].held
+    st["dust"] = ease(st["dust"], float(quiet), 0.3 if held else 3.0 if quiet else 0.4)
     dust = st["dust"]
     st["fall"] += beats * way * 0.10
     keep = g.grain > 0.72 * dust
@@ -246,14 +252,17 @@ def render(f, rgb):
             seen = np.where(under | other, 0.0, 1.0)
             under = under & ~other
         else:
-            seen = np.where(under, 0.0, 1.0)  # it hides whoever is under it
+            back = p[:, 0] < -0.75  # its other half, across the room
+            paint(rgb, c["gold"], (back & lace) * beat)
+            seen = np.where(under | back, 0.0, 1.0)  # it hides whoever is under it
         paint(rgb, c["gold"], skin(p[:, 0] - 0.15, 0.18) * beat)
         paint(rgb, c["crimson"], (under & lace) * 0.9)
 
     # --- fans, opening and folding a slat at a time ---------------------------------
     st["fan"] += beats
     if fans:
-        far = int(2 * st["fan"]) % 18
+        swing = int(2 * st["fan"]) % 12
+        far = 4 + min(swing, 12 - swing)  # four slats at least, ten when it's wide open
         for j in ((n // 16) % 2, (n // 16) % 2 + 2):
             at, u, v = window(st, j, 0)
             slat = np.clip((np.arctan2(u, v + 1.15) / np.pi + 0.5) * 9, 0, 8.99)
@@ -264,6 +273,19 @@ def render(f, rgb):
             tip = shown & (i == far - 1)
             rgb[at] += c[GUESTS[j]] * (shown * ~tip * alive * k["faces"] * (0.55 + 0.45 * ear.thump))[:, None]
             rgb[at] += c["ivory"] * (tip * alive * k["faces"])[:, None]
+
+    # --- the stick a mask is held up by: a solid post that pours itself into the next -------
+    st["pour"] += beats
+    intro = s.drops == 0 and not dancing and not quiet and not hiding
+    to = (n // 16) % 2 if fans else (n // 4) % 4
+    if to != st["stick"]:
+        st["stick_was"], st["stick"], st["pour"] = st["stick"], to, 0.0
+    if (intro or fans) and off >= 4.5:
+        level = -1.05 + 2.1 * min(1.0, st["pour"])
+        for j in ((0, 2) if fans else (0,)):
+            for side, on in ((st["stick"], st["post_up"] <= level), (st["stick_was"], st["post_up"] > level)):
+                lit = st["posts"][on & (st["post_side"] == (side + j) % 4)]
+                rgb[lit] += c[GUESTS[(side + j) % 4] if fans else "gold"] * (alive * k["faces"] * (0.7 + 0.3 * ear.thump))
 
     # --- the guests -----------------------------------------------------------------
     calm_talk = h.shine * (0.25 if dancing else 0.5)
@@ -311,10 +333,13 @@ def render(f, rgb):
 
     if dust > 0.02:
         veil = np.zeros(g.n, np.float32)
-        if s.drops:
+        if s.drops or held:
             st["veil"] = (st["veil"] + beats * way / 16) % 1.0
             p = turned(st["xyz"], yaw=st["fall"] * 1.5, roll=0.5)[:, 1] - 1.9 + 3.8 * st["veil"]
-            veil = (np.abs(p) < 0.055).astype(np.float32)
+            veil = (np.abs(p) < (0.16 if held else 0.09)).astype(np.float32)
+            if held:  # the pad brings a second veil down across the first
+                q = turned(st["xyz"], yaw=-st["fall"] * 1.5, roll=-0.5)[:, 1] + 1.9 - 3.8 * st["veil"]
+                veil = np.maximum(veil, np.abs(q) < 0.16)
             paint(rgb, c["violet"], veil * dust * alive)
             # The dust it has just touched is still glowing
             glow = (p > 0.055) & (p < 0.45) & (g.grain < 0.22)
@@ -328,5 +353,9 @@ def render(f, rgb):
         paint(rgb, c[GUESTS[talk]], spark * near * g.corner * dust * k["dust"] * alive * 0.7)
 
     rgb *= s.light
+    if st["lash"] < 2:  # the wink pad: every lid snaps shut as an ivory bar under the top rail, and shrinks away
+        post = np.abs(st["ring"] % 1 - 0.5)  # how far from the nearest post
+        shut = (st["height"] > 0.86) & (post < 0.36 * (1 - st["lash"] / 2))
+        voice[st["wall"][shut]] = c["ivory"]
     rgb += voice * (k["voice"] * alive * s.hero_light)
     np.minimum(rgb, 1.0, out=rgb)

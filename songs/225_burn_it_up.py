@@ -1,10 +1,11 @@
 """Burn It Up: the cube is a powder trail. One white-hot fuse tip eats along all twelve edges in a single
 unbroken line, spitting a sparkler burst on every note of the hook, and the edge behind it catches fire,
-gutters and goes to charcoal. In the first breakdown a slow tilted sheet of heat wakes the embers it cuts.
+gutters and goes to charcoal. Before the first drop a slow tilted sheet of red heat cuts right through the
+frame, orange at its heart, and leaves embers glowing all round the cube behind it.
 Drop one: the tip reaches the keg, that corner's three edges go up white against the opposite corner's
 in orange, and the burn forks at every corner, racing across to blow the far one. Then four pilots hunt.
 Drop two is a gas hob: a burning ring round the floor that the hook lights edge by edge, and hard blue jets
-that leave a different post on each beat, later two at a time. Then gas leaks: a cold blue line climbs the cube in the dark.
+that leave a different post on each beat, later two at a time, and run on along the top. Then gas leaks: a cold blue line climbs the cube in the dark.
 Drop three lights it: an orange fireball and a blue one, white where they overlap. Fuses burn from both ends,
 the fork comes back, and at the end the two fireballs ride the pilots, turning white wherever they meet."""
 import numpy as np
@@ -45,6 +46,10 @@ def setup(cube):
     return {
         "height": height, "floor": np.flatnonzero(floor), "side": side[floor], "hob": 0, "flash": -1,
         "posts": [np.flatnonzero(post & ((x > 0) == a) & ((z > 0) == b)) for a, b in ((1, 1), (0, 0), (1, 0), (0, 1))],
+        "top": np.flatnonzero(height > 0.845), "roof": [
+            int(np.argmin(np.abs(cube.corner_xyz - [a * 1.3, 1.3, b * 1.3]).sum(axis=1)))
+            for a, b in ((1, 1), (-1, -1), (1, -1), (-1, 1))],
+        "woke": np.full(cube.n, 99, np.float32),
         "hero": Hero("lead", 300, 900), "score": Score(), "way": way,
         "steps": [cube.route(a, b) for a, b in zip(way, way[1:] + way[:1])],
         "xyz": cube.xyz.astype(np.float32), "corner": np.asarray(cube.corner_xyz, np.float32),
@@ -80,11 +85,13 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["age"][:] = 99.0
+        st["woke"][:] = 99.0
         st["blasts"].clear()
         st["spit"] = 9.0
     go = 0.0 if f.freeze else beats * (-1 if f.reverse else 1)
     st["clock"] += go
     st["age"] += abs(go)
+    st["woke"] += abs(go)
     st["spit"] += beats
     st["blasts"] = [[at, r + 1.0 * beats, hue] for at, r, hue in st["blasts"] if r < 3.4]
     storm = s.storm > 0.6
@@ -167,15 +174,22 @@ def render(f, rgb):
     lump = st["coal"]
     breath = 0.5 + 0.5 * np.sin(st["clock"] * 0.4 + lump * 90)
     ember = (lump < 0.10) * (age > burn * 0.6) * (age < 60) * breath
-    if calm and act == 0:  # a tilted sheet of heat wanders through and wakes what it cuts
-        sheet = turned(st["xyz"], st["clock"] * 0.07, 0.75, 0.3)[:, 1] - 1.1 * np.sin(st["clock"] * 0.13)
-        ember = ember * 0.4 + (np.abs(sheet) < 0.3) * (lump < 0.6) * (0.6 + 0.4 * breath)
+    heated = not storm and act == 0 and (calm or (not s.drops and s.opened >= 32))
+    if heated:  # a tilted sheet of heat cuts through the frame, and what it touched glows on behind it
+        sheet = np.abs(turned(st["xyz"], st["clock"] * 0.07, 0.75, 0.3)[:, 1] - 1.1 * np.sin(st["clock"] * 0.13))
+        near = min(1.0, s.togo / 8)  # it thins to nothing as the fuse nears the keg
+        st["woke"][sheet < 0.2 * near] = 0.0
+        ember = np.maximum(ember, (lump < 0.34) * np.clip(1.2 - st["woke"] / 20, 0, 1) * (0.6 + 0.4 * breath) * near)
+        cut = sheet < 0.2 * near
+        rgb[cut] = c["coal"] * 0.9
+        rgb[sheet < 0.07 * near] = c["flame"] * 0.9
+        ember[cut] = 0
     elif calm:  # gas: a cold line climbs, with slivers of blue hanging under it
         under = 0.17 + 0.68 * min(1.0, s.calm / 56) - st["height"]
         rgb += c["gas"] * ((under > 0) * (lump > 0.86) * (0.25 + 0.35 * breath))[:, None]
         rgb[np.abs(under) < 0.018 + 0.012 * h.level] = c["gastip"] * 0.8
         ember = ember * (under < 0)
-    rgb += c["coal"] * (ember * (0.75 if calm else 0.3 if not storm else 0.1))[:, None]
+    rgb += c["coal"] * (ember * (0.75 if calm or heated else 0.3 if not storm else 0.1))[:, None]
 
     # --- the keg: a hard shell that puts everything inside it out
     for at, r, tint in st["blasts"]:
@@ -194,10 +208,14 @@ def render(f, rgb):
         near, away = st["far"][st["flash"]], st["far"][st["flash"] ^ 7]
         rgb[(near < 1.03) & (near >= (t - 1) / 1.2)] = c["tip"] if t < 1 else c["flame"]
         rgb[(away < 1.03) & (away >= t - 1)] = c["flame"]
+    elif forked and t >= 4 and 0 <= st["front"] < 1.03:  # a blown corner's edges burn solid until the fork eats them
+        near = st["far"][st["keg"]]
+        rgb[(near < 1.03) & (near >= st["front"])] = c["flame"]
     if hob:
         fresh = t < 1
         ring = st["side"] == st["hob"] % 4  # each note of the hook moves the hot edge round the ring
-        rgb[st["floor"]] = c["gas"] * (0.3 + 0.3 * ear.thump)
+        last = st["side"] == (st["hob"] + 2) % 4  # once it's caught, only the edge facing the hot one burns blue
+        rgb[st["floor"][last | (t < 8)]] = c["gas"] * (0.3 + 0.3 * ear.thump)
         rgb[st["floor"][ring | fresh]] = c["gastip"] * (1.0 if fresh else 0.45 + 0.55 * np.exp(-st["spit"]))
         for k, post in enumerate(st["posts"]):
             up, late = st["height"][post], t - 1 - (k if t < 16 else k // 2 * 2)  # then in pairs
@@ -210,6 +228,11 @@ def render(f, rgb):
                 on = (up < head) & (up > tail)
                 rgb[post[on]] = c["gas"]
                 rgb[post[on & (up > head - 0.3)]] = c["gastip"]
+                run = (late - 0.7) * 0.9  # over the top and away along both edges
+                along = st["far"][st["roof"][k]][st["top"]]
+                on = (along < min(run, 1.05)) & (along > run - 0.65)
+                rgb[st["top"][on]] = c["gas"]
+                rgb[st["top"][on & (along > run - 0.25)]] = c["gastip"]
     balls = None
     if storm and act == 2 and t < 6:  # two fireballs in neighbouring corners: they burn out from the inside
         size = 2.05 + 0.08 * t

@@ -9,6 +9,7 @@ As the next drop nears he gets up, his steps halve and halve again, and the wind
 First drop: the cell door, a rack of white bars, slams across the cube, holds, and is dragged back in jerks. He runs,
 and every snare throws the lamp to another wall. Every eight bars half a door passes through and the cell has tipped
 over, so his floor is a wall or the ceiling, or he is only a hole in the light, or the walls close in on him.
+Two solid bars stay standing at opposite corners, and swap for the other two every eight beats.
 Second drop: a rust door from the side and a white portcullis from above, gold where they cross. Two of him now,
 who never meet, and the window has crossbars.
 Third drop: the door is off its hinges. It tumbles through the cube a notch a drum, and burns amber wherever it
@@ -140,7 +141,7 @@ def render(f, rgb):
     low, high = -1.0, 0.8
     if calm:  # a slot of light climbs the walls and sinks again
         low = 0.62 * (0.5 - 0.5 * np.cos(st["clock"] * np.pi / 32)) - 0.02
-        high, wide = low + 0.17, 0.5
+        high, wide = low + 0.26, 0.5
     closing = s.togo < 16 and not raging
     if closing:  # the window narrows to nothing before a drop
         wide *= np.clip((s.togo - 1.5) / 12, 0, 1)
@@ -161,7 +162,7 @@ def render(f, rgb):
     my_deep = 2.3 - (me[0] * a + me[1] * b)
     shade = (np.abs(fan - (me[1] * a - me[0] * b) / my_deep) < 0.11) & (deep > my_deep - 0.1)
     glow = glow * ~shade
-    level = (0.70 + 0.30 * st["flare"]) if raging else 0.5 if calm else 0.25 + 0.3 * st["flare"]
+    level = (0.70 + 0.30 * st["flare"]) if raging else 0.85 if calm else 0.25 + 0.3 * st["flare"]
     if not calm and not raging and s.opened < 32 and not s.drops:
         level *= 0.0  # at first there is only him
 
@@ -179,6 +180,10 @@ def render(f, rgb):
             tone = np.where(both[:, None], warm, cold * 1.7)
         if not splinter:
             rgb += (glow * level * alive)[:, None] * tone
+    if raging and not splinter:  # two solid bars stay standing, corner to corner. Every eight beats the other two
+        pair = 1 if ear.beats // 8 % 2 else -1
+        stand = (np.abs(u) > 0.76) & (np.abs(v) > 0.76) & (u * v * pair > 0) & (h > 0.2)
+        rgb[stand] = (c["rust"] if act == 2 else c["lamp"]) * ((0.75 + 0.25 * st["flare"]) * alive)
     if raging and scene == 3:  # ceiling and floor close in, a notch a beat, then spring back
         notch = (ear.beats % 8 + 1) / 8
         shut = 0.08 + 0.80 * notch
@@ -228,7 +233,7 @@ def render(f, rgb):
         tall = 2.2
     if closing and s.togo < 1:  # gone, for one beat
         alive = 0.0
-    power = alive * s.hero_light * (1 - st["crouch"] * (1 - 0.7 * breath))
+    power = alive * s.hero_light * (1 - st["crouch"] * (1 - 0.95 * breath))
     # Footprints cool behind him
     if not hole:
         for one in st["prints"]:

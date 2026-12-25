@@ -51,7 +51,7 @@ def setup(cube):
         "slug": np.full(4, 9.0), "bell": np.zeros(2), "push": np.zeros(2), "tone": np.zeros(2, int), "turn": 0,
         "look": np.zeros(2), "aim": np.zeros(2), "blink": 9.0, "lid": 0.0, "pop": 0.0, "step": 0.0, "goal": 0,
         "beats": 0.0, "shot": 0,
-        "ring": np.array([0.0, 2.0]), "high": np.full(2, 1.2), "rise": np.zeros(2), "swap": 0,
+        "ring": np.array([0.0, 2.0]), "high": np.full(2, 1.2), "rise": np.zeros(2), "swap": 0, "rest": 0.0,
     }
 
 
@@ -109,7 +109,7 @@ def juggle(s, homes, notes, beat, step):
 
 
 def beachball(rgb, s, c, i, size, up, bright):
-    """A solid ball in wide segments that turn as it goes. Gives back which lights it covers."""
+    """A solid ball in two halves that turn as it goes. Gives back which lights it covers."""
     k, part = int(s["ring"][i] // 1), s["ring"][i] % 1.0
     a, b = (s["corner"][RING[(k + v) % 4]] for v in (0, 1))
     mid = a + (b - a) * part
@@ -117,7 +117,7 @@ def beachball(rgb, s, c, i, size, up, bright):
     near = np.flatnonzero(np.square(p).sum(axis=1) < size * size)
     p = p[near]
     turn = np.arctan2(p[:, 1], p[:, 0] + p[:, 2]) / (2 * np.pi) + s["beats"] / 8 * (1 - 2 * i)
-    part = np.floor(4 * turn).astype(int) % 2
+    part = np.floor(2 * turn).astype(int) % 2
     rgb[near] = bright * np.stack((c["eye"], c["orange"] if i else c["violet"]))[part]
     return near
 
@@ -183,6 +183,12 @@ def render(f, rgb):
         a, b = np.searchsorted(along, (head - 0.30, head + 0.08))
         rgb[idx[a:min(b, np.searchsorted(along, 1.0))]] = ink[post] * paper
 
+    if hush and not calm and not balls:  # loading up: two solid charges climb the posts on the tubas' corners, a notch a beat
+        for post in np.array((0, 2)) + (sc.scene + hands) % 2:
+            idx, along = s["ways"][2 * post + 8 * hands]
+            full = 0.25 + 0.55 * (1 - np.ceil(max(sc.togo, 0.0)) / 16)
+            rgb[idx[:np.searchsorted(along, full)]] = ink[post] * paper
+
     # --- the skirt, a jerk a beat ----------------------------------------------
     s["step"] += (s["goal"] - s["step"]) * (1 - np.exp(-step / 0.10))
     if not calm and not bang and not hush and (not storm or "S" in on):
@@ -205,12 +211,17 @@ def render(f, rgb):
         s["push"][s["turn"]] = max(s["push"][s["turn"]], 6.5)
         s["tone"][s["turn"]] += 1
         notes = s["turn"]
+    s["rest"] = 0.0 if h.on else s["rest"] + step
+    big = "C" in on and not hush  # just tubas and cannons in this scene, so they fill the posts
+    puff = storm and s["rest"] > 1.5  # no growl to follow: they keep time, oom for two beats, pah for two
     for i in (0, 1):  # a bouncy spring, held open while the note is
-        goal = 0.46 if storm else 0.0  # in the drop the other one stays puffed up
+        goal = (0.95 if big else 0.62) if storm else 0.0  # in the drop the other one stays puffed up
         if bang:
             goal = 1.5
         elif h.on and i == s["turn"] and not calm:
-            goal = 0.72 + 0.78 * h.level
+            goal = max(0.72 + 0.78 * h.level, 1.2 * big)
+        elif puff and i == s["goal"] // 2 % 2:
+            goal = 1.2
         for _ in range(3):
             d = min(step, 0.3) / 3
             s["push"][i] += (90 * (goal - s["bell"][i]) - 9 * s["push"][i]) * d
@@ -220,7 +231,7 @@ def render(f, rgb):
     horns = rgb * 0
     loud = f.knob["tuba"] * (1.0 if storm else 0.55 if act >= 1 else 0.0) * sc.hero_light
     corners = (sc.scene + (1 if hands else 2)) % 4
-    roam = hands and not balls  # dizzy tubas are never in the same place twice, unless there's a ball to catch
+    roam = hands and not balls and not hush  # dizzy tubas walk round, always across from each other, unless there's a ball to catch
     dyes = ((0, 2), (1, 0), (0, 1), (2, 1), (0, 2), (1, 0))[min(max(sc.drops, 1), 6) - 1]
     if loud > 0:
         for i in (0, 1):
@@ -228,12 +239,12 @@ def render(f, rgb):
             if size < 0.12:
                 continue
             # Oom and pah sit across from each other
-            at = RING[(corners + 2 * i + (s["tone"][i] if roam else 0)) % 4] ^ flip
+            at = RING[(corners + 2 * i + (s["tone"].sum() // 2 if roam else 0)) % 4] ^ flip
             gap = s["gap"][:, at]
             near = np.flatnonzero(gap < size)
-            far = gap[near] / size  # stripes stretch with the bell: a fat throat, a gap, a pale rim
+            far = gap[near] / size  # a fat throat, a gap (none when they blow up big), a pale rim
             hue = ink[dyes[i]]
-            shade = ((far < 0.30) | (far > 0.42) & (far < 0.72)).astype(np.float32)
+            shade = ((far < 0.30) | (far > (0.30 if bang or big else 0.42)) & (far < 0.72)).astype(np.float32)
             rim = far > 0.84
             horns[near] = np.where(rim[:, None], 0.25 * hue + 0.75 * c["eye"], shade[:, None] * hue)
 
@@ -245,12 +256,14 @@ def render(f, rgb):
     want = 0.80 - 0.5 * min(1.0, sc.calm / 40) if doze else 0.62 + 0.12 * np.sin(s["beats"] / 5) if calm else 0.0 if storm else 0.35
     if s["blink"] < 0.5:
         want = 1.0
+    if f.pad["boggle"].held:  # wide awake, whatever the float is up to
+        want = 0.0
     s["lid"] += (want - s["lid"]) * (1 - np.exp(-step / 0.12))
     seen = not storm or f.pad["boggle"].held or "E" in on or "D" in on
-    if seen and (act >= 1 or ear.drive < 0.4 or s["beats"] > 24):
+    if seen and (f.pad["boggle"].held or act >= 1 or ear.drive < 0.4 or s["beats"] > 24):
         side = (sc.scene // (1 if storm else 2) + 1) % 4
         for i in (0, 1):
-            if i and (act < 2 and not calm or doze or hush):
+            if i and not f.pad["boggle"].held and (act < 2 and not calm or doze or hush):
                 continue  # just one eye peeking to begin with, and one enormous one asleep
             look, size = s["look"].copy(), 0.66 + 0.24 * s["pop"] + 0.05 * ear.thump * storm
             if "D" in on:  # dizzy, each its own way, one bigger than the other
@@ -266,7 +279,7 @@ def render(f, rgb):
     if ear.beat and s["goal"] % 8 == 4 and balls and not bang:
         s["swap"] ^= 1
     juggle(s, (corners, corners + 2), notes, ear.beat, min(step, 0.3))
-    size = 0.56 + 0.05 * ear.thump + 0.9 * np.exp(-sc.since / 0.8)  # it lands huge
+    size = 0.74 + 0.05 * ear.thump + 0.72 * np.exp(-sc.since / 0.8)  # it lands huge
     caught = [beachball(rgb, s, c, i, size, up, 1.0) for i in range(balls)]
 
     rgb *= 0.6 + 0.4 * sc.storm  # the parade is still coming up the road

@@ -3,7 +3,8 @@
 You see the hidden thing only by the light it blocks. 1) First contact: a gold sun sits on one side and a
 black moon with a thin violet rim creeps over it, beat by beat, until a sliver is left. 2) Baily's beads,
 the hero: each note is sunlight through a valley on the moon's edge, a white-hot bead on the ring, placed
-by its pitch. 3) Totality: one breath of black with a last
+by its pitch. Under them the shadow itself crosses the land, a leaning
+black gap between a slab of day and one of dusk, a step a beat. 3) Totality: one breath of black with a last
 speck of sun, then the ring stands whole round a black disc with one entire edge white hot, and the
 moon eats it back to that diamond. After it two arcs race round from diamond to diamond. Kicks throw
 corona streamers off the ring; later it breaks into beads and the discs orbit each other. 4) The second
@@ -38,7 +39,7 @@ def setup(cube):
             "near": w > 0,
         })
     return {"hero": Hero("lead", 300, 1100), "score": Score(), "views": views, "axes": [np.array(a, np.float32) for a in cube.xyz.T],
-            "beads": [], "kick": 0.0, "side": 0, "slide": 0.0, "drift": 0.0, "hop": 0, "raging": False}
+            "beads": [], "kick": 0.0, "side": 0, "slide": 0.0, "shadow": -0.75, "drift": 0.0, "hop": 0, "raging": False}
 
 
 def gap(turn, at):
@@ -97,6 +98,15 @@ def totality(rgb, views, hop, n, b, c):
         add(rgb, o["ring"] * (1 - both) * bar(gap(o["turn"], 0.5), left / 2, 0.004), c["copper"])
 
 
+def umbra(rgb, axes, yaw, at, day, dusk):
+    """The moon's shadow crossing the ground: a leaning black gap, a slab of day ahead of it, one of dusk behind."""
+    x, y, z = axes
+    lean = x * np.float32(0.8 * np.cos(yaw)) + y * np.float32(0.6) + z * np.float32(0.8 * np.sin(yaw)) - np.float32(at)
+    add(rgb, bar(np.abs(lean - np.float32(0.50)), 0.29), day)
+    if dusk is not None:
+        add(rgb, bar(np.abs(lean + np.float32(0.41)), 0.20), dusk)
+
+
 def discs(v, angle, apart, size):
     """Sun and moon as discs across this view: the uncovered crescent, and the moon's rim."""
     cu, cv = np.cos(angle), np.sin(angle)
@@ -141,6 +151,12 @@ def render(f, rgb):
         p = alive * (0.75 + 0.25 * s.storm)
         arc, stone = (c["copper"], c["ozone"]) if lunar else (c["sun"], c["diamond"])
         other = st["views"][(hop + 2) % 4]
+        if scene != 2:  # two whole edges stay lit, a bitten arc that steps on every four beats
+            held = view["ring"] * bar(gap(view["turn"], (0.25 + (side // 4) / 6) % 1), 1 / 6, 0.004)
+            add(rgb, held * (0.6 + 0.3 * kick) * p, arc)
+            # and one whole edge across from it, so every side of the cube has something solid
+            far = view["ring"] * bar(gap(view["turn"], (0.25 + (side // 4) / 6 + 7 / 12) % 1), 0.083, 0.004)
+            add(rgb, far * (0.7 + 0.3 * kick) * p, c["ozone" if lunar else "limb"])
         if scene == 2:  # the ring breaks into beads, and every other valley opens on each beat
             cell = (view["turn"] * 12 + 0.5 * (side % 2)) % 1
             add(rgb, view["ring"] * (np.abs(cell - 0.5) < 0.17) * (0.35 + 0.65 * kick) * p, arc)
@@ -195,6 +211,10 @@ def render(f, rgb):
         breath = 0.7 + 0.3 * np.sin(st["drift"] * np.pi / 8)
         add(rgb, inside(np.maximum(globe, -shade)) * 0.7 * breath * alive, c["sun" if s.drops >= 3 else "copper"])
         add(rgb, skin(globe, 0.10) * 0.8 * alive, c["limb" if s.drops >= 3 else "ozone"])
+        # and its edge leans over the land below, day on one side and dusk on the other
+        yaw = np.pi / 4 + 0.35 * np.sin(t) + np.pi / 2 * (s.drops % 4)
+        umbra(rgb, st["axes"], yaw, 0.75 * np.sin(st["drift"] * np.pi / 16), c["diamond"] * 0.75 * alive,
+              c["limb" if s.drops >= 3 else "ozone"] * 0.6 * alive)
     else:
         # The approach. Each beat the moon takes a step, then waits.
         if s.togo < 90:
@@ -212,6 +232,12 @@ def render(f, rgb):
         # before the second drop it's a white moon that goes, into a turquoise dusk
         add(rgb, crescent * (0.3 + 0.35 * kick if moon else 0.5 + 0.5 * kick) * alive, c["diamond" if moon else "sun"])
         add(rgb, rim * (0.45 + 0.4 * kick) * alive, c["ozone" if moon else "limb"])
+        if s.opened > 60 or s.drops:  # the shadow takes a step on every beat, then comes back from the next corner
+            p = (0.6 + 0.3 * kick) * alive
+            goal = 0.75 - 1.5 * abs(side % 16 / 8 - 1)
+            st["shadow"] += (goal - st["shadow"]) * (1 - np.exp(-beats / 0.12))
+            umbra(rgb, st["axes"], np.pi / 4 + np.pi / 2 * (side // 16 % 4), st["shadow"], c["diamond" if s.drops else "sun"] * p,
+                  c["ozone" if s.drops else "limb"] * p if s.togo < 32 or s.drops else None)
         if s.opened > 60 or s.drops:  # nearly there: a stone tries to catch on the last sliver
             d = gap(view["turn"], angle / (2 * np.pi) % 1)
             add(rgb, view["ring"] * bar(d, 0.035) * kick * (1 - st["slide"]) * alive, c["diamond"])

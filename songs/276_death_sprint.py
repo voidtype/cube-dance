@@ -6,7 +6,8 @@ front with blood drying behind, and the bass is the reaper's arm, so each growl 
 swell. Every eight bars the whole chase tips over and runs round a different axis.
 
 Intro: the runner alone, with only the glint of the blade's edge. Each bass note throws a chip of
-steel down the track after it. Breakdown: the runner stands in a corner, short of breath, while the
+steel down the track after it. As the verse settles in, the scythe's shaft is planted behind the
+runner, one whole steel post at a time, and later drags a blood edge after it. Breakdown: the runner stands in a corner, short of breath, while the
 blade hangs over it and rocks. The last bar before a chorus the reaper vanishes and it runs in the dark.
 First drop: the swing lands. The cube is cut on the slant, bone at the lips, and its halves are
 knocked further apart on each beat round a black wound. Then two scenes take turns: the chase, and
@@ -33,13 +34,15 @@ def circuit(xyz, corners, order):
         want = np.array([np.cos(a), 1.0 if top else -1.0, np.sin(a)])
         stops.append(int((np.sign(c) * np.sign(want)).sum(axis=1).argmax()))
     path, best = np.full(len(p), -99.0), np.full(len(p), 0.24)
+    beam, close = np.full(len(p), -1), np.full(len(p), 0.55)  # the whole truss edge, every strip of it
     for k in range(8):
         a, b = corners[stops[k]], corners[stops[(k + 1) % 8]]
         t = np.clip(((xyz - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)
         gap = np.linalg.norm(xyz - a - t[:, None] * (b - a), axis=1)
         path, best = np.where(gap < best, k + t, path), np.minimum(gap, best)
+        beam, close = np.where(gap < close, k, beam), np.minimum(gap, close)
     return {"turn": turn.astype(np.float32), "high": high.astype(np.float32),
-            "path": path.astype(np.float32), "stops": stops,
+            "path": path.astype(np.float32), "stops": stops, "beam": beam,
             "order": np.argsort(path), "sorted": np.sort(path)}
 
 
@@ -51,7 +54,7 @@ def setup(cube):
             "ways": [circuit(xyz, corners, o) for o in ([0, 1, 2], [2, 0, 1], [1, 2, 0], [2, 1, 0])],
             "cuts": (xyz @ slants.T).astype(np.float32), "xyz": xyz.astype(np.float32),
             "chips": np.full(5, 99.0), "sway": 0.0,
-            "run": 0.0, "pace": 1.0, "lunge": 0.0, "last": 0, "swing": 0.0, "fury": 0.0,
+            "run": 0.0, "pace": 1.0, "lunge": 0.0, "shaft": 0.0, "heard": 0.0, "last": 0, "swing": 0.0, "fury": 0.0,
             "feet": np.zeros(8, np.float32), "hurt": np.zeros(8, np.float32)}
 
 
@@ -88,7 +91,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         m["feet"][:] = m["hurt"][:] = 0
-        m["lunge"] = 0.0
+        m["lunge"] = m["shaft"] = m["heard"] = 0.0
         m["chips"][:] = 99.0
     resting = s.calm > 6
     way = m["ways"][(s.scene + 2 * s.drops) % 4]
@@ -130,13 +133,17 @@ def render(f, rgb):
     if hung:  # the scythe hangs in the cube and swings, a wall to wall stroke every two beats
         m["sway"] = (m["sway"] + beats / 4) % 1.0
         axis, wide = (0, 2)[s.scene // 2 % 2], 0.12 + 0.38 * h.level + 0.16 * m["lunge"]
+        # The wake is longest where the stroke is fastest, so the sheet is never thin as it passes the middle
+        fast = np.cos(TAU * m["sway"]) ** 2
+        wide2 = wide + 0.40 * (1 - fast)
+        wide += (0.45 if late else 0.75) * fast
         steel, gore = pendulum(m["xyz"], axis, m["sway"], wide, 1)
-        rgb[gore] = col["blood"] * (0.35 + 0.65 * fury)
+        rgb[gore] = col["blood"] * (0.55 + 0.45 * fury)
         rgb[steel] = col["steel"] * shown
         if late:
-            steel2, gore2 = pendulum(m["xyz"], 2 - axis, m["sway"] + 0.25, wide, -1)
+            steel2, gore2 = pendulum(m["xyz"], 2 - axis, m["sway"] + 0.25, wide2, -1)
             one, two = steel | gore, steel2 | gore2
-            rgb[gore2] = col["ember"] * (0.25 + 0.30 * fury)
+            rgb[gore2] = col["ember"] * (0.35 + 0.35 * fury)
             rgb[steel2] = col["ember"] * shown
             rgb[one & two] = col["bone"] * shown
     else:
@@ -149,6 +156,21 @@ def render(f, rgb):
             rgb += (np.maximum(gore2 * min(1.0, 1.4 * power), steel2 * fury))[:, None] * col["ember"]
             both = (np.maximum(steel, gore) > 0.25) & (np.maximum(steel2, gore2) > 0.25)
             rgb[both] = col["bone"] * (0.4 + 0.6 * fury)
+
+    # The shaft, planted behind the runner whenever the blade itself is only a glint
+    m["heard"] += beats * (f.energy > 0.1)
+    still = resting and s.drops > 0
+    goal = 1.0 if m["heard"] > 24 and not (still or hung or fury > 0.45) else 0.0
+    m["shaft"] += (goal - m["shaft"]) * (1 - np.exp(-beats / 1.0))
+    if m["shaft"] > 0.03:
+        post = 2 * ((k - 3) // 2) + 1
+        glow = m["shaft"] * (0.6 + 0.4 * m["lunge"])
+        edge = way["beam"]
+        lit = edge == post % 8
+        rgb[lit] = np.maximum(rgb[lit], glow * col["steel"])
+        if m["heard"] > 64:
+            lit = edge == (post - 1) % 8
+            rgb[lit] = np.maximum(rgb[lit], glow * col["blood"])
 
     # The cut: hard bands knocked apart beat by beat, and everything else goes black
     age = s.since % 16.0 if late and s.drive > 0.5 else s.since

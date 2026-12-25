@@ -12,8 +12,10 @@ then starts to run, and every eight bars someone repatches it: a green wave driv
 rails, pulse-width bars that each kick opens, two waves in opposite phase, two oscillators ring-modulated
 into blocks, sample and hold that throws the posts to new levels, a filter ball cut by a sheet, a square
 arch that steps round the frame. The voltage climbs underneath, so patches come back tighter. When the
-chorus ends the scope is left with one beam writing a slow wave round the cube, the ladder runs back down
-post by post, and the jacks are left blinking.
+chorus ends the scope is left with one beam writing a slow wave round the cube, the charge stands in the posts
+as solid violet and sinks away post by post, dark gaps falling through it, and the jacks are left blinking.
+
+Hold "invert" and every patch turns upside down or inside out, with the amber and green cables swapped over.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -65,7 +67,11 @@ def trace(at, cycles, phase, gain, size, thick):
 
 
 def render(f, rgb):
-    st, c, a = f.state, f.colour, f.audio
+    st, held = f.state, f.pad["invert"].held
+    c = {name: f.colour[name] for name in SWATCHES}
+    if held:  # the cables are swapped over, in every section
+        c.update(volt=c["scope"], scope=c["volt"], cable=c["lamp"], lamp=c["cable"])
+    flip = -1 if held else 1
     h, at = st["hero"], st["at"]
     s = st["score"].follow(f, h)
     ear, xyz = s.ear, f.cube.xyz
@@ -120,7 +126,7 @@ def render(f, rgb):
     full = 4 * st["volts"]
     level = np.clip(full - st["turn"], 0, 1)
     rung = np.floor(at.up * RUNGS) / RUNGS
-    bar = (at.up * RUNGS % 1.0 < 0.62) * at.post
+    bar = ((at.up * RUNGS % 1.0 < 0.62) != held) * at.post  # inverted, the gaps light instead
     lit = bar * (rung < level - 1 / RUNGS)
     head = bar * (np.abs(rung - np.floor(level * RUNGS - 1e-6) / RUNGS) < 0.01) * (st["turn"] == min(3, int(full)))
     under = 1 - 0.95 * min(1.0, running * 1.1) * (not fallen)
@@ -131,14 +137,18 @@ def render(f, rgb):
     if not st["patched"] and s.togo < 4:  # unplugged one post at a time
         plugged = st["turn"] < int(s.togo)
         lit, head = lit * plugged, head * plugged
-    rgb += c["volt"] * (lit * glow * under)[:, None]
+    if fallen:  # what's left stands solid in the posts and sinks, with dark gaps falling through it
+        gap = (at.up * flip * 2 + st["beats"] / 4 + st["turn"] * 0.25) % 1.0 < 0.2
+        rgb += c["cable"] * (at.post * (at.up < level) * ~gap * (0.75 + 0.25 * kick) * alive)[:, None]
+    else:
+        rgb += c["volt"] * (lit * glow * under)[:, None]
     rgb += c["bone"] * (head * (0.55 + 0.6 * kick) * alive * (1 - 0.5 * running))[:, None]
 
     # Slow filter sweep: a leaning sheet, seen only where the frame cuts it
     st["lfo"] += way * beats / 32 * f.knob["sweep"]
     if running < 0.6 and s.togo > 4 and not fallen:
         yaw = 0.9 + st["lfo"] * 0.7
-        p = turned(xyz, yaw, 0.75 + 0.3 * np.sin(st["lfo"] * 2.1), 0, (0, 1.35 * np.sin(TAU * st["lfo"]), 0))
+        p = turned(xyz, yaw, flip * (0.75 + 0.3 * np.sin(st["lfo"] * 2.1)), 0, (0, flip * 1.35 * np.sin(TAU * st["lfo"]), 0))
         rgb += c["scope"] * (skin(slab(p, 0.0), 0.11 + 0.10 * ear.voice) * 0.95 * alive * (1 - running / 0.6))[:, None]
 
     # The patch itself
@@ -146,14 +156,13 @@ def render(f, rgb):
     if running > 0.02 and fallen:  # one beam left, writing a slow wave with a hot spot in front
         behind = (st["beam"] - at.around) % 1.0
         tail = np.select([behind < 0.05, behind < 0.22, behind < 0.48], [1.0, 0.85, 0.4], 0.0)
-        wave = trace(at, 2, st["beam"] / 8, 1.7, 0.97, 0.17) * tail * alive * min(1.0, 5 * running)
+        wave = trace(at, 2, st["beam"] / 8, flip * 1.7, 0.97, 0.17) * tail * alive * min(1.0, 5 * running)
         rgb += np.where((behind < 0.05)[:, None], c["bone"], c["scope"]) * wave[:, None]
     elif running > 0.02 and st["drain"] >= 4:
         gain = 1.2 + (1.6 + 1.2 * ear.rumble) * f.knob["drive"] * running
         size = np.clip(running * 1.5 - 0.25, 0.04, 1) * 0.97
         st["wave"] += way * beats * (0.125 + 0.06 * st["tight"])
         scene, tight = (s.scene + 4 * max(0, s.drops - 1)) % 8, int(st["tight"] * 2.99)
-        flip = -1 if f.pad["invert"].held else 1
         power = min(1.0, 2.2 * running) * (0.8 + 0.4 * kick)
         if scene == 0 or scene == 2:
             n = min(3, 1 + tight + (scene == 2))
@@ -164,47 +173,51 @@ def render(f, rgb):
                 ghost = trace(at, n, st["wave"] - 0.09, flip * gain, size, 0.17)
                 rgb += c["lamp"] * (ghost * (1 - one) * power)[:, None]
             if scene == 2:
-                two = trace(at, n, -st["wave"] * 0.5, -gain, size * 0.62, 0.13)
+                two = trace(at, n, -st["wave"] * 0.5, -flip * gain, size * 0.62, 0.13)
                 rgb += c["cable"] * (two * (1 - one) * power * 1.2)[:, None]
         elif scene == 1:  # pulse width: each kick opens the bars and they squeeze shut
             p = turned(xyz, 0.6 + 0.25 * st["lfo"] * TAU, 0.6, 0)
-            saw = np.abs((p[:, 1] * (0.55 + 0.25 * tight) - st["wave"] * 2) % 1.0 - 0.5)
+            saw = np.abs((p[:, 1] * (0.55 + 0.25 * tight) - st["wave"] * 2 + 0.5 * held) % 1.0 - 0.5)
             width = 0.09 + 0.14 * kick
             pulse = np.clip((width - saw) * 30, 0, 1)
             lip = np.clip(1 - np.abs(saw - width) * 40, 0, 1)
             rgb += c["volt"] * (pulse * power)[:, None] + c["bone"] * (lip * 0.5 * power)[:, None]
         elif scene == 4:  # sample and hold: each beat throws the posts to new levels
             now, was = st["held"][st["step"] % 64][st["turn"]], st["held"][(st["step"] - 1) % 64][st["turn"]]
+            now, was = flip * now, flip * was
             lo, hi = np.minimum(now, was) - 0.12, np.maximum(now, was) + 0.12
             throw = at.post & (y > lo) & (y < hi)
             cap = at.post & (np.abs(y - now) < 0.13)
             rgb += c["scope"] * (throw * (0.25 + 0.75 * kick) * power)[:, None] + c["bone"] * (cap * power)[:, None]
             # Clock pulses run along the rails, the low ones the other way
-            for rail, go, tone in ((st["high"], 1, c["cable"]), (st["low"], -1, c["volt"])):
+            for rail, go, tone in ((st["high"], flip, c["cable"]), (st["low"], -flip, c["volt"])):
                 pulse = (at.around * 2 - go * st["wave"] * 2) % 1.0 < 0.2 + 0.08 * kick
                 rgb += tone * (rail * pulse * power * 1.2)[:, None]
         elif scene == 5:  # the filter: a ball that the kick opens, cut by a turning sheet
             spin = TAU * st["wave"] * 0.5
             where = (1.15 * np.cos(spin), 0.9 * np.sin(spin * 0.5), 1.15 * np.sin(spin))
-            globe = inside(ball(xyz - np.array(where, np.float32), 1.25 + 0.4 * kick))
-            sheet = inside(slab(turned(xyz, -spin * 0.7, 0.8), 0.30))
+            globe = inside(ball(xyz - flip * np.array(where, np.float32), 1.25 + 0.4 * kick))
+            sheet = inside(slab(turned(xyz, -spin * 0.7, flip * 0.8), 0.30))
             rgb += c["cable"] * (globe * (1 - sheet) * power * 1.1)[:, None]
             rgb += c["volt"] * (sheet * (1 - globe) * power * 0.8)[:, None]
             rgb += c["bone"] * (sheet * globe * power)[:, None]
-        elif scene == 6:  # one square cycle: an arch that steps round the frame
+        elif scene == 6:  # one square cycle: a green arch over half the frame, a red trough under the rest
             turn = (st["side"] - flip * st["step"]) % 4
-            foot = (st["turn"] - flip * st["step"]) % 4  # the posts at either end of the arch
-            arch = st["high"] & (turn < 2)
-            legs = at.post & ((foot == 1) | (foot == 3))
-            rgb += c["scope"] * (arch * power)[:, None]
-            rgb += c["bone"] * (legs * (foot == 1) * power * (0.3 + 0.7 * kick))[:, None]
-            rgb += c["cable"] * (legs * (foot == 3) * power)[:, None]
-            rgb += c["lamp"] * (st["low"] * (turn >= 2) * power * 0.7 * kick)[:, None]
+            foot = (st["turn"] - flip * st["step"]) % 4  # 1 and 3 are the posts where the wave switches
+            over, below = (st["low"], st["high"]) if held else (st["high"], st["low"])
+            rgb += c["scope"] * ((over & (turn < 2)) * power)[:, None]
+            rgb += c["lamp"] * ((below & (turn >= 2)) * power)[:, None]
+            rgb += c["bone"] * ((at.post & (foot == 1)) * power * (0.4 + 0.6 * kick))[:, None]
+            rgb += c["cable"] * ((at.post & (foot == 3)) * power)[:, None]
+            # and the posts in the middle of each half hang from the arch or stand in the trough
+            rgb += c["scope"] * ((at.post & (foot == 0) & (flip * y > 0.35)) * power)[:, None]
+            rgb += c["lamp"] * ((at.post & (foot == 2) & (flip * y < -0.35)) * power)[:, None]
         else:  # ring modulation: light only where both oscillators are up
             p, q = turned(xyz, 0.5, 0.9, st["wave"] * 0.6), turned(xyz, -0.7, -0.8, -st["wave"] * 0.45)
             k = 0.45 + 0.18 * tight
             up1 = np.sin(TAU * (k * p[:, 1] - st["wave"])) > 0.0
             up2 = np.sin(TAU * (k * 1.33 * q[:, 1] + st["wave"] * 0.7)) > 0.0
+            up1 = up1 != held
             both = up1 & up2
             rgb += (c["cable"] * 0.9 + (c["lamp"] - c["cable"] * 0.9) * kick) * (both * power)[:, None]
             edge = np.abs(np.sin(TAU * (k * p[:, 1] - st["wave"]))) < 0.16
@@ -217,7 +230,7 @@ def render(f, rgb):
     drain = 2 * st["hit"] if slam else st["drain"]
     if drain < 4:
         n, part = int(drain / (1 + slam)), drain / (1 + slam) % 1.0
-        again = slam or s.drops > 1 and s.drops % 2 == 0
+        again = bool(slam or s.drops > 1 and s.drops % 2 == 0) != held
         up = (st["side"] + n + again) % 2 == 0
         rails = (st["high"] & up) | (st["low"] & ~up)
         rgb *= 0.1

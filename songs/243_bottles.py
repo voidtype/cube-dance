@@ -173,11 +173,15 @@ def render(f, rgb):
             for post in range(4):
                 mine = st["pillar"] & (g.quarter == post)
                 moving = count % 4 == post
-                pile = 1 + count // 4 + (count % 4 >= post)
+                pile = min(5, 2 + count // 4 + (count % 4 >= post))
+                ring = count >= 12 and moving  # the slots are full: each stack rings white in turn
+                moving = moving and not ring
                 slot = (high / TALL) % 1.0
                 shape = (slot > 0.12) & (slot < 0.90)
                 here = mine & shape & (high < TALL * (pile - moving) - 0.001)
                 rgb += glass[(post + act) % 3] * (here * big * (0.55 + 0.45 * st["gulp"]))[:, None]
+                if ring:
+                    rgb += c["glint"] * (here * big * (1 - now % 1) ** 0.7)[:, None]
                 if moving:
                     floor = TALL * (pile - 1)
                     y = floor + max(0.0, 1 - ((now % 1) / 0.7) ** 2) * (1 - floor)
@@ -209,7 +213,7 @@ def render(f, rgb):
             x, y, z = cube.xyz.T
             y = y + 0.10 * age
             froth = (np.sin(7 * x + 2 * y) + np.sin(8 * y + 3 * z + turn) + np.sin(9 * z - 4 * x)) * 0.5
-            foam = np.clip((froth + 0.75 - 0.29 * age) * 9, 0, 1) * (far < reach)
+            foam = np.clip((froth + 0.75 - 0.20 * age) * 9, 0, 1) * (far < reach)
             white = far < 1.55
             rgb += c["clear"] * (foam * white * big)[:, None]
             rgb += c["amber"] * (foam * ~white * big)[:, None]
@@ -223,7 +227,7 @@ def render(f, rgb):
             rgb[cork] = (0.6 * c["amber"] + 0.4 * c["glint"]) * big
     if big > 0.02 and scene == CLINK or f.pad["clink"].held:  # two huge bottles swing together
         amount = max(big, float(f.pad["clink"].held))
-        slam = float(np.exp(-max(0.0, now - 1.5) / 2)) if act == 2 else 0.0  # the third drop is these two hitting
+        slam = float(np.exp(-max(0.0, now % 8 - 1.5) / 2)) if act == 2 else 0.0  # the third drop is these two hitting, again every two bars
         swing = np.abs(np.sin(now * np.pi / 4)) ** 0.7 * (1 - slam)
         yaw = now * np.pi / 32
         wide = max(0.95 * swing, 0.45 * slam)
@@ -236,7 +240,12 @@ def render(f, rgb):
         meet = np.abs(g.x * np.cos(yaw) + g.z * np.sin(yaw)) * 1.3
         both = np.maximum(both, (slam > 0.1) * (meet < 0.22 * slam))  # one hard line of clear glass where they hit
         clear_of = (slam < 0.1) | (meet > 0.42 * slam)
-        for one, tint in zip(d, (c["green"], c["amber"])):
+        for i, one, tint in zip((-1, 1), d, (c["green"], c["amber"])):
+            # each is half full, and the drink rocks as they swing
+            deep = 0.52 + 0.10 * i * np.sin(now * np.pi / 4) - g.up
+            drink = inside(one) * (1 - both) * clear_of * (1 - slam) * amount
+            rgb += tint * (drink * (deep > 0) * (0.6 + 0.3 * st["gulp"]))[:, None]
+            rgb += c["clear"] * (drink * (np.abs(deep) < 0.02))[:, None]
             rgb += tint * ((0.95 * (1 - slam) * np.clip(2 * skin(one, 0.19), 0, 1) + (0.06 + 0.9 * slam) * inside(one)) * (1 - both) * clear_of * amount)[:, None]
         rgb += c["clear"] * (both * (0.15 + 0.85 * max((1 - swing) ** 2, slam)) * amount)[:, None]
 

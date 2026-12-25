@@ -4,9 +4,10 @@ when it goes down, with a broken reflection in the wet floor underneath.
 
 At first there are only the bulbs. With the beat come two people at neighbouring posts, nodding one a beat
 behind the other, who move on to other posts every eight bars, and a clockwork tide: a tilted waterline that
-ticks round and up a notch on every beat, then ticks back out. When it's quiet the people leave, the sea goes
-dark, and one small gull glides along the frame, over the top, down a post and along the water, with a patch
-of moonlit sea under it; after the first chorus it has a mate. Before a chorus the tide draws right out and the power fails for a beat.
+ticks round and up a notch on every beat, then ticks back out. When it's quiet one of them goes home and
+the other stays to look at the sea, now only a bright line of foam round the pier, and two small gulls glide along
+opposite sides of the frame, over the top, down a post and along the water, each with a patch of moonlit sea
+under it; after the first chorus their wings are wider. Before a chorus the tide draws right out and the power fails for a beat.
 
 The first chorus is a giant gull flapping through the cube, a V of two wings lit only where they cut the
 frame. The second is a slatted sun that bursts out of the sea and clicks from one side of the pier to the
@@ -55,7 +56,7 @@ def setup(cube):
             "hit": 0.0, "sea": 0.0, "still": 0.0, "slat": 0.0, "step": 0,
             "glow": np.zeros(BULBS), "place": 0, "was": 0.5, "nod": np.zeros(2),
             "ticks": 0, "tide": 0.1, "turn": 0.0, "flap": 0.0, "wing": 0.8, "swim": 0.0,
-            "people": 0.0, "gull": 0.0, "sun": 0.0, "side": 0.0, "lit": 99.0}
+            "people": np.zeros(2), "gull": 0.0, "sun": 0.0, "side": 0.0, "lit": 99.0}
 
 
 def render(f, rgb):
@@ -65,14 +66,20 @@ def render(f, rgb):
     if f.discontinuity:
         m["glow"][:] = 0
         m["nod"][:] = 0
-        m["hit"] = m["here"] = 0.0
+        m["hit"] = 0.0
         m["lit"] = 99.0
+        if f.track:
+            m["here"] = 0.0
     alive = min(1.0, 3 * f.energy)
 
     def ease(name, to, length):
         m[name] += (to - m[name]) * (1 - np.exp(-beats / length))
 
-    playing = s.drive > 0.45 and s.opened > 24
+    # Well into the song already? The deck knows, even just after a jump. Without one, count what's been heard
+    gone = getattr(f.track, "elapsed", None) if f.track else None
+    m["here"] += beats
+    past = m["here"] > 48 if gone is None else gone > 40 * s.span
+    playing = s.drive > 0.45 and (s.opened > 24 or past)
     named = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus")
     chorus = s.since < 32 or (s.storm > 0.7 or named) and s.drops > 0
     act, scene = s.drops, s.scene
@@ -86,15 +93,16 @@ def render(f, rgb):
     # A drop opens on its first beat, half as wide on the second, then goes on
     burst = 1.0 if s.since < 1 else 0.5 if s.since < 2 else 0.0
     if s.drop:
-        m["gull"], m["sun"], m["people"], m["still"], m["flap"], m["wing"] = gull, sun, 0.0, 0.0, 0.0, 0.92
+        m["gull"], m["sun"], m["still"], m["flap"], m["wing"] = gull, sun, 0.0, 0.0, 0.92
+        m["people"][:] = 0
         m["side"] = float(m["step"])
     ease("gull", gull, 0.5)
     ease("sun", sun, 0.5)
-    ease("people", float(playing and s.opened > 48 and not (chorus and scene % 2 == 0)), 1.0)
-    m["here"] += beats
-    met = s.opened >= 32 or s.drops > 0 or m["here"] > 48  # only the bulbs until there's a beat
+    met = s.opened >= 32 or s.drops > 0 or past  # only the bulbs until there's a beat
     ease("sea", float(met), 1.0)
     ease("still", float(met and s.calm > 4 and not chorus), 1.5)
+    quiet = met and s.calm > 4 and not chorus
+    ease("people", np.array([quiet or met and playing, met and playing]) * float(not (chorus and scene % 2 == 0)), 1.0)
     out = float(np.clip((s.togo - 1) / 12, 0, 1))  # the tide draws out before a chorus
     if s.drop or f.pad["lights"].pressed:
         m["lit"] = 0.0
@@ -121,8 +129,9 @@ def render(f, rgb):
     depth = level - up
     # The small gull, and the moonlit patch under it
     fly = m["swim"] * 6 % 8
-    flock = (fly, (fly + 4) % 8)[:2 if s.drops else 1]  # it finds a mate after the first chorus
+    flock = (fly, (fly + 4) % 8)  # always one on your side
     clear = alive * f.knob["tide"] * (1 - 0.85 * m["gull"]) * m["sea"]
+    line = clear
     if m["still"] > 0.02:
         moon = np.zeros(len(up), bool)
         for at in flock:
@@ -130,20 +139,21 @@ def render(f, rgb):
             bird = m["stops"][i] + (m["stops"][(i + 1) % 8] - m["stops"][i]) * (at - i)
             moon |= np.square(f.cube.xyz[:, 0] - bird[0]) + np.square(f.cube.xyz[:, 2] - bird[2]) < 1.3
         clear = clear * np.where(moon, 1.0, 1 - m["still"])
-    rgb += c["foam"] * ((np.abs(depth) < 0.03) * 0.95 * clear)[:, None]
+    rgb += c["foam"] * ((np.abs(depth) < 0.03) * 0.95 * line)[:, None]
     ripple = (depth > 0.05) & ((depth * 11 + 0.15 * np.sin(5 * g.x + 4 * g.z)) % 1.0 < 0.30)
     rgb += c["sea"] * (ripple * (0.5 + 0.35 * ear.thump) * clear * (1 - 0.6 * m["sun"]))[:, None]
 
     # --- two people nodding ---
     for i, tint in enumerate((c["coral"], c["sea"])):
-        if m["people"] < 0.02:
-            break
+        here = m["people"][i]
+        if here < 0.02:
+            continue
         who = g.post & (g.quarter == (i + max(0, scene)) % 4)
         head = 0.74 - 0.17 * m["nod"][i]
-        rgb[who] *= 1 - m["people"]
+        rgb[who] *= 1 - here
         body = who & (up < 0.52) & (up > 0.12)
-        rgb += tint * (body * 0.32 * m["people"] * alive)[:, None]
-        rgb += tint * (who & (np.abs(up - head) < 0.075))[:, None] * (1.1 * m["people"] * alive)
+        rgb += tint * (body * (0.32 + 0.38 * m["still"]) * here * alive)[:, None]
+        rgb += tint * (who & (np.abs(up - head) < 0.075))[:, None] * (1.1 * here * alive)
 
     # --- gulls: one far off when it's quiet, one enormous in the chorus ---
     if ear.beat and n % 4 == 0:
@@ -163,7 +173,7 @@ def render(f, rgb):
         rgb += np.where(tip[:, None], c["coral"], c["foam"]) * (wing * 0.95 * m["gull"] * alive)[:, None]
         rgb += c["deep"] * (under * 0.9 * m["gull"] * alive)[:, None]
     if far > 0.02:
-        reach = 0.30 + 0.22 * np.sin(m["swim"] * 6.283 * 8)  # wings out, wings in
+        reach = (0.38 if s.drops else 0.30) + 0.22 * np.sin(m["swim"] * 6.283 * 8)  # wings out, wings in
         for at in flock:
             ahead = np.abs((m["way"] - at + 4) % 8 - 4)
             rgb += c["foam"] * (m["lane"] & (ahead < reach) & (ahead > 0.05))[:, None] * (0.95 * far)

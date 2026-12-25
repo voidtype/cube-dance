@@ -8,7 +8,8 @@ violet one answers from the far side. Verses: fingers walk over the skin, a step
 violet breath, one hard ring sliding over the frame, with cold hairs standing inside it.
 Each drop is a different touch, slapped on hard and then torn open by a shiver: a palm, two palms from
 opposite sides, a whole open hand, two hands crossed. The choruses drag five fingers over the cube, lean
-two bodies together with a gold solid where they meet, and comb two hands across each other.
+two bodies together with a gold solid where they meet, and comb two hands across each other. In between, a
+grip closes along two opposite edges, coral and violet, and holds; before a drop it lets go bit by bit.
 """
 
 import numpy as np
@@ -52,7 +53,13 @@ def setup(cube):
         q, p = xyz @ spread / 0.46 + 2, xyz @ along
         which = np.clip(np.rint(q), 0, 4).astype(int)
         strokes.append((np.abs(q - which) < 0.21, p - np.array(FINGERS, np.float32)[which]))
-    return {"hero": Hero("voice", 300, 1200), "score": Score(), "xyz": np.ascontiguousarray(xyz.T),
+    # A grip: two opposite edges, and how far along each light is. Posts first, then the level ones.
+    x, y, z = xyz.T
+    grips = []
+    for u, v, w in ((x, z, y), (x, -z, y), (y, z, x), (y, x, z)):
+        edge, u01 = np.minimum(np.abs(u), np.abs(v)) > 0.9, np.clip(w / 2.6 + 0.5, 0, 1)
+        grips.append((edge & (u > 0) & (v > 0), edge & (u < 0) & (v < 0), u01))
+    return {"grips": grips, "grip": 0.0, "hero": Hero("voice", 300, 1200), "score": Score(), "xyz": np.ascontiguousarray(xyz.T),
             "root": np.abs((follicle / 0.26) % 1.0 - 0.5) * 2, "strokes": strokes,
             "corner": np.asarray(cube.corner_xyz, np.float32),
             "goose": np.zeros(cube.n, np.float32), "warm": np.zeros(cube.n, np.float32),
@@ -162,8 +169,8 @@ def render(f, rgb):
         near = _far(st, spot)
         kept = np.clip((near - max(0.0, landed - 0.8) * 2.6) * 20, 0, 1)
         if st["hit"] == 0:  # a palm, gold in the middle
-            palm = inside(near - 1.75, 0.02) * kept
-            prints = [(palm, "coral"), (palm * inside(near - 0.8, 0.02), "gold")]
+            palm = inside(near - 2.2, 0.02) * kept
+            prints = [(palm, "coral"), (palm * inside(near - 1.0, 0.02), "gold")]
         elif st["hit"] == 1:  # two palms, from either side
             one, two = _far(st, 0.7 * spot) - 1.75, _far(st, -0.7 * spot) - 1.75
             prints = [(inside(one) * kept, "coral"), (inside(two) * kept, "violet"),
@@ -195,6 +202,21 @@ def render(f, rgb):
         touch(under * (behind < 0.7) * max(wild, 0.6), 0.5)
         tips.append((under * np.clip((0.75 - behind) * 14, 0, 1), tone))
 
+    # A grip closes along two opposite edges, holds for two bars and moves on: early in the first
+    # chorus, and in any chorus that carries on without its drums. Before a drop it lets go.
+    holding = s.drops > 0 and 2.5 < s.since < 48 and (s.drops == 1 and s.scene == 0 or s.calm > 4 and f.energy > 0.3)
+    st["grip"] += (float(holding) - st["grip"]) * (1 - np.exp(-beats / 0.7))
+    grip, leaving = [], s.togo < 8 and s.since > 20
+    if leaving:
+        one, two, u = st["grips"][0]
+        kept = np.clip((min(1.0, 0.15 + s.togo / 7) - u) * 24, 0, 1)
+        grip = [(one * kept, "coral"), (two * kept, "violet")]
+    elif st["grip"] > 0.02:
+        one, two, u = st["grips"][int(s.since // 8) % 4]
+        t = s.since % 8
+        grip = [(m * np.clip((t - q) * 24, 0, 1) * np.clip((q - t + 7) * 24, 0, 1) * st["grip"], name)
+                for m, q, name in ((one, u, "coral"), (two, 1 - u, "violet"))]
+
     bodies, lens = [], None
     st["turn"] += step / 16
     if storm > 0.05 and scene == 1 and s.since > 2:
@@ -216,6 +238,10 @@ def render(f, rgb):
     tone = tone + (c["cold"] - tone) * ice
     rgb += tone * (hair * (0.45 + 0.70 * goose) * k["hairs"] * alive)[:, None]
     rgb += c["blush"] * (warm * 0.45 * alive)[:, None]
+    if not leaving:
+        for shape, name in grip:
+            rgb *= (1 - shape)[:, None]
+            rgb += c[name] * (shape * (0.85 + 0.25 * st["twitch"]) * alive)[:, None]
     for shape, name in bodies:
         rgb += c[name] * (shape * storm * (0.65 + 0.35 * st["twitch"]) * alive)[:, None]
     for shape, name in tips:
@@ -238,6 +264,10 @@ def render(f, rgb):
     if bolt is not None:
         rgb += c["cold"] * (1.3 * bolt * np.clip(5.2 - st["wave"], 0, 1))[:, None]
     rgb *= s.light * (1 - 0.35 * h.shine)
+    if leaving:  # stays lit while the rest goes dark, then is gone for the last beat
+        for shape, name in grip:
+            rgb *= (1 - shape)[:, None]
+            rgb += c[name] * (shape * s.hero_light ** 2 * alive)[:, None]
 
     # Every syllable sends a pair of ripples off along the frame
     if st["ripple"] < 1.2:

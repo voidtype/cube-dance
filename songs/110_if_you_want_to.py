@@ -2,7 +2,8 @@
 runs clockwise round a square of truss from a pin at the bottom. Each sung syllable turns it up a
 notch in dull tungsten amber, and just short of full it is snatched back to the pin.
 
-Intro: one bare dial, then two on facing sides that turn opposite ways, then one laid flat.
+Intro: one bare dial, then two on facing sides that turn opposite ways, then a cage: flat dials
+top and bottom, and the post the pointer is passing burns solid, with the one across from it.
 After the first chorus the dial has a lamp at each end of a beam: every syllable swells both globes until
 they kiss white-hot in the middle, and they are snatched apart. After the second, only two posts are left,
 with filaments that reach for each other from their ends and never touch. Then the lamps come back.
@@ -33,7 +34,11 @@ def setup(cube):
         dial.append((turn.astype(np.float32), p[:, shaft].astype(np.float32)))
     edges = [cube.route(a, b) for a, b in ((3, 7), (5, 7), (1, 3), (7, 6), (1, 5), (4, 6))]
     near = np.linalg.norm(cube.xyz[:, None] - np.asarray(cube.corner_xyz)[None], axis=2).astype(np.float32)
-    return {"near": near, "rest": 0.0, "given": 0.0, "sparks": [9.0, 9.0, 9.0],
+    foot = np.asarray(cube.corner_xyz)
+    foot = np.sign(foot - foot.mean(axis=0))
+    posts = [(p[:, 0] * k[0] > 0.80) & (p[:, 2] * k[2] > 0.80) for k in foot]  # the post through each corner
+    turns = np.arctan2(-foot[:, 0], -foot[:, 2]) / (2 * np.pi) % 1.0  # and where the flat dial passes it
+    return {"near": near, "posts": posts, "turns": turns, "shut": 0.0, "flare": 0.0, "rest": 0.0, "given": 0.0, "sparks": [9.0, 9.0, 9.0],
             "voice": Hero("voice", 300, 1200), "score": Score(), "dial": dial, "edges": edges,
             "turn": 0.0, "aim": 0.0, "snap": 0.0, "open": 0.0, "wind": 0.0, "wind_to": 0.0, "choke": 0.0,
             "pin": 0.0, "lip": 0.0, "acts": 0, "giving": False}
@@ -46,7 +51,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st.update(turn=0.0, aim=0.0, snap=0.0, open=0.0, choke=0.0, acts=0, giving=False, rest=0.0, given=0.0,
-                  sparks=[9.0, 9.0, 9.0])
+                  sparks=[9.0, 9.0, 9.0], shut=0.0, flare=0.0)
     alive = min(1.0, 4 * f.energy)
     give = max(float(np.clip((s.storm - 0.55) / 0.25, 0, 1)), float(f.pad["give in"].held))
     st["rest"] = st["rest"] + beats if give < 0.5 else 0.0  # beats since the last chorus let go
@@ -62,7 +67,11 @@ def render(f, rgb):
     st["lip"] *= np.exp(-beats / 0.5)
     straining = s.togo < 8  # up to the stop, then back to the pin for two dark beats
     hush = 1.0 if s.togo > 2 else 0.0
-    if straining:
+    st["shut"] = max(0.0, st["shut"] - beats)
+    st["flare"] *= np.exp(-beats / 1.2)
+    if f.pad["snatch"].pressed:
+        st["shut"], st["flare"] = 0.9, 1.0
+    if straining and st["shut"] <= 0:
         st["aim"] = max(st["aim"], 0.93 * (8 - s.togo) / 5) if hush else 0.0
     if st["aim"] > 0.9 and st["turn"] > 0.82 and not straining or f.pad["snatch"].pressed:
         st["aim"], st["snap"] = 0.0, 0.75
@@ -77,13 +86,13 @@ def render(f, rgb):
     if verse > 0.01 and not lamps:
         scene = int(st["rest"] // 32) % 4
         if stage == 0:
-            dials = (((0, 1),), ((1, 1), (1, -1)), ((2, 1),), ((0, -1), (1, -1)))[scene]
+            dials = (((0, 1),), ((1, 1), (1, -1)), ((2, 1), (2, -1)), ((0, -1), (1, -1)))[scene]
         else:  # running down: two crossed, then one
             dials = [(1, 1), (0, 1)] if st["rest"] < 32 else [(0, 1)]
         warm = c["tungsten"] if stage == 0 else c["red"]
         for shaft, end in dials:
             u, along = st["dial"][shaft]
-            u = u if end > 0 else 1 - u
+            u = u if end > 0 or shaft == 2 else 1 - u  # the cage turns as one
             face = along * end > 0.80
             far = 0.07 + 0.86 * turn
             trail = face & (u > 0.07) & (u < far) & (u * 24 % 1.0 < 0.55)  # notches already passed
@@ -92,6 +101,11 @@ def render(f, rgb):
             rgb += trail[:, None] * warm * ((0.40 + 0.50 * turn) * power * hush)
             rgb += pin[:, None] * c["coal"] * ((0.25 + 1.2 * st["pin"]) * power)
             rgb += tip[:, None] * c["hot"] * tip_power
+        if stage == 0 and scene == 2:
+            u = 0.07 + 0.86 * turn
+            post = np.any([on for on, at in zip(st["posts"], st["turns"])
+                           if min(abs(at - u), abs(abs(at - u) - 0.5)) < 0.125], axis=0)
+            rgb[post] = c["tungsten"] * ((0.65 + 0.35 * max(h.level, st["lip"])) * power * hush)
 
     # --- a lamp at each end of a beam: they swell with the voice until they kiss -----------------
     if verse > 0.01 and lamps:
@@ -101,6 +115,8 @@ def render(f, rgb):
         a, b = st["near"][:, one], st["near"][:, two]
         if stage == 2:  # across the whole cube, so they need more to meet
             reach *= 1.25
+            for k in (one, two):  # each on its own stand, a solid post
+                rgb[st["posts"][k]] += c["tungsten"] * ((0.50 + 0.40 * max(h.level, st["lip"])) * power * hush)
         both = (a < reach) & (b < reach)
         near = np.minimum(a, b)
         globe = near < reach
@@ -127,6 +143,12 @@ def render(f, rgb):
             rgb[where] += wire[:, None] * c["tungsten"] * ((0.30 + 0.45 * turn * turn) * low)
             rgb[where] += lip[:, None] * c["hot"] * ((0.35 + 0.65 * h.level) * low)
 
+    # --- snatched by hand: a white slice of the cube runs back to the pin -------------------------
+    if st["shut"] > 0 and give < 0.99:
+        slice_ = np.abs(st["dial"][0][0] - 0.04 - st["shut"]) < 0.05
+        rgb *= 0.3 + 0.7 * give
+        rgb[slice_] = c["hot"] * (1 - give)
+
     # --- it gives -------------------------------------------------------------------------------
     if give > 0.6 and not st["giving"]:  # each chorus has its own machine, even one with no big drop
         st["giving"], st["acts"], st["given"] = True, st["acts"] + 1, 0.0
@@ -141,6 +163,8 @@ def render(f, rgb):
     st["choke"] *= np.exp(-beats / 0.32)
     st["wind"] += (st["wind_to"] - st["wind"]) * (1 - np.exp(-beats / 0.16))
     st["open"] += (1.0 - st["open"]) * (1 - np.exp(-beats / 0.45)) if give > 0.05 else -st["open"]
+    if st["shut"] > 0:  # slammed almost closed, then thrown open white-hot again
+        st["open"] *= np.exp(-beats / 0.06)
     st["sparks"] = [v + 0.30 * beats for v in st["sparks"]]  # part of a turn since it left the blade
     if h.note and give > 0.5 and min(st["sparks"]) > 0.10:
         st["sparks"] = [0.0] + st["sparks"][:2]
@@ -148,7 +172,7 @@ def render(f, rgb):
         given, wind = st["given"], st["wind"]
         act, half = (max(st["acts"], 1) - 1) % 3, int(given // 16)
         width = st["open"] * (0.70 if given < 1 else 0.60) * (1 - 0.55 * st["choke"])
-        heat = 0.55 * max(0.0, 1 - given / 2.5)  # how much of the wedge is still white-hot
+        heat = 0.55 * max(0.0, 1 - given / (3.2 if act == 1 else 2.5), st["flare"])  # how much of the wedge is still white-hot
         power = give * alive * f.knob["give"]
         red, hot = c["red"] * (power * (0.75 + 0.25 * h.level)), c["hot"] * (power * (0.65 + 0.35 * h.level))
 
@@ -176,7 +200,7 @@ def render(f, rgb):
         else:
             shaft = (2, 0, 1)[half % 3]
             near = st["dial"][shaft][1] > 0
-            wide = width * (1.25 if given < 1 else 1.0)
+            wide = width * (1.25 if given < 1 else 0.96)
             a, la = blade(shaft, wind, wide)
             b, lb = blade(shaft, 0.5 - wind, wide)
             rgb += np.where(near, a, b)[:, None] * red

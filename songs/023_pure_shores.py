@@ -8,7 +8,8 @@ as white. PLANKTON: when the beat goes, the sea is black and the voice wakes blu
 
 The intro is one lip on one floor edge. Verses go from the floor, to a tilting tank of water, to a tide that
 climbs the posts. Before a chorus the undertow sucks the sea out and leaves the beach black. Then a leaning
-wall of foam breaks over one corner, and a hollow barrel rolls through. The second time it is dusk: a white
+wall of foam breaks over one corner, a hollow barrel rolls through, and the
+surf pours off the roof down two posts. The second time it is dusk: a white
 sea and a coral sea charge from opposite corners and throw spray up the posts where they collide. After
 that come two crossing seas, a whirlpool, the sun going down into the water, and two barrels at right angles.
 """
@@ -37,6 +38,7 @@ def setup(cube):
     shore[edge] = True
     return {"hero": Hero("voice", 280, 1000), "score": Score(fade=False), "at": g, "u": u.astype(np.float32),
             "v": v.astype(np.float32), "floor": g.y < -0.86, "roof": g.y > 0.86, "shore": shore,
+            "ends": (g.post | g.corner) & (np.abs(u) > 0.9), "sides": (g.post | g.corner) & (np.abs(v) > 0.9),
             "walkers": Walkers(cube, 7), "wet": np.zeros(cube.n, np.float32), "tide": 0.0, "notes": [],
             "spark": np.zeros(7), "next": 0, "wave": 99.0, "waves": 0, "roll": 0.0, "push": 0.0,
             "night": 0.0, "chorus": 0.0, "out": 0.0, "scene": "", "age": 0.0,
@@ -91,7 +93,8 @@ def render(f, rgb):
     st["age"] = 0.0 if scene != st["scene"] else st["age"] + beats
     st["scene"] = scene
     # The undertow: three beats before a chorus the sea is sucked out and the beach goes black
-    pull = s.togo < 3.2 and s.since > 19 and not getattr(s, "_looped", False)
+    # (not while a wave from the pad is still breaking)
+    pull = s.togo < 3.2 and st["wave"] > 7 and s.since > 19 and not getattr(s, "_looped", False)
     st["out"] += (pull - st["out"]) * (1 - np.exp(-beats / (0.45 if pull else 0.3)))
     out = st["out"]
     act = 0 if s.opened < 12 and not s.drops else 1 + (s.opened // 32) % 3
@@ -104,9 +107,10 @@ def render(f, rgb):
     slope = u + 0.55 * (g.y + 1)  # the beach climbs, so on the posts the lip is a waterline
     if act == 0:
         where = st["shore"] * 1.0
-        d = -g.z + 0.95 - 1.75 * reach(st["tide"])
+        d = -g.z + 0.65 - 1.45 * reach(st["tide"])  # a pool always stays at the near end
     elif scene == "surf":  # the roof is a second beach, and its sea is across from the first
         where = (floor | roof) * 1.0
+        front = -0.45 + 1.35 * reach(st["tide"]) * k["reach"] + 0.07 * st["push"] - 1.2 * out  # never drains right away
         d = np.where(floor, u, -u) + cusps - front
     elif scene != "beach":  # the solids have the frame to themselves
         where = d = None
@@ -132,7 +136,7 @@ def render(f, rgb):
         gleam = gleam * (1 - 0.9 * dusk) + c["coral"] * 0.9 * dusk
         rgb += gleam * (shine * (1 - 0.8 * storm) * (act != 2) * (0.30 + 0.35 * ear.crack) * k["wet sand"] * alive * (1 - 0.9 * night))[:, None]
         # behind the lip, bars of water with black between them, each thinner than the last
-        lace = ((-d / 0.42) % 1.0 < 0.62 + 0.3 * d) * (d > -1.7)
+        lace = ((-d / 0.42) % 1.0 < 0.62 + 0.3 * d) * (d > -1.7) if scene != "surf" else (-d / 0.7) % 1.0 < 0.8
         rgb += c["lagoon"] * (under * lace * 0.95 * alive * (1 - 0.75 * night))[:, None]
         rgb += c["foam"] * (where * lip(d, 0.16) * (0.65 + 0.35 * st["push"]) * alive * (1 - 0.5 * night))[:, None]
 
@@ -151,7 +155,11 @@ def render(f, rgb):
             curl[on] = (np.arctan2(dy[on], dw[on]) / TAU + turn * roll / 4) % 1.0
             return shell, shell * (curl < 0.70) * (1 - 0.4 * curl), shell * (curl < 0.08)
 
-        if scene == "barrel":
+        if scene == "surf":  # the roof's sea pours off its edge: two solid falls, down the posts either side
+            fall = (0.5 * g.y + roll / 4 + 0.5 * (v > 0)) % 1.0
+            rgb += c["lagoon"] * (st["sides"] * (fall < 0.74) * storm)[:, None]
+            rgb += c["foam"] * (st["sides"] * (fall < 0.12) * 0.9 * storm)[:, None]
+        elif scene == "barrel":
             shell, body, crest = barrel(u, 1, -1.3 + 2.6 * phase, 0.95, 0.25)
             rgb += (c["lagoon"] * (body * storm)[:, None]) + c["foam"] * (crest * 0.9 * storm)[:, None]
         elif scene in ("seas", "across"):  # two of them, and they burn gold where they cross
@@ -163,6 +171,12 @@ def render(f, rgb):
             rgb += c["coral"] * (other[1] * ~both * 1.1 * storm)[:, None]
             rgb += c["sand"] * (both * 1.2 * storm)[:, None]
             rgb += c["foam"] * (np.maximum(one[2], other[2]) * 0.8 * storm)[:, None]
+            if scene == "seas":  # each sea stands in the post it came from, empties to meet the other, fills the far one
+                top = -1.05 + 2.1 * min(1.0, 1.35 * abs(2 * phase - 1)) + 0.08 * push
+                full = st["ends"] * (g.y < top) * ~(one[0] | other[0])
+                blue = (u < 0) == (phase < 0.5)
+                rgb += c["lagoon"] * (full * blue * storm)[:, None] + c["coral"] * (full * ~blue * 1.1 * storm)[:, None]
+                rgb += c["foam"] * (full * (g.y > top - 0.14) * 0.8 * storm)[:, None]
         elif scene == "whirl":  # two funnels wound opposite ways, turning against each other
             wind = 0.13 * (g.y + 1)
             right = (2 * (g.around + wind) + roll / 8 + 0.04 * push) % 1.0 < 0.25
@@ -198,9 +212,9 @@ def render(f, rgb):
             met = max(0.0, since - 1.0)
             line = 0.80 + 0.60 * min(1.0, since)
             far = 1.4 - np.abs(v) + 0.35 * g.y * (1 - min(1.0, since)) + 0.3 * cusps * (since < 1)
-            tail = 0.95 * max(0.0, since - 0.4)
+            tail = 0.95 * max(0.0, since - 0.7)
             sheet = (far < line) & (far > tail)
-            comb = (far / 0.4) % 1.0 < 1.0 - 0.45 * np.clip(2 * since - 0.8, 0, 1)
+            comb = (far / 0.4) % 1.0 < 1.0 - 0.35 * np.clip(3 * since - 1.2, 0, 1)
             near = v < 0
             rgb += (c["foam"] * (1 - min(1.0, met)) + c["lagoon"] * min(1.0, met)) * (sheet * comb * near * 1.1 * gone)[:, None]
             rgb += c["coral"] * (sheet * comb * ~near * 1.2 * gone)[:, None]

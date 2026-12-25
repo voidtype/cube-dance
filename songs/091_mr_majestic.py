@@ -89,6 +89,7 @@ def render(f, rgb):
 
     if ear.snap and busy > 0.5 or f.pad["twirl"].pressed:
         st["flare"] = 1.0
+    st["whirl"] = 1.0 if f.pad["twirl"].pressed else st.get("whirl", 0.0) * np.exp(-beats / 1.5)
     st["flare"] *= np.exp(-beats / 0.8)
     st["turn"] += way * beats * (0.10 + 0.25 * st["flare"])
     st["walk"] += beats / (2.0 if storm > 0.6 else 4.0) * (1 - 0.85 * polite)
@@ -150,7 +151,7 @@ def render(f, rgb):
 
     # --- the dancers ----------------------------------------------------------------------
     seen = float(np.clip(f.energy * 5, 0.35, 1)) * ((0.9 if s.drops else 0.65) if storm > 0.6 else 1.0)
-    length = k["ribbon"] * (1.25 if busy < 0.5 else 0.8)
+    length = k["ribbon"] * (1.25 if busy < 0.5 else 0.8) * (1 + 1.5 * st["whirl"])
     dancer(f, rgb, walk, 4, c["flame"] if night else c["pearl"], lady * 0.8, length, seen)
     if not (alone or rest):
         dancer(f, rgb, walk, 0, c["gold"], man, length, seen)

@@ -8,7 +8,8 @@ Cars: comets on a closed circuit that climbs and dives over eight edges. They br
 stretch down every straight, and striped kerbs light where the leader turns in. The growling bass is its
 engine: every note is a gear change that kicks it forward and leaves a block of flame burning on the track
 at that spot, redder for a closed growl and yellower for an open one. Snares scrape gold sparks.
-Story: the intro is a lone car weaving to warm its tyres, then a rival half a lap away. The first race is the
+Story: the intro is a lone car weaving to warm its tyres while marshals wave a yellow bar up opposite posts, then a
+rival half a lap away. The first race is the
 pack, the slipstream (gates whipping past a duel), traffic both ways, then a giant rolling tyre, then gates
 from both ends. In the breakdown one thin sheet of blue searches the dark track. The second race takes another
 circuit, with the chequered flag snapping from side to side. Cars go white wherever they cut through a solid.
@@ -151,21 +152,29 @@ def render(f, rgb):
         rgb[tyre & ~tread] = c["lamp"] * 0.25
         solid |= tyre
 
+    # Formation lap: marshals wave the field round, a hard yellow bar climbing two opposite posts, then the other two
+    if not racing and not s.drops:
+        bar = st["clock"] % 8
+        pair = g.post & ((g.x * g.z > 0) == (bar < 4))
+        rgb[pair & (np.abs(g.y + 0.8 - 0.4 * (bar % 4)) < 0.45)] = c["yellow"] * 0.8
+
     # Breakdown: one thin tilted sheet of blue searches the empty track
     if not racing and s.drops and s.calm > 2:
         p = turned(f.cube.xyz, yaw=st["clock"] * np.pi / 16, roll=0.7,
                    at=(0, 0.7 * np.sin(st["clock"] * np.pi / 16), 0))
-        sheet = slab(p, 0.07) < 0
+        sheet = slab(p, 0.12) < 0
         rgb[sheet] = c["blue"] * 0.8
         solid |= sheet
 
     # The flag: checks that ripple, on one side at a time
     wave = f.pad["flag"].strength
-    if racing and second and scene == PACK_OF:
+    if racing and second and scene == PACK_OF and s.since > 0.35:   # the crossed flags land alone
         wave = 1.0
     if wave > 0:
         side = int(st["clock"] // 4) % 4
         face = st["faces"][side]
+        if f.pad["flag"].strength > 0:            # held by hand it waves on the far side as well
+            face = face | st["faces"][(side + 2) % 4]
         a = (g.z if side % 2 == 0 else g.x)[face]
         ripple = 0.22 * np.sin(3 * a - st["clock"] * np.pi / 2)
         check = (np.floor((a + 1) * 2.5 + st["clock"] / 2) + np.floor((g.y[face] + ripple + 1) * 2.5)) % 2
@@ -178,7 +187,7 @@ def render(f, rgb):
         age = s.since
         if second:
             swing = np.pi / 4 + 0.42 * np.sin(age * np.pi / 2)
-            half = 0.36 * min(1.0, (5 - age) / 4)
+            half = 0.23 * min(1.0, (5 - age) / 4)
             p = turned(f.cube.xyz, roll=swing)
             one, two = slab(p, half) < 0, slab(turned(f.cube.xyz, roll=-swing), half) < 0
             check = (np.floor(p[:, 0] / 0.32 + age) + np.floor(p[:, 2] / 0.32)) % 2
@@ -213,7 +222,7 @@ def render(f, rgb):
     # Short off the line so the solids own the first beat, then the longest streaks of the race
     launch = float(np.clip(1 - s.since / 10, 0, 1) * np.clip(s.since / 2 - 0.5, 0, 1))
     reach = float(np.clip(0.3 + s.since / 3, 0, 1)) if racing else 1.0
-    twin = racing and (s.since < 16 or scene in (DUEL, HEAD_ON))  # two grids launch, from opposite corners
+    twin = racing and scene in (PACK_OF, DUEL, HEAD_ON)  # two grids launch, from opposite corners
     paint = np.zeros((len(here), 3), np.float32)
     for place, age, open_ in st["burn"]:          # every bass note, still burning where it was played
         if age < 1.5:

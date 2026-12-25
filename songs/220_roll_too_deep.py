@@ -2,7 +2,8 @@
 
 The bass is the hero: every bass note heaves the water round by part of a turn, and the light jumps
 from one roller to the other. The water itself is never lit, only the crescent trapped inside.
-Intro and verses: one blue thread of surface on half the cube, then violet under it, then two swells
+Intro and verses: one blue thread of surface on half the cube while a single solid swell full of
+caught light walks round the frame, then violet under the whole surface, then two swells
 that burn white where they cross. Breakdown: the deep. One cold green lantern swims alone in the
 dark and glows with the voice, then others come to meet it. Between choruses the sea is sucked out
 to the floor, and if it's long enough it climbs back up, tilting.
@@ -122,8 +123,8 @@ def render(f, rgb):
             back = ease((ebb - 20) / 34)
             way = TAU * (turn * 0.25)
             top = 0.4 - 1.5 * ease(ebb / 7) + 1.75 * back + (0.12 + 0.5 * back) * (x * np.cos(way) + z * np.sin(way))
-            line = inside(np.abs(top - y) - 0.06)
-            hang = inside(np.abs(top - y - 0.45) - 0.05 - 0.2 * back - 0.12 * heat)
+            line = inside(np.abs(top - y) - 0.13)
+            hang = inside(np.abs(top - y - 0.45) - 0.11 - 0.2 * back - 0.12 * heat)
         else:
             act = min(s.opened // 32, 4)
             if act == 0:       # one thread of surface, on one side of the cube only
@@ -131,6 +132,11 @@ def render(f, rgb):
                 near = x + 0.4 * z > 0.1
                 line = inside(np.abs(top - y) - 0.07) * near
                 hang = inside(np.abs(top - y - 0.4) - 0.16 * heat) * near
+                # and one solid swell walking round: a whole post of caught light, or a stretch of floor
+                gone = np.abs((st["round"] - TAU * 0.6 * turn + np.pi) % TAU - np.pi)
+                swell = inside(np.maximum(gone - 0.42, y - 0.75 - 0.25 * heat))
+                line, hang = line * (1 - swell), hang * (1 - swell)
+                rgb += (swell * max(alive, 0.7) * (0.75 + 0.25 * heat) * (1 - deep))[:, None] * c["caught"]
             else:
                 ahead = (x, z, (x + z) * 0.75, z, x * 1.7)[act]
                 top = 0.95 * np.sin(TAU * turn + ahead * 1.15) + 0.35 * np.sin(np.pi * turn + (x + z) * 0.6)
@@ -210,6 +216,6 @@ def render(f, rgb):
             fish = np.array([1.75 * np.cos(way), -1.3 + 1.0 * i + 0.9 * v.pitch * v.shine, 1.75 * np.sin(way)])
             fish = np.clip(fish, -1.3, 1.3)
             gap = np.sqrt((x - fish[0]) ** 2 + (y - fish[1]) ** 2 + (z - fish[2]) ** 2)
-            lamp = np.clip(4 * (1 - gap / (0.42 + 0.45 * v.level)), 0, 1) * (0.6 + 0.4 * v.level)
-            rgb += (lamp * here * deep * alive * s.hero_light)[:, None] * c["lantern"]
+            lamp = np.clip(4 * (1 - gap / (0.62 + 0.35 * v.level)), 0, 1) * (0.7 + 0.3 * v.level)
+            rgb += (lamp * here * deep * max(alive, 0.75) * s.hero_light)[:, None] * c["lantern"]
     np.clip(rgb, 0, 1, out=rgb)

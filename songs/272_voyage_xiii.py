@@ -1,12 +1,12 @@
 """A small ship leaves a planet, stretches the stars into lines, and crashes into somewhere odd.
 
 Intro: the banded copper limb of a huge planet sinks out of the frame while a lone white ship hops between the
-thirteen marks of its chart, one hop a note. When the bass comes in, one engine lights a single edge; when the bass
+thirteen marks of its chart, one hop a note. When the bass comes in, one engine lights a single edge, then its twin catches with a square of red fire behind it; when the bass
 steps up, four hard lines draw themselves one after the other, then break into dashes. Drop: out of silence an acid
 green world slams most of the way across the frame, shrinks into one corner and wears a pink ring; each bass note
 clicks its stripes round and throws a thin shell of light off it. It gains a second ring, then a black moon that
-eats it. The heavy half-time part is a dead star that swallows the lines. Breakdown: engines off, a red sheet
-turns slowly through the dark. Second drop: two worlds, green and pink, collide, white where they overlap.
+eats it. The heavy half-time part is a dead star that swallows the lines. Breakdown: engines off, one red post
+fills as the last one empties, and a red sheet turns through the dark. Second drop: two worlds, green and pink, collide, white where they overlap.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside, turned
@@ -69,7 +69,7 @@ class Weight:
 
 # Where the journey is: whether we've landed, how many legs and landings so far, beats since things happened
 FRESH = {"landed": False, "legs": 0, "voyage": 0, "wide": False, "star": False, "age": 99.0, "aged": 0.0, "held": 0.0,
-         "away": 99.0, "drums": 0.0, "peak": 0.0, "world": 0.0, "cruise": 0.0, "pull": 0.0}
+         "away": 99.0, "drums": 0.0, "peak": 0.0, "bare": 1.0, "drift": 0.0, "swell": 0.0, "lit": 99.0, "jump": 99.0, "world": 0.0, "cruise": 0.0, "pull": 0.0}
 
 
 def setup(cube):
@@ -142,6 +142,16 @@ def render(f, rgb):
         m["hop"], m["home"] = 0.0, m["home"] ^ 5
     elif w.came == "step" and not m["landed"]:
         m["legs"], m["wide"], m["age"], m["fly"] = m["legs"] + 1, True, 0.0, 0.0
+    # A real drop on the voyage is the jump: all four lines at once, white, with the fire behind them
+    m["jump"] += beats
+    if s.drop and not m["landed"] and not m["star"] and gone < 1 and m["legs"]:
+        m["wide"], m["age"], m["jump"] = True, 2.6, 0.0
+    # An engine has to warm up: its twin and the fire catch on the sixth beat after the bass comes back
+    m["lit"] = 99.0 if m["wide"] else m["lit"] + beats
+    if w.came == "return":
+        m["lit"] = -99.0
+    if m["lit"] < 0 and m["age"] > 5 and ear.beat:
+        m["lit"] = 0.0
     if m["landed"] and (gone > 5 or m["held"] > 12):
         m["landed"], m["star"], m["age"], m["wide"] = False, gone < 5, 9.0, False  # no slam on the way out
     if not m["landed"]:
@@ -171,10 +181,29 @@ def render(f, rgb):
         done = np.where(np.arange(13) <= m["mark"], 0.8, 0.12)
         rgb += c["ion"] * ((m["marks"] @ done.astype(np.float32)) * calm * alive * (1 - 0.6 * cruise))[:, None]
 
-    # --- engines off: one thin sheet turns through the dark and only shows where it cuts the frame
+    # --- engines off: the light of one far sun crosses the frame. It climbs one whole post while it leaves
+    # the last one, so there's always one solid line to follow, and more sound makes it wider
+    adrift = m["legs"] + m["voyage"] > 0 and gone > 0.8 and not m["landed"]
+    m["drift"] += (adrift - m["drift"]) * (1 - np.exp(-beats / (0.5 if adrift else 0.08)))
+    if m["drift"] > 0.02:
+        leg, part = divmod(m["turn"] / 8, 1.0)
+        rise, posts = (n[:, 1] + 1) / 2, m["ways"][1]
+        order = (0, 1, 3, 2)  # round the cube, not across it
+        now, then = order[int(leg) % 4], order[int(leg - 1) % 4]
+        up = min(1.0, part * 2) * 1.1
+        climb = posts * ((m["side"][1] == now) & (rise < up) | (m["side"][1] == then) & (rise > up))
+        # When the music swells, the post across the cube fills from the top to meet it
+        swell = f.energy > (0.5 if m["swell"] > 0.5 else 0.62) and gone > 5
+        m["swell"] += (swell - m["swell"]) * (1 - np.exp(-beats / 0.3))
+        across = posts * (m["side"][1] == 3 - now) * (rise > 1 - 1.05 * m["swell"]) * (m["swell"] > 0.05)
+        climb = np.maximum(climb, across)
+        tip = posts * (m["side"][1] == now) * (np.abs(rise - up) < 0.05)
+        rgb += (c["redshift"] * climb[:, None] + c["hull"] * tip[:, None]) * (m["drift"] * alive)
+
+    # One thin sheet turns through the dark and only shows where it cuts the frame
     if m["voyage"] > 0 and gone > 2 and not m["landed"]:
         q = turned(p, m["turn"] / 14, 0.9 + 0.3 * np.sin(m["turn"] / 20), 0.0)
-        cut = (np.abs(q[:, 1]) < 0.05) * min(1.0, (gone - 2) / 4) * alive
+        cut = (np.abs(q[:, 1]) < 0.05 + 0.13 * m["swell"]) * min(1.0, (gone - 2) / 4) * alive
         rgb += c["redshift"] * cut[:, None]
 
     # --- the voyage: light pulled into lines ------------------------------------------------
@@ -186,7 +215,9 @@ def render(f, rgb):
         if m["wide"] and m["age"] < 4.5:  # the bass steps up: four lines, one after the other
             front = np.clip(m["age"] * 1.8 - 0.8 * lane, 0, 1.05)
             line, nose = ways * (u < front), ways * (np.abs(u - front) < 0.05)
-            rgb += c["ion"] * (1.2 * line * cruise)[:, None] + c["hull"] * (1.2 * (nose + 0.25 * line) * cruise)[:, None]
+            rgb += c["ion"] * (1.2 * line * cruise)[:, None] + c["hull"] * (1.2 * (nose + (0.9 if m["jump"] < 3 else 0.25) * line) * cruise)[:, None]
+            if m["jump"] < 3:
+                rgb += c["redshift"] * ((u < 0.09) * cruise * 1.2)[:, None]
         else:
             behind = (m["fly"] + 0.5 * (lane % 3 == 0) - u * 0.7) % 1.0
             length = 0.10 + 0.62 * m["long"]
@@ -196,6 +227,14 @@ def render(f, rgb):
                 streak = streak * ((u * cuts - 1.5 * m["fly"]) % 1.0 < 0.66)
             else:  # one engine on one edge
                 streak = streak * (lane == m["legs"] % 4)
+                # The engine: one whole edge that never goes out, then its twin across the cube, so every side has one
+                caught = m["lit"] >= 0
+                burn = caught and m["lit"] < 4
+                beam = ways * ((lane == m["legs"] % 4) * (u < 0.15 + 3 * m["age"])
+                               | caught * (lane == 3 - m["legs"] % 4) * (u < 0.15 + 3 * m["lit"]))
+                rgb += (c["ion"] * (0.75 + 0.35 * m["long"]) + c["hull"] * 0.6 * burn) * (beam * cruise)[:, None]
+                if burn:  # it catches with a square of fire behind us, which burns for a bar
+                    rgb += c["redshift"] * ((u < 0.09) * cruise * 1.2)[:, None]
             old = np.clip(behind / length, 0, 1)[:, None]
             tint = c["hull"] * (old < 0.15) + c["ion"] * ((old >= 0.15) & (old < 0.6)) + c["redshift"] * (old >= 0.6)
             sucked = np.clip(w.mid / (w.usual + 1e-6) * 2 - 0.8, 0.1, 1)  # the top drops out: hold your breath
@@ -230,7 +269,9 @@ def render(f, rgb):
                 m["home"] = (m["home"] + 7 if ear.beats % 32 else m["home"] ^ 5) % 8
         grow = 1 - np.exp(-(m["hop"] + 0.1) * 3.5)
         slam = 1.0 if m["age"] < 1.5 else float(np.exp(-(m["age"] - 1.5) * 0.7))
-        bare = 1.0 if gone < 0.5 else 0.0  # the bass stops: only the outlines are left
+        # The bass stops for good: the worlds sink to their outlines. A gap between two notes doesn't blink
+        m["bare"] += ((gone < 1.5) - m["bare"]) * (1 - np.exp(-beats / (0.1 if gone < 1.5 else 0.6)))
+        bare = m["bare"]
         m["stripe"] += (m["step"] * 0.31 - m["stripe"]) * (1 - np.exp(-beats / 0.08))
         m["swing"] += ((1 if m["step"] % 2 else -1) - m["swing"]) * (1 - np.exp(-beats / 0.15))
         here = np.asarray(f.cube.corner_xyz[m["home"]], np.float32)
@@ -264,7 +305,7 @@ def render(f, rgb):
         rgb += c["acid"] * (body * bare * world_on)[:, None]
         if both is not None:
             rgb += c["hull"] * (both * bare * world_on)[:, None]
-        rgb += c["hull"] * (edge * world_on * (0.8 if bare else 0.35))[:, None]
+        rgb += c["hull"] * (edge * world_on * (0.35 + 0.45 * bare))[:, None]
         # Its ring: a tilted sheet, white where it cuts through a world
         halo = c["ion"] if pair else c["pink"]
         width = 0.07 + 0.08 * ear.thump + 0.10 * slam

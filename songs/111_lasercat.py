@@ -40,7 +40,14 @@ def setup(cube):
         far = [np.square(cube.xyz[cube.runs[r]]).sum(axis=1).min() for r in runs]
         thin[cube.runs[runs[int(np.argmax(far))]]] = True
     thin &= edge < 12
-    s = {"hero": Hero("bass"), "score": Score(), "at": at, "edge": edge, "along": along, "thin": thin,
+    # The same drawing seen through the centre: each edge's partner is the one diagonally opposite
+    over, along2 = np.full(cube.n, 12), along.copy()
+    for k, (a, b) in enumerate(TOUR):
+        m = next(i for i, e in enumerate(TOUR) if set(e) == {a ^ 7, b ^ 7})
+        over[edge == m] = k
+        if TOUR[m] != (a ^ 7, b ^ 7):
+            along2[edge == m] = 1 - along[edge == m]
+    s = {"over": over, "along2": along2, "hero": Hero("bass"), "score": Score(), "at": at, "edge": edge, "along": along, "thin": thin,
          "tick": np.abs((along * 8 + 0.5) % 1 - 0.5) / 8, "xyz": cube.xyz.astype(np.float32),
          "corner": np.asarray(cube.corner_xyz, np.float32)}
     clear(s)
@@ -50,7 +57,7 @@ def setup(cube):
 def clear(s):
     s.update(pen=0.0, goal=0.6, built=np.full(13, 99.0), slot=0, measure=9.0, gauge=0, turn=0.0, sheet=0.0,
              beat=0, solid=0.0, blink=0.0, aim=np.array([[0.0, -1.3, 0.0]] * 2, np.float32), spot=0, fresh=99.0,
-             parts=False, wake=0.0, fury=0.0, bite=0.0, ball=np.zeros(3, np.float32), claw=9.0, paw=0, act=0, rest=99.0, clock=0.0, joint=np.full(8, 9.0), push=99.0)
+             parts=False, wake=0.0, fury=0.0, bite=0.0, ball=np.zeros(3, np.float32), claw=9.0, paw=0, act=0, rest=99.0, clock=0.0, joint=np.full(8, 9.0), push=99.0, pare=0.0)
 
 
 def paint(rgb, amount, colour):
@@ -92,6 +99,11 @@ def render(f, rgb):
     st["bite"] = 1.0 if h.note or s.since < 2 else st["bite"] * np.exp(-d / 0.55)
     st["solid"] += (max(st["bite"], 0.5 * h.level) - st["solid"]) * (1 - np.exp(-d / 0.05))
 
+    # Before the second and third drops the sheet is cleared: the posts sink into the floor, the second pen
+    # lifts, and one beam at a time is ruled on black paper, so the drop has a dark room to land in
+    clear_ = 0 < act < 3 and st["rest"] > (36 if act == 1 else 48) or act > 0 and st["rest"] > 0 and s.togo < 24
+    st["pare"] = pare = 0.0 if s.drop else float(np.clip(st["pare"] + (d / 4 if clear_ else -d / 4), 0, 1))
+
     # --- the pen ------------------------------------------------------------
     if ear.beat and alive > 0.3:
         st["goal"] += 0.25
@@ -104,12 +116,24 @@ def render(f, rgb):
     age[12] = 99
     reach = np.where(age == 0, pen % 1, 1.0)
     long = 3 if st["beat"] < 28 and act == 0 else 5  # the intro is one bright line in the dark
+    faint = 0.5 if long == 5 else 1.0
+    long -= 3 * pare
     ink = np.where(age < long, 1 - age / (long + 0.5), 0.0) * (pen + 1 > np.arange(13))
     if storm < 0.95:
         drawn = (along <= reach[edge]) * ink[edge]
-        line = drawn * ((0.5 if long == 5 else 1.0) * st["thin"] + 0.9 * (st["tick"] < 0.008))
+        line = drawn * (faint * st["thin"] + 0.9 * (st["tick"] < 0.008))
         nib = (edge == int(pen) % 12) * np.clip(1.6 - np.abs(along - pen % 1) / 0.03, 0, 1)
-        paint(rgb, (line + 1.3 * nib) * (1 - storm) * alive * f.knob["lines"], c["chalk"])
+        # A second pen rules the edge diagonally opposite, so the drawing shows from every side, and the
+        # beam in hand is a solid blue bar behind its white line
+        over, along2 = st["over"], st["along2"]
+        twin = (along2 <= reach[over]) * np.where(age < 2, ink, 0.0)[over] * (1 - pare)
+        line = np.maximum(line, twin * (st["thin"] + 0.9 * (st["tick"] < 0.008)))
+        nib = np.maximum(nib, (over == int(pen) % 12) * np.clip(1.6 - np.abs(along2 - pen % 1) / 0.03, 0, 1) * (1 - pare))
+        bar = np.where(age == 0, 0.8, np.where(age == 1, 0.8 * np.clip(1 - 2 * (pen % 1), 0, 1), 0.0))
+        fill = np.maximum((along <= reach[edge]) * bar[edge], (along2 <= reach[over]) * bar[over] * (1 - pare))
+        ruled = (1 - storm) * max(alive, 0.6) * f.knob["lines"]
+        paint(rgb, fill * ruled, c["plan"])
+        paint(rgb, (line + 1.3 * nib) * ruled, c["chalk"])
 
     # A pair of measuring marks runs out from the middle of an edge on each snare
     st["measure"] += d
@@ -135,6 +159,12 @@ def render(f, rgb):
         paint(rgb, line * (1 - pupil) * 0.9, c["plan"])
         paint(rgb, np.maximum(line, 0.55 * (g.lane < 0.5)) * pupil * float_, c["laser" if act > 1 else "amber"])
 
+    # Between the drops two finished posts stay standing, corner to corner, and every 8 beats the other two rise
+    if act > 0 and storm < 0.95:
+        swap = st["clock"] % 16
+        post = np.isin(edge, (1, 8) if swap < 8 else (3, 6)) * (xyz[:, 1] < min(-1.3 + 5.2 * (swap % 8), 1.4 - 2.8 * pare))
+        paint(rgb, post * (1 - storm) * alive * (0.45 + 0.35 * st["solid"]) * f.knob["amber"], c["amber"])
+
     # --- girders --------------------------------------------------------------
     st["built"] += d
     st["joint"] += d
@@ -155,7 +185,8 @@ def render(f, rgb):
         way = np.isin(np.arange(13), (3, 6, 10))  # ruled towards those corners, so turn them round
         head = np.where(old == st["fresh"], 1.0, 1 - np.exp(-np.maximum(old, 0) * 5))
         place = np.where(way[edge] & (old[edge] == st["fresh"]), 1 - along, along)
-        here = (place < head[edge] * 1.03) * np.clip((4.6 - old) / 0.6, 0, 1)[edge]
+        stay = np.where(old == st["fresh"], 8.6, 4.6)  # the first frame stands until the new steel has replaced it
+        here = (place < head[edge] * 1.03) * np.clip((stay - old) / 0.6, 0, 1)[edge]
         hatch = ((along * 9 + g.lane * 0.5 - 0.25 * s.since) % 1) < 0.22 + 0.83 * st["solid"]
         body = here * hatch * (0.55 + 0.45 * st["solid"])
         weld = here * np.clip(1.5 - np.abs(place - head[edge]) / 0.03, 0, 1) * np.clip(1.4 - old, 0, 1)[edge]
@@ -236,6 +267,7 @@ def render(f, rgb):
             t = q @ ray
             gap = np.sqrt(np.maximum(np.square(q).sum(axis=1) - t * t, 0))
             wide = 0.26 + 0.24 * st["solid"] if stalk else 0.28 + 0.24 * st["solid"] + 0.55 * np.exp(-st["clock"] / 2)
+            wide += 0.35 * f.pad["eyes"].held  # held while the eyes are already open, they glare
             burn = np.clip((wide - gap) / 0.03, 0, 1) * (t > 0.7)
             core = np.clip((0.4 * wide - gap) / 0.03, 0, 1) * (t > 0.7)
             hot = wake * (0.55 + 0.45 * h.level) * s.hero_light

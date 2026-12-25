@@ -6,6 +6,8 @@ stop just short, so the lock corner only smoulders.
 The build: each deep bass hit leans on the door. It gives by a crack, wider every time, and falls shut.
 The hush: whenever this remix takes its bass away the cube goes black, apart from two white heads
 waiting a hand apart at the lock. The bass comes back and the door is thrown open in one hit.
+Once the first door has been open, they hold their ground instead: a cold post and a warm post, solid,
+either side of the lock, through every gap in the chorus and whenever the door is shut.
 The chorus: doors, quick knocks at new corners, two sheets and two balls closing in on each other,
 always gold only where cold and warm overlap.
 The breakdown: the two are at opposite corners. Each hit sends a shell of light from both, a little
@@ -44,7 +46,10 @@ def setup(cube):
     for lock, c in enumerate(cube.corner_xyz):
         dx, dz = np.maximum(-np.sign(c[0]) * (xyz[:, 0] - c[0]), 0), np.maximum(-np.sign(c[2]) * (xyz[:, 2] - c[2]), 0)
         turn[lock], reach[lock] = np.arctan2(dz, dx), np.hypot(dx, dz)
-    return {"hero": Hero("bass"), "score": Score(), "way": way, "turn": turn, "reach": reach,
+    post = np.zeros((8, n), bool)  # the whole upright that each corner belongs to
+    for c in range(8):
+        post[c, cube.route(c & ~2, c | 2)[0]] = True
+    return {"hero": Hero("bass"), "score": Score(), "way": way, "post": post, "turn": turn, "reach": reach,
             "gap": np.linalg.norm(xyz[None] - cube.corner_xyz[:, None], axis=2).astype(np.float32),
             "x": xyz[:, 0] / half, "y": xyz[:, 1] / half, "z": xyz[:, 2] / half,
             "ear": Weight(), "span": 60 / 174, **fresh()}
@@ -203,13 +208,24 @@ def render(f, rgb):
         add(part & (t < angle), tint * 0.94 + white * 0.06)
         add(part & (np.abs(t - angle) * r < 0.09) & (r > 0.16), white)
 
+    def stand(one, two, much, tints=(cold, warm)):
+        """The two of them as solid posts. After the second drop they change places halfway up."""
+        for at, tint, other in ((one, tints[0], tints[1]), (two, tints[1], tints[0])):
+            on = st["post"][at]
+            add(on & (y > 0) if second else on, tint, much)
+            if second:
+                add(on & (y <= 0), other, much)
+
     second, scene = w.two, ""
     slam = w.mode == "full" and w.since < 2.0
-    hush = w.hush > 0.5 and w.mode != "intro" and w.hush < 10
+    # In a chorus a bass note may just be short: wait a little longer before calling it a hush
+    hush = w.hush > (1.2 if w.mode == "full" else 0.5) and w.mode != "intro" and w.hush < 10
     if hush and not slam:
         # The bass is gone: black, and the two of them a hand apart at the lock where the door will be
         lock = LOCKS[0]
         close = 1.45 + 0.03 * min(w.hush, 7)
+        if w.mode == "full":
+            stand(lock ^ 4, lock ^ 1, 0.70 * k["beams"])
         for who, tint in enumerate((cold, warm)):
             d = st["way"][lock, who] - close
             add(np.abs(d) < 0.05, white, 0.9)
@@ -300,6 +316,7 @@ def render(f, rgb):
             else:
                 add(one, gold)
             if went < 0:
+                stand(lock ^ 4, lock ^ 1, (0.55 + 0.25 * w.lean) * k["beams"])
                 pair(lock, np.full(2, 0.15 + 1.85 * (phase / 2) ** 1.3), 1.1, k["beams"])
             elif not opening:
                 lock_light(lock, 1.0, st["ring"])
@@ -310,6 +327,7 @@ def render(f, rgb):
             if phase >= 2 and st["last"] != ("knock", loop):
                 st["last"], st["ring"] = ("knock", loop), 0.0
             u, late = phase / 2, loop % 2
+            stand(lock ^ 4, lock ^ 1, (0.55 + 0.25 * w.lean) * k["beams"])
             for flip in twice:
                 at = lock ^ flip
                 if u < 1:
@@ -336,6 +354,8 @@ def render(f, rgb):
             add(a & ~b, cold, 0.8 + 0.4 * push[0])
             add(b & ~a, warm, 0.8 + 0.4 * push[1])
             add(a & b, white * 0.4 + gold * 0.6)
+            # Each comes from a post of its own, and both posts turn gold when they meet
+            stand(5, 0, (0.55 + 0.25 * w.lean) * k["beams"], (gold, gold) if phase >= 4 else (cold, warm))
             if phase >= 4:  # the gold runs out both ways from where they met
                 r = 0.28 * (phase - 4)
                 add(np.abs(np.abs(across) - r) < 0.06 + 0.1 * r, gold, np.exp(-(phase - 4) / 2.5))
@@ -348,6 +368,8 @@ def render(f, rgb):
             step = int(phase) + ease((phase % 1) / 0.35)
             size = 0.40 + 0.26 * min(step, 5) if phase < 6 else 1.70 * (1 - ease((phase - 6) / 2)) + 0.2
             size += 0.10 * w.lean
+            if not second:  # the posts either side stand by until there are two pairs of balls
+                stand(lock ^ 4, lock ^ 1, (0.50 + 0.25 * w.lean) * k["beams"])
             for flip in ((0, 5) if second else (0,)):
                 one, two = st["gap"][lock ^ flip], st["gap"][lock ^ flip ^ 2]
                 a, b = one < size, two < size

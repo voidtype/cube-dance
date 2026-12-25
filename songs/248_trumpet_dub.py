@@ -17,6 +17,10 @@ trading left and right, the valves pumping, the red rim of a gramophone horn tur
 drop is a horn battle: gold and red set off together, collide on the next beat and stand as one white-hot sheet.
 In the third they no longer fight: gold and red walls pass through each other, white-hot only where they cross.
 After the battle the trumpet has a partner too, a red horn blowing each note back from the corner across.
+
+Under it all stand the trombones, so the verses have a body: two posts on opposite corners, solid red from end to
+end while the bass plays and gold while the trumpet does. Their slides move in and out every two beats, one from the
+floor and one from the roof, and a white-hot collar marks the end of each. In a muted solo only one is left, gold.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -46,7 +50,8 @@ def setup(cube):
     return {"reach": reach, "waves": [], "call": 99, "hero": Hero("lead", 330, 850), "score": Score(), "at": at, "xyz": xyz, "corners": corners,
             "ring": ring, "floor": floor, "post": post, "blasts": [], "seat": 0,
             "press": np.zeros(3), "goal": np.zeros(3), "turn": 0.0, "bell": np.zeros(8), "bass": 0.0,
-            "pump": np.zeros(2), "side": 0, "rest": 0.0, "rings": [], "puff": 0.0}
+            "pump": np.zeros(2), "side": 0, "rest": 0.0, "rings": [], "puff": 0.0,
+            "slide": np.full(2, 0.8), "gold": 0.0}
 
 
 def wedge(p, tip, aim, spread):
@@ -190,7 +195,22 @@ def render(f, rgb):
             rod = st["post"][i] * (g.up < cap - 0.10) * g.post
             rgb += (c["haze"] * (1 - down) * (0.6 if s.drops else 0.3) + c["brass"] * down) * (on * valves)[:, None]
             if s.drops:
-                rgb += c["velvet"] * (rod * valves * (0.05 + 0.65 * st["bass"] * (scene == 1) + 0.3 * down))[:, None]
+                rgb += c["velvet"] * (rod * valves * ((0.45 if scene == 1 else 0.05) + 0.35 * st["bass"] * (scene == 1) + 0.2 * down))[:, None]
+
+    # --- the trombones: one solid post, or two across from each other --------------------------
+    st["gold"] += ((st["rest"] < 4) - st["gold"]) * (1 - np.exp(-beats / 0.5))
+    if s.drops and scene != 1 and s.since > 4:  # scene 1 has the valves on the posts
+        long = (ear.beats // 2 + np.arange(2)) % 2
+        goal = 0.62 + 0.38 * long if calm < 0.5 else np.full(2, 0.6 + 0.4 * h.pitch)
+        st["slide"] += (goal - st["slide"]) * (1 - np.exp(-beats / 0.18))
+        first = way * (ear.beats // 8)
+        tone = c["velvet"] + (c["brass"] - c["velvet"]) * (1.0 if calm > 0.5 else round(st["gold"]))
+        for i in range(1 if calm > 0.5 else 2):
+            on = st["post"][(first + 2 * i) % 4] & g.post
+            reach = g.up if i == 0 else 1 - g.up
+            end = st["slide"][i]
+            rgb[on & (reach < end)] = tone * (0.85 * alive)
+            rgb[on & (np.abs(reach - end + 0.05) < 0.05)] = c["hot"] * alive
 
     # --- the muted solo ---------------------------------------------------------------------
     if calm > 0.02:

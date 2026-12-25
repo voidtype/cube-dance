@@ -35,7 +35,7 @@ def setup(cube):
     return {"hero": Hero("bass"), "score": Score(), "at": Place(cube), "xyz": cube.xyz.astype(np.float32),
             "speed": 0.0, "turn": 0.0, "lean": 0.1, "roll": 0.0, "knock": 0.0, "knock_v": 0.0, "whip": 9.0,
             "hoop": 0.0, "side": 1, "orbit": 0.0, "apart": 0.0, "foot": 0.0, "wag": 0.0, "duck": 0.0,
-            "raging": False, "step": 0.0}
+            "raging": False, "step": 0.0, "hush": False, "skipped": 0, "seen": 0, "calm": 0.0}
 
 
 def axle(xyz, lean, roll, foot=(0.0, 0.0, 0.0)):
@@ -97,21 +97,35 @@ def render(f, rgb):
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 4 * f.energy)
     if f.discontinuity:
-        st.update(whip=9.0, knock=0.0, knock_v=0.0, speed=0.0)
+        st.update(whip=9.0, knock=0.0, knock_v=0.0, speed=0.0, hush=False, skipped=0, seen=0, calm=0.0)
 
     def ease(name, to, length):
         st[name] += (to - st[name]) * (1 - np.exp(-beats / length))
 
     # --- the physics of a top ---------------------------------------------------
-    st["raging"] = raging = s.storm > (0.3 if st["raging"] else 0.6)  # a fill doesn't stop the top
-    calm = min(1.0, s.calm / 24)
-    settle = min(1.0, max(0.0, s.calm - 24) / 80) if s.drops else 0.0  # a dropped coin going flat
-    if s.drop or f.pad["whip"].pressed:
+    # A kick that comes back while the deck says the build isn't over only flicks the top
+    song = f.track if f.track and f.track.phrase else None
+    building = bool(song and song.phrase.kind != "chorus")
+    if s.drops < st["seen"] and st["hush"]:  # the score took that drop back, so don't skip it twice
+        st["hush"], st["skipped"] = False, max(0, st["skipped"] - 1)
+    st["seen"] = s.drops
+    if s.drop:
+        st["hush"] = building and s.togo > 1
+        st["skipped"] += st["hush"]
+        if st["hush"]:
+            st["speed"] = max(st["speed"], 1.0)
+    st["hush"] = st["hush"] and building and (s.since < 20 or s.storm > 0.5)
+    hush, drops = st["hush"], max(0, s.drops - st["skipped"])
+    st["raging"] = raging = not hush and s.storm > (0.3 if st["raging"] else 0.6)  # a fill doesn't stop the top
+    st["calm"] = st["calm"] + beats if not raging and (s.calm > 0 or hush and st["calm"] > 0) else 0.0
+    calm = min(1.0, st["calm"] / 24)
+    settle = min(1.0, max(0.0, st["calm"] - 24) / 80) if drops else 0.0  # a dropped coin going flat
+    if s.drop and not hush or f.pad["whip"].pressed:
         st["whip"], st["speed"] = -0.15, 3.0
     st["whip"] = min(99.0, st["whip"] + beats / 2)
     if ear.beat and not raging:
         st["speed"] = min(0.62, st["speed"] + 0.5)
-    ease("speed", 3.0 if raging else 0.07 * alive, 2.0 if raging else 5.0 if s.drops and s.calm < 24 else 1.3)
+    ease("speed", 3.0 if raging else 0.07 * alive, 2.0 if raging else 5.0 if drops and st["calm"] < 24 else 1.3)
     if ear.snap:
         st["knock_v"] += 0.9 * st["side"]
         st["side"] = -st["side"]
@@ -120,7 +134,7 @@ def render(f, rgb):
     st["turn"] += way * beats * st["speed"]
     st["wag"] -= way * beats * 0.12
     blur = float(np.clip((st["speed"] - 0.65) / 1.2, 0, 1))
-    second = s.drops >= 2
+    second = drops >= 2
     acts = ("duel", "gyro", "still", "duel", "coin") if second else ("hoops", "coin", "still", "gyro")
     act = acts[s.scene % len(acts)] if raging else ""
     again = s.scene >= len(acts)  # the second time round each act grows
@@ -161,9 +175,13 @@ def render(f, rgb):
         rgb += np.where((along > 0)[:, None], paint(angle, 4, st["wag"] * 2, 0, red, mustard),
                         paint(angle, 4, -st["wag"] * 2, 0, cobalt, mint)) * lit[:, None]
     elif act == "gyro":
-        # Two rings at right angles: one lies, one stands and sweeps the posts. Cream where they cross
-        over, turned, _ = axle(xyz, tilt + 0.2 + np.pi / 2, st["roll"])
-        flat, stand = inside(np.abs(along) - 0.2), inside(np.abs(over) - 0.24)
+        # Two fat rings at right angles: one lies, one stands and swings from one pair of opposite
+        # posts to the other, resting on each. Cream where they cross
+        swing = st["roll"] / (TAU / 4)
+        rest = np.clip((swing % 1.0 - 0.75) / 0.25, 0, 1)
+        facing = (np.floor(swing) + 0.5 + rest * rest * (3 - 2 * rest)) * TAU / 4
+        over, turned, _ = axle(xyz, np.pi / 2 + 0.3 * st["knock"], facing)
+        flat, stand = inside(np.abs(along) - 0.26), inside(np.abs(over) - 0.3)
         rgb += tin(angle, 4, st["wag"] * 5, mint, cobalt) * flat[:, None]
         rgb += tin(turned, 4, -st["wag"] * 5, red, mustard) * stand[:, None]
         rgb[(flat > 0.5) & (stand > 0.5)] = cream
@@ -187,14 +205,20 @@ def render(f, rgb):
         # One stripe on a dark top, then a second paint, and in a breakdown the leaning rim
         stage = min(3, s.opened // 32)
         d = np.abs((angle - st["turn"] / 2 + 0.5) % 1.0 - 0.5)
-        stripe = np.clip((0.045 + 0.05 * blur - d) * 60, 0, 1) * (1 - 0.75 * calm)
+        stripe = np.clip((0.045 + 0.05 * blur - d) * 60, 0, 1) * (1 - 0.75 * calm * (drops > 0))
         rgb += (stripe * alive)[:, None] * red
         if stage:
             d2 = np.abs((angle - st["turn"] / 2) % 1.0 - 0.5)
             rgb += (np.clip((0.02 * stage - d2) * 60, 0, 1) * (1 - calm) * alive)[:, None] * mustard
-        rim = inside(np.abs(along) - (0.07 + 0.09 * calm)) * max(calm, 0.4 * (stage > 1)) * alive
-        rgb += paint(angle, 5, st["turn"], blur, cobalt, mint) * rim[:, None]
-        if s.drops:  # the spark where the rolling rim touches down
+        rim = inside(np.abs(along) - (0.07 + 0.11 * calm)) * max(calm, 0.7 * (stage > 1)) * alive
+        rgb += (tin(angle, 4, st["turn"], cobalt, mint) if drops else paint(angle, 5, st["turn"], blur, cobalt, mint)) * rim[:, None]
+        if drops:
+            # The coin comes down on one whole post and leans on the top half of the one across from it
+            on = int(st["roll"] / (TAU / 4) % 4)
+            prop = min(1.0, st["calm"] / 6) * alive
+            rgb[g.post & (g.quarter == on)] = prop * mustard
+            rgb[g.post & (g.quarter == (on + 2) % 4) & (g.up > 0.5)] = prop * cobalt
+            # and the spark where the rolling rim touches down
             behind = (st["roll"] / TAU - g.around) % 1.0
             edge = inside(np.abs(along) - 0.16) * calm * alive
             rgb += (edge * (behind < 0.22))[:, None] * mint
@@ -206,6 +230,10 @@ def render(f, rgb):
         spot = np.array([reach * np.cos(a), -1.3, reach * np.sin(a)], np.float32)
         dot = np.clip(1.6 - np.sqrt(np.square(xyz - spot).sum(1)) / (0.22 + 0.14 * ear.thump), 0, 1)
         rgb += (dot * alive)[:, None] * mustard
+    if f.pad["topple"].held:  # the whole top falls over: one fat cobalt hoop, whatever else is on
+        fallen = inside(np.abs(axle(xyz, 0.95, st["roll"])[0]) - 0.3) * f.pad["topple"].held
+        rgb *= (1 - 0.8 * f.pad["topple"].held)
+        rgb += fallen[:, None] * tin(angle, 4, st["turn"], cobalt, mint)
     if raging:
         rgb *= world
     if tip < 1.3:

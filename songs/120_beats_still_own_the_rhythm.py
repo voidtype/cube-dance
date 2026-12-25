@@ -4,8 +4,8 @@ Leader: a clock hand wipes round the frame while eight cue lamps, the corners, c
 then sprocket holes start to tug down the posts. Every snare throws a body, three joined limbs of
 the cube, into a new freeze; every kick stamps a foot. In the breakdown the film sticks in the gate and burns:
 holes with glowing rims eat what is left of the last pose. At the drop the film jumps the gate: a wide,
-tilted strip lands silver with burning orange borders and torn sprocket holes, then burns inwards and flips a
-notch on every beat, while a teal projector beam whips from corner to corner. Where beam and film cross, the
+tilted strip lands as solid burning orange round a silver picture, then burns inwards and flips a
+notch on every beat, while a broad teal projector beam whips from corner to corner. Where beam and film cross, the
 lamp shows silver. After eight beats the dancer lands in the dark they leave. The first reel is silver and turns
 two-strip halfway. The second drop is Technicolor: three dyed sheets land in register, so they are silver with
 coloured fringes, then slip apart, and every overlap mixes a new ink. From here a second dancer answers from the
@@ -53,6 +53,7 @@ def setup(cube):
         "dial": (np.arctan2(at.x, at.y) / TAU) % 1.0,  # the clock face, seen from the front
         "clock": 0.0, "film": 0.0, "pull": 0.0, "stuck": 0.0, "turn": 0.0, "foot": 0, "stamp": 9.0,
         "dances": [[9.0, 0, 0]], "count": 0, "scratches": [], "hush": 0.0, "colour": 0.0, "two": 0.0, "cut": 9.0, "scene": 0,
+        "frozen": 9.0, "held": 0.0,
     }
 
 
@@ -64,7 +65,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["dances"] = st["dances"][-1:]
         st["scratches"].clear()
-        st.update(clock=0.0, stuck=0.0, colour=0.0, cut=9.0)
+        st.update(clock=0.0, stuck=0.0, colour=0.0, cut=9.0, scene=s.scene, frozen=9.0)
     alive = min(1.0, 3 * f.energy)
     ease = lambda now, to, n: now + (to - now) * (1 - np.exp(-beats / n))
     storm, drive = s.storm, s.drive
@@ -161,15 +162,16 @@ def render(f, rgb):
         ray = xyz - st["lens"]
         deep = ray @ (aim / np.linalg.norm(aim))
         wide = np.sqrt(np.maximum(np.square(ray).sum(axis=1) - deep * deep, 0))
-        beam = inside(wide - 0.08 - 0.23 * np.maximum(deep, 0)) * (1 - land)
+        first = s.drops <= 1  # the first drop throws a broader beam, there from the very hit
+        beam = inside(wide - 0.08 - (0.34 if first else 0.23) * np.maximum(deep, 0)) * (1.0 if first else 1 - land)
         hit = 0.78 + 0.22 * np.exp(-(now % 1.0) / 0.3)
         lean, lift = notch * TAU / 16, 0.25 * np.sin(notch * TAU / 8)
         if s.drops <= 1:  # one strip of film: a silver picture between burning borders
             half = 0.58 + 0.32 * land
             seen = turned(xyz, 0.5, lean + 0.75, 0.45, at=(0, lift, 0))
             deepin = half - np.abs(seen[:, 1])
-            film = inside(-deepin) * (1 - inside(np.abs(deepin - 0.17) - 0.05) * (seen[:, 0] * 2.2 % 1.0 < 0.55))
-            core = inside(0.28 + 0.07 * np.maximum(now - 1, 0) - deepin)  # burns inwards, beat by beat
+            film = inside(-deepin)  # unbroken, so it reads as one block from ten metres
+            core = inside(0.40 + 0.20 * land + 0.05 * np.maximum(now - 1, 0) - deepin)  # burns inwards, beat by beat
             paint = c["burn"] * (film * (1 - core))[:, None] + c["silver"] * (film * core)[:, None]
             ray_ink = c["cyan"]
         elif s.drops % 2 == 0:  # three dyes that land in register and slip
@@ -247,7 +249,9 @@ def render(f, rgb):
                     continue
                 out = np.clip((age / 0.3 - along) * 8, 0, 1)
                 # held for a beat, then the weight leaves the feet and only the reaching limb is left
-                out = out * np.clip((along - 0.42 * np.clip(age - 0.4, 0, 1.6)) * 20 + 1, 0, 1)
+                # (in the plain scene two limbs stay, until the gate starts to close)
+                shed = 1.6 - 0.75 * gate * (scene == 0)
+                out = out * np.clip((along - 0.42 * np.clip(age - 0.4, 0, shed)) * 20 + 1, 0, 1)
                 if not newest:  # old poses are only stitches
                     out = out * (np.abs(along * 12 % 1.0 - 0.5) < 0.17)
                 picture += inks[ink] * (st["bodies"][pose] * out * left)[:, None]
@@ -268,9 +272,32 @@ def render(f, rgb):
         picture += (c["lamp"] * (1 - dye) + c["yellow"] * dye) * (1.1 * stamp)[:, None]
         if scene == 3:  # the negative: one lit frame turns through the cube and the dancer is a hole in it
             lean = TAU * (np.floor(clock) + min(1.0, clock % 1.0 * 4)) / 32
-            frame = np.abs(np.cos(lean) * g.x + np.sin(lean) * g.z + 0.35 * g.y) < 0.16 * (0.3 + 0.7 * gate)
+            frame = np.abs(np.cos(lean) * g.x + np.sin(lean) * g.z + 0.35 * g.y) < 0.20 * (0.3 + 0.7 * gate)
+            if gate == 1:  # and the two opposite posts it swings past stand solid, changing sides every eight beats
+                frame = frame | (g.post & (g.quarter % 2 == int(np.sin(2 * lean + 0.01) > 0)))
             shape = np.clip(picture.max(axis=1), 0, 1)[:, None]
             stock = c["lamp"] * (1 - dye) * (1 - two) + c["cyan"] * two + c["magenta"] * dye
             rgb *= 1 - shape * show
             picture = stock * ((0.75 + 0.25 * ear.thump) * frame)[:, None] * (1 - shape)
         rgb += picture * show
+
+    # --- the pads, on top of everything, so they answer in any scene ------------------------------
+    held = st["held"] = ease(st["held"], float(f.pad["colour"].held), 0.12)
+    if held > 0.01:  # the shutter slices whatever is lit into the three dyes, and two far posts take ink
+        level = np.clip(rgb.max(axis=1), 0, 1)
+        level = np.maximum(level, 0.85 * g.post * (g.quarter % 2 == 0))
+        tone = dyes[blade.astype(int) % 3]
+        tone = np.where((g.post * (g.quarter % 2 == 0) > 0)[:, None],
+                        np.where((g.quarter == 0)[:, None], c["magenta"], c["cyan"]), tone)
+        rgb += (tone * level[:, None] - rgb) * held
+    if f.pad["freeze"].pressed:
+        st["frozen"] = 0.0
+    if st["frozen"] < 3:  # one whole body, held still in silver while the rest of the picture dips
+        frozen = st["frozen"]
+        hold = min(1.0, (3 - frozen) * 2)
+        body = np.clip(st["bodies"][dances[-1][1] if frozen == 0 else st["pose"]], 0, 1)
+        if frozen == 0:
+            st["pose"] = dances[-1][1]
+        rgb *= 1 - 0.75 * hold
+        rgb += (c["silver"] - rgb) * (body * hold)[:, None]
+    st["frozen"] += beats

@@ -3,7 +3,8 @@ floor a step at a time, a clap is a pair of fingers snapping: one laced corner g
 three short arms out. The voice is on a gold phone: one post is the handset, and every syllable runs
 away as a white bead down its coiled cord.
 It opens as just that phone ringing in the dark. Breakdowns stop walking: a gold rotary dial turns and
-springs back while office windows come on across the skyline. Verses walk the floor, then climb a wall,
+springs back while office windows come on across the skyline. Verses walk the floor on a pink
+carpet that rolls out ahead of her (a violet one keeps pace across the cube), then climb a wall,
 then pace round an empty office drawn in gold outline.
 Every drop goes black with one gold heel tip raised at the ceiling, then she slams something new: one
 giant stiletto that floods the floor pink and cracks it; both shoes, pink against violet; two
@@ -35,6 +36,13 @@ def setup(cube):
             p = along * 4 - j
             print_ = ((p > .38) & (p < .92)) | ((p > .10) & (p < .20))
             steps.append((idx[print_], (p[print_] < .3)))
+    carpets = []  # how many steps along each way every light is: the floor, one wall, the wall across from it
+    for way in (FLOOR, WALL, [w + 4 for w in WALL]):
+        q = np.full(cube.n, np.nan, np.float32)
+        for i in range(4):
+            idx, along = cube.route(way[i], way[(i + 1) % 4])
+            q[idx] = 4 * i + 4 * along
+        carpets.append(q)
     cords = []  # from each handset: along the floor, up the next post, along the ceiling
     for i in range(4):
         a, b, c = FLOOR[i], FLOOR[(i + 1) % 4], FLOOR[(i + 2) % 4]
@@ -53,6 +61,7 @@ def setup(cube):
     pane = gap[np.arange(cube.n), axis] < .65
     far = np.abs(cube.xyz[:, None] - cube.corner_xyz[None]).max(axis=2).astype(np.float32)
     return {"hero": Hero("voice", 280, 1000), "score": Score(), "at": at, "steps": steps, "cords": cords,
+            "carpets": carpets, "roll": 0.0, "laid": 0.0,
             "shoes": shoes, "posts": posts, "key": key, "pane": pane & (at.up > .3) & ~at.corner,
             "far": far, "rest": 0.0, "turn": 0.0, "goal": 0.0, "worn": np.zeros(32), "step": 0, "snap": 9.0, "corner": 7, "stamp": 9.0, "foot": 0,
             "beads": [], "phone": 0, "scene": -1, "crack": 9.0, "clap": 9.0, "snaps": 0, "padded": False, "wild": False, "room": 3}
@@ -175,7 +184,19 @@ def render(f, rgb):
         st["worn"][st["step"] + 16 * (verse == 1)] = 1.0
         if s.drops and verse == 0 or not s.drops and s.opened > 32:
             st["worn"][(st["step"] + 8) % 16] = 1.0  # someone keeps pace on the far side
+    # a carpet one edge long rolls ahead of her, solid, and a violet one keeps pace on the far side
+    st["roll"] += ((st["step"] + 1 - st["roll"] + 8) % 16 - 8) * (1 - np.exp(-beats / .15))
+    laid = not calm and (s.drops > 0 or s.opened > 16)
+    st["laid"] += (laid - st["laid"]) * (1 - np.exp(-beats / .5))
     if not act:
+        if st["laid"] > .02:
+            shine = (.75 + .25 * ear.thump) * st["laid"] * alive * k["heels"] * build
+            wall = verse == 1
+            with np.errstate(invalid="ignore"):
+                mine = (st["roll"] - st["carpets"][wall]) % 16 < 4
+                far = (st["roll"] + 8 - st["carpets"][2 if wall else 0]) % 16 < 4
+            rgb[mine] = c["pink"] * .8 * shine
+            rgb[far] = c["violet"] * .95 * shine
         for i in np.flatnonzero(st["worn"] > .04):
             idx, heel = st["steps"][i]
             v = st["worn"][i] * alive * k["heels"] * 1.1 * build
@@ -201,6 +222,9 @@ def render(f, rgb):
                 u = st["shoes"][st["foot"]]
                 rgb[(yy < -1.0) & (np.abs(u - st["stamp"] * 1.1) < .06)] = c["white"] * (1 - st["stamp"])
     elif act == "dials":
+        # they stand on a solid violet floor, two sides of it, on one whole pink post
+        rgb[(y < -.92) & (st["shoes"][st["foot"]] < .49)] = c["violet"] * 1.15 * max(pound, .9)
+        rgb[st["posts"][st["foot"]]] = c["pink"] * max(pound, .9)
         dials(rgb, st, c, cube.xyz, .30 + .22 * np.exp(-age / 2) + .05 * ear.thump, max(pound, 1.15 * (age < 3)))
     elif act in ("office", "rooms"):
         size = 1.2 * (.35 + .65 * (1 - np.exp(-st["snap"] / .12))) * (1 + .12 * ear.thump)

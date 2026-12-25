@@ -104,7 +104,7 @@ def render(f, rgb):
 
     # What the window shows. Auroras need a still night.
     if s.drive < .5 and rise > 4 or f.pad["aurora"].held:
-        goal = np.array([0, .0, 1, 0, 0.]) if s.opened > 12 else np.zeros(5)
+        goal = np.array([0, .0, 1, 0, 0.]) if s.opened > 12 or f.pad["aurora"].held else np.zeros(5)
     elif s.storm > .7 and not m["again"]:
         goal = LOOKS[s.scene % 4]
     elif m["again"]:

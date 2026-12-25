@@ -55,12 +55,12 @@ def setup(cube):
             "eye": eye, "slant": slant, "brow": brow, "lace": lace,
             "up": up, "fell": fell, "burst": burst, "coins": Walkers(cube, 6), "again": False,
             "y01": y01, "clock": 0.0, "way": 0.0, "shove": 0.0, "clash": 0.0, "turn": 0,
-            "spin": 0.0, "slam": 99.0, "down": 0.0, "count": 0, "struck": 0.0,
+            "spin": 0.0, "slam": 99.0, "thrown": 99.0, "masked": 99.0, "down": 0.0, "count": 0, "struck": 0.0,
             "fall": 0, "rested": False, "scene": 0, "seen": 0,
             "order": np.array([0, 7, 2, 9, 4, 11, 6, 1, 8, 3])}
 
 
-def stripes(angle, c, count=6):
+def stripes(angle, c, count=3):
     """Red, white, green sectors with a black gap between them, so the turning reads."""
     k = angle / (2 * np.pi) * count
     paint = np.stack((c["rojo"], c["blanco"], c["verde"]))
@@ -123,7 +123,7 @@ def bite(m, c, h, wall, both):
     out += (brow & m["lace"])[:, None] * c["blanco"] * chomp
     # The teeth, white and square, climb the posts from the mat to meet it
     gum = jaw & (g.y < -0.85) & ((u * 3.5 + 0.5 * (m["turn"] % 2)) % 1 > 0.42)
-    fang = jaw & (np.abs(u) > 0.85) & (g.y < -0.75 + 0.95 * chomp) & (((g.y + 1) * 3.5) % 1 > 0.3)
+    fang = jaw & (np.abs(u) > 0.85) & (g.y < -0.75 + 0.95 * chomp)
     return out + (gum | fang)[:, None] * c["blanco"]
 
 
@@ -135,7 +135,7 @@ def render(f, rgb):
     beats = f.dt / s.span
     fade = lambda n: float(np.exp(-beats / n))
     if f.discontinuity:
-        m.update(clock=0.0, shove=0.0, clash=0.0, slam=99.0, down=0.0, struck=0.0, count=0,
+        m.update(clock=0.0, shove=0.0, clash=0.0, slam=99.0, thrown=99.0, masked=99.0, down=0.0, struck=0.0, count=0,
                  fall=0, rested=False, scene=0, seen=0, again=False)
     m["clock"] += beats
     m["slam"] += beats
@@ -150,6 +150,10 @@ def render(f, rgb):
         m["clash"] = 1.0
     if s.drop or f.pad["slam"].pressed:
         m["slam"] = 0.0
+    # His pads always answer, even in the dark before a drop. The last one pressed wins.
+    m["thrown"] = 0.0 if f.pad["slam"].pressed else m["thrown"] + beats
+    m["masked"] = 0.0 if f.pad["mask"].pressed else m["masked"] + beats
+    glare = f.pad["mask"].active and not (m["slam"] < 8 and m["thrown"] < m["masked"])
     move = beats * (0.35 + 1.3 * m["shove"] + 0.4 * h.level)
     m["way"] += move
     low = s.storm < 0.4
@@ -171,19 +175,22 @@ def render(f, rgb):
         act = plan[m["scene"] % len(plan)] if s.drops else "roller"
     elif s.drops and s.calm < 13 and f.energy > 0.5:
         act = "mask"  # the drums stop but the bass growls on: it's only a stare-down, not a count yet
-    if f.pad["mask"].active:
-        act = "mask"
     if m["slam"] < 8:
         act = "slam"
+    if glare:
+        act = "mask"
 
     if act == "slam":
         b = m["slam"]
         up, landed = bounce(b)
         if m["again"]:  # from the top rope: the lid drains to the mat, and he's swung by his feet
             step = int(b) + min(1.0, (b % 1) * 2.2)
-            p = turned(xyz, yaw=np.pi / 4 * (1 + (step if b < 4 else 8 - step)))
-            swung = inside(np.abs(p[:, 0]) - 0.5)[:, None]
+            p = turned(xyz, yaw=np.pi / 4 * (1 + 2 * (step if b < 4 else 8 - step)))
+            swung = inside(np.abs(p[:, 0]) - 0.36)[:, None]
             rgb += swung * np.where(p[:, 2:] > 0, c["rojo"], c["verde"])
+            # The tops of the other two posts take his colours as the white runs down them
+            wake = g.post & (g.y > 0.1) & (m["fell"] < 1.7 * b) & (swung[:, 0] < 0.5)
+            rgb += wake[:, None] * np.where(g.x[:, None] > 0, c["rojo"], c["verde"]) * max(0.0, 1 - b / 8)
             rgb += shock(m["fell"], b if b < 4 else b - 4, 1.35)[:, None] * c["blanco"]
         elif second:  # two of them, meeting in the middle and thrown apart to floor and ceiling
             tilt = 0.5 * up
@@ -244,13 +251,15 @@ def render(f, rgb):
         q = m["way"] / 4
         ran = []
         for k, (axis, paint) in enumerate(((g.x, c["rojo"]), (g.z, c["verde"]))):
-            there = 1.0 - 2 * abs((q + 0.5 * k) % 2 - 1)
-            lean = 0.45 * np.cos(np.pi * (q + 0.5 * k)) * g.y
-            on = np.abs(axis - there - lean) < 0.2 + 0.16 * h.level
+            far = 1.0 - 2 * abs((q + 0.5 * k) % 2 - 1)
+            # He leans on the wall a while, upright, so that whole wall is his. In between he tips over.
+            there = float(np.clip(1.5 * far, -1, 1))
+            lean = (0.12 * np.cos(np.pi * (q + 0.5 * k)) + 0.4 * (1 - abs(there))) * g.y
+            on = np.abs(axis - there - lean) < 0.14 + 0.1 * h.level
             ran.append(on)
             rgb += on[:, None] * paint * growl
             # The rope he hits: that wall's top edge stretches from the middle outwards
-            near = max(0.0, abs(there) - 0.72) / 0.28
+            near = max(0.0, abs(far) - 0.72) / 0.28
             other = g.z if k == 0 else g.x
             rope = (axis * np.sign(there) > 0.9) & (np.abs(g.y) > 0.9) & (np.abs(other) < near)
             rgb += rope[:, None] * c["blanco"] * 0.65
@@ -260,8 +269,12 @@ def render(f, rgb):
             rgb += (g.post & (np.abs(g.y - line) < 0.07 + 0.16 * m["shove"]))[:, None] * c["blanco"]
 
     elif act == "mask":
-        # He glares at a new wall every four beats. In the second half there are two of him.
-        rgb += bite(m, c, h, int(m["clock"] / 4) % 4, second) * f.knob["roller"]
+        # He glares out of two facing walls, then the other two. In the second half he turns twice as fast.
+        wall = int(m["clock"] / (2 if second else 4)) % 4
+        rgb += bite(m, c, h, wall, True) * f.knob["roller"]
+        if glare:  # the pad brings out all four of him
+            more = bite(m, c, h, wall + 1, True) * f.knob["roller"]
+            rgb += more * (rgb.max(axis=1) < 0.05)[:, None]  # one colour a post: red and green make yellow
 
     elif act == "wait":
         seam = min(1.0, m["clock"] / 48)
@@ -278,7 +291,7 @@ def render(f, rgb):
         m["coins"].move(beats * (0.08 + 0.75 * m["shove"]))
         rgb += m["coins"].light(0.17).max(axis=1)[:, None] * c["blanco"]
 
-    rgb *= s.light
+    rgb *= max(s.light, 1.0 if glare or m["thrown"] < 2 else 0.0)
 
     if act == "count":
         if s.togo < 90:
@@ -292,7 +305,7 @@ def render(f, rgb):
             on = g.edge == m["order"][i]
             if i == n - 1:  # the referee's hand: strikes the middle of the edge and runs to its ends
                 hand = on & (far < 1.4 * (1 - m["struck"]) + 0.12)
-                rgb += hand[:, None] * c["blanco"] * (0.3 + 0.7 * m["struck"]) * s.hero_light
+                rgb += hand[:, None] * c["blanco"] * (0.55 + 0.45 * m["struck"]) * s.hero_light
             else:       # the ones already counted stay as a chalk mark in the middle
                 chalk = on & (far < 0.16)
                 rgb += chalk[:, None] * (c["rojo"] if i % 2 else c["verde"]) * 0.8 * s.hero_light

@@ -8,11 +8,14 @@ Build: the pins ease back out and tremble, and two crossed-stitch eyes open and 
 First drop: out of the dark a bone claw shuts on one corner and a blood claw on the far one, and the
 middle of the doll is black. On each beat both are hammered inwards: they meet as a violet hexagon,
 pass through each other and leave by the other end.
-Then the scenes: single stabs, a pin and its mirrored edge, four pins and one screaming corner, stitches
+Then a nail as long as a post is hammered down one corner of the cube, a blow a beat, and the post
+across from it fills with blood from the floor by as much. After that the scenes: single stabs, a pin and its mirrored edge, four pins and one screaming corner, stitches
 and eyes, a pincushion that fills up and is emptied at once, two sheets that turn bone where they cross.
 Breakdown: only the eyes, and two leaning loops of thread that swing and close up on each other.
 Second drop: the curse comes back. Two needles go in, meet, and are torn out again the way they came;
-stabs come in pairs, and one far corner is poison green while the other bleeds.
+stabs come in pairs, and one far corner is poison green while the other bleeds. And the poison takes
+hold: every bar it eats further into the doll from one corner, solid green with a clean edge, until
+half of it has gone and it breaks out somewhere else.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -219,6 +222,22 @@ def render(f, rgb):
             rgb[flesh[1] & ~flesh[0]] = c["poison"]
         rgb[bone] = c["bone"]
         rgb[bone & torn] = c["thread"]                       # they go through each other in violet
+
+    # --- what stays in the doll between the stabs: a nail and the blood it draws, later the poison ---
+    if sc.drops and scene >= 0 and sc.since >= 4 + cursed:
+        bar, beat = int(sc.since / 4), sc.since % 4
+        hold = min(1.0, 2 * storm) * alive * sc.hero_light
+        if cursed:
+            step = bar % 4 + min(1.0, 4 * beat) - 1          # a jump at the top of the bar, then it holds
+            front = 0.95 + 0.25 * max(0.0, step)
+            rgb[s["trek"][:, 7 - STABS[bar // 4 % 8]] < front] = c["poison"] * 0.8 * hold
+        elif scene == 0:
+            deep = 0.4 + 0.2 * (int(beat) + min(1.0, 4 * (beat % 1)))
+            top = (2, 3)[bar % 2]                            # corners 2, 3, 6, 7 are the upper ones
+            idx, go = cube.route(top, top ^ 2)
+            rgb[idx[go < deep]] = c["bone"] * hold
+            idx, go = cube.route(top ^ 7, top ^ 5)
+            rgb[idx[go < deep]] = c["blood"] * hold
 
     # --- the hero: the untouched corner jerks, then the pin on top -----------------------------
     push = sc.hero_light * alive

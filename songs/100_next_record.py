@@ -2,14 +2,14 @@
 
 Intro: a rack of record spines along the floor, almost dark. The selector arm steps along it a beat at a
 time, one stop, a think, another stop, and the spine it stops at glows. When the drop is near the chosen
-record comes out standing on its edge, rises, and tips over flat. Black. The drop: the lid blazes, the
+record comes out standing on its edge while the rest of the rack goes out, rises, and tips over flat. Black. The drop: the lid blazes, the
 record falls to the platter in one beat pulling its colour down the posts, lands white, and the machine's
 two bubble arches light from the feet up. Every eight bars there's a dark beat, then a white sleeve slides
 across the cube and leaves the next record behind it, with its own label colours and its own way of playing.
 Side A: on the platter, warped, stacked one by one, scratched on its edge. Side B: a big-holed single
 tumbling through the frame, a stuck groove, a crate being flicked through, a warped disc cut by a ball. The growling bass is the needle: every note
 throws a hard groove ring out of the corner where the needle sits, and jogs the record.
-Breakdown: the run-out groove, one dot going round and round over a thin sleeping disc. Then the second
+Breakdown: the run-out groove, one dot going round and round over a thin sleeping disc, each post lit whole as it passes. Then the second
 turntable wakes: a mint dot going the other way round the floor, twice as fast.
 Second drop: both turntables. Two half records, one at the lid and one on the floor, fly through each other
 and land in each other's places. Then every record has a twin in the other colours, white where they cross,
@@ -73,19 +73,24 @@ def record(s, xyz, kind, beats, spin, jog, thump, other):
     way = -1 if other else 1
     if kind == 4:    # a single with a big hole, tumbling
         p = turned(xyz, TAU * spin * way, TAU * 0.5 * spin + 0.6 * jog + (np.pi / 2 if other else 0.5))
-        return inside(donut(p, 1.5, 0.38 + 0.12 * thump)), p[:, 0] > 0
+        mask = inside(donut(p, 1.5, 0.36 + 0.12 * thump))
+        # Its adaptor: two opposite posts, solid, that hop on to the next pair every four beats
+        pole = s["at"].post & (np.abs((s["lap"] - np.floor(beats / 4) + 1) % 2 - 1) < 0.4) & (s["sides"] < 2)
+        return np.maximum(mask, pole), (p[:, 0] > 0) | pole
     if kind == 5:    # a stuck groove: one side of the machine plays, moves on, and jumps back
         turn = np.floor(beats / 8) + (0, 0.5, 1, 0.5)[int(beats / 2) % 4] + (2 if other else 0)
-        bite = (s["lap"] - turn) % 4 < 1.2
-        return (bite & ((xyz[:, 1] + 1.3) * 1.15 % 1 < 0.72)).astype(np.float32), np.abs(xyz[:, 1]) > 0.95
+        bite = (s["lap"] - turn) % 4 < 1.1
+        # Solid posts and rails, and the far corner answers with one whole post
+        far = s["at"].post & ((s["lap"] - turn - 1.8) % 4 < 0.9) & (s["sides"] < 2)
+        return (bite | far).astype(np.float32), (np.abs(xyz[:, 1]) > 0.95) | far
     if kind == 6:    # a crate: upright records going by, which lean as the bass flicks them
         hop = np.floor(beats) + min(1.0, beats % 1 * 2.5)
         row = (xyz[:, 2 if other else 0] + 0.45 * jog * xyz[:, 1]) / 0.72 - way * hop / 4
         return (row % 1 < 0.42).astype(np.float32), np.floor(row) % 2 < 1
     if kind == 7:    # a warped disc with a ball rolling through it
-        disc = slab(turned(xyz, TAU * spin * way, 0.75 + 0.3 * jog), 0.2)
+        disc = slab(turned(xyz, TAU * spin * way, 0.75 + 0.3 * jog), 0.23)
         a = TAU * beats / 16 * way + (np.pi if other else 0)
-        roll = ball(xyz - np.array([1.1 * np.cos(a), 0.9 * np.sin(a * 2), 1.1 * np.sin(a)]), 0.95 + 0.12 * thump)
+        roll = ball(xyz - np.array([1.1 * np.cos(a), 0.9 * np.sin(a * 2), 1.1 * np.sin(a)]), 1.08 + 0.12 * thump)
         return inside(np.minimum(disc, roll)), roll < 0
     # scratched on its edge: an upright sheet that turns, and jerks back with the bass
     p = turned(xyz, TAU * (spin * 0.5 + 0.35 * jog + (0.25 if other else 0)), np.pi / 2)
@@ -147,13 +152,17 @@ def render(f, rgb):
         phase = move % 4
         stop = np.floor(move / 4) * 5 + sum(np.clip((phase - i * 0.5) * 5, 0, 1) for i in range(5))
         place = (stop * 2 + 0.5) / SPINES % 4
-        gap = np.abs((s["lap"] - place + 2) % 4 - 2)
+        gap = np.abs((s["lap"] - place + 1) % 2 - 1)  # two arms, on opposite sides of the machine
+        # Before the first drop the machine has chosen: one arm stays, and the other spines go out one by one
+        chosen = float(np.clip((28 - k.togo) / 4, 0, 1)) if not k.drops else 0.0
+        if chosen > 0:
+            gap = np.abs((s["lap"] - place + 2) % 4 - 2)
         spine = (s["lap"] * SPINES % 1 < 0.42) & s["floor"]
-        rgb += (0.15 * rack * spine)[:, None] * one
+        rgb += (0.28 * rack * (spine & (s["lap"] >= 4 * chosen)))[:, None] * one
         picked = spine & (gap < 0.6 / SPINES + 0.05)
-        rgb += (rack * picked * (0.5 + 0.5 * s["thump"]))[:, None] * two * 1.2
-        arm = (gap < 0.075) & ~spine
-        rgb += (0.75 * rack * arm)[:, None] * c["needle"]
+        rgb += (rack * picked * (0.75 + 0.25 * s["thump"]))[:, None] * two * 1.2
+        arm = (gap < 0.13 - 0.04 * chosen) & ~s["floor"]
+        rgb += (rack * arm)[:, None] * c["needle"]
         # The chosen record: out of the rack on its edge, up, and over flat
         near = float(np.clip(1 - k.togo / 32, 0, 1)) if k.togo < 90 else 0.0
         out = near if near else 0.0
@@ -161,21 +170,24 @@ def render(f, rgb):
             over = np.clip((out - 0.35) / 0.55, 0, 1)
             over = over * over * (3 - 2 * over)
             p = turned(xyz, TAU * (beats / 32) * (1 - over), (1 - over) * np.pi / 2, at=(0, 1.15 * over, 0))
-            sheet = inside(slab(p, 0.05 + 0.08 * out + 0.04 * s["thump"]))
+            sheet = inside(slab(p, 0.10 - 0.04 * chosen + 0.05 * out + 0.04 * s["thump"]))
             left = p[:, 0] > 0
-            rgb += (sheet * rack * (0.35 + 0.5 * out))[:, None] * np.where(left[:, None], one, two)
+            rgb += (sheet * rack * (0.6 + 0.25 * out))[:, None] * np.where(left[:, None], one, two)
     # --- the run-out groove ----------------------------------------------------
     if calm > 0.01:
         # The lid is the last groove. The dot takes eight beats to go round and clicks over the join.
         tail = (beats / 2 - s["lap"]) % 4
-        dot = np.clip(1 - tail / 1.1, 0, 1) ** 2 * s["lid"]
-        rgb += (calm * alive * dot)[:, None] * c["needle"] * 0.9
+        dot = ((tail < 0.45) + 0.3 * ((tail >= 0.45) & (tail < 1.0))) * s["lid"]
+        rgb += (calm * alive * dot)[:, None] * c["needle"]
+        # and each post it passes over stands lit, whole, until the next one
+        under = s["at"].post & ((np.floor(beats / 2) - s["lap"] + 0.5) % 4 < 1)
+        rgb += (0.85 * calm * alive * under)[:, None] * one
         if k.calm > 48:  # the second turntable wakes up: its needle goes the other way round the floor
             tail = (s["lap"] + beats) % 4
             back = np.clip((k.calm - 48) / 4, 0, 1) * ((tail < 0.3) + 0.35 * ((tail >= 0.3) & (tail < 0.9)))
             rgb += (calm * alive * back * s["floor"])[:, None] * c["mint"]
         p = turned(xyz, TAU * beats / 64, 0.3, at=(0, 0.5 * np.sin(TAU * beats / 64), 0))
-        rgb += (calm * alive * 0.4 * inside(slab(p, 0.07)))[:, None] * np.where((p[:, 0] > 0)[:, None], one, two)
+        rgb += (calm * alive * 0.6 * inside(slab(p, 0.09)))[:, None] * np.where((p[:, 0] > 0)[:, None], one, two)
 
     lifted = played % 32 == 31 and k.since > 8
     # --- a record playing ----------------------------------------------------
@@ -189,6 +201,9 @@ def render(f, rgb):
                 up = (np.abs(xyz[:, 1] + high) < 0.26) & ~half
                 down &= half
                 rgb += down[:, None] * c["amber"] + up[:, None] * c["violet"]
+                # each half pulls its colour along the posts behind it
+                rgb += (0.8 * (s["at"].post & half & (xyz[:, 1] > high + 0.26)))[:, None] * c["amber"]
+                rgb += (0.8 * (s["at"].post & ~half & (xyz[:, 1] < -high - 0.26)))[:, None] * c["violet"]
                 meet = max(0.0, 1 - abs(high) / 0.35) > 0
                 rgb += ((down | up) & (meet or k.since < 0.3))[:, None] * c["needle"]
             else:
@@ -240,4 +255,9 @@ def render(f, rgb):
     glow = np.maximum(glow, tip) * k.hero_light * f.knob["needle"] * alive * (0.5 if lifted and on > 0.3 else 1)
     rgb *= (1 - 0.9 * np.minimum(glow, 1))[:, None]
     rgb += glow[:, None] * c["needle"]
+    if f.pad["scratch"].held:  # a hand on the record: two mint wedges, corner to corner, sawing to and fro
+        saw = 0.32 * (1 - 4 * abs(f.audio.beat % 1 - 0.5)) if alive > 0.05 else 0.0
+        hand = np.abs((s["lap"] - 1 - saw + 1) % 2 - 1) < 0.36
+        rgb *= np.where(hand, 0.0, 0.5)[:, None]
+        rgb += hand[:, None] * c["mint"]
     np.clip(rgb, 0, 1, out=rgb)

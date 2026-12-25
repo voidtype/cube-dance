@@ -45,6 +45,7 @@ def setup(cube):
     return {"hero": Hero("voice", 280, 1100), "score": Score(), "at": Place(cube),
             "path": path.astype(np.float32), "curl": curl.astype(np.float32), "cup": gap < 0.42,
             "window": window, "other": z > z.max() - 0.06, "dust": Walkers(cube, 6),
+            "blind": (x > x.max() - 0.42) | (z > z.max() - 0.42),
             "round": (np.arctan2(y, z) / (2 * np.pi)).astype(np.float32),
             "round2": (np.arctan2(y, x) / (2 * np.pi)).astype(np.float32),
             "fall": ((y.max() - y) / np.ptp(y)).astype(np.float32), "who": 0.0, "step": 0, "open": np.zeros(SLATS), "next": 0, "slide": 0.0, "swing": 0.0,
@@ -173,6 +174,13 @@ def render(f, rgb):
 
     # The voice dims the room, but not the moment the cord is pulled
     rgb *= (1 - 0.35 * h.shine * float(np.clip(st["cord"] - 2, 0, 1))) * s.light
+
+    if f.pad["shut"].held:
+        # Shut: flat blue slats hang edge to edge over the window and the side next to it, a black seam
+        # between each. The rest of the room goes dark; only the cup and the voice are left
+        rgb *= np.where(st["cup"], 1.0, 0.12)[:, None]
+        seam = np.abs((xyz[:, 1] / (PITCH / 2)) % 1 - 0.5) < 0.40
+        rgb += (c["room"] * 0.95 - rgb) * (st["blind"] & seam)[:, None]
 
     # --- the voice: each note tips open the slat at its own height ----------------------------------
     st["open"] *= np.exp(-beats / (0.40 + 0.2 * storm))

@@ -12,7 +12,11 @@
    ring that runs to the far corner. Second drop: a blue print and an orange one from opposite
    corners, and where their ridges agree the light goes white: identified. After that every
    touch has a twin, and two solid fingertips circle the frame and merge every fourth note.
-5. The scenes: fingertips, a hand along the edges, a slipping smear, a palm flat on one face.
+5. Two suspects: a solid orange thumb and a solid blue one grip opposite corners, a wide oval of
+   light over the corner and the three edges that meet there, split by one dark ridge that runs outward.
+   Every bar they slide on to the next corner, and stop wherever a fresh print is wet. In the
+   breakdown they slide slowly.
+6. The scenes: fingertips, a hand along the edges, a slipping smear, a palm flat on one face.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -70,7 +74,7 @@ def setup(cube):
         u, v = xyz[i, (axis + 1) % 3], xyz[i, (axis + 2) % 3]
         palms.append((i, u + 1.35, u + 0.6 * np.exp(-v * v / 0.5) + 0.3 * v + 4.0))
     routes = {(a, a ^ b): cube.route(a, a ^ b) for a in range(8) for b in (1, 2, 4)}
-    return {"palms": palms, "pressed": [], "routes": routes, "dot": None, "goal": 0.0, "turn": 0.0, "lull": 0.0,
+    return {"grip": 6, "was": 6, "steps": 0, "oval": [(None, None), (None, None)], "step": 0.0, "sheet": 0.0, "palms": palms, "pressed": [], "routes": routes, "dot": None, "goal": 0.0, "turn": 0.0, "lull": 0.0,
             "hero": Hero("bass"), "score": Score(), "xyz": xyz, "sites": sites, "prints": prints, "near": near, "old": old,
             "touches": [], "at": 0, "count": 0, "gap": 9.0, "read": 0.0, "slice": (1, 0.0), "slices": 0,
             "flick": 0.0, "giant": 99.0, "twin": False, "paired": False, "corner": 7, "rest": 0.0}
@@ -164,11 +168,11 @@ def render(f, rgb):
     if ear.snap and raging and s["flick"] < 0.4:
         s["slices"] += 1
         s["slice"], s["flick"] = (s["slices"] % 3, (-0.75, 0.4, 0.0, 0.8, -0.35)[s["slices"] % 5]), 1.0
-    if raging and not f.pad["scan"].active:
+    if raging:
         axis, where = s["slice"]
         gap = np.abs(xyz[:, axis] - where)
         rgb += (gap < 0.045)[:, None] * c["scan"] * (0.65 * s["flick"] * (not huge) * k["scanner"])
-    elif calm and not f.pad["scan"].active:
+    elif calm:
         # The torch: old prints glow only inside its cone, which the voice opens
         a = s["read"] * TAU / 32
         beam = cone(turned(xyz, a, 1.9 + 0.45 * np.sin(a * 0.7), at=(0, 0.6, 0)), 0.75 + 0.3 * ear.voice)
@@ -209,6 +213,40 @@ def render(f, rgb):
         tint = np.where((r < core)[:, None], c["hot"], ink)
         edge = c["rim"] if t["heat"] else c["scan"]
         rgb[some] = np.maximum(rgb[some], (lit[:, None] * tint + rim[:, None] * edge) * (alive * sc.hero_light))
+
+    # --- two suspects: solid thumbs gripping opposite corners, sliding on behind the prints
+    s["step"] += beats
+    if s["step"] > (16 if not raging else 4.5) or s["step"] >= 4 and raging and ear.beat:
+        s["steps"] += 1
+        way = 2 if raging and s["steps"] % 4 == 0 else (1, 4)[s["steps"] % 2]  # up or down only at speed
+        s["was"], s["grip"], s["step"] = s["grip"], s["grip"] ^ way, 0.0
+    if sc.drops and not (huge or solid):
+        go = min(1.0, s["step"] / (0.7 if raging else 8))
+        go = go * go * (3 - 2 * go)
+        grip = (1.3 + 0.1 * h.level) if raging else 1.32
+        groove = s["step"] / 4 % 1 * 1.6 - 0.1  # one dark ridge runs from the corner to the oval's edge
+        wet = np.zeros(len(xyz), bool)  # a fresh print keeps its dark gaps
+        for t in s["touches"]:
+            if t["slide"] is None and t["age"] < 4:
+                some, r, _ = s["near"][t["site"]][t["kind"]]
+                wet[some[r < t["size"] * min(1.0, (4 - t["age"]) / 1.5)]] = True
+        for face, age, _ in s["pressed"]:  # a palm keeps its whole face to itself
+            if age < 3.5:
+                wet[s["palms"][face][0]] = True
+        bright = (0.75 + 0.25 * h.level if raging else 0.7) * alive * sc.hero_light
+        for side in (0, 1):
+            tint = (c["hot"] if side == 0 else c["ink"] * 0.4 + c["wet"] * 0.6) if raging else c["wet"]
+            flip = 7 if side else 0
+            here = s["sites"][s["was"] ^ flip] * (1 - go) + s["sites"][s["grip"] ^ flip] * go
+            key = (s["grip"], s["was"], go)
+            if s["oval"][side][0] != key:  # wider than tall; only measured again while it slides
+                q = (xyz - here) @ (frame_at(here) * np.array([[0.8], [1.2], [0.95]], np.float32)).T
+                s["oval"][side] = (key, np.sqrt(np.square(q).sum(axis=1)))
+            r = s["oval"][side][1]
+            on = (r < grip) & (np.abs(r - groove) > 0.07) & ~wet & (rgb.max(axis=1) < 0.06)
+            rgb[on] = tint * bright
+            if go < 1:
+                rgb[on & (r > grip - 0.07)] = c["scan"] * bright
 
     # --- the palm: one whole face, ridges wiped on from one side with a hard front
     for q in s["pressed"]:
@@ -274,4 +312,14 @@ def render(f, rgb):
             both = lit if both is None else both * lit
         if s["twin"]:
             rgb += both[:, None] * (0.9 * go)
+    # --- the scan pad: everything dims and one thick bright sheet reads the glass, from the floor up
+    if f.pad["scan"].active:
+        go = s["sheet"] / 4 % 2
+        gap = np.abs(xyz[:, 1] + 1.2 - 2.4 * (go if go < 1 else 2 - go))
+        rgb *= 0.35
+        rgb[gap < 0.17] = c["scan"]
+        rgb[gap < 0.06] = 1.0
+        s["sheet"] += beats
+    else:
+        s["sheet"] = 0.0
     np.clip(rgb, 0, 1, out=rgb)

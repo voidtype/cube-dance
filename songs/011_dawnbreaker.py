@@ -10,7 +10,8 @@ Hush   When the kick goes, a violet sheet of night leans and turns through the f
 Drop   The tear is squeezed shut, black, then it bursts, differently each time: layers of torn
        fire round the seam; two opposite sides torn from each other; a morning sun swelling out of a floor corner;
        the sky above a slanting horizon. It stands for a beat and burns back to the seam.
-After  Kicks and snares throw leaning blades of fire round either side. The night is dragged off by one
+After  Kicks and snares throw leaning blades of fire round either side,
+       and a torn stump of it stays alight round the post straight across. The night is dragged off by one
        corner, a step a beat. The sun sits in the seam between flaps of torn sky. The sun and the moon go
        round opposite ways and turn white where they cut each other. Every eight bars the seam is
        another post, and each drop deals these in its own order. Last, the rose turns to blue morning.
@@ -97,17 +98,25 @@ def render(f, rgb):
     # Night or fire, never half of each. Before the first drop it's night, as long as the deck says there's
     # a chorus to wait for. After it, the heavy verses burn as hard as the chorus.
     known = bool(f.track and f.track.phrase)
-    storm = float(np.clip((storm - 0.3) / 0.2, 0, 1)) if s.drops or not known else 0.0
-    burning = s.drops or not known
+    # Cued into the middle, the deck still says how many choruses have gone by.
+    gone_by = 0
+    if known and f.track.elapsed is not None:
+        kinds = [k.kind == "chorus" for k in f.track.phrases if k.time <= f.track.elapsed]
+        gone_by = sum(now and not was for was, now in zip([False] + kinds, kinds))
+    dawns = max(s.drops, gone_by)
+    burning = dawns > 0 or not known
+    # the Score holds a heavy verse lower until it has landed a drop itself
+    low, wide = (0.3, 0.2) if s.drops or not known else (0.17, 0.13)
+    storm = float(np.clip((storm - low) / wide, 0, 1)) if burning else 0.0
     storm *= alive
     m["beats"] += beats
     m["jolt"] *= np.exp(-beats / 0.6)
     # a long drop grows up: one tear, then two, then full morning
-    age = s.drops + s.scene // 4 if s.drops else 0
+    age = dawns + s.scene // 4 if dawns else 0
     turn, third = age >= 2, age >= 3
-    scene = DEALS[max(s.drops - 1, 0) % 4][s.scene % 4] if burning else 0
+    scene = DEALS[max(dawns - 1, 0) % 4][s.scene % 4] if burning else 0
     # every eight bars of a drop the seam is another post
-    view = (max(s.drops - 1, 0) + s.scene) % 4 if burning else 0
+    view = (max(dawns - 1, 0) + s.scene) % 4 if burning else 0
     if view != m["view"]:
         m["view"], m["rips"], m["cracks"] = view, [], []
     v = m["views"][view]
@@ -126,8 +135,8 @@ def render(f, rgb):
     quiet = 0.75 * alive * (1 - storm)
     axis = m["ends"][m["seam"]][0]
     along = p[:, axis] / HALF  # -1 to 1 up the seam
-    early = not s.drops and s.opened < 40
-    hush = not early and m["kicks"] < 0.35 and not s.drops
+    early = not dawns and s.opened < 40
+    hush = not early and m["kicks"] < 0.35 and not dawns
     if quiet > 0.01 and early:
         # the first hairline, one notch longer a beat, then it starts again
         notch = (ear.beats % 16 + 4) / 19
@@ -136,13 +145,13 @@ def render(f, rgb):
         paint(rgb, c["hot"], drawn * (np.abs((along + 1) / 2 - notch * 1.1 + 0.04) < 0.045) * quiet)
         star = (g.grain > 0.988) * np.square(np.sin(0.35 * m["beats"] + 60 * g.lane + 900 * g.grain))
         paint(rgb, c["sky"], star * quiet * 0.7)
-    elif quiet > 0.01 and s.drops:
+    elif quiet > 0.01 and dawns:
         # healed: only the corners are night, and a hole wanders over them
         a = m["drift"] * np.pi / 16
         hole = np.sqrt(np.square(p - np.array([1.5 * np.cos(a), 0.9 * np.sin(a * 0.6), 1.5 * np.sin(a)])).sum(axis=1)) - 1.25
         paint(rgb, c["night"], g.corner * (hole > 0) * quiet * (0.35 + 0.3 * ear.crack))
         paint(rgb, c["violet"], inside(np.abs(hole) - 0.1, 0.015) * quiet * (0.75 + 0.5 * ear.thump))
-        paint(rgb, c["ember"], m["line"][m["seam"]] * (g.lane > 0.5) * quiet * (0.3 + 0.7 * h.shine))
+        paint(rgb, c["ember"], m["line"][m["seam"]] * quiet * (0.5 + 0.5 * h.shine))
     elif quiet > 0.01 and hush:
         # no kick: a sheet of night leans through the frame, hot where it cuts the seam
         sheet = slab(turned(p, m["drift"] * np.pi / 32, 0.0, 0.75, (0.0, 0.7 * np.sin(m["drift"] * np.pi / 16), 0.0)), 0.17)
@@ -156,7 +165,10 @@ def render(f, rgb):
         beat = s.drive * ear.thump
         paint(rgb, c["ember"], burn * quiet * (0.35 + 0.5 * beat))
         paint(rgb, c["hot"], lip * quiet * (0.45 + 0.35 * beat + 0.6 * m["jolt"]))
-        paint(rgb, c["gold"], m["line"][m["seam"]] * quiet * (0.25 + 0.25 * beat + 0.5 * h.shine * calm))
+        paint(rgb, c["gold"], m["line"][m["seam"]] * quiet * (0.45 + 0.25 * beat + 0.3 * h.shine * calm))
+        # the night holds on by the edge straight across, until the tear gets there
+        across = m["seam"] // 4 * 4 + 3 - m["seam"] % 4
+        paint(rgb, c["violet"], m["line"][across] * (d > 0.1) * quiet * (0.6 + 0.25 * beat))
         skinned = (far[m["seam"]] > 2.9) * (d > 0.1) * g.corner * (0.16 + 0.16 * s.drive * ear.crack)
         paint(rgb, c["night"], skinned * quiet)
         star = (g.grain > 0.982) * np.square(np.sin(0.35 * m["beats"] + 60 * g.lane + 900 * g.grain))
@@ -198,6 +210,11 @@ def render(f, rgb):
             blaze = max(np.exp(-s.since / 2.0), 0.12 + 0.75 * ear.thump)
             paint(rgb, c["ember"], m["line"][v["edge"]] * storm * blaze)
             paint(rgb, c["hot"], m["line"][v["edge"]] * storm * np.exp(-s.since / 1.2))
+            # what the blades tear loose stays alight round the post straight across, with a ragged white lip
+            root = 4 * HALF - v["round"] + 3 * m["teeth"] - 0.85
+            stay = storm * float(np.clip(s.since - 3, 0, 1))
+            paint(rgb, low, inside(root) * stay * (0.6 + 0.35 * ear.thump))
+            paint(rgb, c["hot"], inside(np.abs(root + 0.05) - 0.06) * stay * 0.8)
             m["embers"].move(beats * (0.2 + 0.8 * ear.thump))
             paint(rgb, c["gold"], m["embers"].light(0.27).max(axis=1) * storm)
         elif scene == 2:
@@ -212,13 +229,16 @@ def render(f, rgb):
                 paint(rgb, colour, inside(np.abs(q - 0.24) - 0.24) * storm)
                 paint(rgb, c["hot"], inside(np.abs(q) - 0.07) * storm)
 
+            paint(rgb, low, m["line"][3 - v["edge"]] * storm * (0.5 + 0.35 * ear.thump))
+
         # the sun in the seam, or crossing the cube once it's morning
         m["sun"] += beats
         if scene == 3:
             # the sun and the moon go round opposite ways, white where they cut each other
             a = m["sun"] * np.pi / 8
             orbs = []
-            for spin, size, lift in ((a, 1.2 + 0.15 * ear.thump, 0.0), (0.7 - a, 1.05 + 0.15 * ear.crack, 2.0)):
+            paint(rgb, c["ember"], m["line"][v["edge"]] * storm * (0.55 + 0.35 * ear.thump))
+            for spin, size, lift in ((a, 1.35 + 0.15 * ear.thump, 0.0), (0.7 - a, 1.2 + 0.15 * ear.crack, 2.0)):
                 at = np.array([1.75 * np.cos(spin), 0.8 * np.sin(0.5 * a + lift), 1.75 * np.sin(spin)])
                 orbs.append(np.sqrt(np.square(p - at).sum(axis=1)) - size)
             sun, moon = orbs

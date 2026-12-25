@@ -39,7 +39,7 @@ def setup(cube):
             "lamp": lamp, "bulb": bulb, "low": low, "part": np.clip(hang - low, 0, 1).astype(np.float32),
             "order": cube.rng.permutation(8), "cloth": np.zeros((NODES, 2)), "speed": np.zeros(2),
             "folded": (cube.xyz * [1, 1, 0] + np.abs(cube.xyz) * [0, 0, 1]).astype(np.float32),
-            "hoist": 0.0, "fell": 99.0, "act": 0, "sway": 0.0, "turn": 0.0, "blue": 0.0, "heat": 0.0, "thump": 0.0,
+            "hoist": 0.0, "fell": 99.0, "act": 0, "sway": 0.0, "turn": 0.0, "blue": 0.0, "heat": 0.0, "thump": 0.0, "ebb": 0.0,
             "walk": Walkers(cube, 2), "arch": [0, 9.0, 0, False], "face": (at.z, at.z * -1, -at.x, at.x),
             "wide": np.minimum(ax, az), "candle": at.around * 12, "scene": 0, "cue": 0,
             "mark": 0, "spots": [], "kicks": 0}
@@ -53,7 +53,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["spots"].clear()
         st["cloth"][:] = st["speed"][:] = 0
-        st.update(hoist=0.0, fell=99.0, act=0, blue=0.0, heat=0.0, scene=0, cue=0)
+        st.update(hoist=0.0, fell=99.0, act=0, blue=0.0, heat=0.0, scene=0, cue=0, ebb=0.0)
         st["arch"] = [0, 9.0, 0, False]
     alive = float(min(1.0, 3 * f.energy))
 
@@ -69,7 +69,13 @@ def render(f, rgb):
     late = s.opened // 32  # goes on counting after the four acts
     quiet = s.drive < 0.5
     show = s.since < 200 and s.storm > 0.3  # the curtain has been opened for good
-    ease("blue", float(quiet and s.calm > (14 if s.since < 200 else 3)), 2.0)
+    # The chorus is over but the beat goes on. The deck says so, or else the storm has eased for three bars
+    deck = f.track.phrase if f.track else None
+    over = deck.kind != "chorus" if deck else s.storm < 0.7
+    st["ebb"] = min(16.0, st["ebb"] + beats) if show and s.since > 64 and over else 0.0
+    after = st["ebb"] > (1 if deck else 12)
+    moon = float(s.calm > (3 if after or s.since >= 200 else 14)) if quiet else 0.62 * after
+    ease("blue", moon, 2.0)
     ease("heat", min(1.0, s.calm / 40) if quiet else 0.0, 3.0 if quiet else 0.2)
 
     # --- the stagehands: where each half should be, and whether it's hoisted ----------------
@@ -83,7 +89,9 @@ def render(f, rgb):
         goal = np.array([0.03, 0.03]) + 0.12 * st["heat"]
     elif show:
         swap = n // 4 % 2
-        if scene in (0, 3):
+        if after and scene != 3:  # the cloth is drawn again for the moon to fall on, one half after the other
+            goal = np.array([0.1, 0.8]) if swap else np.array([0.8, 0.1])
+        elif scene in (0, 3):
             goal = np.array([1.72, 1.72])
         elif scene == 1:  # one side sweeps out as the other sweeps in
             goal = np.array([1.75, 0.35]) if swap else np.array([0.35, 1.75])
@@ -144,7 +152,7 @@ def render(f, rgb):
         night = up > 1.02 - 1.04 * st["blue"]
         colour = np.where(night[:, None], c["moon"], c["velvet"])
         drift = 6.28 * st["sway"]
-        shaft = slab(turned(f.cube.xyz, yaw=0.5 + 0.5 * drift, roll=0.75, at=(0, 0.5 * np.sin(drift), 0)), 0.30) < 0
+        shaft = slab(turned(f.cube.xyz, yaw=0.5 + 0.5 * drift, roll=0.75, at=(0, 0.5 * np.sin(drift), 0)), 0.55) < 0
         ridge = np.where(night, np.where(shaft, 0.7 * ridge + 1.1 * here, 0.10 * ridge), ridge)
     lit = 0.22 + 0.18 * act if not s.drops else 0.7
     lit = (lit + 0.35 * thump) * s.drive + 0.6 * st["blue"] + 0.25 * s.storm
@@ -193,9 +201,14 @@ def render(f, rgb):
     rgb += c["lamp"] * (st["bulb"] * ready * (0.18 + 0.9 * thump * turn) * (0.25 + 0.75 * float(s.drive)) * alive)[:, None]
 
     # --- stagehands with lanterns: they take a step on every beat --------------------------------
-    if act >= 2 and not s.drops and not quiet or show and scene >= 4:
+    # At first there's just one long lantern crossing the dark stage, with its twin at the opposite corner
+    if not s.drops and not quiet or show and scene >= 4:
         st["walk"].move(beats * (0.04 + 0.5 * st["thump"]))
-        lantern = np.clip(2 * st["walk"].light(0.26).max(axis=1), 0, 1)
+        if act >= 2 or s.drops:
+            lantern = np.clip(2 * st["walk"].light(0.26).max(axis=1), 0, 1)
+        else:
+            there = st["walk"].at[0].astype(np.float32)
+            lantern = np.clip(0.5 - np.minimum(ball(f.cube.xyz - there, 0.45), ball(f.cube.xyz + there, 0.45)) / 0.06, 0, 1)
         rgb *= (1 - 0.9 * lantern)[:, None]
         rgb += (0.6 * c["lamp"] + 0.4 * c["lime"]) * (lantern * alive)[:, None]
 
@@ -221,7 +234,7 @@ def render(f, rgb):
             lit &= up > 0.75 - 3.0 * age
         if first:  # nothing else competes
             rgb *= 0.25 if age < 0.9 else 0.6
-        rgb[lit] = (c["gold"] if hue else c["lime"]) * alive
+        rgb[lit] = (c["gold"] if hue else c["lime"]) * alive * (1.0 if s.since < 1 else float(s.light))
     if h.note:
         st["mark"] = (st["mark"] + 1 + 2 * (h.pitch > 0.5)) % 8
         x, z = MARKS[st["mark"]]

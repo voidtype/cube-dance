@@ -1,7 +1,7 @@
 """A Bavarian mad scientist's cellar. The growling bass is the creature: a stitched green thing that
 squats in one corner with a limb along each of its three edges. Every growl jerks the limbs to new
 lengths, and on a snare the Tesla coil in the far corner throws a violet arc along the frame into it
-and it springs to the next corner.
+and it springs to the next corner. Between arcs the coil's own post, across the cube, charges up solid violet.
 
 The intro is the bench: one flask, then a second, a third and a fourth, each with a thin line of
 yellow-green, filled by drips, with a few bubbles. When the bass stops for a few bars only the
@@ -58,15 +58,15 @@ def setup(cube):
             "mix": np.zeros((5, cube.n), np.float32),
             "limb": limb, "rng": rng, "chunk": rng.random((8, 512)).astype(np.float32),
             "home": 0, "reach": np.full((2, 3), 0.3), "want": np.full((2, 3), 0.3), "arcs": [],
-            "ghost": np.zeros((2, cube.n), np.float32), "fill": np.full(4, 0.08), "drip": [9.0, 0], "beats": 0,
+            "ghost": np.zeros((2, cube.n), np.float32), "fill": np.full(4, 0.15), "drip": [9.0, 0], "beats": 0,
             "b_post": rng.integers(0, 4, 16), "b_y": rng.random(16), "b_pace": 0.10 + 0.15 * rng.random(16),
             "swirl": 0.0, "turn": 0.0, "crawl": 0.0, "climb": 0.0, "out": out / np.linalg.norm(out, axis=1)[:, None],
             "burst": 99.0, "flip": 1, "heart": 0.0, "acts": 0, "rest": 0.0,
             "tune": Hero("lead", 280, 900), "fury": 0.0, "quiet": 0.0, "latch": False, "gaps": at.gaps.astype(np.float32) * 2.6,
-            "spot": 0, "spot_y": 0.0, "blade": np.zeros(2), "blade_to": np.zeros(2)}
+            "charge": 0.0, "spot": 0, "spot_y": 0.0, "blade": np.zeros(2), "blade_to": np.zeros(2)}
 
 
-def strike(s, start, end, power=1.0):
+def strike(s, start, end, power=1.0, pad=False):
     """An arc from one corner to another along the frame, by a random way."""
     way = [b for b in BITS if (start ^ end) & b]
     s["rng"].shuffle(way)
@@ -83,7 +83,7 @@ def strike(s, start, end, power=1.0):
     lights = np.flatnonzero(along < 99)
     along = along[lights]
     path = lights, along, np.minimum(along * 26, 511).astype(int)
-    s["arcs"] = s["arcs"][-4:] + [[0.0, path, int(s["rng"].integers(8)), power, max(1, len(way))]]
+    s["arcs"] = s["arcs"][-4:] + [[0.0, path, int(s["rng"].integers(8)), power, max(1, len(way)), pad]]
 
 
 def creature(s, which, home, crawl, power, whole=False):
@@ -108,7 +108,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["arcs"].clear()
         st["ghost"][:] = 0
-        st.update(burst=99.0, fill=np.full(4, 0.08), beats=0, acts=0, rest=0.0, fury=0.0, quiet=0.0, latch=False)
+        st.update(burst=99.0, fill=np.full(4, 0.15), beats=0, acts=0, rest=0.0, fury=0.0, quiet=0.0, latch=False)
     st["tune"].hear(f.audio, ear, f.dt, s.span)
     # Once the lever's been thrown, a few bars without bass don't send the creature back to the bench
     st["quiet"] = 0.0 if ear.drive > 0.5 else st["quiet"] + step
@@ -134,7 +134,7 @@ def render(f, rgb):
         st["home"], st["rival"] = 1, 4
         st["arcs"].clear()
         for top in (2, 3, 6, 7):
-            strike(st, top, st["home"], 1.0)
+            strike(st, top, st["home"], 1.0, f.pad["lever"].pressed)
         st["want"][:] = 0.95
         st["fill"][:] = 0.05
     st["burst"] = min(99.0, st["burst"] + step)
@@ -149,7 +149,8 @@ def render(f, rgb):
     if (ear.snap and raging and st["burst"] > 0.9 and not (st["arcs"] and st["arcs"][-1][0] < 0.8)) or f.pad["zap"].pressed:
         st["home"] ^= BITS[int(rng.integers(3))]
         st["rival"] = BITS[int(rng.integers(3))]
-        strike(st, st["home"] ^ 7, st["home"], 1.0)
+        strike(st, st["home"] ^ 7, st["home"], 1.0, f.pad["zap"].pressed)
+        st["charge"] = 0.0
     elif ear.beat and not raging and not st["latch"] and st["beats"] % 8 == 0 and 2 < s.togo:
         a = int(rng.choice([2, 3, 6, 7]))  # the coil being tested on the shelf
         strike(st, a, a ^ int(rng.choice([4, 1])), 0.55)
@@ -161,6 +162,8 @@ def render(f, rgb):
 
     # --- the bench: liquid in four flasks ---------------------------------------
     rest = alive * (1 - storm)
+    fade = 1 - float(s.light)  # what stays lit while the rest goes black before a drop
+    embers = []
     bench = rest if st["acts"] == 0 else 0.0
     st["drip"][0] += step
     if ear.beat and st["drip"][0] > 1.9:
@@ -174,10 +177,12 @@ def render(f, rgb):
         tip = 0.16 * calm * min(1.0, s.calm / 8) * np.sin(ang)
         surface = np.clip(full + tip, 0.03, 0.97)
         lights = st["glass"]
-        out = (st["glass_post"] * 3 + 1) % 4 <= s.opened // 32  # the flasks come out one by one
+        out = (st["glass_post"] * 3 + 1) % 4 <= (s.opened + 16) // 32  # the flasks come out one by one
         deep = surface.astype(np.float32)[st["glass_post"]] - st["glass_up"]
         mix[SLIME, lights] = inside(-deep, 0.01) * (0.30 + 0.3 * np.clip(1 - 5 * deep, 0, 1)) * bench * out
         mix[ACID, lights] = skin(deep, 0.022) * bench * out
+        if fade > 0.02:  # only the tops of the four liquids, as solid bars
+            embers.append((ACID, lights, (np.abs(deep - 0.05) < 0.05) * out * np.float32(fade * (1 - storm) * min(1.0, 2 * alive))))
         # bubbles, only in the liquid
         st["b_y"] += step * st["b_pace"] * (0.8 + 2 * boil)
         gone = st["b_y"] > surface[st["b_post"]]
@@ -186,7 +191,7 @@ def render(f, rgb):
         size = 0.016 + 0.012 * boil
         hits = []
         for q, y in zip(st["b_post"], st["b_y"]):
-            if (q * 3 + 1) % 4 > s.opened // 32:
+            if (q * 3 + 1) % 4 > (s.opened + 16) // 32:
                 continue
             lights, up = st["flask"][q]
             a, b = np.searchsorted(up, np.array((y - size, y + size), np.float32))
@@ -229,6 +234,9 @@ def render(f, rgb):
         mix[ACID] += (body & ~wet) * np.float32(rest)
         mix[:, body & wet] = 0
         mix[SPARK, body & wet] = rest
+        if fade > 0.02:  # the skin of the liquid and the specimen
+            glow = np.float32(fade * (1 - storm) * min(1.0, 2 * alive))
+            embers += [(brew, slice(None), (np.abs(deep) < 0.09) * glow), (ACID, slice(None), body * glow)]
 
     # --- machines that take turns in the drop -----------------------------------
     if storm > 0.02 and scene == 1:  # Jacob's ladder: a crackling arc climbs, widens and snaps
@@ -241,8 +249,8 @@ def render(f, rgb):
             sheet = np.abs((y - (2.7 * lift - 1.35)) * cos(tilt) + z * sin(tilt)) - 0.02
             a = 40 * st["climb"]
             sheet += st["crackle"][0] * cos(a) + st["crackle"][1] * sin(a)
-            mix[COIL] += skin(sheet, 0.10) * (storm * 0.9)
-            mix[SPARK] += skin(sheet, 0.03) * (storm * 0.7)
+            mix[COIL] += skin(sheet, 0.17) * (storm * 0.9)
+            mix[SPARK] += skin(sheet, 0.06) * (storm * 0.7)
     elif storm > 0.02 and scene == 2:  # a conical flask turned over and over, liquid in its fat end
         yaw, pitch = st["turn"], st["turn"] * 1.7
         axis = np.array((sin(pitch) * sin(yaw), cos(pitch), sin(pitch) * cos(yaw)), np.float32)
@@ -261,6 +269,15 @@ def render(f, rgb):
         mix[COIL] += (one & ~two) * np.float32(storm)
         mix[IODINE if second else ACID] += (two & ~one) * np.float32(storm)
         mix[SPARK] += (one & two) * np.float32(storm)
+
+    coil = min(1.0, 2.5 * storm - 1.0)  # not in the intro, where a little of the storm is always there
+    if coil > 0 and (scene == 3 or scene == 0 and not late) and st["burst"] > 1.6:
+        # The coil charges between arcs: its post fills with solid violet, away across the cube
+        st["charge"] = min(1.0, st["charge"] + step / 2)
+        lights, d = st["limb"][st["home"] ^ 7][1]
+        top = 0.40 + 0.60 * st["charge"]
+        mix[COIL, lights] += (d < top) * np.float32(coil)
+        mix[SPARK, lights] += (np.abs(d - top + 0.04) < 0.04) * np.float32(coil)
 
     # --- the flasks burst --------------------------------------------------------
     if st["burst"] < 7:
@@ -289,7 +306,7 @@ def render(f, rgb):
         mix *= dim
     else:
         first = st["burst"] < 1.6  # it wakes at full stretch and unstitched, and holds it
-        power = (1.0 if first else 0.30 + 0.70 * level) * show * float(s.hero_light)
+        power = (1.0 if first else 0.50 + 0.50 * level) * show * float(s.hero_light)
         pair = 2 if second or scene == 3 else 1
         dim *= 1 - 0.45 * level * storm * (st["burst"] > 2.5)
         mix *= dim
@@ -300,12 +317,14 @@ def render(f, rgb):
         if pair == 2:
             foam = np.minimum(st["ghost"][0], st["ghost"][1])
             mix[SPARK] += np.minimum(foam * 2, 1)
+    for colour, lights, glow in embers:
+        mix[colour, lights] = np.maximum(mix[colour, lights], glow)
     # --- the Tesla coil's arcs --------------------------------------------------------
     for arc in st["arcs"]:
         arc[0] += step
-        age, (lights, along, cell), seed, power, long = arc
+        age, (lights, along, cell), seed, power, long, pad = arc
         head = age * long * 4  # there in a quarter beat
-        fade = exp(-max(0.0, age - 0.25) / 0.28) * power * k["voltage"] * float(s.hero_light) * alive
+        fade = exp(-max(0.0, age - 0.25) / 0.28) * power * k["voltage"] * (1.0 if pad else float(s.hero_light) * alive)
         if fade < 0.04:
             continue
         # The arc breaks up as it dies

@@ -49,11 +49,16 @@ def setup(cube):
 
 
 def grow(st, curl):
-    """Add the next edge. Curling keeps to two directions, which closes a square round one side."""
+    """Add the next edge. Curling closes a square round one upright side, then round the one beside it."""
     a, b, k = st["legs"][-1]
     ax = st["axes"]
-    if curl and k % 4 != 3 and len(ax) > 1 and ax[-2] != ax[-1]:
+    place = (k + 1) % 4
+    if curl and place > 1 and len(ax) > 1 and ax[-2] != ax[-1]:
         turn = ax[-2]
+    elif curl and ax[-1] != 2:  # one of its two directions is always up, so it holds two whole posts
+        turn = 2
+    elif curl:
+        turn = 1 if ax[-2:-1] == [4] else 4
     else:  # leave the plane it was in
         turn = next(d for d in (4, 2, 1) if d != ax[-1] and (len(ax) < 2 or d != ax[-2]))
     st["axes"] = ax[-3:] + [turn]
@@ -157,7 +162,8 @@ def render(f, rgb):
     if warned and s.drop:
         st["skin"] = 1.0
     st["skin"] += (float(warned) - st["skin"]) * (1 - np.exp(-beats / 0.5))
-    warn = 1.0 if f.pad["warn"].active else st["skin"]
+    # The pad swaps skins, so it still does something once the song has turned yellow
+    warn = 1.0 - st["skin"] if f.pad["warn"].active else st["skin"]
 
     # --- what the arm wants to do ---------------------------------------------
     curl = act in (GRAB, INK)
@@ -185,10 +191,10 @@ def render(f, rgb):
     # In a fight one arm lets go as the other seizes, bar by bar
     other = fight and count // 4 % 2 == 1
     if act < 0:
-        want = (0.45 if waiting else 0.85 + 1.75 * st["grown"] if not deep
+        want = (0.45 if waiting else 2.2 + 0.6 * st["grown"] if not deep
                 else 2.6 if not warned else max(0.6, 2.8 - st["deep"] / 28))
     else:
-        want = (1.2 if other else 3.98) if curl else 2.2 if alone else 1.1 if other else 2.4
+        want = (1.2 if other else 3.98) if curl else 3.2 if alone else 1.1 if other else 2.4
     want2 = 0.0 if not fight else (3.98 if other else 1.2) if curl else 2.4 if other else 1.1
     quick = 1 - np.exp(-beats / (0.3 if act >= 0 else 2.0))
     st["long"] += (want * k["length"] - st["long"]) * quick
@@ -226,7 +232,7 @@ def render(f, rgb):
         far = lay(f, st, head, length)
         # The grab: claws shoot out of the corners of the side it's closing on, then pull back
         size, hold = (0.62, 1.6) if slam or bang else (0.34, 0.7)
-        claw = size * np.clip(1 - (st["grip"] - hold) * 1.5, 0, 1) if act == GRAB else 0.0
+        claw = max(0.16, size * np.clip(1 - (st["grip"] - hold) * 1.5, 0, 1)) if act == GRAB else 0.0
         if claw > 0.1 and not other:
             gone = side(st, g)
             held = (gone < claw) & (far > 90)  # the arm keeps its own suckers where it lies
@@ -269,8 +275,10 @@ def render(f, rgb):
     # --- flesh and suckers, all of it driven by the bass running down the arm ------------
     red = c["flesh"] + (c["raw"] - c["flesh"]) * slam
     red = red + (c["warning"] - red) * warn
-    much = 0.0 if act == INK or deep else 0.95 if act >= 0 else 0.10 + 0.75 * st["grown"]
-    flesh = np.maximum((0.18 + 0.85 * pulse + 0.25 * st["squeeze"] * (act >= 0)) * much, slam * (act != INK))
+    much = 0.0 if act == INK or deep else 0.95 if act >= 0 else 0.55 + 0.30 * st["grown"]
+    # What it holds stays held, and an arm on its own is never a few loose dots
+    least = 0.62 if act == GRAB else 0.55 if alone or act < 0 else 0.25
+    flesh = np.maximum((least + 0.85 * pulse + 0.25 * st["squeeze"] * (act >= 0)) * much, slam * (act != INK))
     marks = core * (1 - warn) + ring * warn
     hot = body * body2
     rgb += red * (body * (1 - marks) * (1 - hot) * flesh * alive)[:, None]

@@ -72,7 +72,7 @@ def setup(cube):
         "xyz": p.astype(np.float32), "pillar": pillar,
         "lens": [lens(at, out[:, n], touch[:, n], pillar[:, n]) for n in range(4)], "ways": (_spine(cube, CORNERS), _spine(cube, bent)), "tongues": tongues,
         "look": 0, "glance": 9.0, "iris": 0.0, "growl": 0.0, "crawl": 2.0, "roll": 0.0, "flicks": [], "turn": 0,
-        "bite": 0.0, "squeeze": 0.0, "drip": 0.0, "wring": 0.0, "quiet": 0.0, "wander": 0.0, "last": -1, "rest": 9.0,
+        "bite": 0.0, "squeeze": 0.0, "drip": 0.0, "wring": 0.0, "quiet": 0.0, "wander": 0.0, "last": -1, "rest": 9.0, "peek": 0.0,
     }
 
 
@@ -213,7 +213,8 @@ def render(f, rgb):
     elif new_beat and ear.beats % 8 == 0 and s.since > 8:
         st["glance"], st["look"] = 0.0, (st["look"] + (1 if ear.beats % 16 else 2)) % 4
     st["iris"] += (growl * (0.4 + 0.6 * h.pitch) - st["iris"]) * (1 - np.exp(-beats / 0.12))
-    lids = float(np.clip(st["glance"] / 0.45, 0, 1)) * (0.0 if f.pad["blink"].held else 1.0)
+    held, seen = f.pad["blink"].held, part in ("eye", "jaw", "open")  # seen: there's an eye out to shut
+    lids = float(np.clip(st["glance"] / 0.45, 0, 1)) * (0.0 if held else 1.0)
     if part == "open":  # the slit rips from its middle, then the iris goes all the way round
         half = int(s.since // 4)  # halfway it blinks, and the other two posts look back
         slit = np.clip((0.25 if half == 0 else 0) + (s.since - 4 * half) / 0.4, 0, 1)
@@ -231,7 +232,8 @@ def render(f, rgb):
                 rgb += c["slit"] * (post * (y > meet + gap + 0.04))[:, None]
                 rgb += (c["slit"] if s.since < 1 else c["tongue"]) * (post * (y < meet - gap - 0.04))[:, None]
         wide = min(wide, (0.80, 0.52, 0.30)[min(max(s.drops, 1), 3) - 1])  # always some dark between the eyes
-        for n in () if bitten else (0,) if s.drops > 2 and s.since > 2 else (0, 2):  # either side of its head
+        seen = not bitten
+        for n in () if bitten or held else (0,) if s.drops > 2 and s.since > 2 else (0, 2):  # either side of its head
             eye(rgb, st, c, (st["look"] + n + half) % 4, slit, 0.05 + wide, 1.0)
         if s.drops == 2 and not bitten:  # and it keeps its teeth
             for n in (1, 3):
@@ -249,6 +251,16 @@ def render(f, rgb):
     elif part == "camouflage" and s.togo < 32:  # it's waking up: the slit cracks open
         crack = float(np.clip(1 - s.togo / 32, 0, 1))
         eye(rgb, st, c, st["look"], 0.08 + 0.8 * crack, 0.0, (0.3 + 0.7 * crack) * alive * s.hero_light)
+
+    # --- the blink pad: open eyes shut, and where none shows a pair stares out of the dark, blinking slowly ---
+    st["peek"] = st["peek"] + beats if held else 0.0
+    if held and not seen:
+        lid = min(1.0, abs((st["peek"] + 2) % 4 - 2) / 0.4) if st["peek"] > 2 else 1.0
+        stare = np.zeros_like(rgb)
+        for n in (0, 2):
+            eye(stare, st, c, (st["look"] + n) % 4, 0.7 * lid, 0.3 * lid, 1.0)
+        on = stare.any(axis=1)
+        rgb[on] = stare[on]
 
     # --- the tongue: the snare, or a squeal ---
     st["rest"] += beats

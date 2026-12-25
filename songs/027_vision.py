@@ -5,10 +5,10 @@ shoulders cut it out, with a red rim. Each syllable makes the lamp flare and the
 Intro: a bare bulb swings from the ceiling, with nobody in the chair. Then come the questions: one
 post goes white, and across the room the answer climbs another post in red, as high as the voice.
 First drop: the lamp is slammed sideways, so one half of a wall is white, the other black with a red
-outline, and it's whipped to a new wall on the bass. Then the manhunt, a spotlight after three red
+outline, the corner straight across the room burns red, and it's whipped to a new wall on the bass. Then the manhunt, a spotlight after three red
 dots; two stories, a warm blade and a cold one that show red only where they agree; and the third
 degree, where each syllable throws the light to the other half of the face. Breakdown: light through
-window blinds, sliding. Second drop: the lamp shatters. A whole white wall with the shadow burning
+window blinds, sliding, and a door ajar on one post. Second drop: the lamp shatters. A whole white wall with the shadow burning
 red in it breaks into wedges of glass that fly off round the room. Then an identity parade, somebody
 behind you, and the confession: warm and cold lamps on neighbouring walls, red on the post they share.
 """
@@ -29,7 +29,8 @@ def setup(cube):
             "glow": np.zeros((cube.n, 3), np.float32), "swing": 0.0, "slide": 0.0, "yaw": 0.0, "to": 0.0,
             "pitch": 0.0, "lean": 0.0, "side": 1, "jolt": 0.0, "turn": 0, "iris": 0.6, "beats": 0,
             "runners": Walkers(cube, 3), "shards": Walkers(cube, 7), "spot": np.zeros(3, np.float32),
-            "blade": 0.0, "raging": False, "heard": 0, "hit": 0.0, "who": 0, "quiet": 0.0, "answer": 0.0}
+            "blade": 0.0, "raging": False, "heard": 0, "hit": 0.0, "who": 0, "quiet": 0.0, "answer": 0.0,
+            "face": 1, "held": 9.0}
 
 
 def aim(yaw, pitch):
@@ -77,6 +78,9 @@ def render(f, rgb):
         st["raging"], st["heard"], st["hit"] = False, 0, 0.0
     if voice.note:  # each syllable: the talker throws their weight the other way
         st["side"], st["jolt"] = -st["side"], 1.0
+    st["held"] += step
+    if voice.note and st["held"] > 0.9:  # fast talking mustn't make the third degree flicker
+        st["face"], st["held"] = -st["face"], 0.0
     st["jolt"] *= np.exp(-step / 0.45)
     st["lean"] += (0.2 * st["side"] * voice.shine - st["lean"]) * (1 - np.exp(-step / 0.12))
     st["swing"] += step / 4
@@ -119,19 +123,24 @@ def render(f, rgb):
         half = (-1) ** (st["turn"] // 2)  # so the lit post changes with the wall
         u, v, front = project(xyz, st["yaw"], st["pitch"])
         d = person(u, v, size, st["lean"])
-        seam = hard(-half * (u - 0.3 * half * v - 0.5 * st["lean"]))  # which half of the face is lit
+        reach = 0.3 * (k["iris"] - 1)  # an open iris spills past the middle of the face
+        seam = hard(-half * (u - 0.3 * half * v - 0.5 * st["lean"]) - reach)  # which half of the face is lit
         if not broken and scene in (0, 3):  # lit from one side only: half a wall, half a face
             if scene == 3:  # the third degree: every syllable throws the light to the other half
-                seam = hard(-st["side"] * (u - 0.25 * v))
-            out += (front * hard(np.hypot(u, v) - iris - 0.25) * seam * hard(-d) * power)[:, None] * lamp
+                seam = hard(-st["face"] * (u - 0.25 * v) - reach)
+            out += (front * hard(np.hypot(u, v) - iris - 0.35) * seam * hard(-d) * power)[:, None] * lamp
             out += (front * (1 - seam) * line(d, 0.08 + 0.08 * st["jolt"]))[:, None] * rim
+            if scene == 0:  # and red on the far wall, the corner straight across the room from the white one
+                u2, v2, far = project(xyz, st["yaw"] + np.pi, 0.0)
+                red = far * hard(np.hypot(u2, v2) - iris - 0.35) * hard(-half * (u2 - 0.3 * half * v2) - reach)
+                out += (red * hard(-person(u2, v2, size, -st["lean"])) * power)[:, None] * rim
             if s.drops and s.since < 2.5:  # the slam: most of that side of the room too, sliding away into the half wall
                 out_to = xyz @ np.array([-half * np.cos(st["yaw"]), 0, half * np.sin(st["yaw"])], np.float32)
-                side = hard(0.9 - out_to) * hard(-0.4 + 1.8 * max(s.since - 1, 0) / 1.5 - xyz @ aim(st["yaw"], 0))
+                side = hard(0.9 - out_to) * hard(-0.75 + 1.8 * max(s.since - 1, 0) / 1.5 - xyz @ aim(st["yaw"], 0))
                 out += (side * hard(-d) * alive)[:, None] * lamp
         elif not broken and scene == 2:  # two stories: they only agree where the blades cross
             st["blade"] += step / 16 + 0.05 * step * punch
-            yaw, thick = 2 * np.pi * st["blade"], 0.13 + 0.1 * punch
+            yaw, thick = 2 * np.pi * st["blade"], (0.13 + 0.1 * punch) * k["iris"]
             good = inside(slab(turned(xyz, yaw, 0.0, 0.85), thick))
             bad = inside(slab(turned(xyz, -yaw + 0.8, 0.0, -0.85), thick))
             first = st["beats"] % 2
@@ -154,12 +163,17 @@ def render(f, rgb):
             wedge = (np.arctan2(way[:, 1], across) / (2 * np.pi) * 7 + 0.37 * st["turn"]) % 7
             flown = 1 - np.exp(-max(st["hit"] - 0.6, 0) / 1.3)  # it hangs for a moment before it goes
             speed = np.array([0.75, 0.3, 1.0, 0.5, 0.9, 0.2, 0.62])[(wedge.astype(int) + st["turn"]) % 7]
-            front_edge = 1.06 + 2.3 * speed * flown
-            glass = hard(off - front_edge) * hard(front_edge - (1.06 - 0.5 * flown) - off)
-            glass *= np.abs(wedge % 1 - 0.5) < 0.47 - 0.12 * flown
+            front_edge = 1.06 * k["iris"] + 2.3 * speed * flown
+            glass = hard(off - front_edge) * hard(front_edge - (1.06 - 0.5 * flown) * k["iris"] - off)
+            glass *= np.abs(wedge % 1 - 0.5) < (0.47 - 0.12 * flown) * min(k["iris"], 1)
             burn = front * hard(d)
             out += (glass * (1 - burn) * alive * (1 - 0.35 * flown))[:, None] * lamp
             out += np.maximum(burn * power, front * 0.8 * line(d, 0.08))[:, None] * rim
+            # Behind you the far wall glows red, a gate that sinks into the floor as the glass comes round
+            u2, v2, far = project(xyz, st["to"] + np.pi, 0.0)
+            gate = far * hard(xyz[:, 1] + 1.35 - 2.75 * np.clip(1.6 - 0.45 * st["hit"], 0, 1))
+            gate *= hard(np.maximum(np.abs(u2), np.abs(v2)) - 0.62 * k["iris"])
+            out += (gate * hard(-np.maximum(np.abs(u2) - 0.3, v2 - 0.3)) * (1 - glass) * alive)[:, None] * rim
         elif scene == 1:  # the identity parade: whoever speaks steps out against a white panel
             st["quiet"] += step
             if voice.note and st["quiet"] > 0.9 or st["quiet"] > 4:
@@ -170,14 +184,14 @@ def render(f, rgb):
                 body = hard(d) if i == who else 0.0
                 out += (front * (body * power if i == who else 0.8 * line(d, 0.1)))[:, None] * rim
                 if i == who:
-                    panel = hard(np.abs(u - 0.78 * i) - 0.36) * hard(np.abs(v) - 0.8)
+                    panel = hard(np.abs(u - 0.78 * i) - 0.36 * k["iris"]) * hard(np.abs(v) - 0.8 * k["iris"])
                     out += (front * panel * (1 - body) * power)[:, None] * lamp
         elif scene == 2:  # the shadow burns while splinters scatter, and there's somebody behind you
             d = person(u, v, size * (1.5 + 0.4 * punch), st["lean"])
             out += (front * np.maximum(hard(d) * seam * power, 0.8 * line(d, 0.07)))[:, None] * rim
             shards = st["shards"]
             shards.move(step * (0.12 + 1.1 * ear.thump) * np.linspace(0.6, 1.3, 7))
-            out += shards.light(0.15 + 0.12 * ear.crack).max(axis=1)[:, None] * lamp
+            out += shards.light((0.17 + 0.12 * ear.crack) * k["iris"]).max(axis=1)[:, None] * lamp
             u, v, front = project(xyz, st["yaw"] + np.pi, -st["pitch"])
             d = person(u, v, size * 1.2, -st["lean"])
             out += (front * np.maximum(hard(d) * ear.crack, 0.5 * line(d, 0.07)))[:, None] * cold
@@ -199,11 +213,18 @@ def render(f, rgb):
         u, v, front = project(xyz, st["yaw"], 0.0, back=1.6)
         st["yaw"] += step * 0.045
         st["to"] = np.round(st["yaw"] / QUARTER) * QUARTER
-        slat = np.abs((v + 0.35 * u) * 3.6 + 2 * st["slide"]) % 1.0
+        slat = np.abs((v + 0.35 * u) * 2.4 + 2 * st["slide"]) % 1.0  # few and broad, to read from a distance
         d = person(u, v * 1.1, size * 0.9, st["lean"])
-        blind = front * hard(np.abs(slat - 0.5) - 0.17, 0.04) * hard(np.hypot(u, v) - 0.85)
+        blind = front * hard(np.abs(slat - 0.5) - 0.2 * k["iris"], 0.03) * hard(np.hypot(u, v) - 0.85 * k["iris"])
         out += (blind * hard(-d) * say)[:, None] * lamp
-        out += (front * line(d, 0.09) * talk * (0.35 + 0.65 * st["jolt"]))[:, None] * rim
+        # A door ajar: one post alight, somebody's shadow going up it, and another post every eight beats
+        door = int(2 * st["slide"])
+        u2, _, far = project(xyz, QUARTER * ((0, 1, 3, 2)[door % 4] + 0.5), 0.0, back=0.7)
+        passing = np.abs(xyz[:, 1] + 1.7 - 3.4 * (2 * st["slide"] - door)) - 0.22 * k["shadow"]
+        ajar = far * hard(np.abs(u2) - 0.17 * k["iris"]) * hard(-passing)
+        out *= (1 - ajar)[:, None]
+        out += (ajar * alive * 0.8)[:, None] * lamp
+        out += (front * (1 - ajar) * line(d, 0.09) * talk * (0.35 + 0.65 * st["jolt"]))[:, None] * rim
     elif waiting or part == "outro":  # the bare bulb on its flex, and an empty chair
         turn = 2 * np.pi * st["swing"]
         wide, slow = np.sin(turn / 2), turn / 11

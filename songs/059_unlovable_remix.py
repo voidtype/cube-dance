@@ -9,7 +9,7 @@ The intro is one stem drawing itself round a black cube, a notch a kick, sprouti
 only the bud breathes in its corner. On the drop the pink bursts from its corner to the far one, edge by
 edge, holds on there, and the hedge follows and shuts it in. The long chorus lands again every few scenes after
 one black beat, never the same way: a pink sheet cuts the hedge down, two bursts cross and go pale where
-they overlap, two sheets turn through each other. Each bass note spits a pale seed down one edge.
+they overlap, two sheets turn through each other, four solid posts stand up and close into a crown. Each bass note spits a pale seed down one edge.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -24,7 +24,12 @@ LOOP = (0, 1, 3, 2, 6, 7, 5, 4)             # corners, each one edge from the ne
 SPURS = ((0, 2), (3, 7), (6, 4), (5, 1))    # the edges the loop misses
 HIDES = (5, 2, 4, 3, 7, 0, 6, 1)            # where the pink tries, never next to the last place
 
-LASTS = (7, 6, 4, 4)                        # beats each kind of landing takes
+LASTS = (7, 6, 4, 4, 6)                       # beats each kind of landing takes
+
+
+def landing_kind(turn):
+    """The landings after the first, in an order that doesn't repeat until all have been seen."""
+    return (2, 3, 4, 1)[turn % 4]
 
 
 def lands(part):
@@ -52,10 +57,13 @@ def setup(cube):
     for start, end in SPURS:                # a spur starts when the stem has gone by
         idx, along = cube.route(start, end)
         trail[idx] = np.minimum(trail[idx], LOOP.index(start) + 1 + along * 1.5)
-    return {"hero": Hero("bass", 60, 320), "score": Score(), "way": way, "weave": weave, "thorn": thorn,
+    tall = next(b for b in (1, 2, 4) if abs(cube.corner_xyz[0, 1] - cube.corner_xyz[b, 1]) > 1)
+    return {"tall": tall, "hero": Hero("bass", 60, 320), "score": Score(), "way": way, "weave": weave, "thorn": thorn,
             "trail": trail, "grown": 0.0, "goal": 0.0, "reach": 0.0, "push": 0.0, "shut": 0.0, "try": 0,
             "beats": 0, "last": 0, "burst": 99.0, "kick": 0.0, "run": [0, 1], "ran": 0.0, "turn": 0.0,
-            "glow": 0.0, "kind": 0, "hush": 0.0, "seeds": []}
+            "glow": 0.0, "kind": 0, "hush": 0.0, "seeds": [], "poke": 99.0, "grip": 0.0,
+            "post": axis == 1, "up": u, "crown": (axis != 1) & (p[:, 1] > 0), "slant": p[:, 0] * p[:, 2] > 0,
+            "side": np.minimum(u, 1 - u) * 2}
 
 
 def render(f, rgb):
@@ -64,8 +72,12 @@ def render(f, rgb):
     ear, step, way = s.ear, dt / s.span, st["way"]
     if f.discontinuity:
         st.update(grown=0.0, goal=0.0, reach=0.0, push=0.0, shut=0.0, burst=99.0, run=[0, 1], ran=0.0, hush=0.0,
-                  seeds=[])
-    alive = min(1.0, 3 * f.energy)
+                  seeds=[], poke=99.0, grip=0.0)
+    st["poke"] += step
+    if f.pad["burst"].pressed:
+        st["poke"] = 0.0
+    played = st["poke"] < 4 or f.pad["strangle"].held     # a pad shows even in the black before a landing
+    alive = 1.0 if played else min(1.0, 3 * f.energy)
     drive = s.drive
     early = s.drops == 0                    # until the pink has burst out once, the stem has the cube
     storm = s.storm * (not early or s.opened > 72)
@@ -75,7 +87,8 @@ def render(f, rgb):
 
     st["burst"] += step
     if s.drop:
-        st.update(burst=0.0, beats=0, shut=0.0, reach=0.9, kind=0 if s.drops < 2 else 2 + s.drops % 2)
+        st.update(burst=0.0, beats=0, shut=0.0, reach=0.9, poke=99.0,
+                  kind=0 if s.drops < 2 else landing_kind(s.drops - 2))
     elif f.pad["burst"].pressed:
         st.update(burst=0.0, shut=0.0, reach=0.9)
     if ear.beat:
@@ -87,13 +100,14 @@ def render(f, rgb):
             st["goal"] += 0.25
         if st["beats"] % 4 == 0 and not fresh:   # a new bar, a new corner
             st["try"] += 1
-            st["reach"] = 0.15
+            st["reach"] = 0.15 + 0.3 * st["shut"] * (scene == 0)
         part = st["beats"] // 32
         if not fresh and st["beats"] % 32 == 0 and lands(part) and storm > 0.12 and not early:
-            st.update(burst=0.0, shut=0.0, reach=0.9, kind=1 if s.drops < 2 and part < 5 else 2 + (part // 2) % 2)
+            st.update(burst=0.0, shut=0.0, reach=0.9, 
+                      kind=1 if s.drops < 2 and part < 5 else landing_kind((part - 5) // 2 + max(0, s.drops - 1)))
     st["kick"] *= np.exp(-step / 0.35)
     beat = st["beats"] % 4
-    dark = st["beats"] % 32 == 31 and lands(st["beats"] // 32 + 1) and storm > 0.12 and not early
+    dark = st["beats"] % 32 == 31 and lands(st["beats"] // 32 + 1) and storm > 0.12 and not early and not played
     st["hush"] += (dark - st["hush"]) * (1 - np.exp(-step / (0.08 if dark else 0.01)))
     shutting = (beat == 3 and storm > 0.3 and not free) or f.pad["strangle"].held
     st["shut"] += (shutting - st["shut"]) * (1 - np.exp(-step / 0.18))
@@ -169,10 +183,17 @@ def render(f, rgb):
         white[:] = one * two
     elif landing and kind == 2:             # from two far corners, through each other and out
         front = 1.3 + 0.45 * burst
-        one, two = rod(way[:, 7], front - 0.7, front), rod(way[:, 0], front - 0.7, front)
+        one, two = rod(way[:, 7], front - 0.55, front), rod(way[:, 0], front - 0.55, front)
         pink[:] = np.maximum(one, two)
         white[:] = one * two
         green[:] = np.maximum(green, (way[:, 7] < front - 0.75) * st["thorn"])
+    elif landing and kind == 4:             # two posts stand, then all four, and they close into a crown
+        up, low = st["up"], max(0.0, burst - 3) / 2.2
+        tall = np.where(st["slant"], 1.1, 1.4 * (burst - 1))
+        pink[:] = st["post"] * (up < tall) * (up >= low)
+        tip[:] = pink * (up > tall - 0.12)
+        green[:] = np.maximum(green * 0, st["post"] * (up < low - 0.06))     # the hedge climbs after them
+        pink[:] = np.maximum(pink, st["crown"] * (st["side"] < (burst - 2.7) / 1.5))
     elif landing and kind == 1:             # a leaning sheet drops through the hedge, a cut a beat
         n = min(int(burst), 5)
         level = 0.75 - 0.36 * (n - np.exp(-(burst - n) / 0.12) * (n > 0))
@@ -195,7 +216,11 @@ def render(f, rgb):
     elif storm > 0.03:
         if scene == 0:                      # one corner tries, the stems shut it
             flower(home, reach, storm)
-            strangle(home, reach + 0.35 * (1 - shut), 0.55 + 0.5 * shut, storm)
+            idx, along = f.cube.route(home, home ^ st["tall"])     # its upright arm goes the whole way
+            pink[idx] = np.maximum(pink[idx], (along < 2.2 * reach) * (1 - shut) * storm)
+            strangle(home, reach + 0.35 * (1 - shut), 0.48 + 0.42 * shut, storm)
+            if beat == 3:                   # and it's already slipping out of the next one
+                flower(HIDES[(st["try"] + 1) % 8], 0.45 * shut, storm)
         elif scene == 1:                    # it moves about behind the hedge, seen through the gaps
             st["turn"] += step * np.pi / 8
             a = st["turn"]
@@ -229,10 +254,10 @@ def render(f, rgb):
             swap = beat % 2
             flower(home, reach * (1.15 if swap == 0 else 0.3), storm)
             flower(other, reach * (1.15 if swap else 0.3), storm)
-            strangle(home, 0.12 if swap else reach * 1.15 + 0.1, 0.45, storm)
-            strangle(other, reach * 1.15 + 0.1 if swap else 0.12, 0.45, storm)
+            strangle(home, 0.12 if swap else reach * 1.15 + 0.1, 0.35, storm)
+            strangle(other, reach * 1.15 + 0.1 if swap else 0.12, 0.35, storm)
         elif scene >= 6:                    # its sheet and the hedge's turn through each other
-            one, two = sheets(0.16 + 0.24 * reach, 0.2 if scene == 6 else 0.14 + 0.2 * h.level)
+            one, two = sheets(0.17 + 0.22 * reach, 0.2 if scene == 6 else 0.18 + 0.14 * h.level)
             white[:] = one * two * storm
             pink[:] = np.maximum(pink, one * storm)
             if scene == 6:
@@ -240,8 +265,6 @@ def render(f, rgb):
             else:                           # by the end the hedge's sheet is pink as well
                 pink[:] = np.maximum(pink, two * storm)
                 green *= 0
-                pale[:] = np.maximum(pale, inside(slab(turned(f.cube.xyz, 0.4, 0.3), 0.9), 0.02)
-                                     * st["thorn"] * storm * st["kick"])
         else:                               # nothing holds it now
             m = way[:, home]
             ring = rod(m, 1.0, 2.0)         # the six edges between two far corners, a crown
@@ -249,13 +272,21 @@ def render(f, rgb):
                 pink[:] = np.maximum(pink, ring * storm * (st["trail"] * 2 % 1 < 0.35 + 0.6 * reach))
                 strangle(home, -0.03, 0.75 - 0.6 * reach, storm)
             else:                           # it opens to the far side, and the hedge backs away
-                flower(home, 0.3 + 1.1 * reach, storm)
+                flower(home, 0.3 + 0.9 * reach, storm)
                 strangle(home, 0.5 + 1.3 * reach, 0.35, storm)
 
-    if not landing and scene in (0, 3, 4, 5):
+    if not landing and scene in (0, 3, 4, 5, 7):
         for age, a, b in st["seeds"]:       # one note, one seed, one edge
             idx, along = f.cube.route(a, b)
             white[idx] = np.maximum(white[idx], rod(along, age - 0.13, age) * storm)
+
+    st["grip"] = st["grip"] + (1 - st["grip"]) * (1 - np.exp(-step / 0.3)) if f.pad["strangle"].held else 0.0
+    if f.pad["strangle"].held:              # the pad: stems run in from the next corners and close on this one
+        front = 0.75 * (1 - st["grip"])
+        band = rod(way[:, home], front, 1.05)
+        for m in (pink, tip, white):
+            m *= 1 - band
+        strangle(home, front - 0.03, 1.05 - front)
 
     # Solid pink, broken green. Where they meet, pink is in front.
     hit = max(0.0, 1.1 * np.exp(-max(0.0, burst - 0.6) / 0.25)) if landing else 0.0
@@ -263,11 +294,12 @@ def render(f, rgb):
     clear = 1 - np.clip(np.maximum(pink, white), 0, 1)
     quiet = 1 - st["hush"]
     clear = clear * quiet
+    light, hero_light = (1.0, 1.0) if played else (s.light, s.hero_light)
     stem = green * st["weave"] * (0.8 + 0.5 * st["kick"]) * (1 - 0.3 * st["glow"])
     spike = np.maximum(green * st["thorn"] * (0.35 + 0.5 * st["kick"] + 0.4 * shut), pale)
-    rgb += c["stem"] * (stem * clear * f.knob["hedge"] * s.light)[:, None]
-    rgb += c["thorn"] * (spike * clear * 0.8 * f.knob["hedge"] * s.light)[:, None]
-    bright = f.knob["pink"] * s.hero_light * alive * quiet
+    rgb += c["stem"] * (stem * clear * f.knob["hedge"] * light)[:, None]
+    rgb += c["thorn"] * (spike * clear * 0.8 * f.knob["hedge"] * light)[:, None]
+    bright = f.knob["pink"] * hero_light * alive * quiet
     rgb += c["pink"] * (pink * heat * bright)[:, None]
     rgb += c["blush"] * (tip * (0.35 + 0.5 * st["push"]) * bright)[:, None]
     rgb += c["blush"] * (white * bright)[:, None]

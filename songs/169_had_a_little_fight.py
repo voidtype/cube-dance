@@ -3,7 +3,8 @@
 The hero is the singing: whoever has the floor shouts, and hard bars of light shoot out of
 their corner's three arms as far as the voice is loud. Each new line is the other one's answer.
 Every syllable spits a bead of light that runs off towards the other corner.
-Intro: one upright each, drumming fingers on kick and snare. The arms join in one by one, act by act.
+Intro: one upright each, drumming fingers on kick and snare. Then they take turns to stand their ground,
+a lopsided wedge with a slanted edge that elbows out along its other level arm each bar. The arms join in one by one, act by act.
 Thrown things tumble corner to corner along the frame and smash into shards where they land.
 Breakdown: both sulk as a small glow in their own corner, with a cold wall between them: a thin tilting
 sheet that shows only as six pale points creeping along the frame. Lime lets off steam, Pink drops a tear,
@@ -11,7 +12,7 @@ and when the voice holds, one light creeps out to say sorry, then loses its nerv
 Drop: a DOOR SLAMS. One whole side of the cube is the door frame, and the door rebounds on its
 hinge post. Then crockery, a chase round the furniture and a tug of war across the diagonal.
 Every later drop goes one worse: 2 Pink slams, and Lime slams back a beat later. 3 another door comes off its
-hinges and tumbles across the cube into Pink's side. 4 Pink flips the table: the roof swings down and hits
+hinges and tumbles across the cube into Pink's side, and the empty doorway stays standing. 4 Pink flips the table: the roof swings down and hits
 the wall. 5 door and table at once, gold where they cut through each other. From the third on there's a
 shouting match too: two hollow balls of noise swell from the corners, gold where they collide.
 In the last quiet they make up: each creeps half way, and where lime and pink light meet they make gold.
@@ -31,6 +32,7 @@ ACTS = ((THROWS, CHASE, TUG), (TUG, THROWS, CHASE), (SHOUT, CHASE, TUG, THROWS),
         (SHOUT, TUG, CHASE))  # the scenes after each drop
 SLAMS = (4.5, 4.5, 6.0, 5.0, 6.0)  # beats each drop's big event lasts
 SWINGS = ((0.0, 2.0, 0.95), (2.0, 1.0, 0.45), (3.0, 0.5, 0.16))
+ELBOWS = ((3.1, 1.6, 1.1), (1.1, 1.6, 3.1))  # metres it reaches across, up and back, before the tilt trims it
 HOT = np.array([1.0, 0.95, 0.86], np.float32)
 
 
@@ -55,7 +57,9 @@ def setup(cube):
     posts = [cube.route(LIME, LIME ^ 2)[0], cube.route(PINK, PINK ^ 2)[0]]
     return {"hero": Hero("voice", 280, 1200), "score": Score(), "at": place, "far": far, "ways": ways,
             "shard": shard, "arms": arms, "posts": posts, "noise": noise, "words": [], "xyz": xyz.astype(np.float32),
-            "taps": [0.0, 0.0], "things": [], "smash": [], "turn": 0, "throws": 0, "who": 0, "hush": 9.0,
+            "taps": [0.0, 0.0], "stand": [0.0, 0.0],
+            "from": [(xyz + 1.3).astype(np.float32), (1.3 - xyz).astype(np.float32)],
+            "elbow": [list(ELBOWS[0]), list(ELBOWS[0])], "things": [], "smash": [], "turn": 0, "throws": 0, "who": 0, "hush": 9.0,
             "shout": 0.0, "reach": 0.0, "way": 0, "run": 0.0, "gap": 1.5, "pull": 0.0, "love": 0.0,
             "beats": 0.0, "met": 0.0, "sulked": 0, "spoke": -9, "lines": 0}
 
@@ -65,12 +69,12 @@ def bang(beats, times, sizes):
     return max(size * np.exp(-(beats - t) / 0.5) if beats >= t else 0.0 for t, size in zip(times, sizes))
 
 
-def door(rgb, tint, x, z, swing, hit, strength):
+def door(rgb, tint, x, z, swing, hit, strength, hold=0.04):
     """A door in its frame. The hinge is at 0, 0 and the doorway along z = 0. Gives back the leaf."""
     away = np.cos(swing) * x + np.sin(swing) * z
     leaf = inside(np.abs(np.cos(swing) * z - np.sin(swing) * x) - 0.17, 0.02) * (away > -0.12)
     frame = inside(z - 0.36, 0.02)
-    rgb += tint * (strength * np.maximum((0.04 + 0.96 * hit) * frame, leaf))[:, None]
+    rgb += tint * (strength * np.maximum((hold + (1 - hold) * hit) * frame, leaf))[:, None]
     rgb += HOT * (0.5 * strength * hit * frame)[:, None]
     return leaf
 
@@ -91,6 +95,9 @@ def slam(s, c, rgb, kind, beats, fade):
         if beats >= 1:
             door(rgb, lime, x, z, rebound(beats - 1), bang(beats - 1, (0, 2), (0.7, 0.3)), fade)
     elif kind == 2:  # another door, off its hinges, over and over across the cube, flat against Pink's side
+        ring = bang(beats, (0, 4), (1, 0.6))  # the doorway it was torn out of stays standing, big and lime
+        doorway = inside(z - 0.36, 0.02) * fade
+        rgb += lime * ((0.45 + 0.55 * ring) * doorway)[:, None] + HOT * (0.45 * ring * doorway)[:, None]
         if beats < 1:
             door(rgb, lime, z, x, 0.0, bang(beats, (0,), (1,)), fade)
         else:
@@ -99,16 +106,22 @@ def slam(s, c, rgb, kind, beats, fade):
             hit = bang(beats, (4,), (1,))
             wall = inside(2.6 - x - 0.36, 0.02) * (beats >= 4)
             for tint, face in ((lime, p[:, 1]), (pink, -p[:, 1])):  # a coat of paint on each side
-                rgb += tint * (fade * inside(np.abs(face - 0.2) - 0.18, 0.02))[:, None]
-            rgb += (pink + 0.5 * HOT) * (fade * hit * wall)[:, None]
+                coat = inside(np.abs(face - 0.2) - 0.18, 0.02)
+                rgb *= (1 - coat)[:, None]
+                rgb += tint * (fade * coat)[:, None]
+            rgb *= (1 - wall)[:, None]
+            rgb += (pink * (0.5 + 0.5 * hit) + 0.5 * HOT * hit) * (fade * wall)[:, None]
     elif kind == 3:  # Pink flips the table: the roof goes over and hits the wall
         over = np.pi / 2 * min(1.0, max(0.0, beats - 0.75) / 1.25) ** 2
-        if beats < 2:
-            door(rgb, pink, 2.6 - x, 2.6 - y, over, bang(beats, (0,), (1,)), fade)
+        if beats < 2:  # it stands on four legs until it goes over
+            legs = inside(np.minimum(x, 2.6 - x) - 0.36, 0.02) * inside(np.minimum(z, 2.6 - z) - 0.36, 0.02)
+            legs = legs * (y > 0.8 + 1.8 * min(1.0, max(0.0, beats - 0.75) / 1.25))
+            rgb += pink * ((0.5 + 0.5 * bang(beats, (0,), (1,))) * fade * legs)[:, None]
+            door(rgb, pink, 2.6 - x, 2.6 - y, over, bang(beats, (0,), (1,)), fade, 0.35)
         else:
-            door(rgb, pink, 2.6 - y, 2.6 - x, 0.6 * rebound(beats - 2), bang(beats, (2, 4), (0.9, 0.4)), fade)
+            door(rgb, pink, 2.6 - y, 2.6 - x, 0.6 * rebound(beats - 2), bang(beats, (2, 4), (0.9, 0.4)), fade, 0.35)
     else:  # the door and the table at once, gold where they cut each other
-        a = door(rgb, lime, x, z, rebound(beats % 4), bang(beats, (0, 2, 4), (1, 0.3, 0.6)), fade)
+        a = door(rgb, lime, x, z, rebound(beats % 4), bang(beats, (0, 2, 4), (1, 0.3, 0.6)), fade, 0.35)
         if beats >= 1:
             b = door(rgb, pink, 2.6 - x, 2.6 - y, 1.5 * rebound((beats - 1) % 4), bang(beats - 1, (0, 2), (0.6, 0.3)), fade)
             both = a * b
@@ -168,6 +181,17 @@ def render(f, rgb):
         for who in (0, 1):  # drumming their fingers: a stub of one arm each
             gone = far if who == 0 else 3 - far
             idx = s["posts"][who]
+            # they take turns to stand their ground for two bars: a lopsided wedge cut off their corner by a
+            # tilted plane, all elbows. It throws its weight onto its other level arm every bar and shoves on each beat.
+            up = (o.drops or o.opened >= 32) and (not stormy or scene == THROWS) and s["turn"] // 8 % 2 == who
+            s["stand"][who] += (up - s["stand"][who]) * (1 - np.exp(-b / 0.5))
+            for axis in range(3):
+                goal = ELBOWS[s["turn"] // 4 % 2][axis]
+                s["elbow"][who][axis] += (goal - s["elbow"][who][axis]) * (1 - np.exp(-b / 0.3))
+            if s["stand"][who] > 0.05:
+                size = s["stand"][who] * (1 + 0.15 * s["taps"][who])
+                wedge = s["from"][who] @ (1 / (size * np.float32(s["elbow"][who]))) < 1
+                rgb[wedge] += tints[who] * (0.6 * fighting * (1 - love))
             stub = 0.24 + 0.45 * s["taps"][who]
             rgb[idx] += tints[who] * ((gone[idx] < stub) * (0.2 + 0.9 * s["taps"][who]) * fighting * (1 - love))[:, None]
 
@@ -244,11 +268,11 @@ def render(f, rgb):
         for who in (0, 1):
             gone = far if who == 0 else 3 - far
             breath = 0.17 + 0.05 * np.sin(s["beats"] * np.pi / 8 + 2 * who)
-            rgb += tints[who] * ((gone < breath) * 0.55 * sulk * (1 - s["met"]))[:, None]
+            rgb += tints[who] * ((gone < breath) * 0.8 * sulk * (1 - s["met"]))[:, None]
             idx = s["posts"][who]  # steam goes up from Lime, and a tear runs down from Pink
             run = (s["beats"] / 8 + 0.5 * who) % 1.0
             run = run**2 if who else 1 - (1 - run) ** 2
-            rgb[idx] += tints[who] * ((np.abs(gone[idx] - run) < 0.05) * 0.8 * (1 - run) * sulk * (1 - s["met"]))[:, None]
+            rgb[idx] += tints[who] * ((np.abs(gone[idx] - run) < 0.13) * (1 - 0.5 * run) * sulk * (1 - s["met"]))[:, None]
         if s["met"] < 1:
             idx = s["ways"][s["way"]]
             for who in (0, 1):

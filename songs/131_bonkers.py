@@ -2,7 +2,8 @@
 the floor on the beat and brush the top rail at the peak. Every bounce of the bass punches one
 wall, which bulges out of the middle of its four sides, orange or teal, and wobbles back.
 
-The intro is one ball on one post, then more kids get in. In the breakdown someone has cut the
+The intro is a ball each on two opposite posts, taking turns: as one lands the other is at the top,
+riding a solid orange or teal tower that fills with air under it. Then more kids get in. In the breakdown someone has cut the
 power: the castle sags to a heap on the floor and a torch looks round in the dark, finding its
 striped walls. The blower coughs it up again, puff by puff. At the first drop it bursts up from
 one side of the floor and the whole castle jumps. At the second it bursts out of the roof, and
@@ -52,6 +53,11 @@ def hop(clock, late, start, way, high=1.0):
     across = a + (b - a) * u
     flat = np.exp(-min(u, 1 - u) / 0.07)
     return across[0], -H + 2 * H * high * 4 * u * (1 - u), across[1], flat
+
+
+def tower(xyz, own, top):
+    """One post pumped full of air from the floor up to just under its ball, with a hard top."""
+    return inside(xyz[own, 1] - top, 0.03)
 
 
 def blob(xyz, at, r, flat):
@@ -135,6 +141,8 @@ def render(f, rgb):
                                  f.cube.rng.uniform(0.9, 1.9)])
         st["look"] += (st["to"] - st["look"]) * (1 - np.exp(-beats / 0.7))
         beam = inside(cone(turned(xyz, yaw=st["look"][0], pitch=st["look"][1]), 0.42), 0.03)
+        if hush:  # the pad brings a second torch, looking the other way
+            beam = np.maximum(beam, inside(cone(turned(xyz, yaw=st["look"][0] + np.pi, pitch=st["look"][1]), 0.42), 0.03))
         found = 0.45 * c["torch"] + 0.75 * cloth
         rgb += found * (beam * alive * (1 - 0.7 * air * blower))[:, None]
 
@@ -149,8 +157,11 @@ def render(f, rgb):
             apart = abs(np.sin(np.pi * clock / 4))
             way = np.array([(1, 1, 1), (-1, 1, 1), (1, 1, -1), (-1, 1, -1)][int(clock // 4) % 4]) / np.sqrt(3)
             off = way * (0.25 + 1.75 * apart) * np.array([1, -1 if f.pad["flip"].active else 1, 1])
-            one, lit = beach(xyz, off, 1.95, clock / 4)
-            two, also = beach(xyz, -off, 1.95, -clock / 4)
+            size = 1.95 * (0.6 + 0.4 * f.knob["balls"])
+            one, lit = beach(xyz, off, size, clock / 4)
+            two, also = beach(xyz, -off, size, -clock / 4)
+            if f.pad["flip"].active:  # they swap ends
+                lit, also = also, lit
             both = inside(np.maximum(one, two), 0.02)
             rgb += c["orange"] * (lit * (1 - both) * storm)[:, None]
             rgb += c["teal"] * (also * (1 - both) * storm)[:, None]
@@ -159,7 +170,7 @@ def render(f, rgb):
             q = turned(world, yaw=0.4 + np.pi / 4 * (clock // 8), roll=0.62 * np.sin(np.pi * clock / 2))
             sheet, round_ = inside(slab(q, 0.19), 0.02), 2 * np.pi * clock / 16
             d, lit = beach(world, (1.3 * np.cos(round_), 0.75 * abs(np.sin(np.pi * clock / 2)) - 0.5,
-                                   1.3 * np.sin(round_)), 1.35, clock / 4)
+                                   1.3 * np.sin(round_)), 1.35 * (0.5 + 0.5 * f.knob["balls"]), clock / 4)
             both = sheet * inside(d, 0.02)
             rgb += c["orange"] * (sheet * (1 - both) * storm)[:, None] + c["teal"] * (lit * (1 - both) * storm)[:, None]
             rgb += c["pink"] * (both * storm * 1.2)[:, None]
@@ -175,11 +186,18 @@ def render(f, rgb):
     if down and st["air"] > 0.6:
         kids = 1
     looks = (("yellow", 0, 0, 1), ("pink", 0.5, 2, -1), ("orange", 0.0, 2, 1))
-    lone = s.drops == 0 and s.opened < 24
-    for name, late, start, way in looks[:kids]:
+    lone = s.drops == 0 and storm < 0.4 and not down
+    if lone:  # two posts across from each other, each pumped up under its own ball, turn about
+        ready = min(1.0, 40 * f.energy) * s.light * f.knob["balls"]
+        for i, tone in enumerate(("orange", "teal")):
+            post = (int(clock // 16) + 2 * i) % 4
+            _, y, _, flat = hop(clock, 0.5 * i, 0, 1)
+            own = st["by_post"][post]
+            rgb[own] += c[tone] * (tower(world, own, y - 0.4) * ready * 0.8)[:, None]
+            ball_on = blob(world[own], (RING[post][0], y, RING[post][1]), 0.42 * f.size, flat)
+            rgb[own] += c["yellow"] * (ball_on * ready)[:, None]
+    for name, late, start, way in looks[1 if lone else 0:kids]:
         x, y, z, flat = hop(clock, late, start, way)
-        if lone:  # one ball, one post, nobody else in yet
-            x, z = RING[int(clock // 16) % 4]
         rgb += c[name] * (blob(world, (x, y, z), (0.42 + 0.10 * storm) * f.size, flat) * k * (1.15 if storm > 0.4 else 0.9))[:, None]
         if flat > 0.2 and y < 0:  # the landing pushes the floor away along both sides
             reach = np.abs(np.hypot(world[:, 0] - x, world[:, 2] - z) - 0.55 - 1.1 * (1 - flat))
@@ -191,6 +209,8 @@ def render(f, rgb):
             y = -H + 2 * H * (0.36 if long == 1 else 1.0) * 4 * u * (1 - u)
             post, own = RING[st["pit_post"][i]], st["by_post"][st["pit_post"][i]]
             lit = blob(world[own], (post[0], y, post[1]), 0.21, np.exp(-min(u, 1 - u) / 0.06))
+            if long == 2 and (st["pit_post"][i] + int(clock // 4)) % 2 == 0:  # two towers at a time
+                lit = np.maximum(lit, 0.85 * tower(world, own, y - 0.2))
             rgb[own] += c[("yellow", "pink", "teal", "orange")[i % 4]] * (lit * k * storm)[:, None]
         own = st["rails"]
         for i in range(4):

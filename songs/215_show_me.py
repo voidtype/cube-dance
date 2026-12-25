@@ -3,7 +3,8 @@
 Four ideas. The voice begs "show me", and each call swings one shutter open on its hinge: a sliver,
 then a slot, then a half, then nearly all of a side, before it slams and starts again elsewhere.
 A pair of eyes peeks from behind single edges, looks left and right, blinks and hides somewhere new;
-they own the intro. In the breakdown a second pair, mint-eyed, watches from the far side of the dark,
+a twin pair does the same on the edge right across.
+They own the intro. In the breakdown a second pair, mint-eyed, watches from the far side of the dark,
 the voice turns pink, and one thin violet sheet goes slowly round the frame, looking for them.
 The drop is the BOO: four walls fling open like a pinwheel and the lamp behind them jumps from corner to
 corner, cream where it hits a door. Then the doors play: sliding pairs, a revolving door, slats, a lamp cut
@@ -43,7 +44,7 @@ def setup(cube):
     return {"tour": tour, "hero": Hero("voice", 300, 1250), "score": Score(), "at": at, "sides": sides,
             "wall": wall, "swing": swing, "slot": np.abs(swing - 0.5) * 2,
             "slat": np.minimum(4, (at.up * 5).astype(int)), "slaty": np.abs(at.up * 5 % 1 - 0.5) * 2,
-            "peeks": [], "count": 0, "beat": 9.0, "quiet": 0.0, "boo": 99.0}
+            "post": np.minimum(np.abs(at.x), np.abs(at.z)) > 0.72, "peeks": [], "count": 0, "beat": 9.0, "quiet": 0.0, "boo": 99.0}
 
 
 def bar(v, wide):
@@ -62,10 +63,10 @@ def paint(where_door, where_lamp, door, light, cross):
     return (door * (where_door - both)[:, None] + light * (where_lamp - both)[:, None] + cross * both[:, None])
 
 
-def runaways(f, st, go, front, back):
+def runaways(f, st, go, way, front, back):
     """Four pairs of eyes running round the frame, each with a hard-cut door behind it."""
     idx, u = st["tour"]
-    behind = (go - u) % 4  # edges behind a leader; two colours take turns
+    behind = (go - u) * way % 4  # edges behind a leader; two colours take turns
     v = behind % 2
     eye = np.minimum(np.abs(v - 0.13), np.abs(v - 0.43))
     white = np.clip((0.115 - eye) * 60, 0, 1)
@@ -77,13 +78,14 @@ def runaways(f, st, go, front, back):
     return out
 
 
-def eyes(f, rgb, st, power, late=0, iris="blush"):
+def eyes(f, rgb, st, power, late=0, iris="blush", across=False):
     """Two eyes on one edge. They open, look about, blink and are gone after eight beats."""
     q = st["quiet"] + late
     turn, b = int(q // 8), q % 8
     lid = np.clip(b * 4, 0, 1) * np.clip((7.4 - b) * 6, 0, 1)
     lid *= 1 - np.clip(1 - abs(b - 3.5) * 5, 0, 1)
-    idx, v = f.cube.route(*HIDES[turn % len(HIDES)])
+    a, b2 = HIDES[turn % len(HIDES)]
+    idx, v = f.cube.route(7 - a, 7 - b2) if across else f.cube.route(a, b2)
     look = 0.055 * np.clip(np.sin(b * np.pi / 2) * 4, -1, 1)
     for mid in (0.31, 0.69):
         white = np.clip((0.125 * lid - np.abs(v - mid)) * 60, 0, 1)
@@ -118,8 +120,8 @@ def render(f, rgb):
         v = vs[n // 2 % 2 if s.drive > 0.5 else 0]
         if n // 1 % 2 and s.drive > 0.5:
             v = 1 - v
-        leak = 0.045 + 0.10 * ear.rumble
-        rgb[idx] += c["seam"] * (bar(v, leak) * calm * alive * (0.35 + 0.65 * pulse * s.drive))[:, None]
+        leak = 0.14 + 0.10 * ear.rumble  # wide enough to fill a post
+        rgb[idx] += c["seam"] * (bar(v, leak) * calm * alive * (0.5 + 0.5 * pulse * s.drive))[:, None]
         if s.opened > 32 and s.drive > 0.5:  # the song fills up: the side across leaks too
             idx, vs = st["sides"][FACES[(n // 4) % 6] ^ 1]
             rgb[idx] += front * (bar(1 - vs[n // 2 % 2], leak) * calm * alive * pulse * 0.7)[:, None]
@@ -149,15 +151,17 @@ def render(f, rgb):
         if part == 0:  # sliding pairs: two walls open from the middle while the other two close to their posts
             mine = st["wall"] // 2 == n % 2
             wide = CHORUS[n % 4] * p
-            left = 0.10 + 0.4 * (1 - p)
+            left = 0.26 + 0.24 * (1 - p)  # shut, they still fill their posts
             slot = st["slot"]
             lit = np.where(mine, bar(slot, wide), bar(1 - slot, left))
             lip = np.clip(1.5 - np.abs(slot - wide) * 16, 0, 1) * mine
             out = np.where((mine == (n % 2 == 1))[:, None], front, back) * lit[:, None]
+            # and the two posts they shut against, corner to corner, solid
+            out[st["post"] & ((g.x * g.z > 0) == (n % 2 == 0))] = back if n % 2 else front
         elif part == 1:  # a revolving door: an eighth of a turn, then it waits
             turn = (n + p) / 8 * (-1 if second else 1)
             v = (g.around - turn) * 2 % 1.0
-            wide = 0.20 + 0.18 * (n % 4) / 3
+            wide = 0.30 + 0.16 * (n % 4) / 3
             lip = np.clip(1.5 - np.minimum(np.abs(v - wide), np.minimum(v, 1 - v)) * 45, 0, 1)
             out = np.where(((g.around - turn) % 1.0 < 0.5)[:, None], front, back) * bar(v, wide)[:, None]
             if late:  # and a band that rides up and down through it
@@ -171,8 +175,10 @@ def render(f, rgb):
             if late:  # the other half flips against it
                 flip = bar(st["slaty"], 0.4 * p) * ~mine + bar(st["slaty"], 0.4 * (1 - p)) * mine
                 out = np.where(side[:, None], tone, c["seam"]) * np.where(side, lit, flip)[:, None]
-            else:  # the closed half leaks between its slats
-                out = tone * (lit * side)[:, None] + c["seam"] * (bar(1 - st["slaty"], 0.2) * ~side)[:, None]
+            else:
+                out = tone * (lit * side)[:, None]
+            hinge = 1 if n // 4 % 2 else -1  # the post they hang from, solid, in the middle of the other half
+            out[(g.x * hinge < -0.72) & (g.z * hinge < -0.72)] = c["seam"]
         elif part == 3:  # the lamp ducks behind the opposite corner, and a sheet turns through its light
             d = lamp(f, n, (1.0 + 0.28 * (n % 4)) * p)
             a = (n + p) * np.pi / 8 * (-1 if second else 1)
@@ -180,7 +186,8 @@ def render(f, rgb):
             out = paint(inside(sheet), inside(d), front, back, cross)
             lip = np.clip(1.5 - np.abs(d) * 20, 0, 1)
         else:  # the eyes break cover, half an edge a beat, a whole one after the second drop
-            out = runaways(f, st, (n + p) * (-1.0 if s.scene % 2 else 1.0) * (1.0 if second else 0.5) % 8, front, back)
+            way = -1.0 if s.scene % 2 else 1.0
+            out = runaways(f, st, (n + p) * way * (1.0 if second else 0.5) % 8, way, front, back)
         rgb += out * (power * 0.95)
         rgb += c["eye"] * (lip * power * 0.55)[:, None]
 
@@ -200,10 +207,12 @@ def render(f, rgb):
         eyes(f, rgb, st, shy * s.light)
         if search > 0.5:  # someone else has been watching, from another edge and out of step
             eyes(f, rgb, st, shy * s.light * 0.8, 44.0, "mint")
+        else:  # and a pair on the edge right across, so every side of the crowd is being looked at
+            eyes(f, rgb, st, shy * s.light, across=True)
 
     # --- "show me": the voice swings a shutter ---
-    if (h.note and (not st["peeks"] or st["peeks"][-1][0] > 0.45)) or f.pad["show"].pressed:
-        st["peeks"] = st["peeks"][-2:] + [[0.0, st["count"], 0.0, 0.0]]
+    if (h.note and not f.pad["show"].held and (not st["peeks"] or st["peeks"][-1][0] > 0.45)) or f.pad["show"].pressed:
+        st["peeks"] = st["peeks"][-2:] + [[0.0, st["count"], 0.0, f.pad["show"].pressed]]
         st["count"] += 1
     stage = 0.0 if boo < 4 or s.togo < 1 else 1.0  # shut just before the BOO, which has a bar to itself
     for one in st["peeks"]:
@@ -213,17 +222,22 @@ def render(f, rgb):
         one[2] += ((1.0 if held else 0.0) - one[2]) * (1 - np.exp(-step / (0.09 if held else 0.16)))
         if one[2] < 0.02:
             continue
-        k = one[1]
+        k, mine = one[1], one[3]  # one the pad opened shows through everything, even the dark before a BOO
+        there = 1.0 if mine else stage
         idx, vs = st["sides"][FACES[k % 6]]
         v = vs[k // 2 % 2]
         v = 1 - v if k % 2 else v
         wide = WIDER[k % 4] + (CHORUS[k % 4] - WIDER[k % 4]) * storm
         wide *= one[2] * f.size * (0.7 + 0.3 * h.level if newest else 1.0)  # the gap trembles with the voice
-        power = stage * f.knob["peek"] * s.hero_light * alive * (0.55 + 0.45 * h.level)
+        if mine:
+            wide = max(wide, 0.6 * one[2])
+            power = f.knob["peek"] * 0.9
+        else:
+            power = stage * f.knob["peek"] * s.hero_light * alive * (0.55 + 0.45 * h.level)
         lip = np.clip(1.5 - np.abs(v - wide) * 22, 0, 1)
         tone = c["lamp"] * 0.95 if not second or k % 2 else c["mint"]
         tone = tone + (c["blush"] - tone) * search
-        rgb[idx] *= (1 - 0.9 * one[2] * stage)  # the shutter hides whatever else is on its side
+        rgb[idx] *= (1 - 0.9 * one[2] * there)  # the shutter hides whatever else is on its side
         rgb[idx] += tone * (bar(v, wide) * power)[:, None] + c["eye"] * (lip * power * 0.9)[:, None]
     st["peeks"] = [o for o in st["peeks"] if o[2] > 0.02 or o[0] < 0.5]
     f.light("boo", c["lamp"], 0.3 + 0.7 * pulse)

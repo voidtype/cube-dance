@@ -12,8 +12,9 @@ eight beats, trailing green water, and the lamps stay exactly where they were.
 Second drop: the sea has come aboard. Two sheets scissor round against each other, white where they cut.
 Third drop: she comes back up. The sea pours off the frame with a white rim, and the hull turns in it.
 Each chorus has its own scenes. First the floor, the hull and the pitching decks. Then the sea crossing
-the floor and a whirlpool round the hull. Last a lighthouse beam, and lifeboats loose along the frame.
-Breakdown: the engine stops. Lamps on black water with broken reflections, and one far cold blade of light going by.
+the floor and a whirlpool round the hull. Last a lighthouse beam, and the deck stood on end with lifeboats loose around it.
+Breakdown: the engine stops. Lamps on black water with broken reflections, and a far cold blade of light swinging from post to post,
+shining both ways, or just one way before the second drop.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, Walkers, box, inside, skin, slab, turned
@@ -147,7 +148,10 @@ def render(f, rgb):
             water = inside(slab(q, 0.2)) * show
             rgb += water[:, None] * c["sea"] * 0.8 + (water * body)[:, None] * c["hot"]
         elif scene == BOATS:
-            # The lifeboats are away: seven hard dots loose on the frame, pulling harder on each kick
+            # She stands on end: the chequered deck upright through two opposite posts, changing over to the
+            # other pair every eight beats. Seven lifeboats are loose on the frame, pulling harder on each kick
+            stand = np.pi / 4 + (st["beats"] // 8 % 2) * np.pi / 2
+            floor(turned(turned(xyz, yaw=stand), roll=np.pi / 2 + roll * 0.25), 0.3, show)
             st["boats"].move(step * (0.25 + 0.9 * kick))
             near = st["boats"].light(0.3)
             dots = np.minimum(near * 4, 1) * show
@@ -187,11 +191,17 @@ def render(f, rgb):
             under = inside(slab(p + np.array([0, 0.62, 0], np.float32), 0.04))
             rgb += under[:, None] * c["sea"] * 0.6 * alive
         if s.calm > 4 and s.drops:
-            # A far lighthouse: one upright blade of cold light, once round in sixteen beats
-            blade = np.abs((st["angle"] - t * np.pi / 8 + np.pi) % (2 * np.pi) - np.pi) < 0.15
+            # A far lighthouse: an upright blade of cold light, once round in sixteen beats
+            # It shines both ways, rests on a pair of whole posts, then swings across to the next pair
+            leg = t / 4
+            aim = np.pi / 4 + (np.floor(leg) + np.clip((leg % 1 - 0.7) / 0.3, 0, 1)) * np.pi / 2
+            # Before the sea comes aboard it shines one way only: a single post in the dark
+            lone = act == 0 and (s.togo < 28 or not f.track)
+            ring = 2 * np.pi if lone else np.pi
+            blade = np.abs((st["angle"] - aim + ring / 2) % ring - ring / 2) < 0.2
             rgb[blade] = c["cold"] * alive
             # Every lamp it passes answers for a moment, even the dark ones
-            past = np.abs((st["bearing"] - t * np.pi / 8 + np.pi) % (2 * np.pi) - np.pi) < 0.2
+            past = np.abs((st["bearing"] - aim + ring / 2) % ring - ring / 2) < 0.2
             st["glow"][past] = np.maximum(st["glow"][past], 0.8)
     rgb *= s.light * (1 - 0.25 * h.shine)
 

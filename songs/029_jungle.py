@@ -5,13 +5,14 @@ a coiled head climbs the post, splits in two at the top and unrolls along both r
 leaflets open behind it for as long as she holds the note. When she stops it curls back up.
 Panther. You never see it, only the gap it leaves. In the intro and verses a hole prowls round the
 glowing undergrowth with two amber eyes in it, and every kick is a footfall that lights the moss.
+Its tail stands up as one solid blue post at each corner it passes, and its shadow on the post opposite.
 Pounce. On the drop it's in your face: a whole side of the cube becomes its head, two top corners
 are slit-pupilled eyes and the bass opens the pupils. Every bar it blinks and it's on another side.
 The bass opens its jaw too: ragged fangs push up from the floor under the eyes.
 Claw. Snares rake long solid gashes from one eye back along the roof and down the far post, white
 where they tear and then bleeding pink. Dashes are plants, whole lines are the cat.
 Leap. To change sides it jumps through the cube: a round black body with a cold blue rim that swallows
-every light it passes. The second drop is a bite: white teeth from the roof and yellow from the floor
+every light it passes. The second drop is a bite: white teeth from the roof and pink from the floor
 shut along a ragged black seam on all four posts. Then there are two cats, and where their bodies
 cross in mid-air the frame turns yellow. They land and bite one side,
 and by the end the whole cube.
@@ -99,6 +100,8 @@ def setup(cube):
                   for a, b in FACES],
         "floor": np.flatnonzero(at.up < 0.09),
         "steps": [np.abs(cube.xyz - cube.corner_xyz[c]).sum(axis=1) / 2.6 for c in (0, 1, 5, 4)],
+        "tails": [(c, np.flatnonzero(at.post & (at.near & 5 == c))) for c in
+                  sorted((0, 1, 4, 5), key=lambda c: np.arctan2(cube.corner_xyz[c][2], cube.corner_xyz[c][0]) % (2 * np.pi))],
         "reach": np.zeros(8), "leaf": np.zeros(8), "lit": np.zeros(8), "awake": -1, "turn": 0,
         "prowl": 0.1, "paws": [], "claws": [], "foot": 0, "wait": 9.0, "side": 0, "clock": 0.0,
         "face": 0, "blink": 9.0, "cat": 0.0,
@@ -156,6 +159,18 @@ def render(f, rgb):
             glint = np.clip((0.017 - np.abs(off - spot)) * 200, 0, 1)
             rgb[low] += c["amber"] * (glint * (1 - storm) * alive * k["eyes"] * 1.1)[:, None]
 
+    # Its tail goes up as it passes a corner: one whole post, hard at the tip. As that one sinks its
+    # shadow climbs the post opposite, so one of them always stands. Down again before a drop
+    seen = np.clip((0.64 - storm) * 8, 0, 1) * min(1.0, 12 * f.energy) * np.clip((s.togo - 8) / 8, 0, 1)
+    if s.drops:
+        seen *= np.clip((60 - s.calm) / 8, 0, 1)  # the climb belongs to the ferns
+    for shift, over in ((0.0, 0), (0.5, 2)):
+        step = st["prowl"] * 4 + shift
+        corner, tail = st["tails"][(int(step) + over) % 4]
+        raised = 0.95 * np.clip(1.8 * np.sin(np.pi * (step % 1)), 0, 1)
+        power = seen * (1 - st["lit"][corner]) * 1.1  # a fern on that post goes first
+        rgb[tail] += c["moss"] * (np.clip((raised - g.up[tail]) * 50, 0, 1) * power)[:, None]
+
     # Footfalls: the moss lights where a paw lands
     if ear.beat and s.drive > 0.4:
         st["foot"] += 1
@@ -193,23 +208,25 @@ def render(f, rgb):
         look = 0.12 * np.sin(0.4 * st["clock"])
         if s.since < 2:  # wide open, all gleam, the moment it lands
             pupil, wide = 0.02 + 0.03 * s.since, 1.25
-        power = max(st["cat"], s.since < 2) * k["eyes"] * (0.95 + 0.35 * ear.thump)
+        power = max(min(1.0, 1.6 * st["cat"]), s.since < 2) * k["eyes"] * (0.95 + 0.35 * ear.thump)
         draw_eyes(rgb, st, st["face"], wide, pupil, look, c, power)
-        for face in (st["face"], (st["face"] + 2) % 4)[:2 if second else 1]:
+        for face in (st["face"], (st["face"] + 2) % 4)[:2 if second or stare else 1]:
             idx = st["fangs"][face]
             tall = (0.10 + 0.36 * ear.rumble) * (0.45 + 0.55 * g.lane[idx]) + 0.10
+            tall = np.maximum(tall, 0.72 * stare)  # held: every fang bared, on both sides
             fang = np.clip((tall - g.up[idx]) * 40, 0, 1) * min(1.0, wide)
             rgb[idx] += c["amber"] * (fang * st["cat"] * 0.75)[:, None]
-        if second:
+        if second or stare:
             draw_eyes(rgb, st, (st["face"] + 2) % 4, wide, pupil, -look, c, power)
 
     # --- claws --------------------------------------------------------------------------------
     rake = ear.snap and storm > 0.5 and st["wait"] > 1.6
-    if s.drop or rake or f.pad["claw"].pressed:
+    swipe = f.pad["claw"].pressed
+    if s.drop or rake or swipe:
         st["wait"] = 0.0
         st["side"] ^= 1
-        for side in ((0, 1) if s.drop or second else (st["side"],)):
-            st["claws"] = st["claws"][-3:] + [[-2.0 if s.drop and second else 0.0, st["gash"][st["face"]][side], 3.2 if second or s.drop else 2.05,
+        for side in ((0, 1) if s.drop or second or swipe else (st["side"],)):
+            st["claws"] = st["claws"][-3:] + [[0.0, st["gash"][st["face"]][side], 3.2 if second or s.drop or swipe else 2.05,
                                                2.2 if s.drop else 0.7, 0.13 if s.drop else 0.32]]
     for claw in st["claws"]:
         claw[0] += beats
@@ -220,7 +237,7 @@ def render(f, rgb):
         # It heals from where it began
         heal = np.clip(1 - (age - 0.5 - 0.3 * ragged) / last, 0, 1)
         rgb[idx] += (c["wound"] * (1 - fresh) + c["dew"] * fresh) * \
-            (torn * heal * k["claws"] * max(storm, 0.6))[:, None]
+            (torn * heal * k["claws"] * max(storm, 0.8))[:, None]
 
     # --- the leap: a hole with a rim, eating what it passes --------------------------------------
     if st["leap"] < 2.0 and storm > 0.45:
@@ -251,7 +268,7 @@ def render(f, rgb):
         else:
             near = 1.0
         rgb[idx] *= (1 - near * np.ones(len(idx)) * (apart < 0.9))[:, None]
-        rgb[idx] += c["dew"] * top[:, None] + c["iris"] * low_jaw[:, None]
+        rgb[idx] += c["dew"] * top[:, None] + c["wound"] * low_jaw[:, None]
 
     # --- moonlight ----------------------------------------------------------------------------
     moon = None
@@ -270,7 +287,7 @@ def render(f, rgb):
         pulse = np.clip(np.sin(st["clock"] * 0.7 + np.arange(7) * 2.4) + 0.3, 0, 1)
         rgb += c["iris"] * ((dots @ pulse.astype(np.float32)) * calm * 1.0)[:, None]
 
-    rgb *= (1 - 0.35 * h.shine * (1 - 0.5 * storm)) * s.light
+    rgb *= (1 - 0.35 * h.shine * (1 - 0.5 * storm)) * max(s.light, 0.8 * stare)
 
     # --- ferns: the voice ---------------------------------------------------------------------
     if h.note:
@@ -309,7 +326,7 @@ def render(f, rgb):
         glow = st["lit"][i] * k["ferns"] * s.hero_light * alive
         if moon is not None:
             rgb[idx] *= 1 - cut * (leaf * min(1.0, glow))[:, None]
-        rgb[idx] += tint * (leaf * (0.45 + 0.55 * h.level * grow[i]) * glow)[:, None]
+        rgb[idx] += tint * (leaf * (0.45 + 0.55 * h.level * grow[i]) * glow * (0.75 if i == st["twin"] else 1))[:, None]
         rgb[idx] += c["dew"] * (coil * glow * 1.1)[:, None]
     f.light("claw", c["wound"], 0.2 + 0.8 * storm)
     f.light("stare", c["amber"], 0.3 + 0.7 * st["cat"])

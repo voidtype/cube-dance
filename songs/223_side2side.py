@@ -3,6 +3,8 @@
 The ball is the song's voice: every note is a racket hit that sends a lime streak side to side, or
 volleys it back in mid-air. The crowd sits along the top rails as pale heads, and their lit sides
 turn to follow the ball, a wave of them at a time. Four chalk ticks at mid-rail are the net.
+Between the big parts each player stands as one solid post, cross-court from the other, and
+the one who must hit next is bright.
 Intro: a dark, empty court. The crowd takes its seats one by one while the ball is bounced, then a
 lonely rally. Before each drop everything goes dark but one ball tossed up a post.
 First drop: an ace. A giant lime ball smashes through the left side and paints clay below its flight,
@@ -43,7 +45,7 @@ def setup(cube):
         "gaze": np.zeros(24), "trail": [], "lob": 0.0, "lobs": 0, "floaty": 0.0, "bounce": 9.0,
         "level": 0.0, "peak": 1e-3, "match": 0.0, "since": 999.0, "aces": 0, "gap": 99.0, "verse": 0.0, "rest": 0.0,
         "call": 0.0, "called": 0, "tilt": 0.0, "turn": 0.0, "print": 0.0, "dark": 1.0, "count": 0,
-        "togo": 99.0, "arrived": 0.0, "review": 0.0, "early": SEATED[np.clip(np.floor(seat), 0, 8).astype(int)] + 2.0 * (g.z < 0),
+        "must": 1, "stood": 9.0, "togo": 99.0, "arrived": 0.0, "review": 0.0, "early": SEATED[np.clip(np.floor(seat), 0, 8).astype(int)] + 2.0 * (g.z < 0),
     }
 
 
@@ -140,6 +142,11 @@ def render(f, rgb):
         if abs(s["x"]) >= 1:
             s["x"], s["fly"] = float(s["way"]), False
     x, way = s["x"], s["way"]
+    # Whose turn it is, for the big shapes: they stay at least two beats, however fast the notes run
+    s["stood"] += beats
+    if drop or way != s["must"] and s["stood"] > 1.9:
+        s["must"], s["stood"] = way, 0.0
+    must = s["must"]
     want = 1.0 if match < 0.3 and (score.calm > 6 or s["aces"] and s["rest"] > 6) else 0.0
     s["floaty"] += (want - s["floaty"]) * (1 - np.exp(-beats / 2))
     floaty = s["floaty"]
@@ -163,6 +170,14 @@ def render(f, rgb):
     lay(rgb, (head * (1 - floaty * bool(s["aces"])) * (0.6 * alive * (1 - 0.6 * match))), c["crowd"])
     lay(rgb, (s["net"] * (0.25 + 0.35 * ear.thump * (1 - match)) * alive), c["chalk"])
 
+    # --- the players: they walk on after the crowd starts to arrive, and stand up into a post each ---
+    there = (1 - match) * (1 - floaty) * alive
+    if there > 0.02 and s["arrived"] > 4:
+        tall = g.y < -1.3 + 2.7 * min(1.0, s["arrived"] - 4)
+        for side in (-1, 1):
+            post = tall & (np.abs(g.x - side) < 0.2) & (np.abs(g.z + side) < 0.2)
+            lay(rgb, (post * there * (0.75 + 0.25 * ear.thump if side == must else 0.16)), court)
+
     # --- the court ---
     if match > 0.02:
         s["tilt"] += (0.62 * x - s["tilt"]) * (1 - np.exp(-beats / 0.45))
@@ -170,16 +185,16 @@ def render(f, rgb):
         glow = match * (0.6 + 0.4 * ear.thump)
         other = None
         if scene == 0 and night:  # the replay camera swings round a tilted sheet
-            d = sheet(s["xyz"], 0.2, yaw=s["turn"], pitch=0.75)
+            d = sheet(s["xyz"], 0.32, yaw=s["turn"], pitch=0.6)
         elif scene == 0:  # the court seesaws towards whoever has the ball
             d = sheet(s["xyz"], 0.3, roll=s["tilt"])
         elif scene == 1:  # only the half of the player who must hit it, as a hard-sided block
-            d = np.maximum(-(g.x * np.sign(way) - 0.62), np.abs(g.y) - (0.98 if night else 0.62)) * 1.3
+            d = np.maximum(-(g.x * must - 0.62), np.abs(g.y) - 0.98) * 1.3
         elif scene == 2:  # doubles: one plays low at the front, the partner high at the back
-            d = np.maximum(np.maximum(0.3 - g.x * way, 0.3 - g.z), g.y - 0.25) * 1.3
-            other = np.maximum(np.maximum(0.3 + g.x * way, 0.3 + g.z), -0.25 - g.y) * 1.3
+            d = np.maximum(np.maximum(0.3 - g.x * must, 0.3 - g.z), g.y - 0.25) * 1.3
+            other = np.maximum(np.maximum(0.3 + g.x * must, 0.3 + g.z), -0.25 - g.y) * 1.3
         elif scene == 4:  # match point: a wall in front of whoever must hit it, and the sheet cuts through
-            d = 0.62 - g.x * way
+            d = 0.62 - g.x * must
             other = sheet(s["xyz"], 0.24, yaw=2 * s["turn"], pitch=0.8)
         elif night:  # two cameras, swinging against each other
             d = sheet(s["xyz"], 0.2, yaw=s["turn"], pitch=0.75)
@@ -209,7 +224,7 @@ def render(f, rgb):
     s["review"] = s["review"] + beats if floaty > 0.5 and s["aces"] else 0.0
     if s["review"] > 0:
         strength = floaty * (0.55 + 0.45 * h.level)
-        scan = inside(sheet(s["xyz"], 0.07, 0, 1.2 * lob_x, roll=0.3))
+        scan = inside(sheet(s["xyz"], 0.12, 0, 1.1 * lob_x, roll=0.14))
         lay(rgb, (scan * strength), c["shade"])
         if s["review"] > 32:
             cross = inside(sheet(s["xyz"], 0.07, 0, -1.2 * lob_x, yaw=0.5, roll=-0.5))

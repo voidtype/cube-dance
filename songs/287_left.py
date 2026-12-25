@@ -9,7 +9,9 @@ The hero is the growling synth. Each note throws one lemon handful across a sing
 corner lights as it lands. A snare knocks a spray off the heap, which falls back. In a breakdown the
 heaps go out and one grain is left behind, alone, looking for the way.
 
-Every drop is a wall of the cube coming loose, in lemon, out of the dark. The first time the right
+A verse is two solid posts, corner to corner: a red one filling while a blue one loses its grains.
+
+Every drop is a wall of the cube coming loose, in lemon, falling at a wall that stands solid red. The first time the right
 wall leans, falls and smashes red against the left one, and four throws follow it. Through each chorus a black quarter walks round to the left. The second time
 the cube disagrees with itself: the top half falls left while the bottom half falls to ITS left. The
 third time the wall swings round like a door, a left turn on each of four beats. After the second
@@ -69,7 +71,8 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(flights=[], full=0.0, slam=9.0, alone=0.0, act=0)
+        st.update(flights=[], full=0.0, slam=9.0, alone=0.0, act=0, bare=0.0, step=0, roll=0.0)
+        st["blocks"][:] = 0
         st["land"][:] = st["slosh"][:] = st["push"][:] = 0
     # A chorus whose kick drops out for a bar is still a chorus
     chorus = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus" and f.energy > 0.4)
@@ -163,6 +166,10 @@ def render(f, rgb):
         gone = (0, 1, 3, 2)[int(ear.beats // 4) % 4]
         there = (rail != gone) & ((rail != 3 - gone) | (st["act"] != 2))
         heap = heap * there
+    elif storm < 0.5 and not slamming:
+        # A verse is two solid posts, corner to corner: red filling, blue emptying. They change sides every two bars
+        there = rail % 2 == int(ear.beats // 8) % 2
+        heap = np.maximum(heap, here * (0.62 + 0.38 * st["kick"] * drive) * (1 - alone)) * there
     else:
         there = True
     # Late in the song the heap goes dark by turns, all but its surface, and the blocks have the frame
@@ -170,16 +177,23 @@ def render(f, rgb):
     ease = 1 - np.exp(-beats / 0.8)
     st["bare"] += ((acts == 3 and s.scene % 3 == 1) - st["bare"]) * ease
     heap = np.where(crust, heap, heap * (1 - st["bare"]))
+    # The wall it's falling at stands solid red in the dark, waiting to be hit
+    if slam < hit:
+        heap = np.maximum(heap, (A > 0.88) * 0.85)
     rgb += (heap * dim)[:, None] * c["heap"]
     rgb += (spray * 0.6 * dim * drive)[:, None] * c["bone"]
 
     # --- the half being emptied, and the grains just letting go ------------------------
     # Where a block walks, only the grains letting go are left of the old heap: its blue is the block's
     cold = 1 - st["blocks"].max()
-    lying = (not slamming or not door and slam > hit) & (S > 1 - DEEP) & (st["pack"] > 0.58 - 0.24 * storm)
+    verse = storm < 0.5 and alone < 0.5
+    lying = (not slamming) & (S > 1 - DEEP) & ((st["pack"] > 0.58 - 0.24 * storm) | verse)
+    if verse:  # the blue post is the one across from the red
+        there = rail % 2 != int(ear.beats // 8) % 2
+        lying = lying & there
     left = lying & (st["go"] > full)
     going = lying & (np.abs(st["go"] - full - 0.02) < 0.02)
-    rgb += (left * there * (0.55 + 0.2 * st["kick"]) * dim * cold)[:, None] * c["stay"]
+    rgb += (left * there * (0.55 + 0.2 * verse + 0.2 * st["kick"]) * dim * cold)[:, None] * c["stay"]
     rgb += (going * 0.9 * dim)[:, None] * c["bone"]
     where = np.minimum((A * CELLS).astype(int), CELLS - 1)
     rgb += (lines[0][rail, where] * (st["miss"][st["to"]] < 0.13) * alive * (1 - alone))[:, None] * c["bone"]

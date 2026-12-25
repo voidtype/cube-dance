@@ -1,16 +1,17 @@
 """A vow of silence. One candle burns at the foot of one post of a dark stone nave, and the singer
 is its flame: her voice draws it up the post, and each syllable lets go a spark that climbs and
-parts along the two rails above. The empty nave answers her: a cold echo of each syllable hops from
+parts along the two rails above. When she opens up the flame tears loose from its wick, cut off
+aslant below, and springs like a stone vault from the head of the post out along both rails. The empty nave answers her: a cold echo of each syllable hops from
 post to post, a beat at a time, as high as she sang it. Kicks are the footsteps of hooded monks
 carrying tapers in single file round the floor, and the nave's bays pass by as bare stone arches.
-In the breakdown a blade of moonlight leans through the dark, then the moon itself goes round the
-nave, gold where the blade cuts it, and at last every syllable leaves a pane of stained glass
-hanging on the walls. Before the drop everything goes out except the candle.
+The breakdown shows one thing at a time beside the candle: a blade of moonlight leaning through the
+dark, then the moon itself going round the nave with a gold slice cut in it, then a pane of stained
+glass on the walls for each syllable, and at last the flame alone with one monk circling. Before the drop everything goes out except the candle.
 
 Then the flame catches the roof. A rose window strikes white-hot, all at once, and its light crashes
 down the posts; then it cools petal by petal, both ways from the candle, into twelve panes of cobalt,
 ruby, gold and green held in black lead, turning one pane a beat. Later the window rolls from wall
-to wall. At the second drop there are two of them, facing each other and turning opposite ways, and
+to wall. At the second drop there are two of them, white panes between coloured ones, facing each other and turning opposite ways, and
 arches of light fly from one to the other, ruby where they pass. By the third that pair wheels round
 the nave every bar with the first window whole above it, lit by the dawn, and a flame on every post sings with her.
 """
@@ -35,15 +36,16 @@ def setup(cube):
     at = Place(cube)
     p = np.stack((at.x, at.y, at.z), 1)
     # The candle's path: 0-1 up its post, 1-2 out along both rails above it
-    climb = []
+    climb, slant = [], []
     for sx, sz in POSTS:
         dx, dz = np.abs(at.x - sx) / 2, np.abs(at.z - sz) / 2
         way = np.full(cube.n, 9.0, np.float32)
-        rail = (at.up > 0.86) & (np.minimum(dx, dz) < 0.09)
+        rail = (at.up > 0.84) & (np.minimum(dx, dz) < 0.13)
         way[rail] = 1 + np.maximum(dx, dz)[rail]
         post = (dx < 0.13) & (dz < 0.13)
         way[post] = at.up[post]
         climb.append(way)
+        slant.append(np.where(post, (dx - dz) / 0.13 * 0.11, 0).astype(np.float32))  # the torn foot of the flame
     # A window for each face: which lights hold its glass, and the angle of each, 0-1
     windows = {}
     for name, axis, sign in (("roof", 1, 1), ("floor", 1, -1), ("east", 0, 1), ("north", 2, -1), ("west", 0, -1), ("south", 2, 1)):
@@ -55,7 +57,7 @@ def setup(cube):
     x, z = at.x[floor], at.z[floor]
     side = np.argmax(np.stack((-z, x, z, -x)), axis=0)
     walk = side + np.choose(side, ((x + 1) / 2, (z + 1) / 2, (1 - x) / 2, (1 - z) / 2))
-    return {"hero": Hero("voice", 300, 1300), "score": Score(), "at": at, "xyz": cube.xyz, "climb": climb,
+    return {"hero": Hero("voice", 300, 1300), "score": Score(), "at": at, "xyz": cube.xyz, "climb": climb, "slant": slant,
             "windows": windows, "floor": floor, "walk": walk, "post": at.post | at.corner,
             "tall": 0.12, "sparks": [], "step": 0.0, "steps": 0, "turn": 0.0, "turns": 0, "time": 0.0,
             "falls": [], "bay": 9.0, "burn": 99.0, "from": 0.0, "swap": 0,
@@ -124,21 +126,24 @@ def render(f, rgb):
     calm = float(np.clip(1.3 - 2 * s.drive, 0, 1)) * (1 - storm)
     # A long breakdown has chapters: blade, moon, sung glass, then the monks come back
     chapter = int(s.calm // 32) if s.since < 900 else 0
-    walkers = (1 - storm) * max(1 - calm, 0.7 * (chapter >= 4)) * min(1.0, 3 * f.energy)
+    # The monks are gone before the moonlight comes, and the other way round
+    walkers = (1 - storm) * max(float(np.clip((0.4 - calm) / 0.3, 0, 1)), 0.8 * (chapter >= 4)) * min(1.0, 3 * f.energy)
+    moonlit = float(np.clip((calm - 0.4) / 0.3, 0, 1)) * (s.since < 900)
+    alone = chapter >= 4
 
     # --- the procession: tapers in single file, one step a kick ---
     if walkers > 0.02:
         head = st["step"] * 0.25
-        for i in range((2, 4, 5, 6)[act]):
+        for i in range(1 if alone else (2, 4, 5, 6)[act]):
             gap = np.abs((st["walk"] - head + 0.42 * i + 2) % 4 - 2)
             rgb[st["floor"]] += (np.clip(2.2 - gap / 0.035, 0, 1) * walkers * (0.9 if i == 0 else 0.5))[:, None] * c["flame"]
         # --- the bays of the nave going by, bare stone arches ---
-        if act >= 1 and st["bay"] < 2:
+        if act >= 1 and st["bay"] < 2 and not alone and (s.since > 900 or act == 1):
             deep = 1.0 - 2.0 * int(st["bay"] * 2) / 3
             arch = (np.abs(g.z * sz - deep) < 0.055) & (g.up > 0.05)
             rgb[arch] += c["stone"] * (0.75 * walkers * (1 - 0.3 * st["bay"]))
         # --- the window before it's lit: a pane shows itself every beat, then they're gone ---
-        if act >= 2:
+        if act >= 2 and not alone:
             where, angle = st["windows"]["roof"]
             pane = (angle[where] * PANES).astype(int)
             seen = (pane * 5 % PANES) < st["steps"] % 16 - 3
@@ -159,21 +164,22 @@ def render(f, rgb):
     st["echoes"][:] = [one for one in st["echoes"][-5:] if one[0] < 4]
 
     # --- the breakdown: a blade of moonlight leaning through the dark, and later the moon itself ---
-    if calm > 0.02 and s.since < 900:
-        blade = slab(turned(st["xyz"], 0.045 * t, 0.95, 0.0, (0, 0.45 * np.sin(t * 0.05), 0)), 0.10)
-        beam = inside(blade, 0.012) * (calm * (0.8 if chapter < 4 else 0.45))
-        if chapter >= 1:
-            way = -0.09 * t
-            moon = inside(ball(st["xyz"] - np.array((1.45 * np.cos(way), 0.75 * np.sin(t * 0.031), 1.45 * np.sin(way)), np.float32), 0.85), 0.012)
-            both = moon * (beam > 0.02)
-            rgb += (moon * (1 - both) * calm * 0.8)[:, None] * c["cobalt"] + (both * calm)[:, None] * c["gold"]
-            beam *= 1 - both
-        rgb += beam[:, None] * c["moon"]
+    if moonlit > 0.02:
+        if chapter < 2:
+            blade = slab(turned(st["xyz"], 0.045 * t, 0.95, 0.0, (0, 0.45 * np.sin(t * 0.05), 0)), 0.10)
+            beam = inside(blade, 0.012)
+            if chapter == 0:
+                rgb += (beam * moonlit * 0.9)[:, None] * c["moon"]
+            else:
+                way = -0.09 * t
+                moon = inside(ball(st["xyz"] - np.array((1.45 * np.cos(way), 0.75 * np.sin(t * 0.031), 1.45 * np.sin(way)), np.float32), 1.40), 0.012) * moonlit
+                both = moon * (beam > 0.02)
+                rgb += (moon - both)[:, None] * c["cobalt"] + both[:, None] * c["gold"]
         # Her syllables hang on the walls as panes of glass, more of them the longer it lasts
-        if h.note and chapter >= 2:
+        if h.note and chapter in (2, 3):
             st["wall"] += 1
             st["sung"].append([0.0, (int(h.pitch * 11.9) + 5 * st["wall"]) % PANES, ("east", "south", "west", "north")[st["wall"] % 4]])
-    st["sung"][:] = st["sung"][-min(9, 2 + chapter):] if chapter else []
+    st["sung"][:] = st["sung"][-(1 + chapter):] if chapter in (2, 3) else []
     for one in st["sung"]:
         one[0] += beats
         where, angle = st["windows"][one[2]]
@@ -191,9 +197,13 @@ def render(f, rgb):
             last = s.drops >= 3
             cross = st["steps"] // 4 % 2 if last else scene == 1
             pair = ("north", "south") if cross else ("east", "west")
-            only = st["swap"] if last or scene == 2 or burn < 1 else None
+            strike = burn < 1 and not last
+            only = 0 if strike else st["swap"] if last or scene == 2 else None
             window(f, rgb, pair[0], turn, power, burn, 0.25, only, 0.0)
-            window(f, rgb, pair[1], -turn, power, burn, 0.25, None if only is None else 1 - only, 0.0)
+            window(f, rgb, pair[1], -turn, power, burn, 0.25, only if only is None or strike else 1 - only, 0.0)
+            if strike:  # white panes, and between them the coloured ones are already burning
+                window(f, rgb, pair[0], turn, power, only=1, dark=0.0)
+                window(f, rgb, pair[1], -turn, power, only=1, dark=0.0)
             if last:  # and the first window is still burning above them, whole
                 window(f, rgb, "roof", -turn, power, burn, start, panes=DAWN)
             else:  # an arch of light leaves each window and they pass in the middle of the nave
@@ -228,17 +238,21 @@ def render(f, rgb):
 
     # --- the candle, last: the voice is its flame ---
     near = climb < 2.1
-    want = 0.13 + ((0.25 + 0.6 * h.pitch) * h.level ** 1.5 * h.shine)
+    want = 0.24 + 0.16 * calm + ((0.25 + 0.6 * h.pitch) * h.level ** 1.5 * h.shine) * 0.88
     st["tall"] += (want - st["tall"]) * (1 - np.exp(-beats / (0.18 if want > st["tall"] else 0.7)))
     waver = 0.014 * np.sin(t * 2.3) + 0.010 * np.sin(t * 5.1 + 1)
     tip = st["tall"] + waver
+    tip += (0.14 - tip) * f.pad["hush"].held  # hushed, the flame sinks to its wick, so the pad shows even when she sings alone
+    # Past half way up it lets go of the wick and runs out along the vault, so it's never just a lit post
+    tip = min(tip, 0.5) + 2.2 * max(0.0, min(tip, 0.98) - 0.5)
+    foot = float(np.clip(1.15 * (tip - 0.55), 0, 0.60))
     if h.note:
         st["sparks"].append(tip)
     dim = 1.0 - 0.18 * ear.thump * s.drive
     power = f.knob["flame"] * s.hero_light if s.hero_light > 0.15 else 0.15
     # From the third drop on, a flame on every post sings with her, leaping to the roof as it lands
     if s.drops >= 3 and s.since < 900 and storm > 0.02:
-        high = max(0.12 + 0.62 * (tip - 0.12), 0.9 - 0.25 * burn)
+        high = max(0.12 + 0.62 * (st["tall"] + waver - 0.12), 0.9 - 0.25 * burn)
         for k in range(1, 4):
             way = st["climb"][(who + k) % 4]
             low = way < high
@@ -246,7 +260,10 @@ def render(f, rgb):
     # Even in the dark before the drop, the wick keeps a glow
     way = climb[near]
     body = np.clip((tip - way) / 0.025, 0, 1)
-    part = np.clip(way / max(tip, 0.05), 0, 1)
+    if foot > 0:
+        cut = foot + st["slant"][who][near] * min(1.0, foot * 5)
+        body *= np.maximum(np.clip((way - cut) / 0.02, 0, 1), way < 0.06)
+    part = np.where(way < 0.06, 0, np.clip((way - foot) / max(tip - foot, 0.05), 0, 1))
     light = np.outer(np.clip(1 - part * 7, 0, 1), c["wick"]) + np.outer(np.clip(part * 7, 0, 1), c["flame"])
     light += np.outer(np.clip((part - 0.45) * 2.2, 0, 1), c["core"] * 0.8)
     here = rgb[near] * (1 - body[:, None]) + body[:, None] * light * (power * dim)

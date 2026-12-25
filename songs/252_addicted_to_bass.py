@@ -14,6 +14,8 @@ the teeth are cut into them and they slide off and lock somewhere else every bar
 break into links that run against each other, then fly through each other.
 Second drop: two thick sheets, acid and rust, smash together white where they cross and shrink a
 notch per kick. Still chained they're thrown about, in turn they snap like jaws, a third joins.
+Every other beat the shackle clicks: the two opposite edges where the sheets cross most lock solid,
+one acid, one rust. In the second build a solid rust lock walks from post to post every four bars.
 """
 
 import numpy as np
@@ -50,7 +52,8 @@ def setup(cube):
     return {"hero": Hero("stab", 300, 1500), "score": Score(), "p": p, "loop": loop, "keys": keys, "at": at,
             "corner": [tuple(np.sign(c).astype(int)) for c in cube.corner_xyz],
             "count": 0, "phase": 0.0, "hit": 0.0, "flash": 0.0, "clock": 0.0, "lurch": 0.0, "turn": 0.0,
-            "end": 0, "bit": 1, "glow": 0.0, "throw": 0, "beat": 0.0, "tense": False, "stack": 0, "burst": 0.0}
+            "end": 0, "bit": 1, "glow": 0.0, "throw": 0, "beat": 0.0, "tense": False, "stack": 0, "loose": 0.0, "burst": 0.0,
+            "shackle": (0, 1, 1, 1), "brand": (0, 1, 1, 1)}
 
 
 def cuff(st, axis, where, shut=1.0, hinge=0.0, half=0.25, gap=0.3):
@@ -77,7 +80,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(count=0, phase=0.0, hit=0.0, flash=0.0, glow=0.0, beat=0.0, tense=False, stack=0, burst=0.0)
+        st.update(count=0, phase=0.0, hit=0.0, flash=0.0, glow=0.0, beat=0.0, tense=False, stack=0, loose=0.0, burst=0.0)
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 4 * f.energy)
     st["clock"] += beats * way
@@ -93,15 +96,18 @@ def render(f, rgb):
     st["phase"] = st["turn"] * 0.5
     # A build is a stab that never lets go. A breakdown has gaps in it.
     tense = h.held > (0.45 if st["tense"] else 0.7)
-    if tense and not st["tense"]:
-        st["stack"] = 0
+    if tense and not st["tense"] and (st["loose"] > 16):
+        st["stack"] = 0  # a short breath in a long build doesn't undo it
     elif ear.beat:
         st["stack"] += 1
     st["tense"] = tense
+    st["loose"] = 0.0 if tense else st["loose"] + beats
     if s.drop:
+        st["stack"], st["loose"] = 0, 99.0
         st["count"], st["flash"], st["beat"], st["hit"] = 0, 1.0, 0.0, 1.0
     if f.pad["lock"].pressed:
         st["flash"] = st["burst"] = 1.0
+        st["brand"] = None  # picked below, then it stays put while it burns
     n, tick = st["count"], min(st["beat"], 1.0)
     steel, acid, gun = c["steel"], c["acid"], c["gun"]
     level = alive * (0.62 + 0.38 * st["hit"]) * f.knob["cuffs"]
@@ -155,7 +161,7 @@ def render(f, rgb):
         # Chained together and thrown about, lit where they cut the frame, acid where they cross
         t = st["turn"] * 0.39
         tilt = 0.75 + 0.3 * np.sin(t * 0.7)
-        thick = 0.23 + (0.19, 0.13, 0.06)[int(s.since)] if s.since < 3 else 0.23
+        thick = 0.23 + (0.19, 0.13, 0.06)[int(s.since)] if s.since < 3 else 0.26
         one = inside(slab(turned(f.cube.xyz, t, tilt, 0.3), thick))
         two = inside(slab(turned(f.cube.xyz, t + 0.5, tilt + np.pi / 2, 0.3), thick))
         cross = one * two
@@ -167,6 +173,18 @@ def render(f, rgb):
             rgb += (three * level)[:, None] * gun * 1.3
         rgb *= 1 - cross[:, None]
         rgb += (cross * alive)[:, None] * (c["key"] if slam else acid)
+        if ear.beat and n % 2 == 0:  # the shackle clicks round the two edges where they cross most
+            pairs = [(a, 1, (a + 1) % 3, B) for a in range(3) for B in (1, -1)]
+            pairs = [q for q in pairs if (q[0], q[3]) != (st["shackle"][0], st["shackle"][1] * st["shackle"][3])]
+            best = max(pairs, key=lambda q: float(cross @ locked(st, *q)[0]))
+            up = 1 if n % 4 == 0 else -1  # and swaps which end is acid
+            st["shackle"] = (best[0], up, best[2], best[3] * up)
+        if not slam:
+            a, A, b, B = st["shackle"]
+            for sign, tone in ((1, acid), (-1, c["rust"])):
+                edge = locked(st, a, A * sign, b, B * sign)[0][:, None]
+                rgb *= 1 - edge
+                rgb += edge * tone * alive * (0.6 + 0.4 * st["hit"])
     elif s.drive > 0.4 and not tense:
         # The ratchet: a tooth or two per kick, then it clicks and starts again on another face
         act, k = n // 16, n % 16
@@ -181,15 +199,21 @@ def render(f, rgb):
             rgb += (two * level)[:, None] * gun * 1.3
     elif tense:
         # The build: loose teeth run round two loops and stack up against the edge about to blow
-        a, A, b, B = (0, 1, 1, 1) if s.drops % 2 == 0 else (2, 1, 0, -1)
-        _, hinges = locked(st, a, A, b, B)
-        full = min(10, st["stack"] // 7)
+        a, A, b, B = 0, 1, 1, 1
+        if s.drops % 2:  # the long one: the lock walks round the four posts
+            a, b = 2, 0
+            A, B = ((1, -1), (1, 1), (-1, 1), (-1, -1))[st["stack"] // 16 % 4]
+        edge, hinges = locked(st, a, A, b, B)
+        full = 3 + int(7.5 * (1 - np.exp(-st["stack"] / 45)))  # never quite done, however long it takes
         for axis, side, hinge, tone in ((a, A, hinges[0], steel), (b, B, hinges[1], gun * 1.4)):
             u = np.abs((st["loop"][axis] - hinge + 0.5) % 1.0 - 0.5) * TEETH
             on = (np.abs(st["p"][:, axis] - side) < 0.25) & (u % 1.0 > 0.3)
             rgb += (on & (u < full)).astype(np.float32)[:, None] * tone * 0.55 * level
             at = 12 - np.floor((12 - full) * min(1.0, tick * 1.15))  # home as the beat lands
             rgb += (on & (u >= at - 1) & (u < at + 0.3)).astype(np.float32)[:, None] * acid * alive
+        if s.drops % 2:  # and the post it has reached is one solid rust bar, a taste of what's coming
+            rgb *= 1 - edge[:, None]
+            rgb += (edge * level * 0.8)[:, None] * c["rust"]
     elif s.drops:
         # Two sheets nobody can see, only their rims, and cold light where they cross
         t = st["clock"] * 0.05
@@ -211,12 +235,11 @@ def render(f, rgb):
         post = (np.sign(p[:, 0]) == (1, 1, -1, -1)[side]) & (np.sign(p[:, 2]) == (1, -1, -1, 1)[side]) & st["at"].post
         link = (y * 2.5 - st["clock"] * 0.25) % 1.0 < 0.4
         rgb += (post & link).astype(np.float32)[:, None] * acid * 0.55 * alive
+    if not raging and st["flash"] > 0.02:  # the lock pad outside a drop
+        edge, _ = locked(st, 0, 1, 1, 1)
+        rgb *= 1 - (edge * st["flash"])[:, None]
+        rgb += (edge * st["flash"])[:, None] * acid
     rgb *= (1 - 0.45 * h.shine * (0.0 if slam else 0.6 if raging else 1.0)) * s.light
-
-    if not lock_edge and st["burst"] > 0.02:  # the pad burns one edge when nothing is locked
-        edge = locked(st, 0, 1, 1, 1)[0][:, None] * st["burst"]
-        rgb *= 1 - edge
-        rgb += edge * acid
 
     # The key. Each note turns it: into the lock in a drop, on to the next edge otherwise
     twist = tense and not raging and ear.beat and st["stack"] % 2 == 0 and h.since > s.span
@@ -240,3 +263,12 @@ def render(f, rgb):
     led, shape = st["keys"][st["end"], st["bit"]]
     bright = min(1.0, st["glow"] * f.knob["key"]) * s.hero_light * alive
     rgb[led] = rgb[led] * (1 - bright) + shape * c["key"] * bright
+
+    if st["brand"] is None:
+        st["brand"] = lock_edge or (st["shackle"] if raging else (0, 1, 1, 1))
+    if st["burst"] > 0.02:  # the pad: a lock and the edge opposite burn, white-hot first, over anything
+        a, A, b, B = st["brand"]
+        edge = np.maximum(locked(st, a, A, b, B)[0], locked(st, a, -A, b, -B)[0])[:, None] * st["burst"] ** 0.5
+        hot = max(0.0, 2 * st["burst"] - 1)
+        rgb *= 1 - edge
+        rgb += edge * (acid * (1 - hot) + c["key"] * hot)

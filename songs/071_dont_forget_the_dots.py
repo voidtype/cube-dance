@@ -28,7 +28,7 @@ PADS = {"forgotten": Pad("fire", "red"), "new puzzle": Pad("fire", "paper")}
 # Closed walks over the corners: a square, a bent book, a hexagon, a chair and a crown
 PICTURES = ((0, 1, 5, 7, 3, 2), (0, 1, 3, 2), (0, 1, 3, 7, 6, 4), (0, 1, 3, 2, 6, 7, 5, 4), (0, 1, 5, 7, 3, 2, 6, 4))
 # 0 one pen, 1 two pens, 2 paper, 3 snakes, 4 giant dots: the order after each drop
-GAMES = ((0, 1, 2, 3), (2, 4, 3, 0), (3, 4, 1, 2), (4, 2, 0, 3))
+GAMES = ((0, 1, 2, 3), (2, 4, 3, 0), (3, 4, 1, 2), (2, 4, 0, 3))
 CRAYONS = ("orange", "green", "pink")
 
 
@@ -56,7 +56,7 @@ def setup(cube):
           "loose": Walkers(cube, 10), "hatch": (xyz @ np.array([1.0, 0.8, 0.6])).astype(np.float32),
           "flare": np.zeros(10), "number": 0, "raging": False, "pens": 0.0, "jolt": 0.0, "snake": 0.0,
           "snake_to": 0.0, "fuse": 99.0, "turn": 0, "pins": np.array([[0, 7, 10], [3, 12, 5]]), "pin_n": 0,
-          "ending": 0, "stamp": spots[0], "stamped": 9.0, "heat": 0.0, "quiet": 0.0, "under": None}
+          "ending": 0, "stamp": spots[0], "stamped": 9.0, "heat": 0.0, "quiet": 0.0, "under": None, "leaf": 9.0}
     st["held"] = spots[st["pins"]].copy()
     fresh(st, cube.rng)
     return st
@@ -140,8 +140,10 @@ def render(f, rgb):
     st["heat"] = 1.0 if h.note else float(st["heat"] * np.exp(-beats / 0.5))
     if ear.beat:
         st["turn"] += 1  # the hand-drawn hatching is redrawn on each beat
+    st["leaf"] += beats
     if f.pad["new puzzle"].pressed:
         fresh(st, rng)
+        st["leaf"] = 0.0
     if s.drop or f.pad["forgotten"].pressed:
         st["fuse"], st["stamped"] = 0.0, 9.0
         st["ending"] = (s.drops - 1) % 4 if s.drop else (st["ending"] + 1) % 4
@@ -172,11 +174,11 @@ def render(f, rgb):
         home, far, corner = ring[0], ring[0] ^ 7, st["spots"]
         shut = float(np.clip((3 - age) / 0.5, 0, 1))
         if ending in (0, 3):  # fuses, both ways round, meeting on beat three
-            head, tail = 1.7 + 1.15 * age, 4.2 - 2.6 * max(0.0, 1.15 * age - 2.3)
+            head, tail = 1.7 + 1.15 * age, 4.2 - 1.6 * max(0.0, 1.15 * age - 2.3)
             for lap in (ring, ring[:1] + ring[:0:-1]):
                 draw(rgb, st, lap, min(head, 4.0), c["red"] * 1.1, tail=max(0.0, tail), nib=c["paper"])
         if ending == 0:
-            big = 2.15 if age < 1 else 2.15 - 1.8 * min(1.0, (age - 1) * 2)
+            big = 2.15 if age < 1 else 2.15 - 1.35 * min(1.0, (age - 1) * 2)
             d = dot(xyz, corner[home], big)
             over(rgb, hard(d), c["paper"])
             over(rgb, hard(d + 0.36 * big), c["red"])
@@ -191,6 +193,8 @@ def render(f, rgb):
             over(rgb, hard(np.maximum(one, two)), c["pink"] * 1.2)
         elif ending == 2:  # it bounces round the corners and leaves prints
             hop = min(5, int(age * 2))
+            for pen in (8 + 2 * age, 2 * age):  # trailing a long red line, so every side sees it
+                draw(rgb, st, ring, pen, c["red"] * 1.1, tail=5.5)
             for j in range(hop):
                 over(rgb, hard(dot(xyz, corner[ring[j]], 0.62)), c["red"])
             d = dot(xyz, corner[ring[hop]], 1.9 - 0.5 * (age * 2 % 1))
@@ -278,10 +282,10 @@ def render(f, rgb):
             seen = np.zeros(len(xyz), np.float32)
             for i, name in enumerate(("biro", "pink", "orange")):
                 up = i == st["pin_n"] % 3
-                d = dot(xyz, st["held"][0, i], 1.0 + 0.2 * st["jolt"] + 0.25 * st["heat"] * up)
-                over(layer, hard(d if up else np.abs(d + 0.11) - 0.11), c[name] * (0.75 + 0.45 * st["jolt"]))
+                d = dot(xyz, st["held"][0, i], 1.3 + 0.2 * st["jolt"] + 0.25 * st["heat"] * up)
+                over(layer, hard(d if up else np.abs(d + 0.2) - 0.2), c[name] * (0.75 + 0.45 * st["jolt"]))
                 if up:
-                    over(layer, hard(d + 0.7), c["paper"] * hot)
+                    over(layer, hard(d + 0.9), c["paper"] * hot)
                 seen += d < 0
             over(layer, (seen > 1.5).astype(np.float32), c["paper"] * hot)
             over(layer, st["dots"][:, last_dot], c["red"] * pulse)
@@ -331,8 +335,9 @@ def render(f, rgb):
             st["flare"][int(rng.integers(10))] = 1.0
         st["flare"] *= np.exp(-beats / 1.5)
         answer, creep = moved(PICTURES[4], st["order"], st["flip"]), s.calm / 4 % 8
+        reach = 2.6 + 3.4 * float(np.clip((s.calm - 20) / 16, 0, 1))  # the answer gets longer as the wait does
         for pen in (creep, creep + 8):
-            draw(rgb, st, answer, pen, c["biro"] * 0.75 * quiet, tail=2.6, dash=-0.04 * s.calm)
+            draw(rgb, st, answer, pen, c["biro"] * 0.9 * quiet, tail=reach, dash=-0.04 * s.calm)
         glow = np.clip(st["loose"].light(0.32) * 5 - 1.5, 0, 1)
         shown = np.where(np.arange(10) < (10 if s.calm < 28 else 5), 0.3 + 0.7 * st["flare"], 0).astype(np.float32)
         rgb[:] = np.maximum(rgb, (glow @ shown).clip(0, 1)[:, None] * c["paper"] * quiet)
@@ -355,4 +360,8 @@ def render(f, rgb):
     if quiet > 0.02 and st["fuse"] > 3:  # the one they forgot, last to go
         home = moved(PICTURES[3], st["order"], st["flip"])[0]
         rgb[:] = np.maximum(rgb, (st["dots"][:, home] * (0.5 + 0.5 * pulse) * quiet * s.hero_light * alive)[:, None] * c["red"])
+    if st["leaf"] < 2:  # turning the page: a cream sheet swings on one post, from one side to the next
+        swing = st["leaf"] * np.pi / 4
+        off = np.abs((xyz[:, 0] + 1.2) * np.cos(swing) - (xyz[:, 2] - 1.2) * -np.sin(swing))
+        over(rgb, hard(off - 0.2), c["paper"])
     f.light("forgotten", c["red"], pulse)

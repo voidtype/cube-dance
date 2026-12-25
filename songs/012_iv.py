@@ -1,7 +1,8 @@
 """A lichen colony seen under a lens. The frame is cracked into about a hundred crooked living cells with
 black seams between them, and nothing is ever drawn smaller, softer or smoother than a cell.
 
-Hypha: the intro is one thread that feels its way along the bare frame, a cell a beat, with a lit tip.
+Hypha: the intro is one thread that feels its way along the bare frame, a cell a beat, behind a solid bright tip that
+    never goes out: acid in a verse, spore pale in winter.
 Cup: the growling bass is a fruiting cup, a pale rim round a yellow heart. It swells cell by cell with
 the growl and opens somewhere new on each note. Everything else dims for it.
 Contagion: a cell infects its neighbours, burns acid green, blinks against them, rusts and dies, so
@@ -56,7 +57,7 @@ def setup(cube):
             "corner": corner, "rag": rng.uniform(-0.9, 0.9, (8, m)), "odd": rng.integers(0, 2, m),
             "luck": rng.random(m), "mid": mid, "walk": Walkers(cube, 7),
             "waves": [], "threads": [[corner[0]], [corner[3]], [corner[5]]], "cup": corner[6], "size": 0.0,
-            "old": [], "pulse": 0, "winter": 0.0, "dim": 1.0, "last": 0}
+            "old": [], "pulse": 0, "winter": 0.0, "dim": 1.0, "last": 0, "wait": 0.0}
 
 
 def infect(s, cell, species=0, reach=99.0, speed=3.5, age=0.0):
@@ -93,7 +94,7 @@ def render(f, rgb):
         zero = [(corner[5], 0)] if kind == 0 else [(corner[2], 0), (corner[5], 1)] if kind == 1 else \
             [(corner[0], 0), (corner[3], 1), (corner[5], 1), (corner[6], 0)]
         for cell, who in zero:
-            infect(st, cell, who, speed=3.0, age=1.6)
+            infect(st, cell, who, speed=3.5 if kind < 2 else 3.0, age=2.4 if kind == 0 else 1.6)
         st["pulse"], st["cup"] = 0, corner[2 if kind == 0 else 7]
     elif ear.beat:
         st["pulse"] += 1
@@ -109,13 +110,16 @@ def render(f, rgb):
                 infect(st, corner[a], 0)
                 infect(st, corner[a ^ 7], 1 if kind else 0)
         elif winter < 0.6:
-            for i, t in enumerate(st["threads"][:1 + min(2, s.opened // 48)]):
-                step = np.flatnonzero(hop[t[-1]] == 1)
-                fresh = [j for j in step if j not in t and min((hop[j][q] for q in t[-4:-1]), default=2) > 1]
-                t.append(int(rng.choice(fresh if fresh else step)))
-                del t[:-9]
             if n % 8 == 0 and s.opened > 16:  # the tip spreads out where it is
                 infect(st, st["threads"][n // 8 % (1 + min(2, s.opened // 48))][-1], 0, reach=5, speed=1.2)
+    st["wait"] += beats
+    if s.storm <= 0.5 and (ear.beat or st["wait"] > 1.6):  # with no beat to follow it still feels its way
+        st["wait"] = 0.0
+        for t in st["threads"][:1 + min(2, s.opened // 48) if winter < 0.6 else 1]:
+            step = np.flatnonzero(hop[t[-1]] == 1)
+            fresh = [j for j in step if j not in t and min((hop[j][q] for q in t[-4:-1]), default=2) > 1]
+            t.append(int(rng.choice(fresh if fresh else step)))
+            del t[:-9]
     if f.pad["infect"].pressed:
         infect(st, int(rng.integers(m)))
     if f.pad["rival"].pressed:
@@ -138,6 +142,9 @@ def render(f, rgb):
     dying = (u >= 2.5) & (u < 4.5) & (st["luck"] < 0.75)
     young = np.where(rival, c["rival"], c["acid"])
     old = np.where(rival, c["rival"] * 0.5, c["moss"])
+    burst = s.since < 8  # a new colony is all alive: solid and bright behind its front
+    if burst:
+        old, blink = young, np.maximum(blink, 0.7)
     look += young * fresh[:, None]
     look += old * (grown * blink)[:, None]
     look += c["rust"] * (dying * np.clip((4.5 - u) / 2, 0, 1) * 0.8 * k["rust"])[:, None]
@@ -162,8 +169,14 @@ def render(f, rgb):
         here = np.zeros(m)
         here[gap.argmin(axis=0)] = 1.0  # a spore sits in one cell at a time
         look += c["spore"] * (here * 0.75 * winter)[:, None]
-    st["dim"] += ((1 - 0.5 * min(1.0, st["size"] / 2)) - st["dim"]) * (1 - np.exp(-dt / 0.08))
+    st["dim"] += ((1 - (0.15 if burst else 0.5) * min(1.0, st["size"] / 2)) - st["dim"]) * (1 - np.exp(-dt / 0.08))
     look *= st["dim"] * s.light * alive
+    lead = (1 - s.storm) * s.hero_light * max(alive, 0.6)
+    if lead > 0.02:  # the first tip is one solid patch that lasts through quiet parts and into the dark
+        tip = hop[st["threads"][0][-1]]
+        tone = c["acid"] * (1 - winter) + c["spore"] * winter
+        look[tip <= 2] = np.maximum(look[tip <= 2], tone * lead * (0.8 + 0.2 * ear.thump))
+        look[tip == 0] = np.maximum(look[tip == 0], c["rim"] * lead)
 
     # --- the cup --------------------------------------------------------------------
     st["last"] += beats

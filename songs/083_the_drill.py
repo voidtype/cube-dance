@@ -50,7 +50,7 @@ def setup(cube):
         "xyz": cube.xyz.astype(np.float32), "tops": np.asarray(cube.corner_xyz, np.float32),
         "hero": Hero("lead", 330, 1100), "score": Score(), "at": Place(cube),
         "bits": [_bit(cube.xyz, d) for d in way], "route": {(i, a): cube.route(i, i ^ int(AXIS_BIT[a])) for i in range(8) for a in range(3)},
-        "spin": 0.0, "peck": 0.0, "bite": 0, "flare": 0.0, "lip": 0, "heat": 0.0, "dust": 0.0, "burst": 9.0, "plug": False,
+        "spin": 0.0, "peck": 0.0, "bite": 0, "flare": 0.0, "lip": 0, "heat": 0.0, "dust": 0.0, "burst": 9.0, "plug": False, "lag": 0.4, "rev": 0.0,
         "hole": 0.0, "clock": 0.0, "rest": 0.0, "tip": 0.0,
         "from": np.zeros(SPARKS, int), "axis": np.zeros(SPARKS, int), "gone": np.zeros(SPARKS, np.float32),
         "pace": np.ones(SPARKS, np.float32), "age": np.full(SPARKS, 9.0, np.float32), "next": 0,
@@ -100,6 +100,7 @@ def render(f, rgb):
     if s.drop or f.pad["punch"].pressed:
         st["burst"], st["hole"] = 0.0, 0.0
         st["plug"] = bool(f.pad["punch"].pressed or s.drops % 2)   # the crossed screws have no plug
+        st["lag"] = 0.0 if f.pad["punch"].pressed else 0.4       # the pad answers at once
         s_new = True
     else:
         s_new = False
@@ -186,8 +187,8 @@ def render(f, rgb):
                     far = corner ^ int(AXIS_BIT[axis])
                     throw(st, rng, [(far, axis, 1 - depth)] * 2)
         else:
-            tip = 0.18 + 0.10 * st["peck"] + (0.07 * step if act == 3 else 0)
-            bit, nose = big(HOLES[(n // 16) % 4], tip, 0.55 * bare, 1, 0.22)
+            tip = 0.30 + 0.12 * st["peck"] + (0.07 * step if act == 3 else 0)
+            bit, nose = big(HOLES[(n // 16) % 4], tip, 0.85 * bare, 1, 0.30)
             lead = np.maximum(lead, lip(bit, nose, 0.06, 0.12))
             if ear.beat:
                 w = HOLES[(n // 16) % 4]
@@ -196,10 +197,10 @@ def render(f, rgb):
     # --- the breakdown: out of the hole, coasting on the long diagonal ------------------------
     if rest > 0.01:
         bit = st["bits"][4]
-        reach = bit[3] * (0.62 + 0.06 * np.sin(st["clock"] * TAU / 32)) * (1 - 0.55 * heat) + 0.2
-        band, nose = flutes(bit, spin, reach, 1, 0.16 + 0.10 * heat, 0.45)
+        reach = bit[3] * (0.62 + 0.06 * np.sin(st["clock"] * TAU / 32)) * (1 - 0.35 * heat) + 0.2
+        band, nose = flutes(bit, spin, reach, 1, 0.18 + 0.12 * heat, 0.45)
         tone = metal * (1 - heat) + c["red"] * heat
-        rgb += tone * (band * rest * alive * (0.42 + 0.5 * heat) * dim)[:, None]
+        rgb += tone * (band * rest * alive * (0.6 + 0.35 * heat) * dim)[:, None]
         warm = np.clip(1 + nose / (0.05 + 0.9 * heat), 0, 1) * (nose < 0)
         rgb += c["hot"] * (warm * rest * heat * alive * 0.9)[:, None]
         lead = np.maximum(lead, lip(bit, nose, 0.17) * (rest > 0.3))
@@ -217,7 +218,7 @@ def render(f, rgb):
         flash = np.exp(-st["burst"] / 0.3)                      # white hot as it lands
         jolt = n * 0.25 + 0.25 * (1 - st["peck"]) + 0.15 * spin   # a notch on every beat
         if scene == 0 and count == 0 and s.since < 9:           # the first drop: clean through, then out
-            tip = 2.75 if step < 4 else 2.75 - 0.55 * (step - 3.4 - 0.6 * st["peck"])
+            tip = 2.75 if step < 4 else 2.75 - 0.28 * (step - 3.4 - 0.6 * st["peck"])
             paint = metal * (1 - flash) + c["white"] * flash
             bit, nose, _ = through(0, jolt, tip + 0.8, 1.25 * storm * alive, paint, glow, 1, 0.34 + 0.04 * flash)
             lead = np.maximum(lead, lip(bit, bit[0] - min(tip, 2.45)))
@@ -239,19 +240,21 @@ def render(f, rgb):
             lead = np.maximum(lead, lip(bit, bit[0] - (2.45 if b_in > 0.5 else 0.9)))
             if ear.beat:
                 throw(st, rng, rim(rng, 1, False, 0.9, 3) + rim(rng, 0, True, 0.9, 3))
-        elif scene == 4:                                       # hole saws: two posts bitten out, wider every beat
+        elif scene == 4:                                       # hole saws: two opposite posts bitten out, wider every beat
             bite, up = n % 4, 1 if (n // 4) % 2 == 0 else -1
-            wide = 0.70 + 0.27 * (bite + 1 - st["peck"])
-            floor = 0.7 - 0.56 * (bite + 1 - 0.8 * st["peck"])
+            wide = 1.0 + 0.2 * (bite + 1 - st["peck"])
+            floor = 0.6 - 0.5 * (bite + 1 - 0.8 * st["peck"])
             high = st["xyz"][:, 1] * up
             saws = []
-            for j, (corner, paint) in enumerate((((0, 1, 5, 4)[(n // 4) % 4], metal), ((1, 5, 4, 0)[(n // 4) % 4], glow))):
+            for j, (corner, paint) in enumerate((((0, 1, 5, 4)[(n // 4) % 4], metal), ((5, 4, 0, 1)[(n // 4) % 4], glow))):
                 off = st["xyz"] - st["tops"][corner]
                 gap = np.hypot(off[:, 0], off[:, 2]) - wide
                 teeth = np.abs(((high + gap) * 1.5 + (spin if j else -spin)) % 1.0 - 0.5) < 0.36
                 saw = teeth * np.clip(0.5 - gap * 25, 0, 1) * (high > floor)
                 rgb += paint * (saw * level)[:, None]
                 rgb += c["white"] * (np.clip((0.05 - np.abs(high - floor)) * 30, 0, 1) * (gap < 0) * level * st["peck"])[:, None]
+                post, _ = st["route"][corner, 1]                # the post still to be cut stands solid under the saw
+                rgb[post] += paint * ((high[post] <= floor) * 0.8 * level * dim)[:, None]
                 saws.append(np.clip(0.5 - gap * 25, 0, 1) * (high > floor))
                 if j == st["lip"] % 2:
                     lead = np.maximum(lead, np.clip((0.13 - np.abs(gap)) * 25, 0, 1) * (high > floor))
@@ -262,7 +265,8 @@ def render(f, rgb):
                 throw(st, rng, [((0, 1, 5, 4)[(n // 4) % 4] ^ 2, 1, 0.3)] * 3)
         elif scene == 0:
             w = HOLES[count % 4]
-            bit, nose = big(w, 2.75 * deep, level)
+            deep = 0.55 + 0.45 * deep                          # the first bite is already well in
+            bit, nose = big(w, 2.75 * deep, level, 1, 0.42)
             lead = np.maximum(lead, lip(bit, nose if deep < 0.95 else bit[0] - 2.45))
             if ear.beat:
                 throw(st, rng, rim(rng, (0, 2, 1, 0)[w], w == 0, min(deep, 1), 4))
@@ -315,15 +319,23 @@ def render(f, rgb):
                                   * (1 - age[i]) ** 0.6)
         rgb += chip * (hot * k["sparks"] * alive)[:, None]
 
+    rgb *= s.light
     # --- through! the plug flies off the far face ---------------------------------------------------
     if st["burst"] < 5 and st["plug"]:
         gone = st["burst"]
         bit = st["bits"][0]
         ring = np.abs(bit[1] - (1.25 + 0.4 * gone)) < 0.22
         back = np.clip((bit[0] - bit[3] * 0.55) * 20, 0, 1)
-        rgb += c["white"] * (ring * back * (gone > 0.4) * np.clip(1.9 - gone, 0, 1))[:, None]
+        rgb += c["white"] * (ring * back * (gone >= st["lag"]) * np.clip(1.9 - gone, 0, 1))[:, None]
 
-    rgb *= s.light
+    # --- the rev pad: two opposite posts turn into red-hot bits at full speed, in any section ---------------
+    held = float(f.pad["rev"].held)
+    if held > 0.01:
+        st["rev"] += beats * 1.2 * (-1 if f.reverse else 1)
+        for corner in (0, 5):
+            idx, along = st["route"][corner, 1]
+            band = np.clip((0.31 - np.abs((along * 3 - st["rev"]) % 1.0 - 0.5)) * 20 + 0.5, 0, 1)
+            rgb[idx] = rgb[idx] * (1 - held) + c["hot"] * (band * 1.3 * held)[:, None]
     # --- the hero: one white-hot bite a note --------------------------------------------------------------
     size = 1.0 if storm > 0.3 else 0.75
     bite = (lead * flare * alive * s.hero_light * size)[:, None]

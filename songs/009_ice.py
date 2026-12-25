@@ -67,7 +67,7 @@ def setup(cube):
             "flash": np.zeros(PLATES), "last": 0, "burst": 99.0, "turn": 0.0, "grind": 0.0,
             "bubbles": np.stack((np.arange(10) % 4, rng.random(10), rng.uniform(0.6, 1.4, 10)), 1), "water": 0.0,
             "faces": xyz @ FAULTS.T, "act": 0, "calve": 99.0, "fault": 0, "swing": 0.0,
-            "steps": [], "left": 1.0}
+            "steps": [], "left": 1.0, "held": np.array([0]), "struck": 99.0, "nick": 0.0}
 
 
 def render(f, rgb):
@@ -97,18 +97,19 @@ def render(f, rgb):
     storm = s.storm if s.drops else 0.0
     if (ear.kick or ear.snap and storm < 0.5) and alive > 0.2 or f.pad["crack"].pressed:
         spot = int(rng.integers(12)) if climb < 0.6 else int(rng.integers(24))
-        st["cracks"] = st["cracks"][-2:] + [[spot, 0.0, int(rng.integers(4096)), 1.0 if ear.kick else 0.6]]
+        st["cracks"] = st["cracks"][-2:] + [[spot, 0.0, int(rng.integers(4096)),
+                                               1.0 if ear.kick or f.pad["crack"].pressed else 0.6, f.pad["crack"].pressed]]
     white = np.zeros(g.n, np.float32)
     for crack in st["cracks"]:
         crack[1] += beats
-        spot, age, seed, power = crack
+        spot, age, seed, power, by_hand = crack
         jump = 3 * age
         out = (np.floor(jump) + min(1.0, (jump % 1) * 4)) * 0.42 * power
         d = st["reach"][spot] + (1 - climb) * 2.5 * st["height"]
         strand = st["strands"][seed % 16]
         tip = np.clip(1.6 - np.abs(d - out) / 0.07, 0, 1) * max(0.0, 1 - age / 3)
         line = (d < out) & strand
-        white = np.maximum(white, tip + line * (0.55 if storm < 0.5 else 0.0) * max(0.0, 1 - age / 4) ** 1.2)
+        white = np.maximum(white, tip + line * (1.0 if by_hand else 0.55 if storm < 0.5 else 0.0) * max(0.0, 1 - age / 4) ** 1.2)
     st["cracks"] = [x for x in st["cracks"] if x[1] < 4]
     rgb += (white * k["cracks"] * (1 - 0.25 * storm))[:, None] * c["frost"]
 
@@ -149,8 +150,10 @@ def render(f, rgb):
         want = 2.2 * h.pitch - 1.1
         away = np.linalg.norm(ice["middle"] - ice["middle"][st["last"]], axis=1)
         score = away - 0.5 * np.abs(ice["middle"][:, 1] - want) - 2 * st["flash"] + rng.random(PLATES)
+        if split_block:  # only from the side that is still ice
+            score -= 3.0 * (ice["middle"] @ (0.85 * np.cos(st["swing"]), 0.5, 0.85 * np.sin(st["swing"])) < 0.2)
         loose = np.argsort(-score)[: 2 if storm > 0.5 else 1]
-        st["last"] = int(loose[0])
+        st["last"], st["held"] = int(loose[0]), loose
         st["flash"][loose] = (1.0, 0.7)[: len(loose)]
         st["speed"][loose] += rng.choice((-1, 1), len(loose)) * 4.5 * k["tilt"]
         if way == 3 and (not st["steps"] or st["steps"][-1][1] > 0.95):  # a footstep a beat at most, left then right, higher for a more open sound
@@ -160,6 +163,8 @@ def render(f, rgb):
     st["speed"] += (-9.0 * st["angle"] - 1.6 * st["speed"]) * min(beats, 0.1)
     st["angle"] += st["speed"] * min(beats, 0.1)
     st["flash"] *= np.exp(-beats / (0.6 + 0.6 * h.level))
+    if storm > 0.45:  # on open water the last plates to move stay lit until others do
+        st["flash"][st["held"]] = np.maximum(st["flash"][st["held"]], 0.55)
     flash, angle = st["flash"].astype(np.float32)[cell], st["angle"].astype(np.float32)[cell]
     show = (0.55 + 0.45 * h.level) * s.hero_light ** 2 * hush * k["plates"]
     solid = seam > 0.07 + 0.10 * np.abs(angle) + 0.15 * burst  # a tipped plate shows water at its sides
@@ -168,7 +173,14 @@ def render(f, rgb):
 
     if way == 2:  # two bergs, bright only where they grind together
         st["turn"] += beats * 0.16
-        st["grind"] = max(st["grind"] * np.exp(-beats / 0.8), float(note))
+        # They only lurch once a beat, however fast the bass growls: the notes between scrape one
+        # outline white. The ice where they meet never goes out, so it can't strobe.
+        st["struck"] += beats
+        st["grind"] *= np.exp(-beats / 0.8)
+        st["nick"] = max(st["nick"] * np.exp(-beats / 0.3), float(note))
+        if note and st["struck"] > 0.95:
+            st["grind"], st["struck"] = 1.0, 0.0
+        show = 0.9 * s.hero_light ** 2 * hush * k["plates"]
         t, thick = st["turn"], 0.5 + 0.35 * st["grind"]
         one = box(turned(st["xyz"], t, 0.5, 0.2, (0, 0.35, 0)), 2.4, thick, 2.4)
         two = box(turned(st["xyz"], -0.7 * t, -0.6, 0.2, (0, -0.35, 0)), 2.4, thick, 2.4)
@@ -178,7 +190,8 @@ def render(f, rgb):
         rgb += (both * show * (0.75 + 0.25 * st["grind"]))[:, None] * (
             c["turquoise"] * (1 - ground) + c["frost"] * ground)
         rgb += (skin(one, 0.07) * (1 - both) * show)[:, None] * c["deep"]
-        rgb += (skin(two, 0.07) * (1 - both) * show)[:, None] * c["turquoise"]
+        rgb += (skin(two, 0.07) * (1 - both) * show)[:, None] * (
+            c["turquoise"] * (1 - st["nick"]) + c["frost"] * st["nick"])
         flash = flash * 0.0
     elif way == 3:  # footsteps: balls that spread in jumps, seen in every other splinter
         heard = np.zeros(g.n, np.float32)
@@ -187,11 +200,13 @@ def render(f, rgb):
             step[1] += beats
             size = 0.45 + 0.3 * min(4, int(step[1] * 4))
             power = 1.0 if step[1] < 1 else max(0.0, 1 - (step[1] - 1) / 0.8)
+            if storm > 0.45:  # the last two footprints, left and right, stay until the next
+                power = max(power, 0.55)
             for middle in (step[0], -step[0])[: 2 if split_block else 1]:
                 gap = ball(st["xyz"] - middle.astype(np.float32), size)
                 heard += inside(gap) * (power if power > 0.25 else 0)
                 ring = np.maximum(ring, skin(gap, 0.09) * power)
-        st["steps"] = [x for x in st["steps"] if x[1] < 2]
+        st["steps"] = [x for x in st["steps"] if x[1] < 2 or storm > 0.45]
         heard *= (cell % 2 == 0) & (seam > 0.05)
         meet = np.clip(4 * heard - 5, 0, 1)[:, None]  # white where two steps meet
         rgb *= 1 - 0.8 * np.minimum(1, heard)[:, None]

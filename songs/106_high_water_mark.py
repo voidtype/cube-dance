@@ -4,7 +4,9 @@ One rule at every size. The lead throws a coral drop up a post, higher for a hig
 it stops it leaves a dash; where it falls back in, coral ripples run out along the water. The sea heaves
 to the beat, and where each swing turns it leaves a rust line, only on the side it climbed. The highest line of all, the high water mark, stays in pale salt.
 
-Intro: low tide, a thin line slopping round the feet and one post taking the drops. Breakdown: the sea
+Intro: low tide, a thin line slopping round the feet and one post taking the drops. The builds take turns:
+a solid edge of water thrown from one side to the other, then a rust-stained floor with a dark gap walking
+round it, then two tide gauges, posts of solid water that seesaw and creep higher. Breakdown: the sea
 drains away and a moon comes out on the top rails, a sliver first, then full, pulling a blue skin of water
 up beneath it. Drop: a bore, a hump of water taller than the cube, crosses from one side and hits the far
 wall. The second is two bores head on, the third comes in over a corner, the fourth is two at right angles,
@@ -37,7 +39,7 @@ def setup(cube):
         "near": [np.maximum(np.abs(x - a * side), np.abs(z - b * side)) < 0.24 for a, b in POSTS],
         "out": [(np.hypot(x - a * side, z - b * side)).astype(np.float32) for a, b in POSTS],
         "moon": 0.0, "level": -1.2, "speed": 0.0, "swing": 0.0, "seas": np.zeros(4), "phase": 0.0,
-        "marks": [], "record": None, "top": -9.0, "drops": [], "count": 0, "bore": 99.0, "way": 0,
+        "marks": [], "record": None, "top": -9.0, "drops": [], "count": 0, "bore": 99.0, "way": 0, "landed": 0, "hand": False,
     }
 
 
@@ -54,7 +56,9 @@ def render(f, rgb):
 
     # --- the sea: a height for every place, never a flat one
     if s.drop or f.pad["bore"].pressed:
-        v["bore"], v["way"], v["record"], v["top"] = 0.0, s.drops if s.drop else v["way"] + 1, None, -9.0
+        v["landed"] += bool(s.drop)  # kept through a jump, so the next drop is still a new shape
+        v["bore"], v["way"], v["record"], v["top"] = 0.0, v["landed"] if s.drop else v["way"] + 1, None, -9.0
+        v["hand"] = not s.drop
         v["marks"].clear()
     v["bore"] += step
     shore = SHORE[min(len(SHORE), max(1, s.drops)) - 1]
@@ -125,7 +129,7 @@ def render(f, rgb):
             hump, ahead = np.clip(broad - np.abs(u - front) / 0.32, 0, 1), u > front + 0.3
             if kind in (1, 3):  # the other bore: half as high, full where they meet
                 w = -u if kind == 1 else v["uz"]
-                second = (np.abs(w - front) < 0.21) & (y < 1.3 - (0.9 if b < 1.7 else 2.0) * abs(b - 1.7))
+                second = (np.abs(w - front) < 0.21) & (y < 1.3 - (1.6 if b < 1.7 else 2.0) * abs(b - 1.7))
         if b < 2.6:
             sea -= 1.2 * ahead  # the water is sucked out ahead of it
         sea += tall * hump
@@ -164,6 +168,23 @@ def render(f, rgb):
         shade = np.square(v["x"] - px + sm * wane) + np.square(v["z"] - pz - cm * wane) + flat < 0.36
         rgb[disc & ~shade] = c["foam"] * (0.85 * moon * awake)
 
+    # --- a build: one solid shape at a time, a new one every eight bars
+    if s.ear.beats >= 48 and storm < 0.45 and moon < 0.3 and f.energy > 0.5 and b >= 6:
+        act, into = int(s.ear.beats) // 32, (s.ear.beats % 32) / 32
+        higher = 0.35 * min(act // 3, 3)  # each time round the water has come up
+        if act % 3 == 0:  # thrown from side to side with the swing, then front to back
+            u = v["ux"] if into < 0.5 else v["uz"]
+            wall = (u if v["swing"] > 0 else -u) > 0.8
+            rgb[wall & (y < -0.95 + 0.4 * into + higher)] = c["sea"] * (glow * (0.75 + 0.25 * thump))
+        elif act % 3 == 1:  # the stained floor, with a gap walking round it
+            here = np.cos(2 * v["phase"]) * v["turn"] + np.sin(2 * v["phase"]) * v["turned"]
+            rgb[(y < -1.02 + higher) & (here < 0.6)] = c["rust"] * (glow * (0.7 + 0.25 * thump))
+        else:  # two tide gauges, on the posts the lead leaves free
+            for k, way in ((2, 1), (3, -1)):
+                tip = -0.6 + 0.5 * higher + 0.9 * into + 0.35 * way * np.sin(2 * v["phase"])
+                rgb[v["near"][k] & (y < tip)] = c["sea"] * (glow * (0.75 + 0.25 * thump))
+                rgb[v["near"][k] & (np.abs(y - tip) < 0.07)] = c["foam"] * glow
+
     # --- the stains
     rest = 1 - storm
     keep = 7 + 40 * rest
@@ -175,7 +196,7 @@ def render(f, rgb):
     if v["record"] is not None:
         rgb[np.abs(y - v["record"]) < 0.06] += (0.6 * c["foam"] + 0.4 * c["rust"]) * (
             f.knob["marks"] * awake * dim * (0.55 + 0.25 * rest))
-    rgb *= s.light
+    rgb *= max(s.light, 0.8 if v["hand"] and b < 4 else 0.0)  # the pad works in the dark before a drop too
 
     # --- the lead: drops thrown up the posts
     if h.note:

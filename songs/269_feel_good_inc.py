@@ -1,8 +1,8 @@
 """Inside a red tower, a windmill is driven by the bass; outside, its island floats free.
 
 The bass is the hero: every note knocks the hard-edged sails round by one cog, each with a white
-spar and a red canvas behind it. The first verse opens with a single huge sail and the mill gains
-another every eight bars. The laugh and the voices throw louvred shutters open on the posts and
+spar and a red canvas behind it. The first verse opens with two huge sails facing each other across
+the cube, and the mill gains more as it goes. The laugh and the voices throw louvred shutters open on the posts and
 millstones drop down them on the beat, while the works change: shutters, a laughing jaw, meshing
 cogs, then searchlights hunting the island.
 When the song goes to the windmill, the tower vanishes: a tilted slab of green grass with ragged
@@ -24,8 +24,8 @@ SWATCHES = {"sail": "#fff0c8", "canvas": "#ff2408", "lamp": "#ff8a10", "grass": 
 KNOBS = {"sails": Knob(1.0, 0.0, 1.5), "works": Knob(1.0, 0.0, 1.5)}
 PADS = {"laugh": Pad("fire", "canvas"), "island": Pad("hold", "grass")}
 TAU = 2 * np.pi
-SAILS = ((1, 2, 3, 4), (4, 1, 3, 4), (4, 3, 2, 1))  # on the near mill, for each act and scene
-FAR = (2, 3, 1, 4)  # on the second mill
+SAILS = ((2, 3, 4, 4), (3, 1, 3, 4), (4, 3, 2, 1))  # on the near mill, for each act and scene
+FAR = (3, 3, 2, 4)  # on the second mill
 
 
 def setup(cube):
@@ -35,7 +35,7 @@ def setup(cube):
             "slat": np.abs((at.up * slats) % 1 - 0.5) * 2,
             "ragged": 0.25 + 0.55 * cube.rng.random(len(cube.runs))[at.run],
             "goal": 0.0, "turn": 0.0, "speed": 0.0, "pale": 0.0, "out": 0.0, "tip": 0.0, "drift": 0.0,
-            "open": np.zeros(4), "window": 0, "stones": [], "stone": 0, "push": 0.0, "laugh": 0.0, "wind": Walkers(cube, 5), "climb": 0.0, "act": 0, "away": False}
+            "open": np.zeros(4), "window": 0, "grin": 0, "stones": [], "stone": 0, "push": 0.0, "laugh": 0.0, "wind": Walkers(cube, 5), "climb": 0.0, "act": 0, "away": False}
 
 
 def paint(rgb, tone, amount):
@@ -49,8 +49,11 @@ def sails(wheel, turn, width, count=4):
     spin = (wheel - float(turn) + 0.1) % TAU
     off = spin % (TAU / 4) - 0.1
     here = spin // (TAU / 4)
+    if count == 2:  # a pair faces each other across the axle
+        here = here % 2 * 2
     # the canvas trails its spar, so it lies at the end of the quarter before
-    return (np.abs(off) < 0.085) * (here < count), (off > TAU / 4 - 0.1 - width) * ((here + 1) % 4 < count)
+    behind = (here + 1) % 4 if count != 2 else 2 - here
+    return (np.abs(off) < 0.085) * (here < count), (off > TAU / 4 - 0.1 - width) * (behind < count)
 
 
 def wedge(wheel, lead, width):
@@ -102,12 +105,13 @@ def render(f, rgb):
     if voice.note or f.pad["laugh"].pressed:
         st["window"] = (st["window"] + (1 if act != 1 else 3)) % 4
         st["open"][st["window"]] = 1.0
+    if f.pad["laugh"].pressed:
+        st["grin"] = 1 - st["grin"]
     st["laugh"] = 1.0 if f.pad["laugh"].pressed else st["laugh"] * np.exp(-beats / 0.9)
     gape = st["open"][at.quarter]
     first = 1.0 if s.opened < 4 else 0.0
     louvre = at.post * (st["slat"] < 0.15 + 0.7 * gape) * np.clip(4 * gape - 0.5, 0, 1)
     glow = (0.95 * first + 0.55 * (scene in (0, 3)) * (1 - first)) * tower * alive * k["works"] * after
-    glow = max(glow, 0.95 * st["laugh"] * k["works"])  # the pad shows in every scene
     paint(rgb, c["lamp"], louvre * glow)
 
     # --- millstones: let go on one beat, land on the next ------------------------------
@@ -216,8 +220,8 @@ def render(f, rgb):
             show *= float(np.clip((s.opened - 4) / 4, 0, 1))
         count = SAILS[act][scene]
         burst = float(np.exp(-max(0.0, s.since - 8) / 5))  # full canvas for the drop, then reefed in
-        width = (0.26 + 0.20 * st["push"] + 0.42 * burst + 0.25 * (count < 3)) * f.size
-        deep = p[:, 2] > (-9 if count < 3 else -0.5 if act == 1 else 0.15)  # a lone sail runs right through
+        width = (0.40 + 0.20 * st["push"] + 0.42 * burst + 0.25 * (count < 3 or scene == 2)) * f.size
+        deep = p[:, 2] > (-9 if count < 3 else -0.5)  # a lone sail runs right through
         if rotor and above is not None:
             deep = above  # it flies over the island, and has less and less room
         spar, canvas = sails(wheel, st["turn"], width, count)
@@ -225,7 +229,7 @@ def render(f, rgb):
         if act == 1:  # the second mill, against the first; where they cut each other it burns green
             spar2, canvas2 = sails(wheel, -st["turn"] + 0.4, width, FAR[scene])
             back = p[:, 2] < (0.5 if scene != 1 else 9)
-            other = np.maximum(spar2, 0.6 * canvas2) * back
+            other = np.maximum(spar2, 0.85 * canvas2) * back
             cut = (other > 0) & (spar + canvas > 0)
             spar, canvas, other = spar * ~cut, canvas * ~cut, other * ~cut
             paint(rgb, c["sky"], other * show * (hit + 0.25 * burst))
@@ -236,4 +240,9 @@ def render(f, rgb):
         spar, canvas = sails(wheel, st["pale"], 0.16)
         paint(rgb, c["sail"], np.maximum(spar, canvas) * near * above * out * alive * s.hero_light
                             * (0.40 + 0.6 * voice.level) * k["sails"])
+    if st["laugh"] > 0.02:  # the pad: two opposite posts grin in red and white teeth, over anything else
+        grin = np.flatnonzero(at.post * (at.quarter % 2 == st["grin"]) > 0)
+        teeth = (st["slat"][grin] < 0.25 + 0.3 * st["laugh"])[:, None]
+        mix = min(1.0, 1.6 * st["laugh"])
+        rgb[grin] = rgb[grin] * (1 - mix) + mix * np.where(teeth, c["sail"], c["canvas"])
     f.light("laugh", c["canvas"], 0.2 + 0.8 * voice.level)

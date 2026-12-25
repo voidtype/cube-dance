@@ -1,7 +1,8 @@
 """An astronaut lets go of things to find out which way is down.
 
 1. Letting go: each note of the lead shoots one tumbling block off the planet on a white streak,
-   along one of four parallel edges. Then it takes the colour of its pitch.
+   along one of four parallel edges. Then it takes the colour of its pitch,
+   and the newest ones stand on a solid column of that colour.
 2. The ceiling: blocks that arrive stack up and hang there, hopping a little on every kick.
 3. The planet: the blue limb of a huge ball cuts the frame on the side that pulls. When gravity
    changes its mind the planet swings round to another side and "up" becomes sideways.
@@ -69,7 +70,7 @@ def let_go(st, white=1.0, lane=None, start=0.06, tint=None):
             return
         slot = sum(b["lane"] == lane for b in st["blocks"])
     st["blocks"].append({"lane": lane, "slot": slot, "u": start, "from": None, "white": white,
-                         "spin": st["count"] * 1.7, "tint": tint})
+                         "spin": st["count"] * 1.7, "tint": tint, "trail": 0.0})
     st["count"] += 1
 
 
@@ -138,6 +139,9 @@ def render(f, rgb):
     if not falling and (h.note and st["wait"] > 0.2 or f.pad["let go"].pressed or st["wait"] > 4):
         let_go(st, 1.0 if h.note else 0.3, tint=min(3, int(4 * h.pitch)) if h.note else None)
         st["wait"] = 0.0
+    elif falling and f.pad["let go"].pressed:  # too late to let go: the whole load flares white as it falls
+        for b in st["blocks"]:
+            b["white"] = 1.0
 
     axis, sign = st["way"]
     # The planet sits where the pull comes from
@@ -158,7 +162,7 @@ def render(f, rgb):
     # Day and night: a flat cut through the planet that creeps round
     b1, b2 = [k for k in range(3) if k != int(np.abs(d).argmax())]
     day = np.clip((p[:, b1] * np.cos(o / 2) + p[:, b2] * np.sin(o / 2)) * 25 + 0.5, 0, 1)
-    ground *= (0.05 + 0.05 * near + 0.12 * big) + day * (0.02 + 0.28 * near + 0.38 * big)
+    ground *= (0.06 + 0.12 * near + 0.36 * big) + day * (0.02 + 0.24 * near + 0.35 * big)
     limb = skin(gap, 0.05 + 0.04 * big) * (0.35 + 0.35 * near + 0.3 * big) * (0.5 + 0.5 * ear.thump)
     # The moon, once something has fallen, and alone when there's no weight
     st["moon"] += ((1.0 if floating or s.drops and s.since > 32 else 0.0) - st["moon"]) * (1 - np.exp(-beats / 2))
@@ -172,6 +176,7 @@ def render(f, rgb):
         limb *= 1 - disc
         paint(rgb, both * (0.55 + 0.35 * ear.thump), c["flag"])
         paint(rgb, skin(m, 0.10) * st["moon"] * 0.8, c["suit"])
+        paint(rgb, disc * 0.45 * (1 - st["weight"]), c["suit"])  # a full, solid moon when it's alone
     paint(rgb, limb * f.knob["planet"], c["air"])
     paint(rgb, ground * f.knob["planet"], c["earth"])
 
@@ -187,7 +192,7 @@ def render(f, rgb):
         size = min(1.0, st["hit_size"])
         turn = s.drops > 1 and st["landings"] % 2  # the second time round every other one is red
         burn = c["flag"] if turn and not drop else c["visor"]
-        floor = p[:, ax] * -sg > 0.88
+        floor = p[:, ax] * -sg > (0.70 if drop else 0.88)  # a drop burns the whole depth of the truss
         if drop:  # all at once, white hot for a moment
             light = floor * np.clip((1.25 - max(0.0, t - 0.8) / 1.6 - st["faces"][ax]) * 12, 0, 1)
             burn = burn + (c["suit"] - burn) * np.exp(-t / 0.35)
@@ -209,7 +214,11 @@ def render(f, rgb):
     # The blocks: the hero, on top of everything
     tints = (c["visor"], c["mint"], c["flag"], c["air"])
     speed = 1.1 if st["length"] == 4 else 0.42
-    for b in st["blocks"]:
+    # The newest blocks stand on a solid column of their colour, all the way down to the planet
+    tall = 0 if falling or floating or st["length"] == 4 else 1 if st["few"] else 2
+    for i, b in enumerate(st["blocks"]):
+        new = i >= len(st["blocks"]) - tall
+        b["trail"] += (new - b["trail"]) * (1 - np.exp(-beats / (0.25 if new else 0.9)))
         rest = 0.93 - 0.19 * b["slot"]
         b["white"] *= np.exp(-beats / 0.9)
         b["spin"] += beats * 1.3 * f.knob["tumble"]
@@ -235,6 +244,8 @@ def render(f, rgb):
             body = np.maximum(body, (v > u) * np.clip(1 - (v - u) / tail, 0, 1) * 0.6)
         if streak:
             body = np.maximum(body, (v < u) * np.clip((v - u + streak) * 40, 0, 1) * 0.55 * b["white"])
+        if b["trail"] > 0.02:
+            body = np.maximum(body, np.clip((u - v) * 40, 0, 1) * 0.8 * b["trail"])
         w = b["white"]
         colour = tints[b["tint"]] * (1 - w) + c["suit"] * w
         lit = (body * alive * s.hero_light)[:, None]

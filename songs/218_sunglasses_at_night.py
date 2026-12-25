@@ -27,7 +27,7 @@ def setup(cube):
     x, y, z = cube.xyz.astype(np.float32).T
     return {"hero": Hero("lead", 280, 1000), "score": Score(), "x": x, "y": y, "z": z,
             "turn": 0.0, "lens": np.array([3.0, 3.0]), "fall": 0.0, "set": 0.0, "glints": [], "draw": 0.0,
-            "knock": 0.0, "side": 0, "burn": 0.0, "shows": 0, "gap": 999.0}
+            "knock": 0.0, "side": 0, "burn": 0.0, "shows": 0, "gap": 999.0, "hoist": 0.0}
 
 
 def ramp(v, a, b):
@@ -58,6 +58,9 @@ def render(f, rgb):
     late = raging and s.scene >= 4
     blaze = raging and st["gap"] < 1.5  # the first beat of an act: no slits, all heat
 
+    # outside the choruses there's no sun behind the shades, or no shades on it: there lift hauls it up, whole
+    hoist = f.pad["lift"].active and not raging
+
     # --- where the glasses are -------------------------------------------------
     goal_turn = np.pi / 2 * (s.scene // 2 % 2 if raging else 0)
     st["turn"] += (goal_turn - st["turn"]) * (1 - np.exp(-beats / 0.8))
@@ -73,7 +76,7 @@ def render(f, rgb):
         goal[:] = 2.6
     if slammed:
         st["lens"][:] = 0.45 if st["shows"] % 2 == 0 else 2.8
-    st["lens"] += (goal - st["lens"]) * (1 - np.exp(-beats / (0.45 if raging else 3.0)))
+    st["lens"] += (goal - st["lens"]) * (1 - np.exp(-beats / (0.45 if raging or hoist else 3.0)))
     right = u > 0
     mid = np.where(right, st["lens"][1], st["lens"][0]) - 0.13 * st["knock"] * raging
     # a lens in metres: hard box, the bottom outer corner cut away as on a real pair
@@ -86,6 +89,7 @@ def render(f, rgb):
     st["fall"] = (st["fall"] + beats / (4 if raging else 8)) % 1.0
     st["set"] = min(1.0, st["set"] + beats / 48) if resting else st["set"] * np.exp(-beats)
     out = 0.0 if intro else 1.0
+    st["hoist"] = 1 - (1 - st["hoist"]) * np.exp(-beats / 0.3) if hoist else st["hoist"] * np.exp(-beats / 0.3)
     st["burn"] += (out - st["burn"]) * (1 - np.exp(-beats / 1.0))
     if reverse_shot:  # one sun in each lens, swinging out of step
         swing = np.sin(np.pi / 8 * (ear.beats + f.audio.beat % 1.0))
@@ -94,6 +98,7 @@ def render(f, rgb):
         size = 1.15
     else:
         cy = 0.15 - 1.9 * st["set"]
+        cy += (0.3 - cy) * st["hoist"]
         ball = np.sqrt(u * u + (y - cy) ** 2 + 0.35 * (w - 0.5) ** 2) - 1.52 - 0.12 * ear.thump
         size = 1.5
     if orbit:
@@ -106,6 +111,8 @@ def render(f, rgb):
     if blaze:
         slit = np.abs(y - cy) < 9.0
         high = np.maximum(high, 0.75)
+    if hoist:
+        slit = np.abs(y - cy) < 9.0
     sun = (ball < 0) & (slit | orbit)
     behind = sun & glass
     if blaze and reverse_shot:
@@ -118,7 +125,7 @@ def render(f, rgb):
     if orbit:
         tint = np.where(behind[:, None], c["dusk"], tint)
     power = 1.15 if blaze else (0.7 + 0.3 * ear.thump if raging else 0.5) * (1 - 0.25 * h.shine)
-    rgb += tint * (sun * power * st["burn"] * f.knob["sun"] * alive)[:, None]
+    rgb += tint * (sun * power * (1.0 if hoist else st["burn"]) * f.knob["sun"] * alive)[:, None]
 
     # --- the rim, the only part of the black you can see -------------------------
     front = np.abs(w) > 1.05

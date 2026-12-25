@@ -9,8 +9,9 @@ below it. The water drains as a drop comes near, and at the end of the song it c
 Every drop comes out of black with one white-hot blow, and black burnt skin between it and the violet.
 First: one side is branded over and over, then its neighbours too. Second: hammer and anvil, two opposite sides hit at once.
 Third: the iron goes right through, down all four edges and out of the far side (later down two); then
-every side gets it in turn, and the last few signs stay open, glowing red across the cube. The bass is
-the hero: it's the heat in the wound, so every growl makes the fresh sign flare up again, and each
+every side gets it in turn, and the last few signs stay open, glowing red across the cube. Whenever the
+floor or the roof is struck, the iron stays standing in it: two posts on a diagonal, solid and glowing.
+The bass is the hero: it's the heat in the wound, so every growl makes the fresh sign flare up again, and each
 note throws one ember out of it, down one edge after another round the cube.
 """
 import numpy as np
@@ -64,7 +65,7 @@ def setup(cube):
     return {"hero": Hero("bass", 60, 260), "score": Score(), "sides": sides, "posts": posts,
             "up": at.up, "xyz": np.asarray(cube.xyz, np.float32), "hot": None, "metal": None,
             "rods": rods, "heat": np.zeros(n, np.float32), "char": np.zeros(n, np.float32),
-            "scar": np.zeros(n, np.float32), "struck": [(0, 0)], "far": None, "big": False, "q": 9.0, "count": 0,
+            "scar": np.zeros(n, np.float32), "struck": [(0, 0)], "shaft": None, "open": None, "far": None, "big": False, "q": 9.0, "count": 0,
             "blow": 0.0, "fire": np.zeros(2), "tap": 9.0, "turn": 0.0, "water": 0.4, "embers": [], "notes": 0, "calm": 0.0, "glow": 0.0,
             "from": cube.rng.random(18), "speed": 0.6 + 0.8 * cube.rng.random(18), "rise": 0.0}
 
@@ -134,6 +135,11 @@ def press(st, places, power, big=False, far=None):
         burn(st, *st["far"][:2], 1.0)
     for side, sign in places:
         burn(st, side, sign, power)
+    # Floor or roof: the iron it came down on is left standing in it, so the cube never goes hollow between them
+    st["shaft"] = None
+    if SIDES[places[0][0]][0] == 1 and not far:
+        st["shaft"] = st["sides"][places[0][0]]["legs"][1 + st["count"] % 2][0]
+        st["heat"][st["shaft"]] = power
     st.update(struck=places, blow=power, big=big, far=far, q=0.0)
     st["count"] += 1
 
@@ -164,7 +170,7 @@ def render(f, rgb):
     if f.discontinuity:
         for name in ("heat", "char", "scar"):
             st[name][:] = 0
-        st.update(q=9.0, count=0, blow=0.0, tap=9.0, calm=0.0, embers=[], far=None, big=False)
+        st.update(q=9.0, count=0, blow=0.0, tap=9.0, calm=0.0, embers=[], shaft=None, far=None, big=False)
         st["fire"][:] = 0
     st["q"] += step
     st["tap"] += step
@@ -277,6 +283,9 @@ def render(f, rgb):
         for side, sign in st["struck"]:
             wound = st["sides"][side]["wounds"][sign]
             heat[wound] = np.maximum(heat[wound], flare)
+        if st["shaft"] is not None:                              # never below a full orange until the next blow
+            stand = max(flare, 0.55 * alive * (s.drive > 0.3))
+            heat[st["shaft"]] = np.maximum(heat[st["shaft"]], stand)
     if h.note and branding and s.since > 1:                      # each note throws an ember, one edge further round
         st["notes"] += 1
         st["embers"] = st["embers"][-5:] + [[st["struck"][0][0], st["notes"] % 4, 0.10, 0.75 + 0.25 * h.pitch]]
@@ -288,6 +297,13 @@ def render(f, rgb):
     if s.drops >= 3 or s.drops == 1 and s.scene >= 2 or f.pad["scars"].held:  # the last few signs won't close
         old = np.flatnonzero(st["scar"] > 0.25)
         rgb[old] += hot(st, st["scar"][old] * ((0.20 + 0.36 * st["glow"]) * alive * (1 - calm))) * dark
+    if f.pad["scars"].held:                                      # the pad tears two facing sides open, wherever the song is
+        if st["open"] is None:
+            a, b = (1, 4) if SIDES[st["struck"][0][0]][0] == 2 else (0, 2)
+            st["open"] = np.union1d(st["sides"][a]["wounds"][0], st["sides"][b]["wounds"][3])
+        rgb[st["open"]] += hot(st, np.float32((0.58 + 0.30 * st["glow"]) * k["heat"])) * dark
+    else:
+        st["open"] = None
     warm = np.flatnonzero(heat)
     rgb[warm] += hot(st, heat[warm].clip(0, 1) * k["heat"]) * (dark * alive)
     if not st["big"] or st["q"] > 0.9:                           # the big blow stays white for its whole beat

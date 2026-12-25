@@ -15,7 +15,7 @@ Each drop slams the glass on at once, white-hot, after the dark. What happens to
 the wrong gas, violet, (3) two solid hearts burst through each other, ice where they meet, (4) it's in
 splinters, streaming up the glass, (5) it heals: both halves red, and the crack is welded into one white line."""
 import numpy as np
-from cube_dance.songkit import Hero, Score, Walkers, skin, slab, turned
+from cube_dance.songkit import Hero, Score, Walkers, slab, turned
 
 API = 1
 SONG = {"title": "BCee Feat. Ad-Apt - Heartache", "artist": "", "bpm": 172, "seconds": 347}
@@ -122,6 +122,8 @@ def render(f, rgb):
     # each half as its lights and how far along they are. Torn, the second one is on the far side.
     glass = [(np.flatnonzero((x[1] == k) & (x[0] < 2)), x[0]) for x, k in ((here, 0), (away, 0) if torn else (here, 1))]
     glass = [(mine, u[mine]) for mine, u in glass]
+    w = away[0]                                                 # the back's floor and roof edges: the posts are shared
+    back = [np.flatnonzero((away[1] == k) & (w < 2) & (np.abs(w - 0.5) > 0.16)) for k in (0, 1)]
     healed = s.drops and act == 4
     paint = np.stack((c["heart"], c["heart"] if healed else c["violet"] if s.drops > 1 else c["pink"]))
     dim = 1 - 0.35 * h.shine
@@ -138,9 +140,9 @@ def render(f, rgb):
         beat = st["beat"][half]
         if look == VERSE:                                       # one half lives at a time
             if (count // 4) % 2 == half:
-                lit = (v < 2.2 * bar) * (0.2 + 0.6 * beat)
-                lit = lit * (bar < 3.75)
-                rgb[mine] += (lit * dim)[:, None] * paint[half]
+                level = (0.42 + 0.48 * beat) * (bar < 3.75) * dim
+                rgb[mine] += ((v < 2.2 * bar) * level)[:, None] * paint[half]
+                rgb[back[half]] += ((w[back[half]] < 2.2 * bar) * level)[:, None] * paint[half]   # and its twin behind
             else:
                 cells = (v * 3 - clock / 4 - 0.12 * beat) % 1   # blood, shoved along by its own drum
                 rgb[mine] += ((cells < 0.09) * (0.5 + 0.5 * beat))[:, None] * paint[half]
@@ -150,13 +152,15 @@ def render(f, rgb):
                 lit = np.ones(len(v))
             else:
                 lit = ((v < front) | (s.since < 4)) * (rest + (1 - rest) * beat ** 1.3)
+            if look == TORN and not slam:                       # the lost half never goes out, or nobody finds it
+                lit = np.maximum(lit, 0.55 * (v < front))
             if look == SPLINTERS:                               # pieces of it stream up, and jump on the drum
                 piece = (v * 4.5 - clock / 2 + 0.5 * half) % 1
-                lit = (piece < 0.6) * (1.0 if slam else 0.55 + 0.45 * beat)
-                w = away[0]                                     # the back's floor and roof edges: the posts are shared
-                far = np.flatnonzero((away[1] == half) & (w < 2) & (np.abs(w - 0.5) > 0.16))
+                whole = s.since < 1                             # it lights whole for one beat, and bursts
+                lit = ((piece < 0.6) | whole) * (1.0 if slam else 0.55 + 0.45 * beat)
+                far = back[half]
                 piece = (w[far] * 4.5 + clock / 2) % 1          # and rain down the back of the cube, colours crossed
-                rgb[far] += ((piece < 0.45) * (1.0 if slam else 0.9 * st["beat"][1 - half]))[:, None] * paint[1 - half]
+                rgb[far] += (((piece < 0.45) | whole) * (1.0 if slam else 0.25 + 0.65 * st["beat"][1 - half]))[:, None] * paint[1 - half]
             elif look == SOLID and not slam:
                 lit = (np.abs(v - 0.5) > 0.44) * 0.5            # only its two ends: the solid has the stage
             elif look == HEALED and not slam:
@@ -170,8 +174,9 @@ def render(f, rgb):
             if half != bad:
                 reach = min(3, 1 + s.opened // 24) / 3
                 sick = np.where(v > reach - 1 / 3, buzz, 0.85)
-                lit = (v < reach) * sick * (0.12 + 0.6 * st["beat"][0])
-                rgb[mine] += (lit * dim)[:, None] * paint[half]
+                level = (0.45 + 0.45 * st["beat"][0]) * dim
+                rgb[mine] += ((v < reach) * sick * level)[:, None] * paint[half]
+                rgb[back[half]] += ((w[back[half]] < reach) * level)[:, None] * paint[half]   # its twin, across the cube
             else:
                 nearly = s.opened > 48 and s.opened % 16 == 15   # it tries, and falls back. Once in a while it nearly catches
                 reach = (0.92 if nearly else 0.05 + 0.24 * st["beat"][0])
@@ -184,8 +189,12 @@ def render(f, rgb):
             lap = lap + 0.035 * np.sin(2 * np.pi * lap * 8)      # lub-dub, rest
             spot = v / 2 if half == 0 else 1 - v / 2
             behind = (lap - spot) % 1
-            rgb[mine] += (np.clip(1 - behind / 0.3, 0, 1) ** 1.3)[:, None] * c["violet"]
+            rgb[mine] += ((behind < 0.24) * np.clip(1.1 - 2.5 * behind, 0.5, 1))[:, None] * c["violet"]
             rgb[mine] += (behind < 0.035)[:, None] * c["pink"]
+            if not torn:                                         # the same pulse on the far side of the cube
+                far = back[half]
+                behind = (lap - (w[far] / 2 if half == 0 else 1 - w[far] / 2)) % 1
+                rgb[far] += ((behind < 0.24) * np.clip(1.1 - 2.5 * behind, 0.5, 1))[:, None] * c["violet"]
             if s.calm > 32:                                      # someone else, going the other way
                 other = (-clock / 16) % 1
                 ahead = (spot - other) % 1

@@ -11,8 +11,9 @@ then hollows, and four beats later the punch is returned from the opposite corne
 is both at once, a red-rimmed and a blue-rimmed burst head to head.
 The chorus turns a page every eight bars: a giant yellow-lined cape swooping through the frame,
 halftone panels cut on the snare, a fist fight of BIFFs round the corners, then two capes, red
-against blue, yellow only where they cross.
-Bridge: the city goes dark under two blue searchlights, yellow where they cross, hunting the red cape. Outro: the phone box
+against blue, yellow only where they cross. They stream between two solid lit masts, whole facing posts.
+Bridge: the city goes dark under two blue searchlights, tall slabs sweeping opposite ways, yellow
+where they cross, hunting the red cape. Outro: the phone box
 is back. Breakdown: the flier hangs, cape drifting, under one slow turning light.
 """
 import numpy as np
@@ -47,6 +48,8 @@ def setup(cube):
     return {"hero": Hero("voice", 250, 1400), "score": Score(), "at": at, "laps": laps,
             "window": (cube.rng.random(509)[lot]).astype(np.float32), "roof": roof,
             "pane": gap < 0.62, "dot": np.abs(gap - 0.5) * 2,
+            "corner": 2 * x + z, "mast": (np.abs(at.x) > 0.7) & (np.abs(at.z) > 0.7),
+            "way_round": np.arctan2(at.x, at.z), "pads": 0,
             "octant": 4 * x + 2 * (at.y > 0) + z,
             "pos": 0.0, "way": 1, "here": cube.corner_xyz[1], "lag": 1.5, "bonk": 0, "stars": [], "folds": [], "beats": 0.0,
             "panel": 0, "drops": 0, "spin": 0.0, "reply": 0.0, "fill": 0.0, "biff": 0, "free": False}
@@ -70,7 +73,7 @@ def sheet(p, t, yaw, roll, lift):
     """A cape: a big sheet with a wave running down it."""
     q = turned(p, yaw, 0.0, roll, (0, lift, 0))
     over = q[:, 1] + 0.24 * np.sin(2.6 * q[:, 0] - t)
-    return np.abs(over) - 0.36, over > 0.16
+    return np.abs(over) - 0.42, over > 0.16
 
 
 def render(f, rgb):
@@ -123,7 +126,8 @@ def render(f, rgb):
     if ear.snap:
         st["panel"] += 1
     if s.drop or punch or f.pad["POW"].pressed:
-        st["here"] = f.cube.corner_xyz[(1, 4, 5, 0)[s.drops % 4]]
+        st["pads"] = 0 if s.drop else st["pads"] + int(f.pad["POW"].pressed)  # each press lands somewhere new
+        st["here"] = f.cube.corner_xyz[(1, 4, 5, 0)[(s.drops + st["pads"]) % 4]]
         st["stars"] = [[st["here"], 0.0, 2.75, "pow", "cape"]]
         if s.drops and s.drops % 2 == 0:  # head to head
             st["stars"] = [[st["here"], 0.0, 2.25, "pow", "cape"], [-st["here"], 0.0, 2.25, "pow", "tights"]]
@@ -139,8 +143,9 @@ def render(f, rgb):
     if show == "fight" and ear.beat and s.since > 6:  # a fist lands on every beat, never twice in one place
         st["biff"] += 1
         k = st["biff"]
-        where = f.cube.corner_xyz[(0, 7, 1, 6, 4, 3, 5, 2)[k % 8]]
-        st["stars"].append([where, 0.0, 1.25, ("cape", "tights", "pow")[k % 3], ("pow", "ink", "cape")[k % 3]])
+        where = f.cube.corner_xyz[(0, 1, 4, 5, 7, 6, 3, 2)[k % 8]]
+        st["stars"].append([where, 0.0, 1.45, ("cape", "tights", "pow")[k % 3], ("pow", "ink", "cape")[k % 3]])
+        st["stars"].append([-where, 0.0, 1.1, ("tights", "cape", "tights")[k % 3], "pow"])  # and one back
 
     # --- the skyline, banking under the flier
     if show not in ("box", "beams"):
@@ -154,7 +159,7 @@ def render(f, rgb):
     if show == "box":
         st["spin"] += step * (0.35 + 1.4 * ear.thump)
         q = turned(p, st["spin"])
-        wall = skin(box(q, 1.02, 3.0, 1.02), 0.17) * (0.35 + 0.65 * max(h.level, ear.thump))
+        wall = skin(box(q, 1.02, 3.0, 1.02), 0.26 if outro else 0.18) * (0.6 + 0.4 * max(h.level, ear.thump))
         side = np.abs(q[:, 0]) > np.abs(q[:, 2])
         rgb += (wall * side)[:, None] * c["cape"] + (wall * ~side)[:, None] * c["tights"]
 
@@ -164,8 +169,8 @@ def render(f, rgb):
 
     if show == "beams" and not calm:  # two searchlights sweep over a dark city
         swing = beats * np.pi / 16
-        one = inside(cone(turned(p, swing, 0.75, 0, (0, -1.6, 0)), 0.36), 0.02)
-        two = inside(cone(turned(p, -swing + 0.8, 0.75, 0, (0, -1.6, 0)), 0.36), 0.02)
+        one, two = (inside(np.abs((st["way_round"] - to + np.pi) % (2 * np.pi) - np.pi) - 0.50, 0.03)
+                    for to in (swing, 0.8 - swing))
         both = one * two
         rgb += ((one + two) * (1 - both))[:, None] * c["tights"]
         rgb += both[:, None] * c["pow"]
@@ -183,6 +188,11 @@ def render(f, rgb):
             both = red * blue
             rgb += (red * (1 - both) * voice)[:, None] * c["cape"]
             rgb += (blue * (1 - both) * voice)[:, None] * c["tights"] + both[:, None] * c["pow"]
+        # The masts the capes stream from: two whole posts facing, stepping round every eight beats
+        k = int(beats // 8) % 4
+        for n, paint in ((k, "cape"), ((k + 2) % 4, "pow" if show == "cape" else "tights")):
+            mast = st["mast"] & (st["corner"] == (0, 1, 3, 2)[n])
+            rgb[mast] = c[paint] * (0.6 + 0.4 * st["fill"])
     elif show == "panels":  # comic panels: the dots swell with the voice
         n = st["panel"]
         a, b = (n * 3) % 8, (n * 3 + 7) % 8
@@ -200,12 +210,13 @@ def render(f, rgb):
         r = size * (1 - 0.22 * np.exp(-age * 5))  # lands whole on the beat, then swells
         d = star(p, one[0], r, 0.25 * np.floor(age * 2))
         hole = np.clip((age / life - 0.3) / 0.7, 0, 1) * 1.25 * size
-        lit = inside(d) * (np.sqrt(np.square(p - one[0]).sum(axis=1)) > hole)
+        far = np.sqrt(np.square(p - one[0]).sum(axis=1))
+        lit = inside(d) * (far > hole)
         rim = lit * (d > -0.13)
         hot = lit * (d < -0.55 * r) * (age < 1.5)  # white in the middle while it's fresh
         fade = min(1.0, (life - age) * 2) if age < life else 0.0
         fade *= 1.0 if size > 1.5 else s.light
-        rgb *= (1 - inside(d - 0.10) * fade)[:, None]  # a black ink line round it
+        rgb *= (1 - inside(d - 0.10) * (far > hole - 0.10) * fade)[:, None]  # a black ink line round it, the page showing through the hole
         rgb += ((lit - rim) * (1 - hot) * fade)[:, None] * c[one[3]] + (rim * fade)[:, None] * c[one[4]]
         rgb += ((lit - rim) * hot * fade)[:, None] * c["ink"]
     st["stars"] = [one for one in st["stars"] if one[1] < (6.0 if one[2] > 1.5 else 1.8)]
@@ -215,7 +226,7 @@ def render(f, rgb):
         u = st["laps"][lap]
         on = u >= 0
         back = ((st["pos"] - u) * st["way"]) % 8
-        cape = on & (back < 0.30 + 0.9 * calm)
+        cape = on & (back < 0.45 + 0.9 * calm)
         for near, far, _ in st["folds"]:
             cape |= on & (back >= near) & (back < min(far, 3.4))
         shade = 1.0 - 0.18 * back

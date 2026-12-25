@@ -9,7 +9,7 @@ Second drop: the floor is caught. Two huge balloons collide over the seller's po
 they overlap, and the bright square on the ground is hauled up its strings with a jerk on every beat.
 Third drop: lift-off. A hot-air balloon with hard coloured panels fills the top half, then climbs out through
 the roof a jerk at a time with its basket hanging below, and another follows.
-Between them: a hollow giant squeezes up the frame, two balloons circle opposite ways and light up where they
+Between them: a giant with a solid crown squeezes up the frame, two balloons circle opposite ways and light up where they
 cross, and a white pin runs round the roof popping what it touches. Breakdown: one dusk balloon, eclipsed to
 a crescent, and the voice.
 """
@@ -244,15 +244,15 @@ def render(f, rgb):
             shade = np.where(best[on] > 0.3, 1.0, 0.4) * dim  # a bright heart and a flat rim
             rgb[on] += shade[:, None] * c[SOFT[b["col"]]] + 0.35 * dim * glint[:, None]
 
-    # --- the giant: only its skin, squeezing up through the frame ---------------------
+    # --- the giant: a solid crown over a hollow belly, squeezing up through the frame ---------------------
     if act == "giant" and st["giant"] > 8 and ear.beat:
         st["giant"] = 0.0
     st["giant"] += beats
     if st["giant"] < 8:
-        mid = -2.5 + 5.0 * st["giant"] / 8
-        d = draw_ball(p, (0, mid, 0), 1.62 + 0.1 * thump)
-        rim = np.clip(1.5 - np.abs(d) / 0.055, 0, 1)
-        rgb += (rim * quiet)[:, None] * c["peach" if s.scene % 8 < 4 else "sky"]
+        mid = -2.2 + 3.4 * st["giant"] / 8
+        d = draw_ball(p, (0, mid, 0), 1.95 + 0.04 * thump)
+        dome = (d > 0) & ((p[:, 1] > mid) | (d < 0.07)) & (best - seam <= 0.1)  # balloons stay in front
+        rgb[dome] = c["peach" if s.scene % 8 < 4 else "sky"] * quiet
     st["hang"] += ((1.0 if calm else 0.6 if s.drops and not act else 0.0) - st["hang"]) * (1 - np.exp(-beats / 2))
     if st["hang"] > 0.02:  # the breakdown's dusk balloon: another, unlit, slides across and leaves a crescent
         turn = st["drift"] = st.get("drift", 0.0) + beats * 0.05
@@ -265,7 +265,9 @@ def render(f, rgb):
         along = notch(acted) / (8 if s.drops < 3 else 4) - 1  # twice as fast at the end
         (ax, az), (bx, bz) = spot(along), spot(-along)
         sway = 0.45 + 0.15 * thump
-        clash(rgb, p, (ax, sway, az), (bx, -sway, bz), 1.25, 0.4 if s.drops < 3 else 0.65, c, quiet)
+        swell = np.sin(np.pi * along) ** 2  # wider between posts, so they always hold two of them
+        clash(rgb, p, (ax, sway, az), (bx, -sway, bz), 1.25 + 0.3 * swell,
+              (0.4 if s.drops < 3 else 0.65) + 0.2 * swell, c, quiet)
 
     # --- the basket: the floor hauled up its four strings ------------------------------
     if basket:
@@ -284,9 +286,9 @@ def render(f, rgb):
 
     # --- the hot-air balloon -----------------------------------------------------------
     if act == "aloft" and slam > 4:
-        ride = acted % 16
-        climb = min(16, notch(ride)) / 16
-        aloft(rgb, st, -2.9 + 6.2 * climb, acted / 48, c, quiet, 0.0)
+        climb = min(12, notch((acted - 2) % 12)) / 12
+        for above in (0.0, 4.4):  # the next one is already at the floor as this one's basket leaves
+            aloft(rgb, st, -2.4 + 4.4 * climb + above, acted / 48, c, quiet, 0.0)
 
     # --- the first beats of a drop -----------------------------------------------------
     if slam < 4:

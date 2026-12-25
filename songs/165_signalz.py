@@ -7,12 +7,13 @@ behind it, and the letter crosses to the other waver as a dash on one bare edge.
 flags over, so yellow and blue swap. The code gets faster: a letter every bar in the intro (with one
 waver alone), then half bars, then beats, then half beats.
 
-Breakdown: night signalling. The cloth goes and each arm carries one small paper lamp, trailing a
-long blue wake. When the beat is back but the chorus isn't, both wavers send the same letter, mirrored.
+Breakdown: night signalling. The cloth goes and each arm carries one paper lamp, trailing a
+long blue wake, and the one who is sending draws the whole letter in blue. When the beat is back but the chorus isn't, both wavers send the same letter, mirrored.
 First drop: one flag as big as the cube, cut corner to corner, on one end and then the other, beat
 by beat. Then the wavers burst out of the middle, trade letters, walk through each other (paper where
 their flags overlap) and string two sheets across the cube that tilt with each letter. Second drop:
-four corner brackets, two rising and two hanging, that change places on the beat. Then the wavers lie
+yellow lines on the floor, blue ones on the ceiling, and four corner brackets between
+them, two rising and two hanging, that change places on the beat. Then the wavers lie
 on the floor and the ceiling with a second pair of arms each and the code at double speed.
 """
 import numpy as np
@@ -63,14 +64,17 @@ def giant(f, rgb, p, angle, s, second, alive):
         rgb[end & (cut < -0.08)] = c["blue"] * lit * 1.3
         rgb[end & (np.abs(cut) < 0.05)] = c["paper"] * lit
     else:  # brackets on the corners, two standing and two hanging, changing places
-        tall = 0.55 * snap
+        tall = 0.35 * snap
         x, y, z = p.T
         side = (x * z > 0) == (beat % 2 == 0)
-        near = np.minimum(np.abs(x), np.abs(z)) > 0.34 - 0.24 * snap
-        low, high = side & near & (y < 0.15 + tall), ~side & near & (y > 0.15 - tall)
+        near = np.minimum(np.abs(x), np.abs(z)) > 0.46 - 0.20 * snap
+        low, high = side & near & (y < 0.05 + tall), ~side & near & (y > -0.05 - tall)
         rgb[low] = c["yellow"] * lit
         rgb[high] = c["blue"] * lit * 1.3
-        rgb[(low & (y > 0.03 + tall)) | (high & (y < 0.27 - tall))] = c["paper"] * lit
+        # between them the ground lies in one yellow line each side and the top in one blue line each way
+        rgb[(y < -0.72) & (np.abs(x) < 0.72) & ~low] = c["yellow"] * lit
+        rgb[(y > 0.72) & (np.abs(z) < 0.72) & ~high] = c["blue"] * lit * 1.3
+        rgb[(low & (y > -0.07 + tall)) | (high & (y < 0.07 - tall))] = c["paper"] * lit
 
 
 def sheets(f, rgb, p, w, shine, growl, late):
@@ -177,7 +181,7 @@ def render(f, rgb):
             a, b = w["place"][d[1]], w["place"][1 - d[1]]
             along = (p[:, 2] - a) / (b - a if abs(b - a) > 0.2 else 0.2) * 2 - 1
             side = np.cos(angle - (np.round(d[2] / (TURN / 4) - 0.5) + 0.5) * TURN / 4) > 0.72
-            dash = (np.abs(along - go) < 0.20) & side & (np.abs(p[:, 2]) < 0.85)
+            dash = (np.abs(along - go) < (0.32 if lamps else 0.20)) & side & (np.abs(p[:, 2]) < 0.85)
             rgb[dash] += c["paper"] * (0.85 * alive)
     if big:
         rgb[:] = 0
@@ -185,13 +189,18 @@ def render(f, rgb):
 
     # --- the rope: only the short way between a waver's two flags, so it draws the letter ----
     for who in (0, 1):
-        if (who == 0 or act or storm) and not big and not strung and not lamps:
+        if (who == 0 or act or storm) and not big and not strung:
             one, two = w["head"][who]
             apart = (two - one + np.pi) % TURN - np.pi
-            rope = np.flatnonzero(out & (np.abs(p[:, 2] - w["place"][who]) < 0.06))
+            rope = np.flatnonzero(out & (np.abs(p[:, 2] - w["place"][who]) < (0.14 if storm else 0.08 if lamps else 0.06)))
             off = np.abs((angle[rope] - one - apart / 2 + np.pi) % TURN - np.pi)
             rope = rope[off < abs(apart) / 2]
-            rgb[rope] += c["deep"] * (alive * (0.25 + 0.6 * ear.thump * s.drive))
+            if lamps:  # the waver who is sending draws the whole letter in blue light, then lets it sink
+                rgb[rope] += c["blue"] * (alive * (0.05 + 0.95 * w["bright"][who]))
+            elif storm:  # solid, so the letter reads from the back of the crowd
+                rgb[rope] += c["blue"] * (alive * (0.45 + 0.35 * w["bright"][who]))
+            else:
+                rgb[rope] += c["deep"] * (alive * (0.25 + 0.6 * ear.thump * s.drive))
     rgb *= s.light
 
     growl = h.level
@@ -203,8 +212,8 @@ def render(f, rgb):
         sheets(f, rgb, p, w, shine, growl, late)
         return
     # --- the flags -----------------------------------------------------------------------------
-    half = 0.24 + (-0.12 if lamps else 0.05 if floating else 0.16 * h.pitch + 0.08 * growl)
-    deep = 0.16 if lamps else 0.30 + 0.22 * growl if storm else 0.32  # the growl lets the cloth out
+    half = (0.34 if storm and not second else 0.24) + (0.02 if lamps else 0.05 if floating else 0.16 * h.pitch + 0.08 * growl)
+    deep = 0.26 if lamps else (0.34 if second else 0.44) + 0.22 * growl if storm else 0.32  # the growl lets the cloth out
     limit = 2.2 if burst or lamps else 1.1
     taken = np.zeros(len(rgb), bool)
     for who in (0, 1):
@@ -226,9 +235,9 @@ def render(f, rgb):
                 yellow = flag & (split * w["flip"] > 0.06)
                 blue = flag & (split * w["flip"] < -0.06)
                 if lamps:
-                    rgb[cloth[flag]] = c["paper"] * lit * 1.6
+                    rgb[cloth[flag]] = c["paper"] * min(1.0, lit * 2.0)
                     fan = (back >= half) & (back < half + abs(lag))
-                    rgb[cloth[fan]] = c["deep"] * lit
+                    rgb[cloth[fan]] = c["deep"] * lit * 1.3
                     continue
                 rgb[cloth[yellow]] = c["yellow"] * lit * 1.15
                 rgb[cloth[blue]] = c["blue"] * lit * 1.3

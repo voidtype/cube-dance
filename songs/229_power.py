@@ -9,7 +9,7 @@ floor and a yellow wall, then the current laps the frame once and leaves the thr
 it, red, yellow and blue. Later the generator's rotor turns in the frame, the city lights by district,
 and fault currents race and meet. When those come round again the yard runs differently: finer bars, a
 rotor lying on its side, faults that burst outwards. The second power cut has linemen's lamps walking the
-dead lines. The second drop is a double-pole switch, floor at the front and roof at the back, two currents
+dead lines. The second drop is a double-pole switch, floor at the front and roof at the back, both reaching halfway over, two currents
 chasing each other, then two rotors arcing where they cross. Breakers go in opposite pairs from there on.
 """
 import numpy as np
@@ -45,7 +45,7 @@ def setup(cube):
             "heat": np.zeros(8), "town": np.zeros(8), "age": np.full(12, 99.0), "glow": np.zeros(12),
             "now": 0, "turn": 0.0, "crawl": 0.0, "thump": 0.0, "volts": 0.0, "dead": -1, "count": 0,
             "fault": 0.0, "phase": 0, "spark": 9.0, "sparkline": 0,
-            "facing": facing, "lap": lap, "linemen": Walkers(cube, 3)}
+            "thrown": (0, facing[0]), "throw_age": 9.0, "facing": facing, "lap": lap, "linemen": Walkers(cube, 3)}
 
 
 def render(f, rgb):
@@ -107,8 +107,10 @@ def render(f, rgb):
         angle = np.arctan2(g.y, -g.z if second else g.x)
         off = (a - angle + np.pi) % (2 * np.pi) - np.pi
         dial = np.abs(g.x if second else g.z) > 0.8
-        rgb += c["arc"] * ((np.abs(off) < 0.045) * dial * cut)[:, None]
-        rgb += c["hum"] * ((off < -0.045) * (off > -0.5) * dial * cut * 0.28)[:, None]
+        rgb += c["arc"] * ((np.abs(off) < 0.08) * dial * cut)[:, None]
+        rgb += c["hum"] * ((off < -0.08) * (off > -0.95) * dial * cut * 0.75)[:, None]
+        tail = np.abs(np.abs(off) - np.pi) < 0.32  # the needle's red counterweight, straight across the dial
+        rgb += c["red"] * (tail * dial * cut * 0.9)[:, None]
         if second:  # linemen walk the dead lines, a step on every beat
             st["linemen"].move(step * 0.5 * st["thump"] + step * 0.06)
             rgb += c["arc"] * (st["linemen"].light(0.24).max(axis=1) * cut)[:, None]
@@ -127,8 +129,11 @@ def render(f, rgb):
                 way = np.where(g.across > 0, 1, -1)
                 block = (u * 4 - way * (ear.beats * 0.5 + st["crawl"])) % 1.0 < 0.5
             rgb += phases[axis] * (on * block * power)[:, None]
+            # The yellow phase never lets go: two far posts stand solid and swap with the other two each bar
+            stand = g.post & ((g.x * g.z > 0) == (st["count"] // 4 % 2 == 0))
+            rgb[stand] = c["yellow"] * (storm * (0.7 + 0.3 * st["thump"]))
             last = axis == (st["phase"] - 1) % 3
-            rgb += phases[axis] * (last * block * 0.5 * st["thump"] * storm)[:, None]
+            rgb += phases[axis] * (last * ~stand * block * 0.5 * st["thump"] * storm)[:, None]
         elif scene == 1:  # the rotor: three poles turning, cut by the frame
             for way in (1, -1)[:2 if s.drops > 1 else 1]:
                 q = turned(cube.xyz, 0.0, 0.5 * way, (1.45 if again else 0.35) * way)
@@ -146,7 +151,7 @@ def render(f, rgb):
         elif scene == 2:  # the city by district, two far corners at a time
             here = int(ORDER[ear.beats // 2 % 8])
             for k, d in enumerate((here, 7 - here)):
-                lit = (near == d) * (st["win"] > 0.35)
+                lit = (near == d) * (st["win"] > (0.35 if k or s.drops < 2 else -1))  # later the first is solid
                 rgb += (c["sodium"] if k else c["yellow"]) * (lit * power)[:, None]
             old = int(ORDER[(ear.beats // 2 - 1) % 8])
             rgb += c["blue"] * (((near == old) | (near == 7 - old)) * (st["win"] > 0.6) * 0.4 * storm)[:, None]
@@ -163,7 +168,7 @@ def render(f, rgb):
             rgb[near == st["dead"]] *= 0.03
 
     # --- the bass throws a breaker -------------------------------------------------------------
-    if hero.note or f.pad["throw"].pressed:
+    if hero.note:
         live = set(ORDER[:up].tolist())
         ok = [e for e in range(12) if e != st["now"] and (st["ends"][e][0] in live or st["ends"][e][1] in live)
               and (scene != 0 or st["line_axis"][e] != st["phase"])]
@@ -172,6 +177,8 @@ def render(f, rgb):
             st["now"] = e
             for line in (e, st["facing"][e])[:2 if s.drops > 1 else 1]:  # in pairs after the second switch
                 st["age"][line], st["glow"][line] = 0.0, 1.0
+    if s.drive > 0.4 and not raging and s.opened:  # between drops the last breaker thrown stays shut
+        st["glow"][st["now"]] = max(st["glow"][st["now"]], 0.5)
     if ear.snap and s.drive > 0.4:  # the snare knocks sparks off a post
         st["spark"], st["sparkline"] = 0.0, (st["sparkline"] + 1) % 4
 
@@ -208,7 +215,7 @@ def render(f, rgb):
         if double:
             lap = np.where(back, (lap + 2) % 4, lap)
         run = max(0.0, s.since - 1) / 2.2  # it holds for a beat, then the current laps the frame
-        start = 2.0 if double else 2.7  # one switch throws current half across the roof, two only up the walls
+        start = 2.5 if double else 2.7  # the current is thrown part of the way across the next face
         head, tail = start + (4 - start) * min(1.0, run * 1.5), 4.05 * run
         lit = (lap < head) & (lap >= tail)
         rgb *= (lap < tail)[:, None]  # dark ahead of it, the grid live behind it
@@ -226,4 +233,19 @@ def render(f, rgb):
             px, py = np.where(g.z < 0, 2.6 - px, px), np.where(g.z < 0, 2.6 - py, py)
         dist = np.abs(-np.sin(a) * px + np.cos(a) * py)
         rgb += c["red"] * ((dist < 0.09) * 0.8 * alive * np.clip(4 - s.togo, 0, 1))[:, None]
+    # --- the pad: throws the darkest pair of lines, over everything, even while the switch is landing
+    if f.pad["throw"].pressed:
+        level = np.array([rgb[i].max(axis=1).mean() for i in st["ids"]])
+        e = int(np.argmin(level + level[st["facing"]]))
+        st["thrown"], st["throw_age"] = (e, st["facing"][e]), 0.0
+    if st["throw_age"] < 2:
+        age = st["throw_age"]
+        for e in st["thrown"]:
+            i = st["ids"][e]
+            gap = np.abs(u[i] - 0.5)
+            shut = gap > 0.20 * max(0.0, 1 - age / 0.30)
+            rgb[i] = np.maximum(rgb[i], c["hum"] * (shut * (1 - age / 2))[:, None])
+            hot = shut & (gap < 0.12 + 0.5 * age) & (age < 0.8)
+            rgb[i[hot]] = c["arc"]
+        st["throw_age"] += max(step, dt / s.span * 0.5)  # it still finishes when the picture is frozen
     f.light("throw", c["arc"], 0.2 + 0.8 * hero.shine)

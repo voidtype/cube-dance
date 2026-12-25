@@ -7,7 +7,7 @@ syllable runs along it as a pale dot. In the breakdown they're only crescents, a
 Before a drop they creep towards one corner and go dark.
 First drop: they collide there. One hard pale ball, then it splits into a coral half and a jade half. They fall round
 the frame in opposite directions and hit again every eight beats; then two giants slide through one another as thin
-outlines, sharing striped light; then they hop round the frame and volley dots both ways across the gap.
+outlines, sharing one solid pale light; then they hop round the frame and volley dots both ways across the gap.
 Second drop: they strike opposite corners at once with a ring between them, then tumble as one pair, always half
 inside each other. By the end they're one world in the middle of the frame, half Coral and half Jade.
 """
@@ -129,7 +129,7 @@ def render(f, rgb):
         put, size = np.zeros((2, 3)), np.array([1.80, 1.80])
     else:
         put = np.array([on_path(st["hex"], w) for w in where]).astype(float)
-        size = np.full(2, {"apart": 0.95 - 0.4 * close, "ghost": 1.1, "volley": 1.05}[mode])
+        size = np.full(2, {"apart": (1.15 if s.drops else 0.95) - 0.4 * close, "ghost": 1.35, "volley": 1.05}[mode])
     if mode != st["mode"]:  # fly to the new place, except on a drop or when the one world breaks up: that's a cut
         cut = st["was"] is None or st["mode"] == "one"
         st["slip"] = np.zeros((2, 3)) if cut else st["was"] - put
@@ -148,12 +148,12 @@ def render(f, rgb):
     da, db = ball(pa, r[0]), ball(pb, r[1])
     ina, inb = inside(da) * (r[0] > 0.05), inside(db) * (r[1] > 0.05)
     lens = ina * inb
-    if mode == "giants":  # outlines, and stripes of light where they share
-        fa, fb = skin(da, 0.10), skin(db, 0.10)
-        if late or s.drops >= 2:  # each has a second shell by now
-            fa, fb = np.maximum(fa, skin(da + 0.42, 0.07)), np.maximum(fb, skin(db + 0.42, 0.07))
+    if mode == "giants":  # bold outlines, and one solid pale shape where they share
+        fa, fb = skin(da, 0.20), skin(db, 0.20)
         rgb += (fa * (0.7 + 0.3 * st["swell"][0]))[:, None] * coral + (fb * (0.7 + 0.3 * st["swell"][1]))[:, None] * jade
-        lens = lens * bands(xyz, 1.1, st["cut"])
+        # The riff knocks a single dark bite out of it, a sixth of the way on with each note
+        bite = np.arctan2(xyz[:, 2], xyz[:, 0]) / (2 * np.pi) + st["cut"] / 3
+        lens = lens * (bite % 1.0 > 0.14)
     elif mode == "one":  # one world, half of each, and the seam between them is what they share
         a = go * np.pi / 8
         n = np.array([np.cos(a) * 0.8, 0.6, np.sin(a) * 0.8], np.float32)
@@ -167,7 +167,7 @@ def render(f, rgb):
             turn = go * np.pi / 16 + k
             to = np.array([np.cos(turn), np.sin(turn * 0.5), np.sin(turn)], np.float32) * 0.6
             dark = inside(ball(p - to, 1.02))
-            rgb += (a * (1 - dark) * 0.75)[:, None] * tint
+            rgb += (a * (1 - dark) * 0.95)[:, None] * tint
         lens = lens * 0
     else:
         level = 0.65 if mode == "apart" else 0.8
@@ -244,6 +244,8 @@ def render(f, rgb):
     # The collision: a hard pale ball, and a beat later it's in two halves
     if meet < 2 and s.drops and (mode == "fall" or s.since < 8):
         rgb *= 0.0 if st["big"] == 1.0 else 0.5
+        if s.since >= 2:  # later hits dim with the rest of the show before a drop
+            coral, jade, shared = coral * s.light, jade * s.light, shared * s.light
         spot = st["spot"]
         d = xyz - spot
         gap = np.sqrt(np.square(d).sum(axis=1))

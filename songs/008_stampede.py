@@ -6,14 +6,14 @@ through the frame, and the backs of the herd are only ever seen as black humps c
 The horns are the hero: each sung or growled note tosses a bone-white V out of one top corner,
 two rails for horns and a stub of post for the skull, and it goes back in when the note ends.
 
-Intro: a dark plain, a stray or two, a sliver of sun. Breakdown: a hollow sun climbs the far side
+Intro: a dark plain, one animal running the frame alone, a sliver of sun. Breakdown: a hollow sun climbs the far side
 through violet dusk while one animal walks. The dusk is a sheet of light tilting through the frame, and
 it burns orange where it passes through the sun. The second time there are two sheets, white where they cross.
 
 The drops all break out of black, each its own way. One: the sun bursts on a corner to half the
 frame with a black shock ring running out through it, shrinks to a ball and is driven round the frame,
 a lurch a beat. Two: an eclipse. A shell round the whole cube, seen only as burning beads where it cuts
-the edges, with a bite taken out by a black moon. Three: two suns, one red, one orange, run opposite ways and
+the edges, with a bite taken out by a black moon, and two opposite posts lit solid red that swap every bar. Three: two suns, one red, one orange, run opposite ways and
 go white where they pass through each other. Four: the eclipse in red, an orange sun charging through it.
 Between them the sun goes out and the herd gallops alone round six edges that zigzag over the cube,
 later two herds that meet head on. Ranks of animals vault the near face one way and the far face the other.
@@ -64,6 +64,8 @@ def setup(cube):
         "side": np.where(np.arange(HERD) % 2, 1.3, -1.3), "tall": 0.75 + 0.45 * rng.random(HERD),
         "roll": 0.0, "yaw": 0.0, "view": None, "seen": (0.0, 0.0), "sun": -2.6, "dust": 0.0, "clock": 0.0, "trek": 0.0, "side_up": 1, "count": 1.0,
         "horn": 0, "long": 0.0, "glow": 0.0, "since": 9.0, "vaults": [], "wild": False,
+        "post": [((np.abs(cube.xyz[:, [0, 2]]) > 0.95).all(axis=1) & (np.abs(cube.xyz[:, 1]) < 1.02)
+                  & (cube.xyz[:, 0] * cube.xyz[:, 2] * k > 0)).astype(np.float32) for k in (1, -1)],
         "roads": [zigzag(cube.xyz, 1), zigzag(cube.xyz, -1)],
         "pack": np.array([0.0, 0.8, 2.1, 3.3, 3.95, 5.1]),
     }
@@ -150,6 +152,7 @@ def render(f, rgb):
     backs[near] = (np.clip(0.5 - over / 0.05, 0, 1) * (gap < 1)).max(axis=1)
 
     last = s.drops > 0 and s.drops % 4 == 0  # the last eclipse is a red ring with an orange sun in it
+    red_herd = show == "SH"  # red animals against an orange sun
     solid = np.zeros(len(x), np.float32)  # where there's sun, so the dust stays off it
     if ring:
         rim = inside(np.abs(shell) - 0.06 - 0.03 * ear.thump - (0.09 if suns == 0 else 0.03) * blow, 0.008)
@@ -158,6 +161,12 @@ def render(f, rgb):
         moon = orb(1.3 * way, 1.35 + 0.6 * blow)
         rim *= 1 - inside(moon)
         rgb += rim[:, None] * c["blood" if last else "rim"] * (0.8 + 0.2 * ear.thump)
+        # Two opposite posts stand solid in the other colour, in place of the ring, and swap each bar
+        post = st["post"][int(st["clock"] // 4) % 2]
+        rim *= 1 - post
+        rgb *= 1 - post[:, None]
+        rgb += post[:, None] * c["rim" if last else "blood"] * (0.8 + 0.2 * ear.thump)
+        solid = np.maximum(solid, post)
         if not balls:
             slide = 0.80 + 0.12 * np.cos(np.pi * st["trek"])  # thick, then thin, then thick
             crescent = inside(np.maximum(orb(1.3 * way, 1.35), -orb((1.3 - slide) * way, 1.35)))
@@ -168,7 +177,7 @@ def render(f, rgb):
     for k, d in enumerate(balls):
         fill = inside(d) * (1 - 0.92 * backs)
         edge = np.clip(1 + d / 0.28, 0, 1)[:, None]
-        tone = c["rim"] if k or ring and last else c["blood"] * (1 - edge) + c["rim"] * edge
+        tone = c["rim"] if k or ring and last or red_herd else c["blood"] * (1 - edge) + c["rim"] * edge
         if blow > 0:  # white hot at the skin, and a black shock ring runs out through it
             tone = tone + (c["rim"] - tone) * blow
             tone = np.where(d[:, None] > -0.22, c["bone"], tone) * blow + tone * (1 - blow)
@@ -199,16 +208,19 @@ def render(f, rgb):
         rgb += solid[:, None] * (c["blood"] * (1 - edge) + c["rim"] * edge) * (0.5 + 0.15 * ear.thump) * max(alive, 0.3)
 
     # --- herds on the zigzag: hard bodies, bunching and stretching, a white hoof at each end ---
-    for k in range(herds):
+    lone = not wild and not floats  # one long animal, seen from every side as it goes round
+    bold = max(alive, 0.3) if lone else 1.0
+    for k in range(1 if lone else herds):
         road = st["roads"][k]
         on = np.flatnonzero(road >= 0)
         run = (st["clock"] / 2 - 0.05 * np.sin(2 * np.pi * st["clock"])) * (1 - 2 * k)
-        reach = 0.17 + 0.07 * np.sin(2 * np.pi * (st["clock"] + st["gait"][:6]))
-        gap = np.abs((road[on, None] - (st["pack"] + run)[None] + 3) % 6 - 3).astype(np.float32)
+        pack = st["pack"][:1] if lone else st["pack"]
+        reach = (0.26 if lone else 0.17) + 0.07 * np.sin(2 * np.pi * (st["clock"] + st["gait"][:len(pack)]))
+        gap = np.abs((road[on, None] - (pack + run)[None] + 3) % 6 - 3).astype(np.float32)
         body = inside(gap - reach.astype(np.float32), 0.006).max(axis=1)[:, None]
         hoof = inside(np.abs(gap - (reach + 0.075).astype(np.float32)) - 0.03, 0.006).max(axis=1)[:, None]
         shade = inside(gap - (reach + 0.16).astype(np.float32), 0.006).max(axis=1)[:, None]
-        rgb[on] = rgb[on] * (1 - shade) + body * c["blood" if k else "rim"] + hoof * c["bone"] * 0.9
+        rgb[on] = rgb[on] * (1 - shade) + (body * c["blood" if k or red_herd else "rim"] + hoof * c["bone"] * 0.9) * bold
 
     # --- hooves ---
     low = np.flatnonzero(y < -1.12)

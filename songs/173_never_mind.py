@@ -3,9 +3,10 @@ post and feeds the red, white-spotted cap on its corner, and each growl of the b
 
 Four ideas: caps that swell with the growl; mycelium feeding them from underneath; spores, loose gold
 dots that wander the frame; and a face that shows up in the pattern, two corners for eyes and a grin
-along the floor that opens with the voice. In the quiet parts there is one small mushroom, and a violet
-sheet that rises through the dark and turns the spores it touches white. The verses take turns between
-threads and caps, white skirts that slide up two stems with the voice and the growl, and gills that wheel
+along the floor that opens with the voice. In the quiet parts two mushrooms grow, and a violet
+sheet rises through the dark with a slice of mushroom on it and turns the spores it touches white. The verses
+take turns between a thick slab cut from a giant cap, red skin over pale flesh over violet gills, that wheels
+around the frame at a slant, white skirts that slide up two stems with the voice and the growl, and gills that wheel
 around the crown. At a drop all four caps tear open on the beat and their rims jump down the posts, one
 jump a beat. Then a colony, one giant tilting mushroom, the face, and a fairy ring take turns.
 The second drop hangs upside down in poison colours and the third has both worlds at once. After that two
@@ -150,10 +151,15 @@ def render(f, rgb):
     goal = np.full(4, 0.34 if hall else 0.0)
     if hall and stage:  # later choruses answer from the corner across
         goal[(st["now"] + 2) % 4] = 0.45 + 0.45 * ear.thump
+    if not hall:
+        goal[(st["now"] + 2) % 4] = 0.55
     goal[st["now"]] = 0.75 + 0.55 * growl.level
-    if quiet:
+    if quiet:  # every 16 beats another mushroom grows, with a smaller one across from it
+        if st["turn"] // 16 != (st["turn"] - way * step) // 16:
+            st["now"] = (st["now"] + 1) % 4
         goal[:] = 0
-        goal[st["now"]] = 0.32 + 0.10 * np.sin(st["turn"] * np.pi / 8)
+        goal[(st["now"] + 2) % 4] = 0.45
+        goal[st["now"]] = 0.72 + 0.12 * np.sin(st["turn"] * np.pi / 8)
     goal *= share
     hurry = min(step, 0.1)
     st["speed"] += ((goal - st["size"]) * 26 - st["speed"] * 6.5) * hurry
@@ -173,6 +179,28 @@ def render(f, rgb):
         ink[WART] += lit * spots * min(1.0, power * 1.15)
         ink[GILL] += (np.abs(d - r) < 0.055) * power * 1.2
 
+    # --- the sliced cap: a thick slab of mushroom cuts the frame at a slant and wheels around it ---
+    # Red warted skin on top, pale flesh, then a dark line and the violet gills. The growl fattens it
+    if not hall and verse == 0 and s.since > 5:
+        if quiet:  # it rides up on the violet sheet
+            p = turned(f.cube.xyz, yaw=st["turn"] * 0.05, pitch=0.35, at=(0, -1.9 + 3.8 * (st["turn"] / 16 % 1), 0))
+            up, fat = p[:, 1] - 0.36, 0.25
+        else:
+            sway = 0.45 * np.sin(st["turn"] * np.pi / 16)
+            p = turned(st["worlds"][pick[0]]["xyz"], yaw=st["turn"] * np.pi / 32, pitch=0.62, at=(0, sway, 0))
+            up, fat = p[:, 1], 0.38 + 0.30 * growl.level
+        slab = (up > -0.46) & (up < 0.10 + fat)
+        skin_ = slab & (up > 0.10)
+        spots = np.sin(p[:, 0] * 7.5) * np.sin(p[:, 2] * 7.5 + 1) > 0.35
+        ink[:, slab] = 0
+        ink[red] += (skin_ & ~spots) * (0.75 + 0.25 * growl.level) * alive
+        ink[WART] += (skin_ & spots) * alive
+        ink[WART] += (slab & (up < 0.10) & (up > -0.18)) * (0.65 + 0.3 * voice.level) * alive
+        ink[GILL] += (slab & (up < -0.26)) * alive
+        if quiet:  # and a young stem pushes out of the ground under the mushroom that is growing
+            climb = st["worlds"][pick[st["now"]]]["path"][st["now"]] - 2 * SIDE
+            ink[WART] += (climb > 0) * (climb < 0.95 * (st["turn"] / 16 % 1)) * 0.8 * alive
+
     # --- the stem: one post, and a skirt that slides to the height of the sung note ------
     if verse == 1:
         want = 0.35 + 1.9 * (voice.pitch if voice.on else 0.3)
@@ -183,16 +211,17 @@ def render(f, rgb):
             w = st["worlds"][pick[k]]
             climb = w["path"][k] - 2 * SIDE
             gap = climb - high
-            ink[WART] += (climb > 0) * (np.abs(gap) < 0.16 + 0.16 * wide) * alive
-            ink[GILL] += (climb > 0) * (gap < -0.3) * (climb % 0.42 < 0.24) * 0.8 * alive
-            ink[flesh_of[k]] += (w["cap"][k] < 0.45 + 0.75 * wide) * w["under"] * (0.6 + 0.4 * wide) * alive
+            ink[WART] += (climb > 0) * (np.abs(gap) < 0.22 + 0.16 * wide) * alive
+            ink[GILL] += (climb > 0) * (gap < -0.3) * (gap > -0.95) * alive
+            ink[flesh_of[k]] += (w["cap"][k] < 0.70 + 0.50 * wide) * w["under"] * (0.75 + 0.25 * wide) * alive
     # --- the gills: hard blades wheeling around the crown, opened by the growl ------------
     if verse == 2:
         slot = (st["around"] * 12 + st["turn"] / 4) % 4  # three groups, dark between them
-        blade = st["crown"][pick[0]] & (slot % 1 < 0.22 + 0.55 * growl.level)
+        # Tall enough to run down a post as they pass it
+        blade = (st["worlds"][pick[0]]["high"] > SIDE - 1.5) & (slot % 1 < 0.45 + 0.40 * growl.level)
         ink[GILL] += blade * (slot < 2) * alive
         ink[red] += blade * (slot >= 2) * (slot < 3) * alive
-        ink[WART] += blade * (slot < 1) * (slot > 0.0) * ear.thump * 0.5 * alive
+        ink[WART] += blade * (slot < 3) * (slot % 1 < 0.12) * alive
 
     # --- spores ----------------------------------------------------------------------
     st["wind"] += ((0.10 if quiet else 0.22) - st["wind"]) * (1 - np.exp(-step / 2))
@@ -213,7 +242,7 @@ def render(f, rgb):
     st["grin"] += (shown - st["grin"]) * (1 - np.exp(-step / 0.5))
     if st["grin"] > 0.02:
         side = int(st["turn"] // 8) % 4
-        for one in ((side, (side + 2) % 4) if scene == 2 and act else (side,)):
+        for one in ((side, (side + 2) % 4) if scene == 2 else (side,)):
             eye, grin = st["faces"][one]
             open_ = max(voice.level, growl.level * (scene == 2))
             blink = 0.12 if st["turn"] % 8 < 0.35 or st["turn"] % 8 > 7.65 else 1.0
@@ -222,6 +251,12 @@ def render(f, rgb):
             ink[WART] += white * st["grin"]
             ink[GILL] += (eye <= 0.2 * blink) * st["grin"]
             wide = 0.35 + 1.9 * open_
+            if scene == 2:  # the face sits in a full red cap, and its grin fills the floor edge
+                wide = 1.5 + 0.8 * open_
+                cap = (eye < 1.45) & (eye > 0.52)
+                warts = eye % 0.42 < 0.12
+                ink[red] += cap * ~warts * (0.7 + 0.3 * open_) * st["grin"]
+                ink[WART] += cap * warts * st["grin"]
             teeth = grin % 0.36 < 0.13
             mouth = (grin < wide) * st["grin"] * (0.55 + 0.45 * open_)
             ink[red] += mouth * ~teeth

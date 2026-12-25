@@ -8,9 +8,10 @@ In the breakdown they're gone: a turquoise horizon tips slowly round the whole f
 where a tumbleweed rolls through it.
 The drop is a shot: a hard cone of muzzle light flies across the cube and out the other side, and a
 red shell bursts from the corner it hits. The first drop is one shot, the second is fanned, three
-from alternate sides, and in the third both fire, orange against red, white where the blasts meet.
+from alternate sides, and in the third both fire two guns, high along the rails and low along the
+floor, orange against red, white where the blasts meet.
 Then the bass is the gun. It duels from post to post, turns a six-chamber cylinder a notch a note,
-ricochets round the frame, or swings the long noon shadows, in a new order after each drop. Later
+ricochets round the frame and lights the post it strikes, or swings the long noon shadows, in a new order after each drop. Later
 on the duel reaches further, the cylinder's two rims turn against each other and slugs leave twin rings.
 """
 import numpy as np
@@ -47,7 +48,8 @@ def setup(cube):
         "post": [s < 0.34 for s in side], "legs": legs, "muzzle": muzzle, "walk": Walkers(cube, 3),
         "roof": at.up > 0.9, "floor": at.up < 0.1, "mid": np.minimum(np.abs(at.x), np.abs(at.z)),
         "low": [np.linalg.norm(cube.xyz - cube.corner_xyz[i], axis=1) for i in (5, 1, 0, 4)],
-        "wave": np.float32([26 * at.up**0.7, 43 * at.up + 2 * at.x]),
+        "struck": [np.hypot(cube.xyz[:, 0] - q[0], cube.xyz[:, 2] - q[2]) < 0.34 for q in np.asarray(cube.corner_xyz)[[5, 1, 0, 4]]],
+        "corner": np.asarray(cube.corner_xyz)[[5, 1, 0, 4]][:, [0, 2]], "mark": 0, "wave": np.float32([26 * at.up**0.7, 43 * at.up + 2 * at.x]),
         "lake": np.float32([9 * (at.x + at.z), 14 * (at.x - at.z)]),
         "teeth": 5 * np.arctan2(at.y + 1, np.abs(at.x) - np.abs(at.z) + 1e-3), "haze": 0.0, "roll": 0.0, "eyes": [], "who": 0, "shots": [], "side": 0, "notch": 0, "turn": 0.0,
         "spur": [0.0, 0], "glance": [], "fired": 9.0, "sun": 0.2, "swing": 0.0, "kicked": 0.0, "bang": 0.0, "weed": 0.0,
@@ -166,8 +168,8 @@ def render(f, rgb):
             gap = np.abs(place % 1 - 0.5)
             loaded = place < 1
             rim = np.abs(g.y) > 0.86
-            add(c["dust"], rim * (gap < 0.27) * ~loaded * 0.6 * armed)
-            add(c["noon"], loaded * (gap < 0.12 + 0.38 * growl) * (0.3 + 0.8 * growl) * armed)
+            add(c["dust"], rim * (gap < 0.27) * ~loaded * 0.75 * armed)
+            add(c["noon"], loaded * (gap < 0.34 + 0.16 * growl) * (0.55 + 0.55 * growl) * armed)
             across = (place >= 3) & (place < 4)
             add(c["blood"], across * ~rim * (gap < 0.45) * growl * 0.9 * armed)
         elif scene == 2:  # ricochets: three slugs flung round the frame by every growl
@@ -175,6 +177,14 @@ def render(f, rgb):
             lit = st["walk"].light(0.55 + 0.40 * growl).max(axis=1)
             add(c["dust"], np.minimum(1, 1.8 * lit) * 0.8 * armed)
             add(c["noon"], (lit > 0.55) * (0.35 + 0.9 * growl) * armed)
+            # every note one of them hits a post, which stands solid till the next (the far one bleeds, later on)
+            if st["fired"] == 0.0:
+                gone = ((st["corner"] - st["walk"].at[st["notch"] % 3][[0, 2]]) ** 2).sum(axis=1)
+                gone[st["mark"]] += 99  # never the same post twice
+                st["mark"] = int(gone.argmin())
+            add(c["noon"], st["struck"][st["mark"]] * (0.5 + 0.5 * growl) * armed)
+            if bold:
+                add(c["blood"], st["struck"][(st["mark"] + 2) % 4] * 0.75 * armed)
             # and each one leaves a ring where the kick finds it
             wide = 0.35 + 1.5 * (1 - st["kicked"])
             spots = st["walk"].at.astype(np.float32)
@@ -207,7 +217,8 @@ def render(f, rgb):
                 continue
             ahead, off = st["muzzle"][who]
             if u < 1.3:  # a hard block of light leaves the muzzle, crosses the cube and is gone
-                blast = (ahead > max(-0.5, 5 * (u - 0.55))) & (ahead < 1.9 + 9 * u) & (off[aim] < WIDE[kind] + 0.5 * np.maximum(ahead, 0))
+                blast = (ahead > max(-0.5, 5 * (u - 0.55))) & (ahead < 1.9 + 9 * u) & (
+                    (np.minimum(off[1], off[2]) if kind == 2 else off[aim]) < WIDE[kind] + 0.5 * np.maximum(ahead, 0))
                 blasts.append(((blast | (st["post"][who] & (u < 0.8))), who, u))
             hit([[u, 0 if not who else 2, who], [u, 1 if not who else 3, who]], 2.6, 0.8, c["dust"], np.clip(3 - u * 2, 0, 1))
             hurt = u - 0.55

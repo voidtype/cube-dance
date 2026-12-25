@@ -8,6 +8,8 @@ horizon, with blue sky only in two round cabin windows above it. The second is a
 cones of sunset one after the other from nose to tail, and then a roll. In the third two wings open
 like scissors, red one way and green the other, and go gold each time they close. In the breakdown the
 engines stop: a crescent moon climbs one post and fills out, while two far off aircraft crawl by.
+After a chorus the moon rises on a new post every four bars, as if we circled: its corner is white,
+the red wing and then the green one glow for a bar each, and one blue deck of cloud sinks past.
 The hero is a pair of white contrails, one down each side, that loop the loop: a note is a stroke.
 After the second drop they fly opposite ways round. The outro lands.
 """
@@ -101,6 +103,7 @@ def render(f, rgb):
         q["roll"] = np.pi if late else 0.0
     q["burst"] += dt / s.span
     burst = q["burst"]
+    storm = max(storm, float(np.clip((8 - burst) / 2, 0, 1)))
     kind = max(0, q["climbs"] - 1) % 3  # breakout, sonic boom, crossed wings
     if burst < 8:
         storm = max(storm, float(np.exp(-burst / 4)))
@@ -188,11 +191,26 @@ def render(f, rgb):
 
     # --- the breakdown: engines off, a moon coming up one post -------------------------------------
     if q["moon"] > 0.01:
-        up = float(np.clip(s.calm / 44, 0, 1))
-        at_ = np.array((1.15, -0.9 + 1.8 * up, 1.15), np.float32)
+        up, px, pz, low = float(np.clip(s.calm / 44, 0, 1)), 1.15, 1.15, -0.9
+        if q["climbs"]:  # circling: each moonrise is on the next post round
+            turn = int(s.calm // 16)
+            up, low = float(s.calm % 16) / 16, -0.5
+            px, pz = ((1.15, 1.15), (-1.15, 1.15), (-1.15, -1.15), (1.15, -1.15))[turn % 4]
+            # One flat deck of blue cloud, sinking a step every other beat
+            deck = 1.2 - 2.4 * ((q["step"] // 2) % 8) / 7
+            sheet = np.clip((0.22 - np.abs(g.y + 0.22 * g.z - deck)) * 24, 0, 1)
+            rgb *= (1 - sheet * q["moon"])[:, None]
+            rgb += (c["sky"] * 0.75 + c["cloud"] * 0.15) * (sheet * q["moon"] * alive)[:, None]
+            # Red wing for a bar, then green for a bar, as long solid bars
+            hand = (g.x < -0.8) if (q["step"] // 4) % 2 == 0 else (g.x > 0.8)
+            bar = np.clip((0.62 - q["tip"]) * 14, 0, 1) * hand * (1 - sheet) * q["moon"] * alive
+            rgb += np.where(q["left"], c["port"], c["starboard"] * 0.8) * (bar * 0.85)[:, None]
+        at_ = np.array((px, low + (0.9 - low) * up, pz), np.float32)
         full = ball(q["xyz"] - at_, 0.95)
-        bite = ball(q["xyz"] - at_ - np.array((-0.4, 0.75 + 1.4 * up, -0.4), np.float32), 0.95)
-        rgb += (c["vapour"] * 0.85 + c["cloud"] * 0.3) * (inside(np.maximum(full, -bite)) * q["moon"] * alive)[:, None]
+        bite = ball(q["xyz"] - at_ - np.array((-0.35 * px, 0.75 + 1.4 * up, -0.35 * pz), np.float32), 0.95)
+        moon = inside(np.maximum(full, -bite)) * q["moon"]
+        rgb *= (1 - moon)[:, None]
+        rgb += (c["vapour"] * 0.85 + c["cloud"] * 0.3) * (moon * alive)[:, None]
         q["traffic"].move(abs(beats) / 8)
         rgb += c["port"] * (_dots(q, slice(0, 1)) * q["moon"])[:, None]
         rgb += c["starboard"] * (_dots(q, slice(2, 3)) * q["moon"])[:, None]
@@ -228,7 +246,7 @@ def render(f, rgb):
         if scene == 4:  # two wings on one hinge: they close on the first beat of every other bar
             clap = burst % 8
             half = float(np.pi / 2 * np.sin(np.pi * clap / 8) ** 2) / 2
-            thick = 0.17 + 0.07 * ear.thump + (0.6 if burst < 8 else 0.3) * float(np.exp(-clap / 1.2))
+            thick = 0.36 + 0.08 * ear.thump + (0.6 if burst < 8 else 0.35) * float(np.exp(-clap / 1.2))
             red = inside(np.abs(g.y * np.cos(roll + half) - g.x * np.sin(roll + half)) - thick, 0.025)
             green = inside(np.abs(g.y * np.cos(roll - half) - g.x * np.sin(roll - half)) - thick, 0.025)
             both = red * green
@@ -277,6 +295,10 @@ def render(f, rgb):
                 shock = np.clip((front - q["chevron"]) * 14, 0, 1) * np.clip((q["chevron"] - front + 1.0) * 14, 0, 1)
                 rgb *= (1 - shock)[:, None]
                 rgb += tint * shock[:, None]
+
+    if q["zap"] and flash > 0.02:  # the strobe pad cuts through whatever the chorus has drawn on the tail
+        rgb *= (1 - tail * flash)[:, None]
+        rgb += c["vapour"] * (tail * flash * alive)[:, None]
 
     bold = 1 - float(np.exp(-burst / 2))  # the first beats of a drop dim for nobody
     rgb *= (1 - (0.45 + 0.15 * floating) * h.shine * bold * min(1.0, k["contrails"])) * s.light

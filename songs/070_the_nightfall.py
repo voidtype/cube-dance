@@ -3,8 +3,8 @@
 The lamp is the singer: a single low corner, the only orange thing in a blue world. It reaches along
 its three edges as far as the voice does, and every syllable sends a moth of light off down the frame.
 Intro: the street's windows are lit, and a blue curtain comes down a notch a beat, putting out each
-one its hem passes. Breakdown: the curtain is gone and a pale moon circles the frame over its own
-reflection, eaten away by a shadow until nothing is left, while a small pair of owl's eyes glides and blinks.
+one its hem passes. Breakdown: the curtain is thin, and a pale moon circles the frame over its own
+reflection, drawing the cloth down on each post it passes, eaten away by a shadow until nothing is left, while a small pair of owl's eyes glides and blinks.
 The drop: two huge eyes snap open in neighbouring top corners and each throws a hard cone of sight through
 the cube, wide on the first beat, then narrow, jerking to a new spot on every snare and white hot where
 the two cross. Wings beat below, down on the kick and up on the snare. Then the curtains pull shut and
@@ -113,6 +113,11 @@ def render(f, rgb):
         slide = 2.45 * (1 - eaten)
         shade = mid + slide * np.array([-np.sin(turn), 0.45, np.cos(turn)], np.float32)
         moon = np.maximum(ball(st["xyz"] - mid, 1.2), -ball(st["xyz"] - shade, 1.25))
+        # Thin curtains on every post, drawn lowest by the moon as it passes, lifting as it is eaten
+        tide = np.cos(np.arctan2(g.z, g.x) - turn)
+        line = 0.36 + 0.42 * eaten - 0.20 * (1 - eaten) * tide
+        add(g.post * (g.up > line) * (moon >= 0), c["dusk"], (0.65 + 0.35 * ear.rumble) * night * calm)
+        add(g.post * (np.abs(g.up - line) < 0.025), c["hem"], (0.6 + 0.4 * ear.thump) * night * calm)
         add(moon < 0, c["dusk"], (0.75 + 0.25 * ear.rumble) * night * calm)
         add(np.abs(moon + 0.07) < 0.07, c["hem"], night * calm)
         # and its thin reflection on the wet street, going round the other way
@@ -195,24 +200,31 @@ def render(f, rgb):
             add(on * ~np.asarray(warm, bool), c["pane"], (0.4 + 0.6 * max(ear.thump, ear.crack)) * much)
             add(on * warm, c["lamp"], 0.8 * much)
     # The stare, and the two cones of sight. In the gossip they only catch the windows.
-    look = max(storm if scene != 1 or second else 0.0, float(f.pad["stare"].held))
+    held = bool(f.pad["stare"].held)  # the pad opens all four top eyes, and all four cones
+    look = max(storm if scene != 1 or second else 0.0, float(held))
     if look > 0.02:
         pupil = 0.16 + 0.20 * ear.rumble
         startled = 0.42 * np.exp(-max(0.0, s.since - 1) / 0.8)  # huge on the first beat
-        if scene != 1:
-            spread = 0.17 + 0.36 * np.exp(-max(0.0, s.since - 1) / 1.2)
-            one, two = gaze(st, pair[0], spread), gaze(st, pair[1], spread)
-            if scene == 2:
-                one, two = one & st["glass"], two & st["glass"]
-            seen, both = one | two, one & two
-            rgb[seen] = c["eye"] * (0.85 * look * max(night, 0.4))
-            rgb[both] = c["flame"] * (look * max(night, 0.4))
+        if held:
+            pair, startled = (2, 3, 6, 7), 0.1
+        if scene != 1 or held:
+            spread = 0.24 if held else 0.17 + 0.36 * np.exp(-max(0.0, s.since - 1) / 1.2)
+            seen = sum(gaze(st, e, spread).astype(int) for e in pair)
+            if scene == 2 and not held:
+                seen = seen * st["glass"]
+            one, both = seen > 0, seen > 1  # the brighter light wins, so a faint cone never cuts a hole
+            rgb[one] = np.maximum(rgb[one], c["eye"] * (0.85 * look * max(night, 0.4)))
+            rgb[both] = np.maximum(rgb[both], c["flame"] * (look * max(night, 0.4)))
         add(eyes(st, pair, 0.78 + startled, pupil, st["open"]), c["eye"], look * max(night, 0.4))
     if second and storm > 0.02:  # the street answers: up the posts at once, then lamp by lamp
         climb = 0.95 * np.exp(-max(0.0, s.since - 2) / 3)
         if climb > 0.05:
             up = g.post & (g.up < climb) & (g.near != LAMP) & (g.near != LAMP ^ 2)
-            rgb[up] = c["lamp"] * (storm * max(night, 0.4))
+            rgb[up] = rgb[up] * (1 - storm) + c["lamp"] * (storm * max(night, 0.4))
+        if s.since > 8:  # then one neighbour at a time lights a whole post, passed on every bar
+            who = STREET[int(ear.beats) // 4 % 3]
+            door = g.post & ((g.near == who) | (g.near == who ^ 2))
+            rgb[door] = rgb[door] * (1 - storm) + c["lamp"] * (storm * max(night, 0.4))
         for n in range(min(3, 1 + int(s.scene))):
             d = st["gaps"][:, STREET[n]]
             add(d < 0.50 + 0.25 * ear.thump, c["lamp"], 0.75 * storm * night)

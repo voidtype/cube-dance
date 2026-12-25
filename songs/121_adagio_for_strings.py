@@ -4,9 +4,9 @@ is a bow: a long gold bar that saws back and forth, never a chase.
 The melody is the first violin. Each note is a new white-gold bow stroke, on the floor strings when
 it's low, the columns in the middle and the vault when it climbs, changing direction every note.
 Intro: candles at the feet of the columns, one per kick, a few players in the dark, then violet arches.
-Then a procession: a file of candles walks the floor, a column and the vault, one step per kick, and grows.
-Breakdown: the violin is alone, one cold blue string at a time, while two leaning sheets of window
-light, ruby and cobalt, pass through each other. The players come back trembling and their bows
+Then a procession: two files of candles walk the floor, the columns and the vault, one step per kick, and grows.
+Breakdown: the violin is alone, one cold blue string at a time, while two broad tilted panes of
+window light, ruby and cobalt, rise and sink through each other round all four columns. The players come back trembling and their bows
 squeeze in to the middle of the strings.
 First drop: out of black one huge white sheet stands tilted through the building for a beat, then
 tears into a gold one and a ruby one that part and leave black between them. They come back as two giant
@@ -14,7 +14,7 @@ bows sawing against each other, white where they cross. Later the sections answe
 a rose window (a ring, half ruby, half cobalt) tumbles through.
 Second drop: all twelve strings are struck white in the middle at once, split gold, and race to the corners,
 where eight rose windows burst. Then the transept, the cathedral's cross-shaped plan, turns while a
-gallery floor rises and falls through it, white where they cut the same column.
+gallery floor rises and falls through it, gold above and cobalt below, white where they cut the same column.
 """
 import numpy as np
 
@@ -65,7 +65,11 @@ def setup(cube):
     # Two bows leaning opposite ways, in metres from the middle
     lean = np.array([0.55, 0.78, 0.30])
     lean /= np.linalg.norm(lean)
-    return {"xyz": cube.xyz.astype(np.float32), "down": (cube.xyz @ lean).astype(np.float32),
+    # Two nearly level panes, tipped opposite ways, so each one crosses all four columns
+    tip = np.array([0.24, 0.95, 0.12])
+    tip /= np.linalg.norm(tip)
+    return {"pane1": (cube.xyz @ tip).astype(np.float32), "pane2": (cube.xyz @ (tip * [-1, 1, -1])).astype(np.float32),
+            "xyz": cube.xyz.astype(np.float32), "down": (cube.xyz @ lean).astype(np.float32),
             "cross": (cube.xyz @ (lean * [-1, 1, -1])).astype(np.float32),
             "walk": walk.astype(np.float32), "march": 0.0, "step": 0.0, "file": 0.0, "alone": 0.0,
             "odd": out.prod(axis=1) > 0, "plucks": [],
@@ -103,7 +107,7 @@ def render(f, rgb):
 
     # Players tremble faster as the drop comes near
     push = np.clip(1 - s.togo / 32, 0, 1) if s.togo < 90 else 0.0 if f.track and f.track.phrase else ear.lift
-    ease("alone", float(s.calm > (4 if s.drops else 24) and storm < 0.4) * (1 - 0.6 * st["build"]), 2.0)
+    ease("alone", float(s.calm > (4 if s.drops else 24) and storm < 0.4) * (1 - 0.85 * st["build"]), 2.0)
     ease("build", push * calm, 2.0)
     # The vault shows once the building is built, brighter as the beat falls away
     ease("night", alive * (1 - storm) * max(calm * (s.calm > 4), 0.6 * (s.opened > 64 or s.drops > 0)), 4.0 if storm < 0.4 else 1.0)
@@ -124,14 +128,14 @@ def render(f, rgb):
         # The vault draws itself down from the keystones as the build grows
         edge = 0.86 - 0.34 * build + 0.05 * np.sin(np.pi * st["shaft"] * 6)
         rib = np.clip((st["arch"] - edge) * 22, 0, 1)
-        rgb += c["vault"] * (rib * st["night"] * 0.9)[:, None]
+        rgb += c["vault"] * (rib * st["night"] * (0.9 - 0.5 * st["alone"]))[:, None]
         # Two leaning sheets of window light pass through each other, pale where they cross
-        place = 1.5 * np.sin(np.pi * st["shaft"] * 1.3)
-        one = inside(np.abs(st["down"] - place) - 0.13)
-        two = inside(np.abs(st["cross"] + 0.8 * place + 0.3) - 0.10)
+        place = 0.95 * np.sin(np.pi * st["shaft"] * 1.3 + 0.6)
+        one = inside(np.abs(st["pane1"] - place) - 0.24)
+        two = inside(np.abs(st["pane2"] + place) - 0.24)
         both = one * two
         rgb += (c["ruby"] * (one - both)[:, None] + c["cobalt"] * (two - both)[:, None]
-                + c["rosin"] * both[:, None]) * (0.85 * st["night"] * st["alone"] * k["glass"])
+                + c["rosin"] * both[:, None]) * (1.05 * st["night"] * st["alone"] * k["glass"])
 
     # --- candles: one foot of the building per kick ----------------------------------------
     bare = s.drive * (1 - storm)
@@ -152,9 +156,11 @@ def render(f, rgb):
     ease("march", st["step"], 0.12)
     ease("file", float(not s.drops and s.opened >= 96 and storm < 0.4 and s.calm < 24), 1.0)
     if st["file"] > 0.02:
-        behind = (st["march"] - st["walk"]) % 8
+        behind = (st["march"] - st["walk"]) % 4  # two files, on opposite sides of the building
         place = np.floor(behind * 2)
-        flame = (st["walk"] >= 0) * bar(behind * 2 - place, 0.22, 0.17, 25) * (place < 2 + (s.opened - 96) // 10)
+        flame = (st["walk"] >= 0) * np.where(
+            place == 0, bar(behind * 2 - place, 0.42, 0.36, 25), bar(behind * 2 - place, 0.22, 0.17, 25)) * (
+            place < min(5, 2 + (s.opened - 96) // 16))
         rgb += np.where((place == 0)[:, None], c["ruby"] * 1.2, c["amber"] * 0.9 + c["gold"] * 0.35) * (
             flame * st["file"] * (0.65 + 0.35 * ear.thump))[:, None]
 
@@ -182,7 +188,7 @@ def render(f, rgb):
         want[st["enter"][:few]] = 0.4
     else:
         want = np.zeros(12)
-        want[st["enter"][:int(12.9 * build)]] = 0.25 + 0.5 * build
+        want[st["enter"][:int(12.9 * build)]] = 0.45 + 0.55 * build
     st["players"] += (want * alive - st["players"]) * (1 - np.exp(-beats / 0.35))
     loud = st["players"][string]
     if loud.max() > 0.01:
@@ -194,7 +200,7 @@ def render(f, rgb):
         speed = np.abs(np.sin(angle))
         shake = 1 - build * 0.6 * (0.5 + 0.5 * np.sin(np.pi * 4 * st["bow"] + st["side"]))
         rgb += (c["amber"] * 0.45 + c["gold"] * 0.55) * (
-            bow * (0.35 + 0.65 * speed) * shake * loud * (0.42 + 1.1 * storm + 0.25 * ear.thump) * k["orchestra"])[:, None]
+            bow * (0.35 + 0.65 * speed) * shake * loud * (0.42 + 0.7 * build * calm + 1.1 * storm + 0.25 * ear.thump) * k["orchestra"])[:, None]
 
     # --- two giant bows saw through the building, white where they cross ---------------------
     age = st["pluck"]
@@ -213,9 +219,11 @@ def render(f, rgb):
         x, z = st["xyz"][:, 0], st["xyz"][:, 2]
         nave = inside(np.abs(np.cos(a) * x + np.sin(a) * z) - 0.18)
         aisle = inside(np.abs(np.cos(a) * z - np.sin(a) * x) - 0.18)
-        # A gallery floor rises and falls through them
-        floor = inside(np.abs(st["xyz"][:, 1] - 1.15 * np.sin(np.pi * age / 8)) - 0.20)
+        # A gallery floor rises and falls through them: gold stands above it, cobalt below
+        level = st["xyz"][:, 1] - 1.0 * np.sin(np.pi * age / 8)
+        floor = inside(np.abs(level) - 0.20)
         cut = floor * np.maximum(nave, aisle)
+        nave, aisle = nave * (level > 0), aisle * (level <= 0)
         glow = 1.3 * storm * (0.6 + 0.4 * ear.thump)
         rgb += ((c["gold"] * nave[:, None] + c["cobalt"] * aisle[:, None]) * (1 - cut)[:, None]
                 + c["ruby"] * (floor - cut)[:, None] + c["rosin"] * (1.4 * cut)[:, None]) * glow

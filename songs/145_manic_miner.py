@@ -8,7 +8,7 @@ Intro: a tape loads, fat stripes jerking up one post, then across the top, then 
 supply, a bar round the top that runs out from green to red with one key blinking in the dark.
 First drop: the giant boot, landing on a different side on every downbeat and cracking the floor. Second: the
 solar beam, a yellow wall that slams from side to side and throws rays off at right angles. Third: the exit, a
-corridor of blue and yellow doorways that turns every four bars. When a trick returns it comes doubled, and where
+tall cyan doorway with blue ones stepping up to it, flaring yellow as each arrives, turning every two bars. When a trick returns it comes doubled, and where
 two things cross their colours clash, as they did on the old machine. Between them the caverns change every
 eight bars: conveyor belts under a press, satellites crashing down the posts, two square monsters on patrol.
 """
@@ -66,7 +66,7 @@ def setup(cube):
         "shown": np.zeros((m, 3), np.float32), "age": np.full(m + 1, 99.0, np.float32),
         "tile": np.zeros((m + 1, 3), np.float32),
         "clock": 0.0, "at": 0.0, "goal": 0.0, "keys": np.ones(8, bool), "got": np.full(8, 99.0),
-        "door": 99.0, "blocks": [], "stack": np.zeros(4, int), "next": 0, "boot": 99.0, "side": 0, "loaded": 0.0, "zero": 0.0, "crash": np.full(4, 99.0),
+        "door": 99.0, "blocks": [], "stack": np.zeros(4, int), "next": 0, "boot": 99.0, "cheat": 99.0, "side": 0, "loaded": 0.0, "zero": 0.0, "crash": np.full(4, 99.0),
     }
 
 
@@ -78,19 +78,18 @@ def clash(ink, one, first, two, second, both):
 
 
 def exits(ink, c, g, n, beats, twice, bright):
-    """A corridor of square doorways stepping towards you, and it turns a corner every four bars."""
-    axis = (0, 2, 1)[int(beats // 16) % 3]
-    opening = beats < 2 and not twice             # it swings open thick and stands a beat before it moves
-    ring = (8 - g[:, axis] + max(0, n - 2)) % 12
-    ink[(ring >= 6) & (ring < 8)] = c["blue"] * bright
-    door = ring < 2
+    """The way out stands lit at one end; doorways step up the corridor to it, and it flares when one arrives."""
+    turn = int(beats // 8)                        # every two bars the corridor points another way
+    along = g[:, (0, 2, 1)[turn % 3]]
+    along = 8 - along if turn % 2 else along
+    k = (0, 0, 1, 3, 5, 6, 8, 8)[n % 8]           # stands, walks, arrives on the last beat of the bar
+    way_out = along >= (7 if beats < 2 else 8)
+    ink[way_out] = c["yellow" if k == 8 else "cyan"] * bright
+    if k < 8:
+        ink[(along >= k) & (along < k + 2)] = c["blue"] * bright
     if twice:                                     # a second corridor crosses the first
-        other = (g[:, (axis + 2) % 3] + n + 4) % 12 < 2
-        clash(ink, door, c["yellow"] * bright, other, c["magenta"] * bright, c["cyan"] * bright)
-    else:
-        ink[door] = c["yellow"] * bright
-        if opening:
-            ink[(ring >= 2) & (ring < 4)] = c["cyan"] * bright
+        other = (g[:, (0, 2, 1)[(turn + 1) % 3]] + n + 4) % 12 < 2
+        clash(ink, way_out, ink[way_out], other, c["magenta"] * bright, c["red"] * bright)
 
 
 def beam(ink, c, g, n, beats, twice, bright):
@@ -115,11 +114,13 @@ def boot(ink, c, g, beats, side, bright, leg="magenta", big=False, stand=2.25):
     axis, end = SIDES[side % 4]
     near = np.abs(g[:, axis] - end)
     lift = int(np.ceil(-beats * 9)) if beats < 0 else max(0, int((beats - stand) * 8))
+    if big:
+        lift = max(0, int(np.ceil((0.25 - beats) * 12)))  # the first one is seen to land
     y = g[:, 1] - lift
     shape = (near <= 1) & (y >= 0) | (near <= 5) & (y >= 0) & (y <= 1)
     if big:
         shape |= (near <= 3) & (y >= 0) & (y <= 5)
-    ink[shape] = c["yellow" if 0 <= beats < (1 if big else 0.5) else leg] * bright
+    ink[shape] = c["yellow" if 0 <= beats < 0.5 and not big else leg] * bright
     ink[shape & (y == 0)] = c["yellow"] * bright
     if 0 <= beats < 2:                            # the crack runs out, then up the far side
         run = 6 + int(beats * 4)
@@ -138,7 +139,7 @@ def render(f, rgb):
         st["age"][:] = 99
         st["loaded"] = 0.0
         st["keys"][:] = True
-        st["door"] = st["boot"] = 99.0
+        st["door"] = st["boot"] = st["cheat"] = 99.0
     step = 0.0 if f.freeze else dt / s.span
     st["clock"] += step * (-1 if f.reverse else 1)
     if s.ear.beat:
@@ -159,6 +160,7 @@ def render(f, rgb):
 
     # --- the cavern -----------------------------------------------------------
     w = f.knob["cavern"] * (0.5 + 0.5 * s.storm) * max(alive, 0.25)
+    w = min(w, 1.0)
     if calm or alive < 0.2 and not intro:
         left = np.clip(s.togo / max(s.togo + s.calm, 1), 0, 1) if s.togo < 90 else 1 - s.calm % 96 / 96
         left = int(np.ceil(32 * left))
@@ -167,7 +169,7 @@ def render(f, rgb):
         if left:
             ink[bar[-1]] = c["white"] * 0.9
         k = slow // 4 * 3 % 8                     # one key, blinking its colours
-        ink[st["corner"][:, k]] = c[KEYS[slow // 2 % 4]] * 0.55
+        ink[st["corner"][:, k]] = c[KEYS[slow // 2 % 4]] * 0.8
     elif intro:
         act = int(st["loaded"] // 24)
         tape = st["tape"][(g[:, 1] // 2 - tick) % 64]
@@ -226,6 +228,9 @@ def render(f, rgb):
             at = one * 4 + (two - one) * part
             one, two = CAVE[(3 - leg) % 8], CAVE[(2 - leg) % 8]
             to = one * 5 + (two - one) * (part * 5) // 4
+            for a, b, tint in ((CAVE[leg % 8], CAVE[(leg + 1) % 8], "blue"), (one, two, "red")):
+                ledge = ((g >= np.minimum(a, b) * 8) & (g <= np.maximum(a, b) * 8)).all(axis=1)
+                ink[ledge] = c[tint] * w          # the whole ledge each one is pacing
             clash(ink, ((g >= at) & (g <= at + 4)).all(axis=1), c["magenta"] * w,
                   ((g >= to) & (g <= to + 3)).all(axis=1), c["cyan"] * w, c["yellow"] * w)
     # Blocks keep falling whether or not we're in their room, so it's never empty
@@ -264,14 +269,14 @@ def render(f, rgb):
     fresh = st["age"][body] > 0.3
     st["tile"][body[fresh]] = c[KEYS[(here // 8 + s.drops) % 4]]
     st["age"][body] = 0.0
-    see = s.hero_light * alive * f.knob["miner"] * quiet
+    see = min(1.0, s.hero_light * alive * f.knob["miner"] * quiet)
     age = st["age"][:-1]
     floor = (age > 0) & (age < 1.2 + 2.2 * st["crumb"])  # each tile goes in its own time
     ink[floor] = st["tile"][:-1][floor] * (0.6 * see)
     # Keys: he takes one at each corner
     if f.pad["keys"].pressed:
         st["keys"][:] = False
-        st["door"] = 0.0
+        st["door"] = st["cheat"] = 0.0
     if here % 8 == 0:
         k = int(np.argmax(st["corner"][min(tour[here], len(g) - 1)]))
         if st["keys"][k]:
@@ -280,9 +285,14 @@ def render(f, rgb):
                 st["door"] = 0.0
     st["got"] += step
     st["door"] += step
+    st["cheat"] += step
     for k in np.flatnonzero(st["got"] < 1.5):
         ink[st["corner"][:, k]] = c[KEYS[k % 4]] * see
-    if st["door"] < 4:
+    if st["cheat"] < 4:                           # the pad: the cave dims and four keys hop, a new colour each beat
+        ink *= 0.3
+        hop = int(st["cheat"])
+        ink[st["corner"][:, [(hop + j) % 8 for j in (0, 3, 5, 6)]].any(axis=1)] = c[KEYS[(hop + 1) % 4]]
+    elif st["door"] < 4:
         ink[st["corner"][:, [(slow + j) % 8 for j in (0, 3, 5, 6)]].any(axis=1)] = c["yellow"] * see
     elif not st["keys"].any():
         st["keys"][:] = True

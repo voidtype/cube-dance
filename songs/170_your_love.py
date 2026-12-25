@@ -3,7 +3,7 @@ corner, which lands oversized and hot, squashes, then dries to a dark stain. In 
 writes in violet ink round a black cube; later a second hand answers from the far corner. In the breakdown
 two sheets of paper sway down through the dark, pink where they cross. On the drop one whole face rips open
 in gold and the ragged tear goes round the cube in four jerks; then the letter is pulled out, and torn up.
-The second drop is the reply: one huge crooked kiss smacks shut on the beat and opens on gold. It ends with
+The second drop is the reply: one huge crooked kiss smacks down on the beat, biting on gold. It ends with
 two mouths, one pink and one violet, that meet on every other beat and burn gold where they touch.
 """
 import numpy as np
@@ -143,8 +143,8 @@ def render(f, rgb):
         elif what in ("flap", "both"):
             # Two beats to swing open, two to fall shut, then the next edge round
             beat4 = n % 4 + snap
-            to = beat4 / 2 if beat4 < 2 else 2 - beat4 / 2
-            edge, wedge = flap(st, n // 4, to, 0.55)
+            to = 0.4 + 0.6 * (beat4 / 2 if beat4 < 2 else 2 - beat4 / 2)  # never quite shut: gold always shows
+            edge, wedge = flap(st, n // 4, to, 0.55 if what == "both" else 0.95, 0.0, 0.7)
             rgb += gold * (wedge * (0.7 + 0.5 * pulse))[:, None] + c["paper"] * edge[:, None]
             if what == "both":
                 edge, other = flap(st, n // 4 + 4, to, 0.55)
@@ -153,9 +153,9 @@ def render(f, rgb):
         elif what == "torn":
             # The page is ripped in two, a tug a beat, and the halves leave opposite ways. A new tear each bar
             way = ((0.9, 0.38, 0.2), (0.25, 0.4, -0.88), (-0.35, 0.9, 0.25))[n // 4 % 3]
-            gap = 0.46 * (n % 4 + snap)
+            gap = 0.06 + 0.29 * (n % 4 + snap)  # stops while both halves are still on the cube
             u = np.abs(p @ np.array(way, np.float32) + 0.12 * (np.abs((p[:, 0] + p[:, 1] - p[:, 2]) * 3 % 2 - 1) - 0.5))
-            half = (u > gap) * np.clip((gap + 0.55 - u) / 0.03, 0, 1)
+            half = (u > gap) * np.clip((gap + 0.46 - u) / 0.03, 0, 1)
             rgb += gold * (half * (0.7 + 0.5 * pulse))[:, None]
             rgb += c["paper"] * np.clip(1.6 - np.abs(u - gap) / 0.06, 0, 1)[:, None]
         elif what == "letter":
@@ -172,13 +172,13 @@ def render(f, rgb):
             q = turned(p, st["turn"] * 2, 0.0, 0.10 * np.sin(st["turn"] * 9))
             part = 0.06 + 0.52 * np.clip(st["beat"], 0, 1) ** 1.6
             tall, hot, tilt = 0.72, 0.0, 0.0
-            if st["open"] < 4:  # the smack: shut, crooked and far too big, then each beat it gapes on gold
+            if st["open"] < 4:  # the smack: crooked and far too big, biting on gold, then each beat it gapes
                 left = 1 - st["open"] / 4
-                tall, hot, tilt = 0.72 + 0.6 * left, np.exp(-st["open"] / 0.45), 0.42 * left
-                part = 0.03 + 0.5 * np.clip(st["beat"] / 0.6 - 0.4, 0, 1) if st["open"] > 0.9 else 0.03
+                tall, hot, tilt = 0.72 + 0.6 * left, np.exp(-st["open"] / 0.12), 0.42 * left
+                part = 0.2 + 0.36 * np.clip(st["beat"] / 0.6 - 0.4, 0, 1) if st["open"] > 0.9 else 0.5
             q = turned(q, 0.0, 0.0, tilt)
             lips = mouth(q[:, 0], q[:, 1], 1.95, tall, part)
-            rgb += (c["lips"] * (0.45 + 0.7 * pulse) + c["paper"] * (0.9 * hot)) * (storm * lips)[:, None]
+            rgb += (c["lips"] * ((0.8 if st["open"] < 4 else 0.45) + 0.7 * pulse) + c["paper"] * (0.5 * hot)) * (storm * lips)[:, None]
             teeth = (np.abs(q[:, 1]) < part * np.clip(1 - np.square(q[:, 0] / 1.95), 0, 1) - 0.05)
             rgb += gold * (teeth * (1.3 if st["open"] < 4 else 0.8))[:, None]
         elif what == "two":

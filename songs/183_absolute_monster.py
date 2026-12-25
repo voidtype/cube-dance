@@ -6,9 +6,9 @@ bass is the monster's voice: each growl pushes a bar of lamplight out along the 
 and rakes claw marks across the frame. In a breakdown it sleeps with one eye open, and at each growl its
 fleas hop a little further along the frame. Then it stirs, and after the first outing something else is
 scratching back from the opposite corner in the next colour to come. Before a drop it squints, shuts its eyes, and it's all black.
-First drop: a thick wedge of lamplight as the planked door is flung open, and out of the dark behind it comes
+First drop: the eyes snap open over a thick wedge of lamplight as the planked door is flung open, and round it comes
 violet fur, with a pale ripple running through it at every growl. Every eight bars it does something else:
-stomps on the floor, hangs upside down from the ceiling with its eyes at the bottom, or bites.
+(the lit doorway stands open behind its back) stomps on the floor, hangs upside down from the ceiling with its eyes at the bottom, or bites.
 Second drop: two doors burst from opposite corners and two of them get out, in slime green, blood red where
 they meet. Third drop: no door left, just one huge pair of jaws tearing open round a corner, and pink fur.
 """
@@ -102,7 +102,7 @@ def render(f, rgb):
     if storming:
         reach = f.knob["shag"] * (0.12 + 0.55 * growl) * (s["tuft"] - 0.25 + 0.25 * np.sin(s["clock"] * np.pi + 9 * s["tuft"]))
         parting = (s["step"] / 9 % 1.0) < 0.72
-        out = np.clip(s["door"] / 1.5, 0, 1)  # it comes out behind the door
+        out = np.clip(s["door"] / (1.5 if outing else 0.8), 0, 1)  # it comes out behind the door
         lift = 0.45 * np.sin(np.pi * s["hop"])
         size = ((1.22, 1.2, 1.1)[act] + 0.08 * min(sc.scene // 3, 2)) * out + 0.08 * ear.thump  # it grows
 
@@ -128,6 +128,13 @@ def render(f, rgb):
             rgb *= (1 - both)[:, None]
             rgb += (both * (0.5 + 0.5 * growl))[:, None] * c["claw"]
 
+    # --- the doorway it left open behind its back: one lit post and its sill, changing sides each bar ---
+    if storming and outing == 0 and s["door"] > 2.5:
+        way = 1 if s["tap"] // 4 % 2 else -1
+        frame = (z < -1.0) & ((way * x > 1.0) | (y * hang < -1.0) & (way * x > -0.2))
+        rgb *= (1 - frame)[:, None]
+        rgb += (frame * (0.6 + 0.4 * s["jolt"]))[:, None] * c["lamp"]
+
     # --- the bite: jagged jaws that meet on the snare --------------------------------
     if act == 2:
         if ear.snap and s["bite"] > 0.7:
@@ -144,25 +151,28 @@ def render(f, rgb):
     # --- the door ------------------------------------------------------------------
     if s["door"] < 3:
         age = s["door"]
-        rgb *= np.clip(age - 1, 0, 1)  # nothing but the door to begin with, the rest is still dark
+        rgb *= np.clip(age - 1 if outing else (age - 0.3) / 0.5, 0, 1)  # nothing but the door to begin with
         swing = np.clip(age / 2.0, 0, 1)
         power = np.clip(3 - age, 0, 1)
         if outing == 2:  # the jaws tear open round one corner
             zig = 0.42 * np.abs((at.around * 10 % 1.0) * 2 - 1)
-            wide = 0.45 + 0.95 * swing
-            maw = (np.abs(y) + zig > wide) & (x + z > -0.5 + 1.2 * swing)
+            wide = 0.38 + 0.9 * swing ** 1.3
+            maw = (np.abs(y) + zig > wide) & (x + z > -0.8 + 1.4 * swing)
             rgb *= (1 - maw * power)[:, None]
             rgb += (maw * power)[:, None] * np.where((np.abs(y) > wide + 0.12)[:, None], c["tips"], c["bone"])
         else:
-            edge = (0.62 if second else 1.0) + 1.05 * swing
-            back = -0.4 + 1.95 * swing ** 0.7
+            edge = (0.80 + 0.95 * swing) if second else 0.45 + 1.6 * swing
+            # the first time the near post is lit from the hit, and then it swings away
+            back = -0.4 + 1.95 * (swing if second else np.clip((age - 0.5) / 2.0, 0, 1)) ** 0.7
             met = np.zeros(at.n, bool)
             for way in ((1, -1) if second else (1,)):  # wedges about a hinge, one or two opposite corners
                 far, deep = way * x + H + 0.05, H - way * z
                 turn = np.arctan2(deep, far)
                 plank = np.hypot(deep, far) / 0.43 % 1.0 < 0.8
                 leaf = (turn < edge) & (turn > back) & plank
-                hot = leaf & (turn > edge - (0.16 if second else 0.3))
+                if not second:
+                    leaf &= np.hypot(deep, far) > 0.75  # its hinge stays dark, so the wedge has a clear shape
+                hot = leaf & (turn > edge - 0.16)
                 rgb *= (1 - leaf * power)[:, None]
                 rgb += (leaf * power)[:, None] * np.where(hot[:, None], c["bone"], c["slime"] if way < 0 else c["lamp"])
                 if way < 0:
@@ -188,8 +198,12 @@ def render(f, rgb):
         hop = min(s["hop_left"], beats * 0.6)
         s["hop_left"] -= hop
         s["fleas"].move(hop)
+        if asleep:  # its flank swells and sinks in the dark, away from the open eye
+            breath = 0.5 - 0.5 * np.cos(s["clock"] * np.pi / 4)
+            flank = (x < -1.0) & (z < -1.0) & (np.abs(y + 0.2) < 0.25 + 0.7 * breath)
+            rgb += (flank * alive * 0.8)[:, None] * c["fur"]
         if asleep:  # they jump, stop, and jump again
-            flea = (s["fleas"].light(0.17) > 0.35).max(axis=1)
+            flea = (s["fleas"].light(0.24) > 0.35).max(axis=1)
             rgb += (flea * alive * (0.6 + 0.4 * (hop > 0)))[:, None] * c["tips"]
         if sc.opened >= 16 and not asleep:  # four claws round the door, tapping one by one
             for way, _, paint in guests:
@@ -238,8 +252,10 @@ def render(f, rgb):
         want *= 0.45  # only slits to begin with
     if sc.togo < 8:
         want = 0.0 if hush else 0.3  # it squints, and then it's gone
-    if s["door"] < 1.0:
-        want = 0.0  # they open in the dark behind the door
+    if s["door"] < (1.0 if outing == 2 else 0.1):
+        want = 0.0
+    elif s["door"] < 1.0 and not f.pad["blink"].held:
+        want = 1.0  # wide open with the door
     s["lid"] += (want - s["lid"]) * ease(0.6 if asleep and not hush else 0.12)
     glow = sc.hero_light * alive * (0.55 + 0.45 * growl if not asleep else 0.6 + 0.15 * np.sin(s["clock"] * np.pi / 8))
     big = 0.62 + 0.10 * growl
@@ -257,4 +273,8 @@ def render(f, rgb):
         rgb *= (1 - shut)[:, None]
         rgb += (ball * ~slit * glow)[:, None] * c["eye"]
         rgb += (ball * slit * glow)[:, None] * c["claw"] * 0.8
+    if f.pad["blink"].held:  # screwed shut: one hard line from eye to eye, front and back
+        seam = (y * hang > 1.0) & (np.abs(z) > 1.0) & (np.abs(x) < 1.25)
+        rgb *= (1 - seam)[:, None]
+        rgb += seam[:, None] * c["eye"]
     np.clip(rgb, 0, 1, out=rgb)

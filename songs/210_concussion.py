@@ -6,12 +6,14 @@ growling bass is the hero. It throws the pair to a new angle and its openness de
 Intro: a white spark in a corner splits into a red dot and a cyan dot that take different ways round the
 frame and meet again as one in the far corner, on the beat. Later a faint sheet, seen double, leans in.
 Breakdown: cartoon stars circle the top of the cube, now and then one slides down a post, while a violet
-horizon reels. The violet belongs to this bruise alone: the first build has only stars and the growl's sheet.
+horizon reels. The violet belongs to this bruise alone: the first build has only stars and one post seen double.
 Before the drop the stars bunch up into one and go out.
 Drop: the blow. A hard white fist fills ONE corner, bursts into a shell and leaves the doubled solids behind
-it: sheets, then two beams of sight, then a bitten corner. Every growl jerks the copies apart.
+it: sheets, then two beams of sight, then one white post that splits into a red post and a cyan post at
+its sides, then a bitten corner. Every growl jerks the copies apart.
 The second drop is a red fist and a cyan fist from opposite corners, white only where they collide. It
-leaves two heavy boxes fighting over one edge, the stars stay on, and later the overlap itself turns to gold.
+leaves two heavy boxes fighting over one corner, echoed by the post across from it, and the stars stay on. White always means
+one thing: right now the two line up.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -30,7 +32,16 @@ def setup(cube):
     return {"hero": Hero("bass"), "score": Score(), "at": Place(cube), "knock": 9.0, "from": 0, "snap": 9.0,
             "lean": 0, "stay": 9.0, "face": np.array(LEANS[0]), "jolt": 0.0, "split": 0.5, "spin": 0.0,
             "trip": 9.0, "home": 0, "ways": ((4, 2, 1), (1, 2, 4)), "burst": 0.0, "roll": 0.0, "loud": 0.0,
-            "jab": 0.0, "since": 9.0}
+            "jab": 0.0, "since": 9.0, "fall": 0.0}
+
+
+def post_seen(g, home, off, arm, high):
+    """One whole post, sliding round to the next one by ``off``. ``arm`` gives it a bar along one square."""
+    away = np.clip((abs(off) - 0.12) / 0.3, 0, 1)
+    away = 0.25 * np.sign(off) * away * away * (3 - 2 * away)
+    gap = np.abs((g.around - home - away + 0.5) % 1.0 - 0.5)
+    square = g.up > 0.9 if high else g.up < 0.1
+    return np.maximum(np.clip((0.045 - gap) * 120, 0, 1), np.clip((arm - gap) * 120, 0, 1) * square)
 
 
 def star_light(g, spin, bunch, slip):
@@ -114,38 +125,46 @@ def render(f, rgb):
     acts = min(1.0, s.opened // 32 / 2)
     body = max(storm * (0.45 + 0.55 * h.level), verse * acts * 0.6 * (0.15 + 0.85 * h.level)) * alive
     if not s.drops:  # the first build: the growl flicks a thin sheet on under the stars
-        body = max(body, 0.7 * calm * h.level * alive)
+        body = max(body, calm * (0.35 + 0.3 * h.level) * alive)
     body *= float(np.clip((st["knock"] - 0.5) * 3, 0, 1))
     if body > 0.01:
         order = (4, 2, 3, 4, 1) if second else (0, 1, 2, 3)
-        scene = order[s.scene % len(order)] if storm > 0.4 else 0
+        scene = order[s.scene % len(order)] if storm > 0.4 else 2 if s.drops or calm > 0.3 else 0
         shove = 0.22 * st["jolt"] * storm
         copies = []
         for sign in (-1, 1):
             off = sign * apart
-            if scene in (0, 2):  # a thick sheet, crossed like scissors
+            if scene == 0:  # a thick sheet, crossed like scissors
                 p = turned(xyz, yaw + st["roll"], pitch + 0.42 * off, sign * st["roll"] * second)
-                d = slab(p, 0.09 + 0.20 * storm + 0.05 * scene)
-                d = np.abs(d) - 0.05 if scene == 2 else d  # later it's hollow: two outlines each
+                d = slab(p, 0.12 + 0.17 * storm)
                 p_y = p[:, 1]
                 d = d - shove * 0.3 * (p_y > 0)
+            elif scene == 2:  # one white post, then a red one and a cyan one either side of where it was
+                arm = 0.125 * min(1.0, 2 * storm)
+                copies.append(post_seen(g, 0.125 + st["lean"] % 4 / 4, off, arm, sign > 0))
+                continue
             elif scene == 1:  # looking for something: two beams of sight, one to each side of it
                 p = turned(xyz, yaw + st["roll"] + 0.5 * off, pitch + 0.3 * off)
                 d = np.minimum(cone(p, 0.85), cone(-p, 0.85)) - shove * 0.4
-            elif scene == 4:  # two heavy boxes pulled apart along one edge, one box at the snare
-                spot = cube.corner_xyz[st["lean"]] * 0.6
-                axis = st["lean"] % 3
-                spot[axis] = 0.85 * np.clip(off, -1.2, 1.2)
-                p = turned(xyz, sign * 0.35 * np.sin(st["roll"] * 6), 0.25 * off, at=spot)
-                d = box(p, 0.88, 0.88, 0.88) - 0.5 * shove
+            elif scene == 4:  # two heavy boxes on one corner, post and all: one of them is dragged to the next
+                corner = cube.corner_xyz[st["lean"]]
+                axis = 2 * (st["lean"] % 2)
+                spot = corner * np.array([0.8, 0.3, 0.8])
+                spot[axis] = 0.45 * corner[axis] + 0.9 * np.clip(off, -1.2, 1.2)
+                size = [0.6, 1.25, 0.6]
+                size[axis] = 1.05
+                p = turned(xyz, sign * 0.10 * np.sin(st["roll"] * 6), 0, at=spot)
+                d = box(p, *size) - 0.3 * shove
+                # The far corner has only its post, so there's a hard side to see from everywhere
+                p = turned(xyz, sign * 0.10 * np.sin(st["roll"] * 6), 0, at=-spot)
+                d = np.where(g.post, np.minimum(d, box(p, *size)), d)
             else:  # the sore spot: a ball that won't stay on its corner
                 spot = cube.corner_xyz[st["lean"]]
                 slide = np.roll(np.sign(spot), 1) * np.array([1, -1, 0]) * 0.55 * off
                 d = np.minimum(ball(xyz - spot * 0.85 - slide, 1.05 + shove), ball(xyz + spot * 0.85 - slide, 0.75))
             copies.append(inside(d, 0.02))
         both = np.minimum(*copies)
-        gold = second and s.scene >= 2 and storm > 0.4
-        rgb += c["star" if gold else "one"] * (both * body)[:, None]
+        rgb += c["one"] * (both * body)[:, None]
         for lit, name in zip(copies, ("left", "right")):
             rgb += c[name] * ((lit - both) * body)[:, None]
 
@@ -158,7 +177,7 @@ def render(f, rgb):
         reel = turned(xyz, 0.5 * st["spin"] * 6.283, 0.55 * np.sin(st["spin"] * 5), 0.4 * np.sin(st["spin"] * 3.1))
         for sign, name in ((-1, "left"), (1, "right")):
             d = slab(reel - np.array([0, sign * 0.13 * (1 - bunch), 0], np.float32), 0.10)
-            rgb += (0.75 * c["bruise"] + 0.25 * c[name]) * (inside(d) * calm * alive * 0.5)[:, None]
+            rgb += (0.75 * c["bruise"] + 0.25 * c[name]) * (inside(d) * calm * alive * 0.7)[:, None]
 
     hush = float(np.clip((s.togo - 0.8) / 2, 0, 1))  # the held breath before the fist lands
     rgb *= s.light * hush
@@ -190,7 +209,11 @@ def render(f, rgb):
     if show > 0.01:
         slip = st["spin"] * 3 % 2.0
         slip = slip if calm > 0.3 and bunch == 0 else 9.0
-        stars = star_light(g, st["spin"], bunch, slip) * show * alive * s.hero_light * min(1.0, 2 * hush)
+        stars = star_light(g, st["spin"], bunch, slip)
+        if f.pad["stars"].held:  # held: they fall down all four posts at once, whatever is playing
+            st["fall"] = (st["fall"] + way * db / 2) % 1.0
+            stars = np.maximum(stars, np.clip(2 - np.abs(g.up - 1 + st["fall"]) / 0.05, 0, 1) * g.post)
+        stars = stars * show * alive * s.hero_light * min(1.0, 2 * hush)
         rgb *= (1 - 0.9 * np.minimum(stars, 1))[:, None]
         rgb += c["star"] * (stars * (0.8 + 0.2 * h.level))[:, None]
     f.light("knock", c["one"], 0.2 + 0.8 * bunch)

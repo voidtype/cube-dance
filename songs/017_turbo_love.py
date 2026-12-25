@@ -10,7 +10,7 @@
 5. The engine. Four posts are cylinders, fired one a beat in the order 1-3-4-2. A slug of exhaust shoots
    up the post and off along the rail, while a violet one dives down another.
 
-Intro and first chorus: one dial alone in the dark, then shift lights, then all four dials. Breakdown: only the
+Intro: one dial alone in the dark. First chorus: a dial and its twin across the cube, then shift lights, then all four dials. Breakdown: only the
 needle, an ember ring of exhaust and thin blades spooling up. The big drop: all eight valves let go, an
 opposite pair on each of four beats, mint against pink, white where the two blasts meet. Then the twin turbo,
 dials, engine, crossed wheels.
@@ -104,11 +104,16 @@ def render(f, rgb):
     gone = m["blow"]
     hush = np.clip((gone - 3.6) / 0.4 if m["big"] else (gone - 1.5) / 1.5, 0, 1)  # the world waits for the valve
 
+    # In a chorus the lone dial has a twin across the cube, so that both sides of the crowd get one
+    twin = act == 0 and not lost and s.opened > 0
+
     # --- needles: a note throws the next one, and they're all on springs
     if h.note:
         m["turn"] = i = (m["turn"] + 1) % 4 if act or lost or m["turn"] < 0 else m["turn"]
         m["goal"][i] = 0.22 + 0.7 * np.clip(h.pitch, 0, 1)
         m["glow"][i] = 1.0
+        if twin:
+            m["goal"][(i + 2) % 4], m["glow"][(i + 2) % 4] = m["goal"][i], 1.0
     m["goal"] *= np.exp(-beats / 2.5)
     m["glow"] *= np.exp(-beats / 1.3)
     rest = 0.55 * boost + 0.035 * ear.thump
@@ -159,12 +164,13 @@ def render(f, rgb):
         # Shift lights: blocks close in along the top and bottom rails, post to middle, as boost climbs
         flat = np.where(np.abs(p[:, 0]) > np.abs(p[:, 2]), np.abs(p[:, 2]), np.abs(p[:, 0])) / 1.3
         block = np.floor((1 - flat) * 7)
-        lit = (block <= boost * 7) & (((1 - flat) * 7 % 1) < 0.68) & (np.abs(p[:, 1]) > 1.2) & m["ridge"]
-        newest = lit & (block == np.floor(boost * 7))
+        fill = 1.5 + boost * 5.5  # never fewer than two blocks at each post
+        lit = (block <= fill) & (((1 - flat) * 7 % 1) < 0.68) & (np.abs(p[:, 1]) > 1.2) & m["ridge"]
+        newest = lit & (block == np.floor(fill))
         rgb += (lit * k)[:, None] * heat + (newest * k * 0.6 * ear.thump)[:, None] * c["tip"]
-        if late:  # the posts join in, violet, from both ends to the middle
+        if late:  # the posts join in, solid violet, from both ends to the middle
             bar = (1 - np.abs(p[:, 1]) / 1.3) * 7
-            rgb += ((np.floor(bar) <= boost * 7) & (bar % 1 < 0.68) & m["post"])[:, None] * k * 1.6 * c["plum"]
+            rgb += ((bar < fill) & m["post"])[:, None] * k * 1.6 * c["plum"]
     elif lost:
         # Breakdown: the wheel runs down and a ring of exhaust drifts up through the frame
         m["smoke"] = (m["smoke"] + beats / 16) % 1.0
@@ -174,11 +180,17 @@ def render(f, rgb):
         rgb += (blades(m["sweep"][2], m["spin"], 3, 0.07) * 0.9 * calm)[:, None] * c["plum"]
 
     # --- faces of the dials: tick marks behind the needle, and the redline
+    lone = max(m["turn"], 0)
     for i, (on, u, v, value, tick) in enumerate(m["dials"]):
-        shown = (1.0 if act == 1 else 0.0 if act or lost else i == max(m["turn"], 0)) * alive * (hush if act else 1)
+        shown = (1.0 if act == 1 else 0.0 if act or lost else i == lone or twin and i == (lone + 2) % 4) * alive * (hush if act else 1)
         if shown:
             rgb[on] += (tick * (value < max(m["val"][i], boost)) * shown * 0.9)[:, None] * c["neon"]
             rgb[on] += (tick * (value >= 0.78) * shown * (0.15 + 0.7 * boost * ear.thump))[:, None] * c["red"]
+            if twin:  # the gauge's first third is one solid post, up to its needle
+                bar = (value > 0) & (value < max(m["val"][i], 0.34)) & ~tick
+                rgb[on] += (bar * shown * hush * (0.55 + 0.35 * ear.thump))[:, None] * c["neon"]
+        if f.pad["redline"].held:  # every dial's redline burns solid, whatever else is on
+            rgb[on] += ((value >= 0.78) & (value < 1.03))[:, None] * (0.75 + 0.25 * ear.thump) * c["red"]
     rgb *= s.light * (1 - 0.45 * h.shine)
 
     # --- blow-off: jets down three edges, chased by a shell of air
@@ -193,20 +205,22 @@ def render(f, rgb):
         d = m["gaps"][:, m["valve"]]
         big = 1.0 if s.since < 4 else 0.75
         reach, tail = 0.4 + 0.75 * min(1.0, gone / 1.3) ** 0.7, max(0.0, gone - 0.7) * 0.9
-        jet = (d < reach) & (d > tail) & (d < 1.03) & m["ridge"]
-        teeth = ((d * 9 - gone * 5) % 1 < 0.62) | (d > reach - 0.12)
+        thick = m["ridge"] | (s.since < 4) & (d < 0.6)  # a drop's jets leave the valve at the truss's full width
+        jet = (d < reach) & (d > tail) & (d < 1.03) & thick
+        teeth = ((d * 9 - gone * 5) % 1 < 0.62) | (d > reach - 0.12) | (s.since < 4)  # solid on a drop
         air = skin(d - 1.25 * gone, 0.045) * np.clip(1.6 - gone, 0, 1)
         rgb += ((jet & teeth) * big + air * 0.8 * big)[:, None] * c["valve"] * s.light
         if s.since < 4 or late and s.scene >= 3:  # the drop opens the far valve too, and so do the later choruses
             d = m["gaps"][:, 7 - m["valve"]]
-            jet = (d < reach) & (d > tail) & (d < 1.03) & m["ridge"] & ((d * 9 - gone * 5) % 1 < 0.62)
+            thick = m["ridge"] | (s.since < 4) & (d < 0.6)
+            jet = (d < reach) & (d > tail) & (d < 1.03) & thick & (((d * 9 - gone * 5) % 1 < 0.62) | (s.since < 4))
             rgb += (jet * 1.0)[:, None] * c["neon"]
 
     # --- the needles, last
     top = f.knob["needles"] * s.hero_light * alive
     trail = 0.65 if act < 2 else 0.0  # only a dial draws its arc; over the machinery the needle flies alone
     for i, (on, u, v, value, _) in enumerate(m["dials"]):
-        idle = 0.45 if act == 1 or not act and i == max(m["turn"], 0) else 0.0
+        idle = 0.45 if act == 1 or not act and (i == lone or twin and i == (lone + 2) % 4) else 0.0
         shine = max(idle, m["glow"][i]) * top
         if shine < 0.03:
             continue

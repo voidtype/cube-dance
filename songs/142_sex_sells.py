@@ -4,7 +4,8 @@ The bass is the bulb. It burns in one corner, swells hard-edged with the growl, 
 throws it to the next corner, a spark running down the cord ahead of it. Its filament is the brightest
 thing here.
 The intro is a strip of light under a closed door, with the shadow of two feet stepping along it.
-Then a keyhole opens in that one wall, and only what passes behind it is seen.
+The door comes off the latch, a crack of light the whole height of a post, and a keyhole opens in that
+wall: only what passes behind it is seen.
 In a breakdown the bulb hangs on its cord and the cone of its shade swings slowly across the frame.
 Pairs of eyes drift along the rails in the dark, more as it goes on, and shut when the light finds them.
 The curtain closes before the drop, all goes black, and it's caught in a white-hot glare that cools to
@@ -41,7 +42,10 @@ def setup(cube):
         lights, along = cube.route(a, b)
         rails.append((np.asarray(lights), np.asarray(along, np.float32) * 2.6))
     xyz = cube.xyz.astype(np.float32)
+    corner = (np.abs(x) > 1.1) & (np.abs(z) > 1.1) & (np.abs(y) < 1.15)
     return {
+        # The crack of a door left ajar: a pair of opposite posts, or the other pair
+        "crack": (corner & (x * z > 0), corner & (x * z < 0)),
         # The door: angle round its hinge post, 0 against one wall and 1 against the other
         "door": np.arctan2(z + 1.3, x + 1.3) / (np.pi / 2), "jamb": np.hypot(x + 1.3, z + 1.3) < 0.3,
         "rails": rails, "cord": {(a, b): cube.route(a, b) for a in range(8) for b in (a ^ 1, a ^ 2, a ^ 4)},
@@ -150,18 +154,24 @@ def render(f, rgb):
 
     # --- the strip of light under the door, and the feet ---
     if verse > 0.01:
-        side = m["floor"] & (m["z"] > 1.2)
+        side = (y < -1.12) & m["front"]
         walk = (m["foot"] * 0.11) % 1.3 * 3.0 - 1.9
         lift = 0.13 * np.sin(m["foot"] * np.pi)
         feet = (np.abs(x - walk - lift) < 0.13) | (np.abs(x - walk - 0.42 + lift) < 0.13)
         add(rgb, c["gold"], side * ~feet * verse * alive * (0.55 + 0.45 * m["kick"]))
+        if act:  # off the latch: one tall crack of light, changing doors every four bars
+            add(rgb, c["gold"], m["crack"][m["step"] // 16 % 2] * verse * alive * (0.75 + 0.25 * m["kick"]))
 
     # --- the glimpse ---
-    u = np.cos(m["turn"]) * x + np.sin(m["turn"]) * m["z"]
+    look = m["turn"]
+    if f.pad["peep"].held:  # the pad looks along a diagonal, so there are always two posts in the keyhole
+        look = np.pi / 4 + 0.15 * np.sin(m["turn"])
+    u = np.cos(look) * x + np.sin(look) * m["z"]
     ease("wide", (1.35 + 0.25 * h.level) if storm > 0.5 else (0.95 if act >= 1 else 0.0) * (1 - calm), 0.6)
     peep = max(m["wide"], 1.25 * f.pad["peep"].held)
     seen = max(storm, (1.0 if act == 3 else 0.75) * verse) * alive * k["body"] * (0.75 + 0.45 * m["kick"])
-    seen *= float(np.clip((m["since"] - 1.5) / 2, 0, 1))  # the first beats belong to the curtain or the door
+    # The first beats belong to the curtain or the door, and the door stands open for longer
+    seen *= float(np.clip((m["since"] - (6.0 if inner and m["acts"] % 2 == 0 else 1.5)) / 2, 0, 1))
     if storm > 0.5:
         seen *= min(1.0, 0.15 + m["open"])  # behind the curtain there's little to see
     if f.pad["peep"].held:  # the pad opens a keyhole whatever else is going on
@@ -173,9 +183,9 @@ def render(f, rgb):
                 hole = keyhole(ck * u + sk * y, ck * y - sk * u, 1.1 + 0.25 * h.level)
             else:
                 hole = keyhole(u, y, peep)
-            if act < 3:  # before the first drop only one wall has a keyhole in it
+            if act < 3 and not f.pad["peep"].held:  # before the first drop only one wall has a keyhole in it
                 hole = np.where(m["z"] > 1.12, hole, 9.0)
-            one = body(m, m["xyz"], m["turn"], m["sway"], 0.55, 0.55)  # it moves where the keyhole looks
+            one = body(m, m["xyz"], look, m["sway"], 0.35 if f.pad["peep"].held else 0.55, 0.55)  # it moves where the keyhole looks
             if inner and storm > 0.5:  # inside the room, the watcher is a shadow
                 flesh = np.maximum(inside(one), inside(body(m, m["xyz"], m["turn"] + 1.57, m["sway"] + 2)))
                 add(rgb, c["skin"], flesh * inside(-hole) * seen)
@@ -188,12 +198,12 @@ def render(f, rgb):
             slit = np.clip((slat - 0.34 + 0.28 * h.level) * 14, 0, 1)
             wide = inside(body(m, m["xyz"], m["turn"] * 0.5, m["sway"], 0.7, 0.85))
             add(rgb, (c["skin"] if inner else c["gold"]), slit * wide * seen * 0.95)
-        else:  # two of them: each keeps its own colour until they touch
+        else:  # two of them, one standing across two posts while the other circles: each keeps its own colour until they touch
             two = body(m, m["xyz"], 1.57 - m["turn"] * 0.5, -m["sway"] * 1.2 + 1.0, 0.7, 0.47)
-            big = body(m, m["xyz"], m["turn"] * 0.5, m["sway"], 0.7, 0.47)
+            big = body(m, m["xyz"], np.pi / 4 + 0.3 * np.sin(m["turn"]), m["sway"], 0.35, 0.6)
             a, b = inside(big), inside(two)
             touch = a * b
-            add(rgb, c["skin"], (a - touch) * seen * (0.9 if inner else 0.6))
+            add(rgb, c["skin"], (a - touch) * seen * 0.9)
             add(rgb, c["velvet"], (b - touch) * seen)
             add(rgb, c["filament"], touch * seen * (0.55 + 0.5 * h.level))
 
@@ -264,7 +274,7 @@ def render(f, rgb):
     for corner, glow, r in ((WALK[m["spot"]], 1.0, size), (WALK[m["last"]], 0.6 * np.exp(-m["hop"] / 0.3), 0.45)):
         if glow < 0.03:
             continue
-        for place in (corner, corner ^ 7) if inner and storm > 0.5 and late > 5 else (corner,):
+        for place in (corner, corner ^ 7) if inner and storm > 0.5 and late > 6 else (corner,):
             d = gaps[:, place]
             glass = inside(d - r)
             on = np.flatnonzero(glass)

@@ -64,7 +64,8 @@ def setup(cube):
             "boards": [busy_board(cube.rng) for _ in range(6)], "calls": [], "clock": 0.0, "wrote": 0,
             "voice": np.zeros(512, np.float32), "drums": np.zeros(512, np.float32), "lamps": np.zeros(8),
             "tint": np.ones((8, 3), np.float32), "patch": 0, "was": None, "all": 99.0, "times": 0, "quiet": 99.0,
-            "wind": 0.0, "hole": 0, "dialling": 0.0, "low": 0.0, "high": 0.0, "loud": False, "rng": cube.rng, "end": 5, "beats": 0, "note": 0.0}
+            "wind": 0.0, "hole": 0, "dialling": 0.0, "low": 0.0, "high": 0.0, "loud": False, "rng": cube.rng, "end": 5, "beats": 0, "note": 0.0,
+            "said": {"voice": [False, 9.0], "drums": [False, 9.0]}, "speaking": 1.0}
 
 
 def ring_up(st, path, tone, pace=1.0, both=False, wait=0.0):
@@ -78,8 +79,19 @@ def hang_up(st):
 
 def ring_board(st):
     for k, path in enumerate(st["boards"][st["patch"] % 6]):
-        ring_up(st, path, WIRES[k], 1.5, st["times"] > 1)
+        ring_up(st, path, WIRES[k], 2.2 if st["times"] > 1 else 1.5, st["times"] > 1)
     st["patch"] += 1
+
+
+def packet(said, heard, beats, least, most, again):
+    """One packet starts with the sound that made it, and the next waits its turn. So the wires
+    carry a few long, clear pieces of talk, not a flicker of scraps."""
+    said[1] += beats
+    if heard and not said[0] and said[1] > again:
+        said[:] = True, 0.0
+    elif said[0] and said[1] > (most if heard else least):
+        said[0] = False
+    return float(said[0])
 
 
 def render(f, rgb):
@@ -97,8 +109,8 @@ def render(f, rgb):
     st["note"] = 1.0 if h.note else st["note"] * np.exp(-beats / 0.5)
 
     # --- remember what was said, so it can run down the wires
-    talk = float(h.on and st["note"] > 0.6)  # each syllable is one short packet
-    beat = max(ear.thump > 0.45, 0.8 * (ear.crack > 0.45))
+    talk = packet(st["said"]["voice"], h.on and st["note"] > 0.6, beats, 0.35, 0.75, 1.15)
+    beat = packet(st["said"]["drums"], max(ear.thump, ear.crack) > 0.45, beats, 0.45, 0.45, 0.9)
     new = min(512, int(st["clock"] * STEP) - st["wrote"])
     if new > 0:
         st["wrote"] += new
@@ -192,7 +204,10 @@ def render(f, rgb):
     world, voices = np.zeros_like(rgb), np.zeros(len(rgb), np.float32)
     plugs = np.zeros(len(rgb), np.float32)
     kept = []
+    # The second time the cords themselves are fat and bright, pulled almost tight as the drop lands
+    fat = 0.36 + 0.18 * np.exp(-st["all"] / 12)
     for call in st["calls"]:
+        thick, floor = (fat, min(1.0, 2.1 * f.knob["cord"])) if call["both"] else (0.34, f.knob["cord"])
         path, size = call["path"], len(call["path"]) - 1
         was = call["head"]
         call["head"] = min(size, was + beats * call["pace"])
@@ -209,13 +224,13 @@ def render(f, rgb):
             idx, far, turn = st["routes"][path[j], path[j + 1]]
             far = far + j
             there = (far <= call["head"]) & (far >= call["tail"])
-            coil = (far * 7 - turn - 0.25 * st["clock"]) % 1.0 < 0.34
+            coil = (far * 7 - turn - 0.25 * st["clock"]) % 1.0 < thick
             ago = np.minimum((far * STEP * 1.5).astype(int), 511)
             drums, voice = st["drums"][ago], st["voice"][ago]
             if call["both"]:
                 back = np.minimum(((size - far) * STEP * 1.5).astype(int), 511)
-                voice = np.maximum(voice, st["voice"][back])
-            light = there * np.maximum(f.knob["cord"] * coil, 0.95 * drums * (coil | (voice > 0)))
+                voice = np.where(far > size / 2, st["voice"][back], voice)  # both ends talk, and meet halfway
+            light = there * np.maximum(floor * coil, 0.95 * drums * (coil | (voice > 0)))
             world[idx] = np.maximum(world[idx], light[:, None] * c[call["tone"]])
             voices[idx] = np.maximum(voices[idx], there * voice)
             if call["head"] < size:
@@ -256,8 +271,9 @@ def render(f, rgb):
         world[idx] = np.maximum(world[idx], (st["dialling"] * stop)[:, None] * c["red"])
         voices[idx] = np.maximum(voices[idx], st["dialling"] * mine * (0.45 + 0.55 * max(h.shine, st["note"])))
 
-    speaking = 1 - 0.45 * h.shine
-    rgb += world * speaking
+    # the colours step back for a whole line of singing, not for every syllable
+    st["speaking"] += (1 - 0.4 * h.held - st["speaking"]) * (1 - np.exp(-beats / 2))
+    rgb += world * st["speaking"]
     rgb *= s.light
     top = np.maximum(voices * f.knob["voice"], plugs) * s.hero_light
     rgb *= (1 - np.minimum(top, 1))[:, None]

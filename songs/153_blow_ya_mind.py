@@ -1,10 +1,10 @@
 """A cartoon mind explosion. The cube is a head, sawn through at the forehead.
 
 The riff: in the dark intro each note is one spark that runs along one edge, high notes along the
-top, low ones along the floor, while first one googly eye and then two peer out. A breakdown blows
+top, low ones along the floor, while one googly eye and then a big pair peer out. A breakdown blows
 one slow bubblegum bubble. The drop throws the lid wide open on its hinge, a hard pink wedge with a
 cyan rim, and one giant star bursts from the hinge. From then on every note is a three-spiked star.
-Then the eyes go mad and jump on every note, a bubble swells, bursts and drips, and the two halves
+Then the eyes go mad and jump on every note over stars on the floor, a bubble swells, bursts and drips, and the two halves
 of the brain fly out, pink and cyan, yellow where they collide. The second drop takes the chin off
 too: two jaws on opposite hinges, lime at first, then violet with a lime rim.
 """
@@ -21,6 +21,7 @@ PADS = {"star": Pad("fire", "star"), "bubble": Pad("fire", "gum")}
 
 TOPS = (2, 3, 7, 6)  # the top corners in order round the cube
 HOPS = (3, 4, 6, 1, 7, 0, 2, 5)  # each star is far from the last
+FLOOR = (0, 5, 1, 4)  # the floor corners, each across from the last
 
 
 def setup(cube):
@@ -36,7 +37,7 @@ def setup(cube):
         "hero": Hero("lead", 440, 1250), "score": Score(), "at": at, "xyz": cube.xyz.astype(np.float32),
         "corner": np.asarray(cube.corner_xyz), "gaps": at.gaps.astype(np.float32), "floor": low, "roof": high,
         "drip": cube.rng.random((4, 3)), "stars": [], "hop": 0, "beats": 0.0, "open": 0.0, "speed": 0.0,
-        "hinge": 0.0, "look": 0.0, "lids": 0.0, "blink": 1.0, "blow": 0.0, "burst": 99.0, "mouth": 0, "count": 0,
+        "hinge": 0.0, "look": 0.0, "lids": 0.0, "blink": 1.0, "blow": 0.0, "burst": 99.0, "push": 99.0, "mouth": 0, "count": 0,
     }
 
 
@@ -100,7 +101,7 @@ def render(f, rgb):
         if scene == 0 or scene == -1 and s.opened >= 64 and s.togo > 16:
             # the first bang saws deeper, then the cut closes up to the forehead
             cut = min(0.06, 0.28 * s.since - 0.48) if hit and not second else 0.06
-            wide = st["open"] * (0.56 + 0.44 * min(1.0, s.since / 3) if second else 1.0)  # two jaws need less each
+            wide = st["open"] * (0.74 + 0.26 * min(1.0, s.since / 3) if second else 1.0)  # two jaws need less each
             for flip, off in jaws:
                 gap, edge = wedge(at, wide, st["hinge"] + off, flip, cut)
                 world += (gap * (1 - edge) * power * (1.0 if hit else 0.8))[:, None] * fill
@@ -114,12 +115,12 @@ def render(f, rgb):
     st["blink"] = min(1.0, st["blink"] + step * 3)
     if ear.beat and st["count"] % 8 == 0:
         st["blink"] = 0.0
-    lids = (0.30 + 0.12 * np.sin(beats * np.pi / 8)) if calm else 1.0
+    lids = (0.62 + 0.14 * np.sin(beats * np.pi / 8)) if calm else 1.0
     lids *= abs(2 * st["blink"] - 1)
     if scene in (-1, 1):
-        size = (0.72 if second else 0.98) if scene == 1 else 0.74
+        size = (0.84 if second else 0.98) if scene == 1 else 0.94
         first = st["count"] // (4 if scene == 1 else 16)
-        lone = scene == -1 and s.opened < 32 and not s.drops
+        lone = scene == -1 and s.opened < 6 and not s.drops
         pairs = (0, 2) if scene == 1 and second else (0,)
         for pair in pairs:
             a, b = (st["corner"][TOPS[(first + pair + i) % 4]] for i in (0, 1))
@@ -140,7 +141,7 @@ def render(f, rgb):
     # --- bubblegum: swells, bursts on the beat and drips -----------------------
     blowing = calm or scene == 2 or s.togo < 16 and not wild
     if f.pad["bubble"].pressed:
-        st["blow"] = 0.9
+        st["blow"], st["push"] = 0.9, 0.0
     if blowing or st["blow"] > 0:
         st["blow"] += step / (16 if calm else 7.5)
         if s.drop:
@@ -182,23 +183,37 @@ def render(f, rgb):
     rgb += world * (1 - (0.0 if hit else 0.25 if wild else 0.45) * h.shine)
     rgb *= s.light
 
+    if st["push"] < 1.5:  # the DJ's bubble shows even while the head is dark
+        gap = np.sqrt(np.square(xyz - np.array([0, -0.25, 0])).sum(axis=1)) - (1.25 + 0.75 * st["push"])
+        on = np.abs(gap) < 0.12
+        rgb[on] = c["gum"] * min(1.0, (1.5 - st["push"]) / 0.5)
+        st["push"] += step
+
     # --- the stars, last and brightest ----------------------------------------
-    if h.note or f.pad["star"].pressed:
+    if f.pad["star"].pressed:  # the DJ's star is big, and shows in every section, even in the dark
+        st["hop"] += 1
+        st["stars"].append([HOPS[st["hop"] % 8], 0.0, 1.05, -1, True])
+    if h.note:
         st["hop"] += 1
         where = HOPS[st["hop"] % 8]
         if (h.pitch > st["middle"]) != (where & 2 > 0):  # high notes on top, low ones on the floor
             where ^= 2
-        if scene in (-1, 1):  # one spark along one edge
-            st["stars"].append([where, 0.0, 0.95, (0, 2, 1, 2, 0)[st["hop"] % 5]])
+        if scene == 1:  # the eyes have the top, so the riff stamps on the floor
+            here = FLOOR[st["hop"] % 4]
+            st["stars"].append([here, 0.0, 0.62, -1, False])
+            if second:
+                st["stars"].append([5 - here, 0.0, 0.40, -1, False])
+        elif scene == -1:  # one spark along one edge
+            st["stars"].append([where, 0.0, 0.95, (0, 2, 1, 2, 0)[st["hop"] % 5], False])
         elif not hit:
-            st["stars"].append([where, 0.0, 0.34, -1])
+            st["stars"].append([where, 0.0, 0.34, -1, False])
             if second and scene == 2:
-                st["stars"].append([7 - where, 0.0, 0.30, -1])
+                st["stars"].append([7 - where, 0.0, 0.30, -1, False])
     if s.drop:  # one giant star from the hinge, then one from each
-        st["stars"] = [[k, 0.0, 0.68 if second else 0.85, -1] for k in ((2, 5) if second else (2,))]
+        st["stars"] = [[k, 0.0, 0.68 if second else 0.85, -1, False] for k in ((2, 5) if second else (2,))]
     keep = []
     for star in st["stars"][-4 if wild else -3:]:
-        corner, age, reach, axis = star
+        corner, age, reach, axis, pushed = star
         gap = st["gaps"][:, corner]
         tip = 0.10 + reach * (1 - np.exp(-3.2 * age))
         tail = max(0.0, tip - 0.14 - 0.30 * np.exp(-1.6 * age)) if age > 0.35 else -1.0
@@ -210,7 +225,7 @@ def render(f, rgb):
             on &= st["edges"][corner][axis]
         fade = min(1.0, (1.6 - age) / 0.6)
         hot = on & (gap > tip - 0.07)
-        power = min(1.0, f.knob["stars"] * fade) * s.hero_light
+        power = min(1.0, f.knob["stars"] * fade) * (1.0 if pushed else s.hero_light)
         rgb[on] = rgb[on] * (1 - fade) + c["star"] * power
         rgb[hot] = rgb[hot] * (1 - fade) + c["eye"] * power
         star[1] += step

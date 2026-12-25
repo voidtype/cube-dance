@@ -10,7 +10,8 @@ Drop one presses play: both reels slam on solid, one cold white and one orange, 
 two beats and break into spokes. Drop two snaps the tape: it tears apart from the middle, the reels
 turn backwards and loose tape wriggles over the frame. After that two flat ribbons of tape tumble
 through the room, white where they cross, and at last a magnet drifts by and wipes the recording.
-Every scene of the choruses ends on a splice: two dark beats with only the tubes.
+Every scene of the choruses ends on a splice: the picture cuts out and for two beats plain leader
+tape runs through, one solid line on the floor and one on the ceiling across from it.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -69,10 +70,12 @@ def render(f, rgb):
         look = ("reels", "bulb")[turn % 2]
     else:
         look = ("room", "tape line", "reels", "blinds", "bulb", "reels")[min(s.opened // 32, 2 + s.opened // 32 % 4)]
-    if f.pad["blinds"].held:
+    pulled, chewed = f.pad["blinds"].held, f.pad["chew"].held
+    if pulled:
         look = "blinds"
-    if f.pad["chew"].held:
+    if chewed:
         look = "tape"
+    held = pulled or chewed
     opening = s.since < 8
     lying = (turn // 4) % 2 if wild else 0
     angle, right, face, side = st["reels"][lying]
@@ -90,8 +93,9 @@ def render(f, rgb):
     # --- the reels --------------------------------------------------------------
     if look == "reels" or opening:
         full = np.where(right, wound, 1 - wound)  # one empties as the other fills
+        broad = 0.10 if wild else 0.0  # heavier blades in the choruses
         pace = np.where(right, 0.052 / (0.5 + wound), 0.052 / (1.5 - wound))
-        wide = 0.13 + 0.22 * full
+        wide = 0.13 + broad + 0.22 * full
         play = opening and not second
         if play:
             wide = np.maximum(wide, (1.0, 0.70, 0.52, 0.40)[int(s.since / 2)])  # solid, then it breaks into spokes
@@ -102,7 +106,7 @@ def render(f, rgb):
             cold = lit & (right == (int(s.since / 2) % 2 == 0))
             rgb += tape * ((lit & ~cold) * alive * 0.95)[:, None] + c["tube"] * (cold * alive * 0.9)[:, None]
         else:
-            rgb += tape * (lit * alive * (0.9 if opening else 0.5 + 0.5 * ear.thump))[:, None]
+            rgb += tape * (lit * alive * (0.9 if opening else 0.5 + 0.2 * wild + (0.5 - 0.2 * wild) * ear.thump))[:, None]
     # --- the tape between them ----------------------------------------------------
     if look in ("reels", "tape line") and not (opening and second):
         dash = (side * 1.5 - spool * 0.5) % 1.0 < 0.30
@@ -117,12 +121,12 @@ def render(f, rgb):
     # --- chewed tape, loose on the frame -------------------------------------------
     st["trail"] *= np.exp(-beats / 1.5)
     if look == "tape":
-        st["loose"].move(beats * (0.32 + 0.7 * ear.thump) * np.linspace(0.75, 1.25, 5))
-        np.maximum(st["trail"], st["loose"].light(0.17).max(axis=1), out=st["trail"])
+        st["loose"].move(beats * (0.32 + 0.7 * ear.thump) * (2.0 if chewed else 1.0) * np.linspace(0.75, 1.25, 5))
+        np.maximum(st["trail"], st["loose"].light(0.40 if chewed else 0.26 if wild else 0.17).max(axis=1), out=st["trail"])
     if st["trail"].max() > 0.05:
-        curl = 0.25 + 0.75 * ((st["along"] * 5 + clock * 0.5) % 1.0 < 0.55)
+        curl = (st["along"] * 5 + clock * 0.5) % 1.0 < (1.0 if chewed else 0.72)  # hard-edged creases
         head = np.clip(st["trail"] * 5 - 4, 0, 1)
-        body = np.clip((st["trail"] - 0.13) * 6, 0, 1) * curl * 0.85
+        body = np.clip((st["trail"] - 0.13) * 6, 0, 1) * curl * 0.95
         rgb += (tape * body[:, None] + c["sodium"] * head[:, None]) * alive
 
     # --- two ribbons of tape tumbling through the room, white where they cross ---------
@@ -154,7 +158,9 @@ def render(f, rgb):
         for k, lamp in enumerate((0.0, 0.17) if calm else (0.0, 0.5)):
             off = np.abs((g.around - lap * (1 if k == 0 or calm else -1) - lamp + 0.5) % 1.0 - 0.5)
             beams = np.maximum(beams, off < (0.065 if calm else 0.10))
-        rgb += c["sodium"] * (beams * slat * alive * (1.4 if calm else 0.6 + 0.4 * ear.thump))[:, None]
+        if pulled:  # someone yanks the cord: a car outside every wall at once
+            beams = np.maximum(beams, (g.around * 4 - lap * 4) % 1.0 < 0.55)
+        rgb += c["sodium"] * (beams * slat * alive * (1.4 if calm or pulled else 0.75 + 0.25 * ear.thump))[:, None]
         # the neon sign stays on across the road, on one side only
         sign = (across < -0.86) * slat * (1 - beams)
         rgb += c["neon"] * (sign * alive * (0.30 if calm else 0.25 + 0.5 * ear.crack))[:, None]
@@ -177,9 +183,18 @@ def render(f, rgb):
 
     # The room is dim until play is pressed
     hush = 0.35 + 0.65 * np.clip(s.togo / 12, 0, 1)  # someone turns it down before the drop
-    splice = 0.06 if wild and not opening and st["into"] > 30 else 1.0
+    cut = wild and not opening and not held and st["into"] > 30
+    splice = 0.0 if cut else 1.0
+    light = s.light
+    if held:  # a hand on a pad beats the volume knob
+        hush, light = max(hush, 0.8), max(light, 0.8)
     duck = 0.0 if opening else (0.15 if calm else 0.5) * h.shine * min(1.0, f.knob["tubes"])
-    rgb *= (1.4 if opening else 0.66 + 0.64 * s.storm) * s.light * hush * splice * (1 - duck)
+    rgb *= (1.4 if opening else 0.66 + 0.64 * s.storm) * light * hush * splice * (1 - duck)
+    if cut:  # leader tape runs in from one end, floor on one side, ceiling on the other
+        over = g.x if lying else g.z
+        run = side * (1 if turn % 2 else -1) < -1.4 + 5.6 * (st["into"] - 30)
+        leader = tape_edge & ((g.y > 0) == (over > 0)) & run
+        rgb += tape * (leader * alive * s.light * hush * 1.1)[:, None]
 
     # --- the strip lights ----------------------------------------------------------------
     if h.note or f.pad["tube"].pressed:

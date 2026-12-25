@@ -7,7 +7,8 @@ Before a drop the water is sucked out of the room. First drop: it comes back as 
 crest, and from then on it slops, swirls and winds round the frame in two running crests. Second drop: the house
 capsizes. There is blue water below and amber water above with a dark gap between them, turning end over end,
 and a second boat hangs upside down as the first one's reflection.
-A breakdown drains to a still line, the boat, its ripples and the leaks."""
+A breakdown drains to a still line, the boat, its ripples and the leaks. Once the house has flooded, what's left
+stands in the posts like pipes: two solid columns in opposite corners empty while the other two corners fill."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU, box, cone, donut, inside, skin, turned
 
@@ -20,7 +21,9 @@ def setup(cube):
     p = np.array(cube.xyz, np.float32)
     return {"hero": Hero("lead", 330, 1100), "score": Score(), "at": Place(cube), "p": p,
             "s2": np.sin(2 * np.arctan2(p[:, 2], p[:, 0])), "c2": np.cos(2 * np.arctan2(p[:, 2], p[:, 0])),
-            "swell": p @ np.array((3.1, 1.7, 2.2), np.float32), "arms": 0.0, "sinks": [], "clock": 0.0, "bulk": 0.0,
+            "swell": p @ np.array((3.1, 1.7, 2.2), np.float32), "arms": 0.0, "pipes": 0.0,
+            "posts": [np.flatnonzero((np.abs(p[:, 0]) > 0.85) & (np.abs(p[:, 2]) > 0.85) & (p[:, 0] * p[:, 2] * d > 0)) for d in (1, -1)],
+            "sinks": [], "clock": 0.0, "bulk": 0.0,
             "level": -1.1, "tilt": 0.05, "way": 0.6, "roll": 0.0, "boat": 0.3, "flow": 0.0, "drips": [],
             "kick": 0.0, "side": 1.0, "slop": 0.0, "slopv": 0.0, "sheen": 0.0, "last": np.zeros(3)}
 
@@ -124,6 +127,18 @@ def render(f, rgb):
             here = (np.abs(p[:, 0] - x) < 0.3) & (np.abs(p[:, 2] - z) < 0.3) & (deep < 0)
             rgb += c["skin"] * (here * (np.abs(p[:, 1] - y) < 0.09 + 0.10 * fall) * alive)[:, None]
 
+    # Drained, the water stands in the posts: two opposite ones empty as the other two fill
+    ease("pipes", float(still and s.drops > 0) * (1 - tide), 1.5)
+    if st["pipes"] > 0.02:
+        step = int(np.floor(st["clock"] / 8))
+        full = st["clock"] / 8 - step
+        full = full * full * (3 - 2 * full)
+        for k, much in ((step, 1 - full), (step + 1, full)):
+            on = st["posts"][k % 2]
+            under = -1.35 + 2.7 * much - p[on, 1]
+            column = (under > 0)[:, None] * c["water"] + ((under > 0) & (under < 0.22))[:, None] * (c["skin"] - c["water"])
+            rgb[on] = np.maximum(rgb[on], column * (alive * st["pipes"]))
+
     # The torch, lying on the floor and swinging with the current
     torch = act in (1, 5) if s.drops else act in (2, 4)
     if torch and not still:
@@ -136,7 +151,7 @@ def render(f, rgb):
     if not still and not tide and (act in (2, 5) if s.drops else act in (1, 3)):
         trunk = turned(p, yaw=st["flow"] * 2.1, pitch=st["flow"] * 3.0, roll=0.5, at=(0.35, 0.1 * st["slop"], 0))
         hoop = turned(p, yaw=-st["flow"] * 1.7, pitch=1.0 + st["flow"] * 2.2, at=(-0.2, 0, 0.2))
-        both = np.maximum(skin(box(trunk, 1.35, 0.85, 0.95), 0.12), skin(donut(hoop, 1.55, 0.22), 0.10))
+        both = np.maximum(skin(box(trunk, 1.35, 0.85, 0.95), 0.18), skin(donut(hoop, 1.55, 0.22), 0.10))
         rgb *= (1 - 0.8 * both)[:, None]
         drowned = (wet > 0.5)[:, None]  # amber in the dry, cyan where the water has it
         rgb += np.where(drowned, c["skin"], c["lamp"]) * (both * alive * (0.75 + 0.35 * st["kick"]))[:, None]
@@ -146,7 +161,7 @@ def render(f, rgb):
     line = skin(deep, 0.045 + 0.05 * drive + 0.16 * storm + 0.05 * st["kick"] * drive)
     rgb += c["skin"] * (line * alive * st["sheen"] * (0.55 + 0.45 * st["kick"] * drive))[:, None]
     if hit > 0.02:  # the crest breaks white
-        rgb += c["paper"] * (skin(deep, 0.30) * hit * 1.2)[:, None]
+        rgb += c["paper"] * (skin(deep, 0.30) * hit * alive * 1.2)[:, None]
     rgb *= s.light
 
     # --- the hero: the paper boat and its drips. Everything makes way.

@@ -1,7 +1,7 @@
 """A jet that breaks the sound barrier.
 
 On the ground it's instruments: an amber horizon that banks round the frame, a needle that
-steps up one post, runway lamps running away in pairs, red and green lamps on the wingtips.
+steps up two opposite posts as solid blue bars, runway lamps running away in pairs, red and green lamps on the wingtips.
 In the breakdown it climbs, thin blue cloud decks falling past while the shock squeezes in.
 At the barrier there's silence. Then the boom, which is always two bangs: a white cone-shaped
 shock and a hot one behind it, with black between them, crossing from the corner the jet is in.
@@ -43,11 +43,11 @@ def setup(cube):
             "darts": [], "lull": 0.0, "relit": 99.0, "needle": 0.1, "aim": 0.1, "long": 0.0, "fire": 0.0, "side": 0, "wing": 0.0, "lamp": 0, "count": 0, "hush": 1.0, "run": 9.0}
 
 
-def plume(gap, length, flow):
+def plume(gap, length, flow, full=0.0):
     """The burner along the edges out of a corner: how bright, and how hot."""
     core = np.clip((length - gap) * 14, 0, 1)
     d = np.abs((gap * 5.5 - flow) % 1.0 - 0.5) * 2
-    knots = 0.10 + 0.90 * np.clip((d - 0.38) * 5, 0, 1)
+    knots = np.maximum(0.10 + 0.90 * np.clip((d - 0.28) * 5, 0, 1), full)  # full: one unbroken flame
     return core * knots, np.clip(1 - gap / max(length, 0.05), 0, 1)
 
 
@@ -82,14 +82,14 @@ def render(f, rgb):
     if ground > 0.02:
         tilt = 0.55 * np.sin(st["roll"] * 1.3)
         p = turned(st["xyz"], yaw=0.6 * st["roll"], roll=tilt, at=(0, 0.45 * np.sin(0.7 * st["roll"]), 0))
-        rgb += c["amber"] * (inside(slab(p, 0.045)) * ground * 0.8 * (1 - up))[:, None]
+        rgb += c["amber"] * (inside(slab(p, 0.09)) * ground * (1 - up))[:, None]
         # the altimeter needle climbs one post, a notch at every snare
         if ear.snap:
-            st["aim"] = st["aim"] + 0.125 if st["aim"] < 0.9 else 0.1
+            st["aim"] = st["aim"] + 0.125 if st["aim"] < 0.9 else 0.4 if s.drive > 0.4 else 0.1
         st["needle"] += (st["aim"] - st["needle"]) * (1 - np.exp(-beats / 0.12))
-        post = g.post & (g.quarter == 0)
-        rgb += c["shock"] * (post * (np.abs(g.up - st["needle"]) < 0.035) * ground)[:, None]
-        rgb += c["blue"] * (post * (g.up < st["needle"]) * (g.up * 24 % 1 < 0.4) * 0.6 * ground)[:, None]
+        post = g.post & (g.quarter % 2 == 0)  # opposite posts, so every side sees one
+        rgb += c["shock"] * (post * (np.abs(g.up - st["needle"]) < 0.05) * ground)[:, None]
+        rgb += c["blue"] * (post * (g.up < st["needle"] - 0.08) * 0.8 * ground)[:, None]
         # runway lamps
         if ear.beat and s.drive > 0.4:
             st["run"] = 0.0
@@ -100,7 +100,7 @@ def render(f, rgb):
     # --- the climb: cloud decks falling, and the shock closing in ----------------
     if calm > 0.3 and s.calm > 4:
         deck = (g.up + st["climb"] + 0.05 * np.sin(3 * g.x + st["climb"])) % 1.0
-        rgb += c["blue"] * ((deck < 0.07) * 0.75 * up)[:, None]
+        rgb += c["blue"] * ((deck < 0.10) * 0.85 * up)[:, None]
         rgb += c["violet"] * ((np.abs(deck - 0.5) < 0.02) * 0.6 * up)[:, None]
         wall = 0.95 - 0.75 * near
         rgb += c["shock"] * (np.clip(1.5 - np.abs(st["shock"][6] - wall) / 0.02, 0, 1) * up * (0.25 + 0.6 * near))[:, None]
@@ -134,7 +134,7 @@ def render(f, rgb):
     st["hush"] += (hush - st["hush"]) * (1 - np.exp(-beats / (0.08 if hush < st["hush"] or s.since < 2 else 0.6)))
     rgb *= s.light * st["hush"]
     if s.togo < 2 and s.since > 8:
-        rgb += c["shock"] * (g.post * (g.quarter == 0) * (g.up > 0.76) * alive)[:, None]
+        rgb += c["shock"] * (g.post * (g.quarter % 2 == 0) * (g.up > 0.76) * alive)[:, None]
     ahead, behind, between, met = 0.0, 0.0, 1.0, 0.0
     for boom in st["booms"]:
         boom[0] += beats
@@ -162,25 +162,30 @@ def render(f, rgb):
         if storm > 0.4 and min(s.since, st["relit"]) > 2:
             st["darts"] = st["darts"][-2:] + [[0.0, corner ^ 7 if twin and st["side"] else corner]]
     st["fire"] *= np.exp(-beats / 0.35)
-    push = max(h.level * (0.25 + 0.75 * storm) * (1 if s.drive > 0.4 or storm > 0.3 else 0.5), f.pad["afterburner"].held)
-    goal = push * (1 + 0.35 * storm) * (0.55 + 0.40 * h.pitch + 0.2 * st["fire"])
+    held = f.pad["afterburner"].held
+    push = max(h.level * (0.25 + 0.75 * storm) * (1 if s.drive > 0.4 or storm > 0.3 else 0.5), 1.2 * held)
+    goal = push * (1 + 0.35 * max(storm, held)) * (0.55 + 0.40 * h.pitch + 0.2 * st["fire"])
     st["long"] += (goal - st["long"]) * (1 - np.exp(-beats / (0.06 if goal > st["long"] else 0.3)))
     engines = [(corner, 1.0)]
     if twin and storm > 0.3:
         engines = [(corner, 1.0 if st["side"] else 0.6), (corner ^ 7, 0.6 if st["side"] else 1.0)]
+    if held > 0.02:  # the pad opens both engines, whatever the song is doing
+        engines = [(corner, 1.0), (corner ^ 7, 1.0)]
     for at, share in engines:
-        reach = st["long"] * share * min(1.0, 0.12 + 0.3 * min(s.since, st["relit"]))  # it lights up behind the shock
+        reach = st["long"] * share * min(1.0, max(held, 0.12 + 0.3 * min(s.since, st["relit"])))  # it lights up behind the shock
+        if held:
+            reach = min(reach, 0.82)  # only the three edges at each engine, the other six stay dark
         idx = np.flatnonzero(g.gaps[:, at] < reach + 0.05)
-        lit, hot = plume(g.gaps[idx, at], reach, st["flow"])
+        lit, hot = plume(g.gaps[idx, at], reach, st["flow"], held)
         blend = np.clip(hot * 2.2 - 1.1, 0, 1)[:, None]
         tip, body = (c["violet"], c["blue"]) if mach and s.scene % 2 == 0 else (c["red"], c["burn"])
-        cool = body + (tip - body) * np.clip(1 - 2 * hot, 0, 1)[:, None]
+        cool = body + (tip - body) * np.clip(1 - 3.5 * hot, 0, 1)[:, None]
         tone = cool * (1 - blend) + (0.6 * c["shock"] + 0.4 * c["violet"]) * blend
         if wing is not None:  # the wing cuts the flame: white metal
             blend = np.maximum(blend, wing[idx, None])
             lit = np.maximum(lit, 0.8 * wing[idx] * (g.gaps[idx, at] < reach))
-        power = (0.9 + 0.5 * st["fire"]) * alive * f.knob["burner"] * s.hero_light * st["hush"]
-        rgb[idx] = rgb[idx] * (1 - 0.8 * st["hush"]) + tone * (lit * power)[:, None]
+        power = (0.9 + 0.5 * st["fire"]) * f.knob["burner"] * max(alive * s.hero_light * st["hush"], held)
+        rgb[idx] = rgb[idx] * (1 - 0.8 * max(st["hush"], held)) + tone * (lit * power)[:, None]
     # each bass note throws a shock diamond down the edges, on the last flight right across the cube
     far = 1.75 if mach else 1.0
     for dart in st["darts"]:

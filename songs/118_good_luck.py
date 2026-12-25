@@ -4,11 +4,12 @@ Cherries, bars, limes and sevens roll down the reels and lock one, two, three on
 intro it's always a near miss. The corners are dice: a snare throws a number and that many light up.
 The voice is a horseshoe, a bright U on one side with seven nails, and each syllable drives the next
 nail. "Good luck" is a curse in this song, so in the breakdown the shoe hangs upside down and the
-luck drips out of it while one big die turns slowly in the dark, then the reels creep past one by one,
+luck runs like an hourglass, a gold heap in a top corner draining into the corner across from it, while one big die turns slowly in the dark, then the reels creep past one by one,
 a picture at a time. Before the drop the lever comes down and its red knob is all that's left.
 First drop: three posts are solid gold. The gold falls out of them and across the floor in one block,
-and three sevens stand behind it. Second drop: double or nothing. The jackpot lies on the floor in
-emerald and is sucked back up the posts into the sign. Two loaded dice tumble through the frame, pink
+and three sevens stand behind it. Between wins
+a giant 7 is written on one side in two gold strokes, then on the side across from it. Second drop: double or nothing. The jackpot lies on the floor in
+emerald and is sucked back up the posts into the sign, and every other 7 lands upside down. Two loaded dice tumble through the frame, pink
 where they cross, taking turns with the reels. Late in that chorus the machine breaks: two wins at a time, and two horseshoes.
 """
 import numpy as np
@@ -44,12 +45,28 @@ def setup(cube):
             on = np.flatnonzero(face & (arm | toe))
             nails = np.abs((np.sign(wide) * far)[on, None] - np.linspace(-0.84, 0.84, 7)) < 0.045
             shoes.append((on, far[on], nails.astype(np.float32), nails.any(axis=1)))
-    return {"hero": Hero("voice", 300, 1200), "score": Score(), "at": at, "column": column,
+    # A giant 7 on each side, upright and upside down: the order the pen writes it in, 0 to 1 along the
+    # bar and 1 to 2 down the stem. A stem on a reel leaves the window free for its picture.
+    sevens = []
+    for flat, wide in ((at.z, at.x), (at.x, -at.z), (-at.z, -at.x), (-at.x, at.z)):
+        for turn in (1, -1):
+            up, right = turn * at.y, turn * wide
+            face, bar = flat > 0.74, up > 0.74
+            stem = (right > 0.74) & ~bar & ((np.abs(at.y) > 0.42) | (at.quarter == 3))
+            hook = (right < -0.74) & (up > 0.35)
+            on = np.flatnonzero(face & (bar | stem | hook))
+            pen = np.where(bar, (right + 1.3) / 2.6, np.where(stem, 1 + (0.74 - up) / 2.04, 0.02))
+            sevens.append((on, np.clip(pen[on], 0.02, 1.98)))
+    # How far each light is from each top corner and from the floor corner across the cube from it
+    turns = ((1, 1), (-1, -1), (1, -1), (-1, 1))
+    heaps = [(3.9 - x * at.x - at.y - z * at.z, 3.9 + x * at.x + at.y + z * at.z) for x, z in turns]
+    return {"sevens": sevens, "heaps": heaps, "hero": Hero("voice", 300, 1200), "score": Score(), "at": at, "column": column,
             "path": path, "shoes": shoes, "top": np.flatnonzero(~column & (at.y > 0.86)),
             "bulb": (side * 6).astype(int),
             "on_reel": np.flatnonzero(column & (at.quarter < 3)), "tray": floor,
             "out": [np.flatnonzero((lane == i) & (path >= 0)) for i in range(4)],
             "xyz": cube.xyz.astype(np.float32),
+            "luck": 0.0, "paid": 99.0,
             "lever_post": np.flatnonzero(column & (at.quarter == 3)),
             "coin_lane": np.arange(COINS) % 4, "coin_late": np.sort(cube.rng.random(COINS)),
             "roll": np.array([0.2, 1.3, 2.6]), "goal": np.zeros(3), "locked": np.ones(3, bool),
@@ -88,10 +105,14 @@ def render(f, rgb):
     rng = f.cube.rng
     if f.discontinuity:
         st["pour"], st["house"], st["age"] = 99.0, 0, 999.0
+        st["paid"], st["luck"] = 99.0, 0.0
         st["grand"], st["wait"], st["step"] = False, 0.0, 0
         st["locked"][:] = True
         st["dice"][:] = st["nails"][:] = 0
     jackpot = s.drop or f.pad["jackpot"].pressed
+    # The jackpot pad pays out in the quiet parts as well
+    st["paid"] = 0.0 if f.pad["jackpot"].pressed else st["paid"] + beats
+    paying = s.storm > 0.4 or st["paid"] < 4
     scene = s.scene % 4 if s.storm > 0.4 else -1
     broken = second and s.storm > 0.4 and s.scene >= 4  # the last part of a long second chorus
     st["wait"] = 0.0 if s.storm > 0.4 else st["wait"] + beats
@@ -146,7 +167,9 @@ def render(f, rgb):
     if np.max(show) > 0.01:
         idx = st["on_reel"]
         reel, y = g.quarter[idx], g.y[idx]
-        show = show[reel] if creeping else show * (0.3 if second and scene in (1, 3) else 1)  # the dice's turn
+        show = show[reel] if creeping else np.full(len(idx), float(np.max(show)))
+        if second and scene in (1, 3):  # the dice's turn: what rolls is dim, a locked window stays bright
+            show = show * np.where(rolling[reel], 0.4, 1.0)
         near = st["roll"][reel] + y / 0.68
         which = np.floor(near + 0.5)
         look = symbols(which.astype(int) % 4, near - which)
@@ -183,11 +206,14 @@ def render(f, rgb):
     # Double or nothing plays in turns: the reels alone, two dice, one die, two dice
     rolls = s.storm * (scene in ((1, 2, 3) if second else (1, 3)))
     pair = second and scene in (1, 3)
+    alone = second and scene == 0  # after the jackpot one emerald die tumbles out of it
+    if alone:
+        rolls = s.storm * float(np.clip((st["age"] - 4) / 2, 0, 1))
     if max(floating, rolls) > 0.02:
         yaw, pitch, roll = st["tumble"]
         one = shell(turned(st["xyz"], yaw, pitch, roll), 1.08)
-        much = max(0.62 * floating, 0.85 * rolls * alive)
-        rgb += (c["violet"] if rolls < 0.02 else trim) * (one * much)[:, None]
+        much = max(0.8 * floating, 0.85 * rolls * alive)
+        rgb += (c["violet"] if rolls < 0.02 else coin if alone else trim) * (one * much)[:, None]
         if pair and rolls > 0.02 or act > 1:  # double or nothing: a second one against it
             two = shell(turned(st["xyz"], -1.3 * yaw + 0.6, pitch + 0.8, -roll), 1.12)
             rgb += (coin if rolls > 0.02 else c["cherry"]) * (two * much * (1 - one))[:, None]
@@ -215,11 +241,31 @@ def render(f, rgb):
         rgb[full] += coin * (0.6 * k["coins"] * s.storm * alive)
 
     # For the first beats of a jackpot the voice doesn't dim the room
-    big = st["grand"] and st["pour"] < 4 and s.storm > 0.4
+    big = st["grand"] and st["pour"] < 4 and paying
     rgb *= (1 - (0.1 if big else 0.55) * h.shine * min(1.0, k["voice"])) * s.light
 
+    # --- between wins: a giant 7, written in two strokes, then again on the side across from it ----
+    if s.storm > 0.4 and st["pour"] >= 4:
+        turn, stroke = divmod((st["pour"] - 4) / 2, 1.0)
+        pen = 2 * min(1.0, stroke / 0.4)  # the new one wipes the old one away as it's written
+        money = coin * (0.8 * s.storm * alive * s.hero_light)
+        for n, new in ((int(turn) - 1, False), (int(turn), True)):
+            if n >= 0:
+                fallen = second and n % 2 == 1  # double or nothing: every other one lands upside down
+                here, order = st["sevens"][2 * ((st["wins"] + 2 * n) % 4) + int(fallen)]
+                rgb[here[order <= pen if new else order > pen]] = money
+
+    # --- luck running out: a heap in a top corner drains into the floor corner across from it --------
+    leak = floating * max(0.0, 1 - 2 * winding) * s.hero_light if st["house"] > 0 else 0.0
+    if leak > 0.02:
+        st["luck"] = (st["luck"] + way * beats / 8) % 4
+        part = st["luck"] % 1.0
+        above, below = st["heaps"][int(st["luck"]) % 4]
+        heap = (above < 2.1 * (1 - part) ** 0.5) | (below < 2.1 * part ** 0.5)
+        rgb[heap] = rgb[heap] * 0.2 + c["gold"] * (0.8 * leak)
+
     # --- the win itself: one solid block of money ------------------------------------------
-    if s.storm > 0.4 and st["pour"] < 4:
+    if paying and st["pour"] < 4:
         p = st["pour"]
         lead, tail = min(2.0, 1 + p / 2), max(0.0, (p - 1) / 3) * 2
         if second:  # from the floor back up the posts
@@ -249,7 +295,9 @@ def render(f, rgb):
     y = g.y[idx]
     ball = np.abs(y - knob_y) < 0.13
     stem = (y < knob_y) & (np.abs((y * 9) % 1 - 0.5) < 0.16)
-    lever = (ball * 1.0 + stem * 0.22) * alive * max(s.drive, winding) * s.hero_light
+    held = float(f.pad["lever"].held)  # by hand the whole arm lights, in any part of the song
+    lever = (ball * 1.0 + np.maximum(stem * 0.22, (y > knob_y) * 0.8 * held)) * alive
+    lever = lever * max(s.drive, winding, held) * s.hero_light
     rgb[idx] += trim * lever[:, None]
 
     # --- the voice: a horseshoe with seven nails --------------------------------------------

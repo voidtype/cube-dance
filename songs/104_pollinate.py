@@ -11,6 +11,8 @@ middle of ultraviolet rings that reach across the frame, each bass note lights t
 two flowers' rings cross they turn pink. They crowd together as the drop comes near. Drop: one beat of huge
 solid petals, which then tear loose from the corners, and round shells of gold swell after them, ice white
 where they cut through one another. The second garden is of striped flowers that breathe shells in pairs.
+All through a chorus two solid green stems stand on opposite posts, one of them carrying a flower. Every eight
+beats they let go and the next pair draws itself.
 Later in a drop a lone bee turns up, and every drop after brings another. A bee is two fat gold bands with ice-white wings between and
 a dark gap around it. It walks from flower to flower, and each landing throws a shell of its own.
 """
@@ -42,7 +44,7 @@ def setup(cube):
     k = rng.integers(0, 3, MANY)
     return {
         "hero": Hero("bass"), "score": Score(), "xyz": cube.xyz.astype(np.float32), "gaps": gaps, "sites": sites,
-        "axis": axis, "near": gaps.argmin(axis=1), "dist": gaps.min(axis=1), "up": g.up, "rng": rng,
+        "axis": axis, "near": gaps.argmin(axis=1), "dist": gaps.min(axis=1), "up": g.up, "at": (high & 5) // 4 * 2 + (high & 1), "rng": rng,
         "slot": (home * 3 + axis) * BINS + (along * BINS).astype(int), "thin": g.lane < 0.5,
         # pollen: low corner, axis, place on the edge, speed in edges a beat, beats since it was shaken, colour
         "c": rng.integers(0, 8, MANY) & ~BIT[k], "k": k, "t": rng.random(MANY), "v": np.zeros(MANY),
@@ -50,7 +52,7 @@ def setup(cube):
         "bloom": np.eye(8)[6], "open": np.zeros(8), "hue": np.zeros(8), "tint": np.zeros(8),
         "dust": np.zeros(8), "from": np.zeros(8), "flex": np.zeros(3), "arm": 0, "beats": 0.0,
         "shells": [], "act": -1, "stem": 0.0, "bees": [[6, 1, 0.0], [1, 0, 0.5], [4, 2, 0.8]], "swarm": 0.0, "crop": 14.0,
-        "bang": 99.0, "breath": 0.0, "ring": 0, "lit": 0.0, "sight": 0.0,
+        "bang": 99.0, "burst": 0.0, "breath": 0.0, "ring": 0, "hush": 0.0, "post": 0, "grown": 0.0, "head": np.zeros(4, bool), "lit": 0.0, "sight": 0.0,
     }
 
 
@@ -130,8 +132,10 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
 
     # --- the garden: who is in flower ---------------------------------------
-    if s.drop or f.pad["burst"].pressed:
-        st["crop"] = 120.0
+    if f.pad["burst"].pressed and not s.drop and st["bang"] < 3:  # tapped again already: just one more shell
+        st["shells"].append([rng.choice(np.flatnonzero(st["bloom"])), 0.0, 1.3])
+    elif s.drop or f.pad["burst"].pressed:
+        st["crop"], st["burst"] = 120.0, 0.0 if s.drop else 1.0
         if s.drop:
             garden(st, 4 if second else 3)
             st["act"] = s.scene
@@ -153,8 +157,11 @@ def render(f, rgb):
     if h.note:
         st["arm"] = (st["arm"] + 1) % 3
         st["flex"][st["arm"]] = st["lit"] = 1.0
-        st["ring"] = (st["ring"] + 1) % 5
+        st["ring"], st["hush"] = (st["ring"] + 1) % 5, 0.0
         puff(st, int((3 if calm else 5 + 5 * s.storm) * f.knob["pollen"]), 0.25 if calm else 0.6 + 0.5 * h.pitch)
+    st["hush"] += beats
+    if calm and s.drops and st["hush"] > 2 and ear.beat:  # no bass to light the next ring, so the beat does it
+        st["ring"], st["lit"], st["hush"] = (st["ring"] + 1) % 5, 1.0, 0.0
     crop = 40 if calm else 14 + min(40, s.opened / 3) + (90 if second else 70) * s.storm
     st["crop"] += (crop - st["crop"]) * (1 - np.exp(-beats / (0.5 if crop > st["crop"] else 8)))
     drift(st, beats, f.knob["wind"], calm)
@@ -165,6 +172,24 @@ def render(f, rgb):
     if s.storm < 0.6:
         rooted = (st["bloom"][near | 2] > 0) & ((near | 2) & 2 > 0) & (st["axis"] == 1) & st["thin"]
         rgb += (rooted & (st["up"] < st["stem"]))[:, None] * c["leaf"] * (0.55 * (1 - s.storm) * (0.4 if calm else 1))
+
+    # in a chorus, two whole posts of solid green: under (or over) a flower, and straight across from it
+    if s.drops and (not calm or s.storm > 0.5) and st["bang"] > 3:  # and through a gap in the beat
+        st["grown"] += beats
+        if st["grown"] > 8 and ear.beat or st["grown"] > 9:
+            st["grown"] = 0.0
+            homes = np.flatnonzero(st["bloom"])
+            posts = (homes & 5) // 4 * 2 + (homes & 1)
+            fresh = np.flatnonzero(~np.isin(posts, (st["post"], 3 - st["post"])))
+            pick = int(rng.choice(fresh if len(fresh) else np.arange(len(homes))))
+            st["post"], st["head"][:] = int(posts[pick]), bool(homes[pick] & 2)
+        g = st["grown"]
+        pair = (st["at"] == st["post"]) | (st["at"] == 3 - st["post"])
+        climb = np.where(st["head"][st["at"]], st["up"], 1 - st["up"])  # always grows towards its flower
+        stem = pair & (st["axis"] == 1) & (climb < g / 1.5) & (climb > (g - 6.5) / 1.5)
+        rgb[stem] = c["leaf"] * (0.75 + 0.25 * st["flex"].max()) * alive
+    else:
+        st["grown"] = 9.0
 
     # pollen, lying and flying
     loose = np.arange(MANY) < st["crop"]
@@ -182,15 +207,17 @@ def render(f, rgb):
 
     # shells: only where the frame cuts the skin of each growing ball, white where two cut each other
     cuts, gold = np.zeros(len(near), np.int8), np.zeros(len(near), np.float32)
+    faint = np.ones(len(near), np.float32)
     for shell in st["shells"]:
         shell[1] += beats * 0.42 * shell[2]
         r = shell[1]
         edge = np.abs(st["gaps"][:, shell[0]] - r) < 0.026 + 0.026 * r
         cuts += edge
-        gold[edge] = np.maximum(gold[edge], max(0.0, 1 - r / 1.75) ** 0.6)
+        level = max(0.0, 1 - r / 1.75) ** 0.6
+        gold[edge], faint[edge] = np.maximum(gold[edge], level), np.minimum(faint[edge], level)
     skin = cuts > 0
     rgb[skin] = gold[skin, None] * c["pollen"]
-    rgb[cuts > 1] = c["wing"]
+    rgb[cuts > 1] = faint[cuts > 1, None] * c["wing"]  # and no brighter than the fainter of the two
     st["shells"] = [x for x in st["shells"] if x[1] < 1.7][-8:]
     rgb *= s.light
 
@@ -199,7 +226,7 @@ def render(f, rgb):
     reach = np.minimum(reach, 0.44)
     live = st["open"][near] > 0.06
     glow = (0.6 + 0.4 * h.level) * s.hero_light * alive
-    st["sight"] += ((min(1.0, s.calm / 96) if calm else 0.0) - st["sight"]) * (1 - np.exp(-beats / 2))
+    st["sight"] += ((max(0.4 if s.drops else 0.0, min(1.0, s.calm / 96)) if calm else 0.0) - st["sight"]) * (1 - np.exp(-beats / 2))
     bang = st["bang"]
     if calm and bang >= 2:  # what a bee sees: rings round every flower, crowding together as time runs on
         seen, bright = np.zeros(len(near), np.int8), np.zeros(len(near), np.float32)
@@ -208,24 +235,30 @@ def render(f, rgb):
             d = st["gaps"][:, i]
             lap = d / gap
             ring = lap.astype(np.int8)
-            on = (d < far) & (lap - ring > 0.72)
+            now = ring == st["ring"] % max(1, int(far / gap))  # after the first drop this one is fat and clear
+            on = (d < far) & (lap - ring > np.where(now, 0.25 if s.drops else 0.72, 0.72))
             seen += on
-            bright = np.maximum(bright, on * np.where(ring == st["ring"] % max(1, int(far / gap)), 0.35 + 0.65 * st["lit"], 0.35))
+            bright = np.maximum(bright, on * np.where(now, (0.6 if s.drops else 0.35) + (0.4 if s.drops else 0.65) * st["lit"], 0.35))
         glow = s.hero_light * alive
         rgb += (bright * glow)[:, None] * c["ultraviolet"]
+        if s.drops:  # and the fat one has ice in it, or it would be lost at night
+            rgb += ((bright > 0.5) * 0.4 * glow)[:, None] * c["wing"]
         rgb[seen > 1] = c["petal"] * (0.35 + 0.65 * h.level) * glow
+        if s.drops:  # the gold eye of each bullseye
+            rgb[live & (dist > 0.045) & (dist < 0.12)] = c["bee"] * (0.6 + 0.4 * st["lit"]) * glow
     elif bang < 2:  # the burst: one beat of whole petals, then they tear loose from the corner and fly out
         homes = np.flatnonzero(st["bloom"])
         gaps = st["gaps"][:, homes]
         own, off = homes[gaps.argmin(axis=1)], gaps.min(axis=1)
-        long = 0.53 if second else 0.64
+        long = 0.62 if second else 0.64
         petal = (off > 0.055 + 0.55 * max(0.0, bang - 1)) & (off < long)
         if bang < 1:
-            rgb *= 0.0
-        rgb[petal] = np.where(st["hue"][own[petal], None] > 0.5, c["iris"], c["petal"])
+            rgb *= 0.35 * st["burst"]  # a drop clears the air, the pad only dims it
+        show = s.hero_light
+        rgb[petal] = show * np.where(st["hue"][own[petal], None] > 0.5, c["iris"], c["petal"])
         # dipped in gold to half way, and in the second garden striped with it. White where two petals cross
-        rgb[petal & ((np.abs(off - 0.19) < 0.055) | (off > 0.32) if second else off > 0.25)] = c["bee"]
-        rgb[petal & ((gaps < long).sum(axis=1) > 1)] = c["wing"]
+        rgb[petal & ((np.abs(off - 0.19) < 0.055) | (off > 0.32) if second else off > 0.25)] = c["bee"] * show
+        rgb[petal & ((gaps < long).sum(axis=1) > 1)] = c["wing"] * show
     else:
         petal = live & (dist > 0.105) & (dist < reach)
         mix = st["tint"][near][:, None]

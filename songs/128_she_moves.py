@@ -8,8 +8,8 @@ heels land on the floor square in deep wine. The intro is one short scrap of sil
 In a breakdown she lets go, and a sheet of dusk-blue silk with a peach hem sinks through the cube and
 billows up again with the voice. The drop is the cloth cracked like a whip: it bursts from
 one corner, runs down every way there is and is gathered into the far corner, and the scarf flies on
-from there. From the second drop it's cracked from two corners at once, and a jade scarf dances with
-the peach one. In between, the scarf becomes a skirt: a tilted hem wheeling through the frame.
+from there. From the second drop it's cracked from two corners at once, and a jade scarf mirrors
+the peach one from the far side of the cube. In between, the scarf becomes a skirt: a tilted hem wheeling through the frame.
 """
 
 import numpy as np
@@ -64,7 +64,7 @@ def setup(cube):
              for p in np.array([(1, -1, 1), (0, -1, 1), (-1, -1, 1), (-1, -1, 0), (-1, -1, -1), (0, -1, -1),
                                 (1, -1, -1), (1, -1, 0)]) * half]
     return {"hero": Hero("voice", 300, 900), "score": Score(), "at": at, "side": side.astype(np.float32),
-            "path": path.astype(np.float32), "floor": floor, "scarves": [Scarf(cube, 5), Scarf(cube, 2)],
+            "path": path.astype(np.float32), "floor": floor, "scarf one": Scarf(cube, 5),
             "wind": 0.0, "turn": 0.0, "turning": 0.0, "dart": 0.0, "pearls": [], "crack": 99.0, "from": 0,
             "both": False, "twirl": 0.0, "sheet": 0.6, "lift": 0.0, "step": 0, "heels": np.zeros(8),
             "scarf": 1.0, "pair": 0.0, "skirt": 0.0, "sail": 0.0, "scene": 0, "born": False}
@@ -75,8 +75,8 @@ def satin(s, c, along, side, face):
     fold = 2.4 * np.sin(4.6 * along - 1.7 * s["wind"]) + 1.1 * np.sin(8.3 * along + 1.1 * s["wind"]) + s["turn"]
     toward = np.cos(side - fold)
     crease = 0.5 + 0.5 * np.square(np.sin(3.9 * along - 1.1 * s["wind"] + 0.5 * side))
-    out = c[face] * (np.clip(toward * 3 + 1.6, 0, 1) * crease)[:, None]
-    out += c["plum"] * (np.clip(-0.8 - toward * 3, 0, 1) * (0.4 + 0.6 * crease))[:, None]
+    out = c[face] * (np.clip(toward * 7 + 2.6, 0, 1) * crease)[:, None]
+    out += c["plum"] * (np.clip(-2.8 - toward * 7, 0, 1) * (0.4 + 0.6 * crease))[:, None]
     out += c["pearl"] * (np.clip(toward, 0, 1) ** 6 * crease**3 * 0.45)[:, None]
     return out
 
@@ -90,7 +90,7 @@ def render(f, rgb):
         st["pearls"].clear()
         st["crack"], st["dart"] = 99.0, 0.0
     alive = min(1.0, 3 * f.energy)
-    one, two = st["scarves"]
+    one = st["scarf one"]
 
     def ease(name, to, slow):
         st[name] += (to - st[name]) * (1 - np.exp(-beats / slow))
@@ -100,7 +100,7 @@ def render(f, rgb):
     raging = s.storm > 0.45 and not adrift
     scene = (s.scene + (s.drops > 1)) % 4 if raging else 0  # scarf, skirt, pair, skirt and scarf
     late = s.drops > 1
-    ease("sail", float(adrift), 1.5 if not adrift else 5)
+    ease("sail", float(adrift), 0.3 if f.pad["let go"].held else 5 if adrift else 1.5)
     ease("skirt", float(scene in (1, 3)), 1.5)
     ease("pair", float(raging and (scene == 2 or late and scene == 0)), 1.5)
     ease("scarf", float(not adrift and scene != 1), 1.5)
@@ -108,7 +108,6 @@ def render(f, rgb):
         st["crack"], st["from"], st["both"], st["born"] = 0.0, one.next[0], late, True
         st["sail"], st["scarf"], st["skirt"], st["pair"] = 0.0, 1.0, 0.0, float(late)
         one.begin(st["from"] ^ 7)  # the far corner gathers the cloth and she goes on from there
-        two.begin(st["from"])
     if raging and s.scene != st["scene"] and st["crack"] > 20 and s.since > 20:
         st["crack"], st["from"], st["both"], st["born"] = 0.0, one.next[0], late, False  # each new dance starts with one
     st["scene"] = s.scene
@@ -124,11 +123,12 @@ def render(f, rgb):
     st["turn"] = (st["turn"] + turned) % (4 * np.pi)
     st["dart"] *= np.exp(-beats / 0.6)
     pace = (0.17 + 0.16 * s.drive + 0.10 * s.storm + 0.40 * st["dart"]) * k["wind"]
-    long = k["length"] * (1.3 + 0.5 * min(3, s.opened // 32) if not s.drops else 3.5 - 1.1 * st["pair"])
+    # A long train off the drop, then she reels it in so there's dark round her until the next one
+    trail = 2.2 + 1.3 * np.exp(-max(0.0, s.since - 12) / 6) - 0.4 * st["pair"] - 0.5 * st["skirt"] + 0.9 * (1 - s.storm)
+    long = k["length"] * (1.3 + 0.5 * min(3, s.opened // 32) if not s.drops else trail)
     waiting = st["born"] and st["crack"] < 2.6
     if not waiting:
         one.move(beats * pace, long)
-        two.move(beats * pace * 0.9, long)
 
     # --- her heels on the floor, two steps on and one back ----------------------------
     st["heels"] *= np.exp(-beats / 0.8)
@@ -142,6 +142,8 @@ def render(f, rgb):
     # --- let go: a sheet of silk in the air ----------------------------------------------
     if h.note:
         st["lift"] = 1.0
+    if f.pad["let go"].pressed:
+        st["sheet"] = 0.6  # thrown up again, even if it was already falling
     st["lift"] *= np.exp(-beats / 3)
     st["sheet"] = np.clip(st["sheet"] + beats * (0.11 * st["lift"] - 0.035), -0.6, 0.6)
     if st["sail"] > 0.01:
@@ -152,6 +154,8 @@ def render(f, rgb):
         hem = np.clip(1.6 - np.abs(under) / 0.06, 0, 1)
         cloth = (under > 0) * np.clip(1 - under / 0.8, 0, 1)
         pleat = 0.25 + 0.75 * np.square(np.sin(9 * g.around * 6.283 / 2 + 2 * under + w))
+        if f.pad["let go"].held:  # held taut: no pleats, a broad hem
+            pleat, hem = 1.0, np.clip(3.2 - np.abs(under) / 0.06, 0, 1)
         amount = st["sail"] * alive
         rgb += c["dusk"] * (cloth * pleat * amount * 1.1)[:, None]
         rgb += (c["peach"] + (c["pearl"] - c["peach"]) * h.shine) * (hem * amount * (0.9 + 0.4 * h.level))[:, None]
@@ -174,15 +178,16 @@ def render(f, rgb):
         st["pearls"] = st["pearls"][-3:] + [0.0]
     st["pearls"] = [p + beats * 0.75 for p in st["pearls"] if p < 4]
     rgb *= s.light
-    for scarf, face, amount in ((one, "peach", st["scarf"]), (two, "jade", st["pair"])):
+    # Her partner, the jade one, mirrors every step from the far side of the cube
+    for across, face, amount in ((0, "peach", st["scarf"]), (7, "jade", st["pair"])):
         amount = amount * alive * s.hero_light
         if amount < 0.01 or waiting:
             continue
         silk = np.zeros_like(rgb)
-        for start, end, begun in scarf.legs:
-            idx, along = f.cube.route(start, end)
-            behind = scarf.head - begun - along
-            tail = scarf.grown - 0.35 * g.lane[idx]  # cut on the bias
+        for start, end, begun in one.legs:
+            idx, along = f.cube.route(start ^ across, end ^ across)
+            behind = one.head - begun - along
+            tail = one.grown - 0.35 * g.lane[idx]  # cut on the bias
             on = (behind > 0) & (behind < tail)
             if not on.any():
                 continue

@@ -12,7 +12,7 @@ feet are nothing but claws, points of starlight moving in the black. Snares run 
 down its spine. It prowls, gallops one side against the other after a comet, shows its bones, struck
 one by one by the growls, then rears up on two legs. Later in the chorus the lower jaw stays.
 The deep. In the breakdown the lines have gone out. A scaled jade back slides under the stars and
-puts them out as it passes, and more eyes keep opening, until all four heads are watching.
+puts them out as it passes. While it's away its necks rise solid up two opposite posts, and more eyes keep opening, until all four heads are watching.
 The second time it's a hydra, jade instead of violet, and it has no legs. Its coils are flat
 bodies writhing through the cube, seen only where the frame cuts them, and they burn gold where
 two of them cross. The growls come from one head, then another, and later a third neck joins in.
@@ -67,6 +67,7 @@ def setup(cube):
         "teeth": (np.cos(2 * np.pi * 7 * gaps) > 0.35).astype(np.float32), "under": under,
         "fangs": (np.cos(2 * np.pi * 7 * under) > 0.35).astype(np.float32),
         "bone": np.clip(order, 0, STEPS - 1).astype(int), "struck": np.zeros(STEPS), "chew": 0.0, "jaws": 0, "deep": 0.0,
+        "neck": 0, "bellow": 0.0, "roarer": 0, "foot": 0.0, "feet": 0,
         "low": np.clip((-0.86 - at.y) * 14, 0, 1), "back": np.clip((at.y - 0.80) * 12, 0, 1),
         "pen": 2.0, "flare": np.zeros(20), "next": 0, "stamp": 0.0, "step": 9.0, "pair": 0, "hackle": 9.0,
         "head": 0, "turn": 0.0, "open": np.zeros(4), "look": 0.0, "awake": 0.0, "comet": 0.0, "steps": 0, "sky": 0.0,
@@ -101,6 +102,7 @@ def render(f, rgb):
     if f.discontinuity:
         m.update(pen=2.0, stamp=0.0, step=9.0, hackle=9.0, awake=0.0)
         m["flare"][:], m["open"][:], m["struck"][:], m["chew"] = 0, 0, 0, 0.0
+        m["bellow"] = m["foot"] = 0.0
     alive = min(1.0, 3.5 * f.energy)
     storm, way = float(np.clip((s.storm - 0.42) / 0.3, 0, 1)), -1 if f.reverse else 1
     hydra = s.drops >= 2 and s.drops % 2 == 0
@@ -109,6 +111,10 @@ def render(f, rgb):
     hide = c["jade"] if hydra else c["nebula"]
 
     # --- the drop, the steps and the growls -------------------------------------------
+    if f.pad["stamp"].pressed:
+        m["foot"], m["feet"] = 1.0, m["pair"] ^ 1  # the two feet that are off the ground
+    m["foot"] *= np.exp(-beats / 0.9)
+    m["bellow"] *= np.exp(-beats / 1.1)
     if s.drop or f.pad["stamp"].pressed:
         m["stamp"] = 1.0
         if s.drop:
@@ -131,7 +137,9 @@ def render(f, rgb):
     m["hackle"] += beats
     m["chew"] *= np.exp(-beats / 1.6)
     m["struck"] *= np.exp(-beats / 0.8)
-    m["deep"] = (m["deep"] + way * beats / 32) % 1
+    before, m["deep"] = m["deep"], (m["deep"] + way * beats / 32) % 1
+    if (before < 0.5) != (m["deep"] < 0.5) and abs(before - m["deep"]) < 0.5:
+        m["neck"] ^= 1  # they come up somewhere else next time
     m["stamp"] *= np.exp(-beats / 0.35)
     m["coil"] += way * beats * (0.05 + 0.32 * m["stamp"])  # it lunges on the beat
     m["sky"] += way * beats / 64
@@ -152,6 +160,9 @@ def render(f, rgb):
         goal[[0, 2]] = max(0.7, goal.max())  # both mouths hold the first bite
     if f.pad["roar"].pressed:
         m["open"][:] = 1.0
+        m["bellow"], m["roarer"] = 1.0, (m["head"] + 1) % 2  # never a head that's busy chewing
+        if hydra:
+            m["roarer"] = m["jaws"] ^ 1
     m["open"] += (goal - m["open"]) * (1 - np.exp(-beats / np.where(goal > m["open"], 0.08, 0.35)))
 
     # --- the star map -----------------------------------------------------------------
@@ -192,6 +203,11 @@ def render(f, rgb):
         rgb[on] *= (1 - back[on])[:, None]
         paint(rgb, c["jade"], scales * (0.22 + 0.5 * h.level) * alive * calm)
         paint(rgb, c["jade"], np.clip(1.5 - np.abs(across - 0.42) / 0.03, 0, 1) * alive * calm)
+        # Two necks rise solid out of the deep while the back is away, and go under before it returns
+        rise = 2.3 * np.cos(np.pi * m["deep"]) ** 2 - 1.25
+        post = m["limb"] * (m["leg"] % 2 == m["neck"])
+        paint(rgb, c["jade"], post * np.clip((rise - g.y) * 14, 0, 1) * (0.75 + 0.35 * h.level) * alive * calm)
+        paint(rgb, c["star"], post * np.clip(1.5 - np.abs(g.y - rise) / 0.05, 0, 1) * alive * calm)
 
     # --- the beast ----------------------------------------------------------------------
     body = storm * (1 - bare) * k["beast"] * alive
@@ -243,6 +259,11 @@ def render(f, rgb):
 
     rgb *= s.light * (1 - 0.35 * storm * h.shine)
 
+    if m["foot"] > 0.05:  # the stamp pad: two solid legs come down, whatever is playing
+        slam = m["limb"] * (m["leg"] % 2 == m["feet"]) * np.clip((2.6 * m["foot"] - 1.0 - g.y) * 14, 0, 1)
+        rgb *= (1 - np.minimum(1, slam))[:, None]
+        paint(rgb, c["nebula"], slam * 1.6)
+
     # --- the head: eyes and throat ------------------------------------------------------
     wake = float(np.clip((m["pen"] - 15) / 3, 0, 1)) * calm * alive
     if sunk:
@@ -280,15 +301,19 @@ def render(f, rgb):
         if wide > 0.05:  # the lower jaw comes up to meet it
             jaw_up(rgb, c, m["under"][:, i], m["fangs"][:, i], 0.10 + 0.6 * wide, wide, 0.0)
     if chew > 0.04:
+        gape, flesh = BITE * chew**0.6 * (0.5 + 0.5 * k["growl"]), k["beast"]
         if hydra:  # two heads strike from opposite corners, then the other two
             pair = (1, 3) if m["jaws"] else (0, 2)
             for i in pair:
-                jaw_up(rgb, c, m["gaps"][:, i], m["teeth"][:, i], BITE * chew**0.6, 1.0, 1.0)
+                jaw_up(rgb, c, m["gaps"][:, i], m["teeth"][:, i], gape, flesh, 1.0)
         else:
-            i, reach = m["head"], BITE * chew**0.6
+            i, reach = m["head"], gape
             top, foot = m["gaps"][:, i], m["under"][:, i]
-            jaw_up(rgb, c, top, m["teeth"][:, i], reach, 1.0, 1.0)
-            jaw_up(rgb, c, foot, m["fangs"][:, i], reach, 1.0, 1.0)
+            jaw_up(rgb, c, top, m["teeth"][:, i], reach, flesh, 1.0)
+            jaw_up(rgb, c, foot, m["fangs"][:, i], reach, flesh, 1.0)
             meet = (top < reach) & (foot < reach)
-            rgb[meet] = c["eye"] * 1.2
+            rgb[meet] = c["eye"] * 1.2 * flesh
+    if m["bellow"] > 0.05:  # the roar pad: two opposite mouths, in any section
+        for i in (m["roarer"], m["roarer"] + 2):
+            jaw_up(rgb, c, m["gaps"][:, i], m["teeth"][:, i], 0.85 * m["bellow"] ** 0.6, 1.0, 1.0)
     f.light("roar", c["throat"], 0.2 + 0.8 * h.level * storm)

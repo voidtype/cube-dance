@@ -3,7 +3,8 @@ at the foot of that side seven magenta ribs snap open and clap shut on the vocal
 with a slow hip-sway, while the other sides stay dark. Gold bangles, loose tilted hoops on her bare arms
 (the posts the fan isn't on), get tossed up by the drums, fall, rattle and settle.
 
-Intro: one fan, shut to a hard sliver over two stepping heels, flicked open by each sung word. Breakdown: the
+Intro: two shut fans, solid magenta posts on opposite corners, drawn up out of one hand into the next, and one
+fan shut to a hard sliver over two stepping heels, flicked open by each sung word. Breakdown: the
 heels stop, the fans hang from the ceiling in plum, peeling open slowly, and one big gold bangle tumbles in the
 dark. Before a drop everything claps shut. Drop: the fan is slapped open as solid cloth, every other fold bright
 and the folds between them black, then it's ribs again and she spins. Each drop has its own: a pair from the
@@ -40,6 +41,8 @@ def setup(cube):
     return {
         "hero": Hero("voice", 300, 1000), "bass": Hero("bass"), "score": Score(), "at": at,
         "sides": sides, "views": views, "face": 0, "slaps": 9,
+        "post": [np.flatnonzero((x * a > 0.86) & (z * b > 0.86)) for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))],
+        "tall": np.clip((y + 1.3) / 2.6, 0, 1).astype(np.float32), "beat": 0.0, "thrown": 0.0,
         "heels": [low & (x < -0.9), low & (x > 0.9)],
         "open": np.zeros(2), "speed": np.zeros(2), "snap": 0.0, "glint": 9.0, "way": 1, "phase": 0.0,
         "heel": np.zeros(2), "step": 0, "turn": 0,
@@ -134,7 +137,7 @@ def render(f, rgb):
     elif rest:
         goal = min(0.95, 0.10 + s.calm / 40)            # peels open, slowly
     else:
-        goal = 0.05 + max(0.9 * voice * (0.45 + 0.55 * storm), st["snap"] * (0.35 + 0.6 * storm))
+        goal = 0.05 + 0.20 * storm + max(0.9 * voice * (0.45 + 0.55 * storm), st["snap"] * (0.35 + 0.6 * storm))
     goal = max(goal, float(f.pad["open"].held))
     # In a pair the second fan answers: it's open while the first is shut
     goals = np.array([goal, 0.0 if spinning else goal if rest or shut else storm * (0.95 - 0.85 * goal)])
@@ -161,6 +164,8 @@ def render(f, rgb):
             rgb[side[cloth & fold]] += c[tint] * (1.5 * alive * k["fan"] * min(1.0, 2.5 * st["slap"]))
         else:
             rgb[side[cloth]] += c[tint] * (cloth_light * min(1.0, 2 * opened))
+            if storm > 0.3 and not rest:                # in a chorus the fan is cloth, not wire: every other fold solid
+                rgb[side[cloth & fold]] += c[tint] * (0.30 * storm * alive * k["fan"])
         lead[side] = np.maximum(lead[side], ribs)
         hot[side] = np.maximum(hot[side], ribs * run)
         struck[side] = np.maximum(struck[side], ribs * (rib == st["rib"]))
@@ -202,6 +207,22 @@ def render(f, rgb):
             rgb *= (1 - both)[:, None]
             rgb += (both * shine)[:, None] * (c["gold"] * 1.3)
 
+    # --- the intro and quiet verses: a shut fan in each hand, solid posts on opposite corners. They stand for
+    # three beats, then are drawn up and out at the top while the next two corners fill from the floor.
+    st["beat"] = (st["beat"] + moving * beats / 4) % 4
+    quiet = 0.0 if rest or late else max(0.0, 1 - storm / 0.3)
+    if quiet > 0:
+        at, part = int(st["beat"]) % 4, st["beat"] % 1
+        drawn = float(np.clip((part - 0.7) / 0.3, 0, 1))
+        for step, on in ((at, True), (at + 1, False)):
+            for post in (st["post"][step % 4], st["post"][(step + 2) % 4]):
+                tall = st["tall"][post]
+                lit = (tall >= drawn) if on else (tall < drawn)
+                tip = lit & (np.abs(tall - drawn) < 0.10) & (0 < drawn < 1)
+                rgb[post] *= (1 - quiet * lit)[:, None]
+                rgb[post] += (lit * (0.75 * alive * quiet * k["fan"]))[:, None] * c["magenta"]
+                rgb[post] += (tip * (0.8 * alive * quiet))[:, None] * pearl
+
     # --- heels: left, right, left, right
     st["heel"] *= np.exp(-beats / 0.45)
     if ear.beat and drive > 0.4:
@@ -212,6 +233,9 @@ def render(f, rgb):
 
     # --- bangles: hoops with weight, tossed by the drums, wobbling as they land
     n = 0 if rest or shut else 3 if storm > 0.3 else min(3, s.opened // 24)
+    st["thrown"] = 4.0 if f.pad["toss"].pressed else max(0.0, st["thrown"] - beats)
+    if st["thrown"] > 0:                                # the pad always throws them, even where she wears none
+        n = 3
     toss = s.drop or f.pad["toss"].pressed or (ear.snap and drive > 0.4)
     if toss:
         up = 2.7 if s.drop else 1.5 + 0.6 * storm
@@ -235,14 +259,16 @@ def render(f, rgb):
     gold *= bare
     if rest:                                            # one huge bangle, tumbling slowly in the dark
         w = 0.13 * s.calm
-        gold = skin(slab(turned(st["xyz"], w, 0.7 + 0.25 * np.sin(0.7 * w), 0.4), 0.0), 0.10)
+        hoops = gold if n else 0.0
+        gold = np.maximum(hoops, skin(slab(turned(st["xyz"], w, 0.7 + 0.25 * np.sin(0.7 * w), 0.4), 0.0), 0.14))
+        shine = max(shine, 0.8 * alive * k["bangles"])
     rgb += gold[:, None] * c["gold"] * shine
 
     rgb *= (1 - 0.35 * h.shine) * s.light
 
     # --- the ribs last, over everything
     hush = s.hero_light ** 2
-    power = alive * k["fan"] * hush * (0.55 + 0.45 * storm) * (0.8 if rest else 1.0) * (0.62 + 0.38 * max(st["snap"], voice, storm * 0.5))
+    power = alive * k["fan"] * hush * (0.55 + 0.45 * storm) * (1.5 if rest else 1.0) * (0.62 + 0.38 * max(st["snap"], voice, storm * 0.5))
     rgb *= (1 - 0.8 * lead * hush)[:, None]
     rgb += (lead * power)[:, None] * other
     rgb += (hot * power * 0.9)[:, None] * pearl

@@ -7,7 +7,7 @@ four, eight, green threads hauling the daughters apart. Later the eight take tur
 split along another axis; two giants press together, blue where they overlap; and the eight grow until
 their walls crush in the middle of the edges. In the breakdown the lamp goes down: a thin sheet of focus
 glides through a sleeping culture, blue on empty glass, rose where it slices a cell. Something green
-swims in. The second drop starts crowded, corners bursting four against four, then twenty cells jostle,
+swims in, and huge solid cells swell on the roof until their walls run down the posts. The second drop starts crowded, corners bursting four against four, then twenty cells jostle,
 and the green swimmers hunt through everything after, white whenever they are inside a cell.
 """
 import numpy as np
@@ -38,7 +38,7 @@ def setup(cube):
             "born": born, "mids": mids * 1.3, "creep": creep, "rows": np.arange(cube.n), "xyz": cube.xyz.astype(np.float32),
             "pos": np.repeat(first[None] * 1.3, 8, 0), "r": np.full(8, 0.6, np.float32), "burn": np.zeros(8),
             "turn": 0, "age": 0.0, "gen": 0, "axis": 1, "pull": 0.0, "roll": 0.0, "flow": 0.0, "kick": 0.0,
-            "big": 0.0, "crowd": 0.0, "jostle": np.zeros(12), "snap": 0.0, "chapter": 0, "start": 0, "within": 999.0}
+            "big": 0.0, "crowd": 0.0, "jostle": np.zeros(12), "solid": np.zeros(8), "slabs": np.zeros(3), "snap": 0.0, "chapter": 0, "start": 0, "within": 999.0}
 
 
 def divided(st, gen):
@@ -59,7 +59,8 @@ def render(f, rgb):
     if f.discontinuity:
         st.update(age=0.0, gen=0, chapter=0, start=0, within=999.0, pull=0.0, big=0.0, crowd=0.0, slide=0.0,
                   home=st["first"], order=ORDER)
-        st["burn"][:] = 0
+        st["burn"][:] = st["solid"][:] = 0
+        st["slabs"][:] = 0
         st["creep"].start[:], st["creep"].axis[:], st["creep"].along[:] = 5, 1, 0.0
     ease = lambda now, to, slow: now + (to - now) * (1 - np.exp(-beats / slow))
 
@@ -76,11 +77,11 @@ def render(f, rgb):
         st["start"], st["within"] = ear.beats, 0.0
     st["age"] = 0.0 if raging or alive < 0.2 else st["age"] + beats
     scene, axis, gen, beat = -1, st["axis"], 0, 0
-    asleep = not raging and st["chapter"] > 0 and 6 < st["age"] < 56  # the breakdown
+    asleep = not raging and st["chapter"] > 0 and 6 < st["age"] < (30 if now and now.kind == "up" else 56)  # the breakdown
     if asleep:  # the next life begins on the roof
         st["home"], st["order"] = st["first"] * np.array([1, -1, 1], np.float32), REBORN
         st["creep"].start[:], st["creep"].axis[:], st["creep"].along[:] = 7, 0, 0.0
-    creeping = False
+    creeping = again = False
     size = 0.62
     if raging:
         since, beat = st["within"], ear.beats - st["start"]
@@ -102,12 +103,18 @@ def render(f, rgb):
         elif scene == 3:  # they grow until the frame can hardly hold them
             size = 0.45 + 0.68 * min(1.0, (beat % 32) / 24)
     else:
-        gen = 0 if st["age"] < 48 or s.togo < 9 else 1 if st["age"] < 96 else 2
+        again = st["chapter"] > 0 and not asleep and st["age"] > 6  # the second build: big solid cells
+        if again:
+            gen = 1 if st["age"] < 72 and s.togo > 9 else 2
+        else:
+            gen = 0 if st["age"] < 48 or s.togo < 9 else 1 if st["age"] < 96 else 2
         if st["chapter"] and st["age"] <= 6:
             gen = 3  # a gap in the drums: the eight hold their breath
         target = divided(st, gen)
         creeping = gen == 0 and s.togo > 9
         size = (0.95, 0.80, 0.66, 0.50)[gen]
+        if again:  # they swell, and just before the drop their walls run down the posts to the floor
+            size = (1.25, 1.25, 1.0)[gen] + 0.9 * float(np.clip((9 - s.togo) / 8, 0, 1))
         if gen == 0:
             size += 0.12 * np.sin(f.t * 1.1)
             if s.togo < 9:  # it withers before it's born again
@@ -143,7 +150,18 @@ def render(f, rgb):
             at = st["pos"][n * 3 % 8]
             st["burn"][np.linalg.norm(st["pos"] - at, axis=1) < 0.3] = 1
     burn = st["burn"]
-    st["r"] = ease(st["r"], size + 0.30 * burn * (0.5 + h.pitch) - 0.10 * raging * (1 - burn), 0.18).astype(np.float32)
+    # Some cells are solid, the rest only skin. Which ones changes over every bar or two.
+    if raging and scene in (0, 1) and st["within"] > 4:
+        full = 0.75 * (st["half"] == (beat // 4 % 2 == 0))
+    elif again:
+        full = 0.75 * ((st["pos"][:, 0] * st["pos"][:, 2] > 0) == (ear.beats // 8 % 2 == 0))
+        if s.togo < 9:
+            full = np.full(8, 0.35)
+    else:
+        full = np.zeros(8)
+    st["solid"] = ease(st["solid"], full, 0.3)
+    st["slabs"] = ease(st["slabs"], (np.arange(3) == (1, 0, 2)[ear.beats // 4 % 3]) * float(scene == 4), 0.3)
+    st["r"] = ease(st["r"], size + 0.65 * raging * st["solid"] + 0.30 * burn * (0.5 + h.pitch) - 0.10 * raging * (1 - burn), 0.18).astype(np.float32)
     st["kick"] = 1.0 if ear.beat else st["kick"] * np.exp(-beats / 0.35)
     st["snap"] = 1.0 if ear.snap else st["snap"] * np.exp(-beats / 0.4)
     st["big"] = float(ease(st["big"], scene == 2, 0.5))
@@ -172,6 +190,8 @@ def render(f, rgb):
         thick = 0.8 * hot * st["r"][who]
         flesh = inside(np.abs(joined + thick / 2) - thick / 2, 0.03) * (hot > 0.12) * (0.8 if raging else 0.45)
         body = np.maximum(inside(joined, 0.03) * max(0.05, young), flesh)
+        if st["solid"].max() > 0.02:
+            body = np.maximum(body, inside(joined, 0.03) * st["solid"][who] * (core > 0.32))
         rgb += c["membrane"] * (np.maximum(wall * (0.75 + 0.4 * hot), body) * small * alive)[:, None]
         kernel = inside(core - (0.26 + 0.16 * hot + 0.05 * st["kick"]), 0.03)
         rgb += c["nucleus"] * (kernel * small * alive * (1.0 - 0.4 * hot))[:, None]
@@ -227,8 +247,11 @@ def render(f, rgb):
         m = mid.argmin(1)
         push = st["jostle"][m]
         u = np.abs(xyz[st["rows"], seat])
-        wall_at = 0.42 + 0.34 * push
-        rgb += c["membrane"] * (skin(u - wall_at, 0.15) * st["crowd"])[:, None]
+        # The four that lie the same way are solid and long, and each bar another four take over
+        slab = st["slabs"][seat_way(st)]
+        wall_at = 0.42 + 0.34 * np.maximum(push, slab)
+        rgb += c["membrane"] * (np.maximum(skin(u - wall_at, 0.15), 0.8 * slab * inside(u - wall_at, 0.02) * (u > 0.12))
+                                * st["crowd"])[:, None]
         rgb += c["thread"] * (inside(u - wall_at * 0.55, 0.02) * push * st["crowd"] * 0.9)[:, None]
         rgb += c["living"] * (inside(u - 0.10, 0.02) * push * st["crowd"])[:, None]
         # Its first beats: four corners burst against the other four, taking turns
@@ -274,6 +297,13 @@ def render(f, rgb):
         stir = burn[st["near"]]
         rgb += c["living"] * (inside(st["far"] - 0.12 - 0.26 * stir, 0.03) * stir * st["slide"] * s.hero_light)[:, None]
     np.clip(rgb, 0, 1, out=rgb)
+
+
+def seat_way(st):
+    """Which way the edge under each light runs: the one direction in which it is nearest the middle."""
+    if "way" not in st:
+        st["way"] = np.abs(st["xyz"]).argmin(1)
+    return st["way"]
 
 
 def sheet(st):

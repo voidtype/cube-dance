@@ -97,8 +97,19 @@ def spring(st, rgb, way, long, colours, light=1.0, reach=1.0, turns=5, plate=0.0
     rgb[idx[cap]] = colours["button"] * light * (0.65 + 0.35 * plate)
 
 
-def arc(st, path, life=1.0, lo=0.0, hi=1.0):
-    st["arcs"].append({"path": path, "age": 0.0, "life": life, "seed": int(st["rng"].integers(64)), "lo": lo, "hi": hi})
+def fat_spring(st, rgb, way, long, colours, closed, plate=0.0):
+    """A heavy spring on all the strips of an edge: wound solid at its foot, open turns above, a deep button on top."""
+    idx, along, turn = st["bars"][way]
+    foot = min(closed, 0.7 * long)
+    pitch = max(long - foot, 0.05) / 2.5
+    coil = np.abs(((along - foot) / pitch + 0.25 * turn + 0.5) % 1 - 0.5) < 0.27
+    rgb[idx[(along < long) & (coil | (along < foot))]] = colours["copper"]
+    rgb[idx[(along < long + 0.03) & (along > long - 0.17)]] = colours["button"] * (0.75 + 0.25 * plate)
+
+
+def arc(st, path, life=1.0, lo=0.0, hi=1.0, fat=False, pad=False):
+    st["arcs"].append({"path": path, "age": 0.0, "life": life, "seed": int(st["rng"].integers(64)), "lo": lo, "hi": hi,
+                       "bars": "bars" if fat else "ways", "pad": pad})
     del st["arcs"][:-6]
 
 
@@ -125,11 +136,14 @@ def bolt(st, rgb, colours, since, second):
         rgb[idx[on & (tip < 2)]] = colours["core"]
 
 
-def shells(st, corner, reach, count=5):
-    """A spring fired out of one corner: shells around it, hard sided and packed when it's short."""
+def shells(st, corner, reach, half=0.15):
+    """A spring fired out of one corner: wound solid at the corner, then two hard-sided turns flying ahead of it."""
     far = st["far"][:, corner]
-    pitch = reach / count
-    return (far < reach) * np.clip((0.085 - np.abs((far / pitch) % 1 - 0.5) * pitch) / 0.015, 0, 1)
+    foot = 0.4 * reach
+    pitch = 0.3 * reach
+    band = min(half, 0.36 * pitch)
+    turns = np.clip((band - np.abs(((far - foot) / pitch) % 1 - 0.6) * pitch) / 0.015, 0, 1)
+    return np.where(far < foot, 1.0, (far < reach) * turns)
 
 
 def wander(st, corner, steps, flat=True):
@@ -233,7 +247,10 @@ def render(f, rgb):
                     way = DOWN[i]
                 if show == 3 and i != int(s.since // 4 + 2) % 4:
                     continue
-                spring(st, rgb, way, small.long[i], c, plate=plate, fat=show == 3)
+                if show == 3:
+                    spring(st, rgb, way, small.long[i], c, plate=plate, fat=True)
+                else:
+                    fat_spring(st, rgb, way, small.long[i], c, 0.42 if show == 1 else 0.28, plate)
         elif show in (2, 5):
             for i, way in enumerate(SHAKE if show == 2 else CLAP):
                 spring(st, rgb, way, small.long[i % 4], c, reach=0.42, turns=3, plate=plate, fat=True)
@@ -254,8 +271,8 @@ def render(f, rgb):
             # Two springs from opposite corners take turns to push, and arc where they are inside each other
             push = 0.35 * (1 if st["side"] else -1)
             st["tilt"] += (push - st["tilt"]) * (1 - np.exp(-beats / 0.12))
-            one = shells(st, corner, 2.5 * (0.35 + 0.65 * giant.long[0]) + st["tilt"])
-            two = shells(st, corner ^ 7, 2.5 * (0.35 + 0.65 * giant.long[0]) - st["tilt"])
+            one = shells(st, corner, 2.5 * (0.35 + 0.65 * giant.long[0]) + st["tilt"], half=0.14)
+            two = shells(st, corner ^ 7, 2.5 * (0.35 + 0.65 * giant.long[0]) - st["tilt"], half=0.14)
             both = np.minimum(one, two)
             rgb += (one - both)[:, None] * c["copper"] + (two - both)[:, None] * c["button"]
             rgb += both[:, None] * c["core"]
@@ -291,10 +308,10 @@ def render(f, rgb):
                 foot = FEET[st["from"]]
                 if show == 0:
                     # Two at once from opposite tips
-                    arc(st, wander(st, foot | 2, 2), 1.3)
-                    arc(st, wander(st, foot ^ 5 | 2, 2), 1.3)
+                    arc(st, wander(st, foot | 2, 2), 1.3, fat=True)
+                    arc(st, wander(st, foot ^ 5 | 2, 2), 1.3, fat=True)
                 elif show == 1:
-                    arc(st, wander(st, foot, 3), 1.4)
+                    arc(st, wander(st, foot | 2 * int(rng.integers(2)), 3), 1.4, fat=True)
                 elif show == 3:
                     arc(st, wander(st, FEET[int(s.since // 4 + 2) % 4] | 2, 4, flat=False), 1.3)
                 else:
@@ -307,10 +324,11 @@ def render(f, rgb):
             bolt(st, rgb, c, s.since, second)
     if f.pad["Buzz"].pressed:
         for foot in FEET:
-            arc(st, wander(st, foot | 2, 2, flat=False), 1.2)
+            arc(st, wander(st, foot | 2, 2, flat=False), 1.2, fat=True, pad=True)
 
     # The arcs, on top. The tip runs ahead, the tail breaks up into crackling pieces.
     alive = []
+    acid = (rgb[:, 1] > 0.6) if st["storm"] and s.since < 3 else None
     for a in st["arcs"]:
         a["age"] += beats
         # A held growl keeps it burning a little longer
@@ -324,14 +342,16 @@ def render(f, rgb):
         for k in range(len(a["path"]) - 1):
             if tip < k:
                 break
-            idx, along, turn = st["ways"][a["path"][k], a["path"][k + 1]]
+            idx, along, turn = st[a["bars"]][a["path"][k], a["path"][k + 1]]
             cell = (along * size).astype(int) + size * k
             r = st["noise"][(step + 7 * (cell // 32)) % 64, cell % 32]
             on = (along >= a["lo"]) & (along <= a["hi"]) & (along + k < tip) & (r > 0.12 + 0.75 * old**1.5)
             # Zigzag: each piece hugs one side of the bar, except the hot ones
             on &= (r > 0.6) | ((turn > 0) == (cell % 2 == 0))
-            glow = (1 - 0.5 * old) * min(1.0, volts) * (0.75 + 0.25 * h.level) * s.hero_light
+            glow = (1 - 0.5 * old) * min(1.0, volts) * (0.75 + 0.25 * h.level) * (1.0 if a["pad"] else s.hero_light)
             hot = on & (tip - along - k < 0.22)
             rgb[idx[on]] = c["arc"] * glow
             rgb[idx[hot]] = c["core"] * glow
+            if a["pad"] and acid is not None:  # over the acid of a drop the DJ's arcs bite through in red
+                rgb[idx[on & acid[idx]]] = c["button"]
     st["arcs"] = alive

@@ -3,6 +3,8 @@
 The field is a violet lattice of short dashes along a few edges. Something flies through it: a hole
 opens in the dashes, they crowd up on either side, and close again behind it. That's the intro, and
 the calm parts, where it circles slowly and the lattice breathes round nothing.
+Each growl also burns a track: the edge it was on and the one diagonally opposite go solid, and
+stretch from the middle as the bass opens. Once the two have collided the tracks are green.
 Each growl of the bass is a ripple: one bold hard band let go from where the particle was at that
 moment, magenta when the bass is closed and icy when it opens, with the last ones fading ahead of it.
 When the weight first lands, one icy corner bursts. From then on it outruns its own ripples: it
@@ -12,7 +14,7 @@ When the weight goes, a detector looks for it: a sheet turns slowly through the 
 there's only the faint lattice, behind it only the ripples.
 The chorus is black, then two opposite corners go solid green and their shells run into each other.
 Now there are two particles on collision course, and where their wakes overlap, dark matter turns
-into light at last. Eight bars on they have caught each other and circle as a pair, and each growl
+into light at last. Eight bars on they have caught each other and circle as a pair with the solid corners they pass, and each growl
 swells them until they touch, in green. Snares throw off a pair of photons that run apart along
 one edge, pale before the chorus and green ever after.
 """
@@ -33,8 +35,17 @@ FIELDS = [(0,), (0, 6), (3, 9), (1, 4, 11), (2, 7), (5, 8, 10)]  # which edges c
 
 def setup(cube):
     ways = [(a, a ^ d) for a in range(8) for d in (1, 2, 4)]
+    at = Place(cube)
+    tracks = []  # for each edge: how far every light on it, or on the one opposite, is from the middle
+    centre = np.array([(cube.xyz[at.edge == e].min(axis=0) + cube.xyz[at.edge == e].max(axis=0)) / 2
+                       if (at.edge == e).any() else np.full(3, 9.0) for e in range(12)])
+    for e in range(12):
+        far = int(np.argmin(np.linalg.norm(centre + centre[e], axis=1)))
+        axis = int(np.argmin(np.abs(centre[e])))
+        tracks.append(np.where((at.edge == e) | (at.edge == far), np.abs(cube.xyz[:, axis]), 9.0).astype(np.float32))
     return {
-        "hero": Hero("bass", 60, 420), "score": Score(), "at": Place(cube),
+        "tracks": tracks, "centre": centre, "track": 0, "burn": 0.0, "held": 99.0, "press": 0.0, "pole": 0,
+        "hero": Hero("bass", 60, 420), "score": Score(), "at": at,
         "sum": cube.xyz.sum(axis=1).astype(np.float32), "ways": ways,
         "routes": [cube.route(*w) for w in ways], "corner": np.asarray(cube.corner_xyz, float),
         "path": 0, "go": 0.0, "flights": [], "ripples": [], "pairs": [],
@@ -87,7 +98,7 @@ def render(f, rgb):
     if f.discontinuity:
         for name in ("flights", "ripples", "pairs"):
             m[name].clear()
-        m.update(full=0.0, bang=99.0, chorus=0.0, met=0.0, bound=0.0, lull=0.0, ran=0.0, wait=9.0, arrived=False, big=0.0, long=0.0, usual=0.0, loud=0.0, most=1e-3)
+        m.update(full=0.0, bang=99.0, chorus=0.0, met=0.0, bound=0.0, lull=0.0, ran=0.0, wait=9.0, arrived=False, big=0.0, long=0.0, usual=0.0, loud=0.0, most=1e-3, burn=0.0, held=99.0, press=0.0)
     alive = min(1.0, 4 * f.energy)
     m["clock"] += beats * (-1 if f.reverse else 1)
     heavy = ear.drive > 0.75 and f.energy > 0.2 and s.opened >= 4
@@ -140,7 +151,8 @@ def render(f, rgb):
     p[axis] = -1.45 + 2.9 * go
     if s.drop or jump:
         m["bang"], m["solo"] = 0.0, not s.drop
-        near = m["corner"][int(np.argmin(np.linalg.norm(m["corner"] - p, axis=1)))]
+        m["pole"] = int(np.argmin(np.linalg.norm(m["corner"] - p, axis=1)))
+        near = m["corner"][m["pole"]]
         m["bang_gap"] = gap(xyz, near), gap(xyz, -near)  # a chorus has one from each side
         m["flights"].clear()
         m["ripples"].clear()
@@ -189,10 +201,12 @@ def render(f, rgb):
         close = [np.linalg.norm((m["corner"][a] + m["corner"][b]) / 2 - p) for a, b in m["ways"]]
         m["pairs"].append([int(np.argsort(close)[rng.integers(0, 6)]), 0.0])
     spark = c["ice"] + (c["photon"] - c["ice"]) * np.float32(max(both, s.drops > 0))  # green once they have collided
+    clear = np.ones(cube.n, np.float32)  # the solid edges below leave a gap round each photon
     for pair in m["pairs"]:
         pair[1] += beats / 1.5
         idx, along = m["routes"][pair[0]]
         light = inside(np.abs(np.abs(along - 0.5) - 0.5 * pair[1]) - 0.05, 0.008)
+        clear[idx] *= 1 - inside(np.abs(np.abs(along - 0.5) - 0.5 * pair[1]) - 0.10, 0.008)
         rgb[idx] += (light * (0.6 + 0.4 * both))[:, None] * spark
     m["pairs"] = [q for q in m["pairs"] if q[1] < 1.05]
     rgb *= s.light
@@ -221,6 +235,21 @@ def render(f, rgb):
         line = band(sheet, 0.045 + 0.10 * level) * lull * alive * s.hero_light
         crest *= behind
         ice = np.maximum(ice * behind, line * (0.3 + 0.6 * level))
+
+    # --- the track: two opposite edges burnt solid, longer the wider the growl is open ----
+    m["held"] += beats
+    pressed = f.pad["ripple"].pressed
+    m["press"] = 1.0 if pressed else max(0.0, m["press"] - beats / 3)
+    if pressed or h.note and m["held"] > 3.5:
+        m["track"], m["held"] = int(np.argmin(np.linalg.norm(m["centre"] - p, axis=1))), 0.0
+    m["burn"] = max(level, m["burn"] - beats / 6)
+    calm = (1 - both) * (1 - 0.6 * lull) * alive * s.hero_light
+    burnt = inside(m["tracks"][m["track"]] - (0.35 + 1.0 * max(m["burn"], m["press"])), 0.012)
+    burnt = burnt * clear * max(calm * (0.45 + 0.35 * m["burn"]), m["press"])
+    crest *= 1 - burnt
+    ice *= 1 - burnt
+    rgb *= (1 - burnt)[:, None]
+    rgb += burnt[:, None] * (c["photon"] if s.drops else c["crest"])
 
     # --- the wake, and what happens where two of them meet ------------------------------
     spread = 0.26 + 0.44 * level
@@ -256,6 +285,17 @@ def render(f, rgb):
         ice = np.maximum(ice, band(other + 0.07, 0.07) * shown) * (1 - meet)
         rgb *= (1 - meet)[:, None]
         rgb += (meet * (0.5 + 0.5 * level))[:, None] * c["photon"]
+    # The two corners they hit in stay solid through the chorus, then go round with the pair
+    if both > 0.03 and m["bang"] > 3.5:
+        a = m["pole"]
+        if bound > 0.5:
+            a = int(np.argmax(m["corner"] @ u))
+        poles = inside(np.minimum(g.gaps[:, a], g.gaps[:, a ^ 7]) * 2.6 - (0.62 + 0.55 * level), 0.012)
+        poles *= clear * both * s.hero_light * min(1.0, m["bang"] - 3.5) * (0.6 + 0.4 * level)
+        crest *= 1 - poles
+        ice *= 1 - poles
+        rgb *= (1 - poles)[:, None]
+        rgb += poles[:, None] * c["photon"]
     rgb += crest[:, None] * c["crest"] + ice[:, None] * c["ice"]
     rgb *= hush
 

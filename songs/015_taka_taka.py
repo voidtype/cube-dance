@@ -6,9 +6,10 @@ rim and hard rings ripple away from it, round the frame. A kick dents the head i
 wobbles back out along the rails.
 The throw: every stroke also flings a block of its own colour across the gap, and the other skin
 shivers where it lands.
-The intro is two lone posts, corner to corner, talking. Then half a rim each: red low, yellow high.
+The intro is two lone posts, corner to corner, talking: each stroke throws its post open. Then half a rim each: red low, yellow high.
 In the breakdown one loose skin floats flat with dust hopping on it, a second cuts through it
-(cream where they cross), then both pull tight and four sticks climb the posts hand over hand.
+(cream where they cross), then both pull tight and four sticks climb the posts hand over hand,
+and for the last bars only the head being struck is lit, low, high, low, high.
 The drop: TA, KA. Solid quarters of the cube, red against yellow, slam on opposite corners and
 swap on every beat, each one squeezed outwards until only the drum head is left. Then the drummers
 trade, share a post, cross barrels and tumble through each other. The second time they play floor
@@ -148,14 +149,21 @@ def render(f, rgb):
     home = 0.45 if tumbling else R
     if act == "clap":
         home = 0.10 + 1.12 * float(np.abs(np.sin(np.pi * (ear.beats % 2 + f.audio.beat) / 2)) ** 0.7)
-    if act != "barrels" and drum > 0.01:
-        thick = 0.32 if tumbling else 0.17 if act == "clap" else 0.08 if raging else 0.05
+    if sparse and slam is None:
+        # two solid posts talking: a stroke throws its post open to full height, then it closes to a stub
+        for side, sign in ((0, -1), (1, 1)):
+            age = min([k[0] for k in st["strokes"] if k[1] == side], default=9.0)
+            tall = 0.42 + 0.95 * float(np.clip(1 - age / 1.8, 0, 1))
+            talk = alive * f.knob["skins"] * (1.0 if second else 1 - calm)
+            world[side] += band(xyz[:, 1], tall) * lone[side] * (sign * x > 0) * talk * (0.75 if age < 1 else 0.5)
+    elif act != "barrels" and drum > 0.01:
+        thick = 0.32 if tumbling else 0.22 if act == "clap" else 0.11 if raging else 0.20
         heads = []
         for side, sign in ((0, -1), (1, 1)):
             where = float(home - np.clip(st["dent"][side], -0.05, 0.8) * (0.5 if tumbling else 1.6))
             heads.append(band(sign * views[side][0] - where, thick) * lone[side])
         cross = heads[0] * heads[1]
-        level = drum * (0.95 if tumbling else 0.75 if act == "clap" else 0.5 if raging else 0.3)
+        level = drum * (0.95 if tumbling else 0.85 if act == "clap" else 0.6 if raging else 0.5)
         world[0] += (heads[0] - cross) * level
         world[1] += (heads[1] - cross) * level
         world[2] += cross * drum
@@ -177,8 +185,6 @@ def render(f, rgb):
             hero[0] += solid * (y < 0) * wing
             hero[1] += solid * (y > 0) * ~wing
             hero[2] += band(np.abs(y) - 1.3 * part, 0.08) * g.post * (1 - part) * 1.3  # the clap itself
-        if st["clap"] < 1:  # both hands by the pad: cream splits from the middle of every post
-            hero[2] += band(np.abs(y) - 1.3 * st["clap"], 0.16) * g.post * (1 - st["clap"]) * 1.3
     if act == "barrels" and drum > 0.01:
         # red barrel lies along x, yellow along z: each stroke swells one, cream where they cross
         skins = []
@@ -198,22 +204,33 @@ def render(f, rgb):
         t, mist = st["float"], calm * alive
         cutting = float(np.clip((s.calm - 34) / 6, 0, 1))  # the yellow skin arrives
         tight = float(np.clip((s.calm - 62) / 4, 0, 1))  # both pull tight, and the sticks begin
+        climb = float(np.clip(1 - s.togo / 32 if s.togo < 32 else (s.calm - 64) / 32 % 1.0, 0, 1))
         sway = (0.20 * np.sin(1.9 * x + t * np.pi / 8) + 0.16 * np.sin(2.3 * z - t * np.pi / 6)) * (1 - tight)
         quake = 0.10 * h.level * np.sin(9 * np.hypot(x - 1.3, z - 1.3) - t * np.pi)
         low = -0.6 - 0.6 * tight + sway + quake
         lean = (1 - tight) * (0.8 * x * np.cos(t * np.pi / 16) + 0.8 * z * np.sin(t * np.pi / 16))
         high = 2.2 - 2.3 * cutting + 1.3 * tight + lean + quake
-        red, yellow = band(y - low, 0.07), band(y - high, 0.07) * (cutting > 0)
+        red, yellow = band(y - low, 0.15), band(y - high, 0.15) * (cutting > 0)
+        if tight > 0 and climb > 1 / 8:  # the last bars: one head at a time, whichever hand is up. TA low, KA high
+            hand = ear.beats % 2
+            red, yellow = band(y - low, 0.10) * (hand == 0), band(y - high, 0.10) * (hand == 1)
         cross = red * yellow
-        world[0] += (red - cross) * mist * 0.8
-        world[1] += (yellow - cross) * mist * 0.8
+        world[0] += (red - cross) * mist * 0.9
+        world[1] += (yellow - cross) * mist * 0.9
         world[2] += cross * mist
         if tight < 1:  # dust, a grain to each strip of the posts
             hop = np.abs(np.sin(np.pi * (t / 2 + g.lane)))
-            dust = band(y - low - 0.1 - (0.25 + 0.5 * g.lane + 0.3 * h.level) * hop, 0.03) * g.post
+            dust = band(y - low - 0.2 - (0.25 + 0.5 * g.lane + 0.3 * h.level) * hop, 0.05) * g.post
             world[2] += dust * mist * (1 - tight) * 0.8
+            # the drummers wait at opposite corners: a solid post each, filling from the floor, on to the next every bar
+            corner, fill = int(t // 4) % 4, min(1.0, t % 4 / 1.5)
+            ax, az = ((1, 1), (-1, 1), (-1, -1), (1, -1))[corner]
+            for side, sign in ((0, 1), (1, -1)):
+                mine = g.post & (g.x * ax * sign > 0) & (g.z * az * sign > 0)
+                post = (y < -1.3 + 2.6 * fill) * mine
+                world *= 1 - post * calm * (1 - tight)  # it stands in front of the dust and the skins
+                world[side] += post * mist * (1 - tight) * 0.85
         if tight > 0:  # left hand, right hand: diagonal pairs of posts take turns to climb a rung
-            climb = float(np.clip(1 - s.togo / 32 if s.togo < 32 else (s.calm - 64) / 32 % 1.0, 0, 1))
             for hand, pair in enumerate((g.x * g.z > 0, g.x * g.z < 0)):
                 rung = np.floor(climb * 16 + hand * 0.5) / 16
                 fresh = 1.0 if ear.beats % 2 == hand else 0.45
@@ -235,7 +252,7 @@ def render(f, rgb):
         d = np.hypot(u - spot[0], v - spot[1])
         face = (np.abs(sign * a - home) < (0.36 if tumbling else 0.24)) & lone[side]
         if sparse:  # on a lone post the ripple runs out from the middle
-            d = np.abs(xyz[:, 1])
+            d, face = np.abs(xyz[:, 1]), lone[side] & (sign * xyz[:, 0] > 0)
         reach = 1.7 * age
         rings = band(d - reach, 0.10) + 0.55 * band(d - reach + 0.42, 0.07) + 0.3 * band(d - reach + 0.8, 0.05)
         hero[side] += rings * face * fade * 1.2
@@ -250,4 +267,6 @@ def render(f, rgb):
                 far = band(d - 1.7 * (age - 0.95), 0.07) * (np.abs(sign * a + R) < 0.22) * lone[side]
                 hero[side] += far * fade * 0.7
     world += hero * float(alive * f.knob["strokes"] * dark(s.hero_light, 0.45))
+    if st["clap"] < 1:  # both hands by the pad: cream splits from the middle of every post, whatever is on
+        world[2] += band(np.abs(y) - 1.3 * st["clap"], 0.16) * g.post * (1 - st["clap"]) * 1.3
     rgb += world.T @ paint

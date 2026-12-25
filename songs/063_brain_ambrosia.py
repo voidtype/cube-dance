@@ -12,6 +12,8 @@ never slides: it HOPS bead to bead, as real nerves do, and forks wherever it mee
   beat at a time and tilts every two bars. And two LOBES, solids that breathe in turn, gold only where
   they overlap. After the drop there are two slices, white where they cross. A bridge is one slice alone.
 - Before a chorus the mind closes in: every bar the dark comes nearer one cell, and the lead stays there.
+- When the beat thins out the thought is HELD: one whole fibre and the one diagonally across the brain
+  fill solid from the busy cell, bead by bead, stay four beats, and let go as the next pair is drawn. In the intro there is just one.
 - Bass swells the fibres round the busy cell and its opposite. With no beat, slow sleep waves roll through.
 - The ambrosia is gold. Early on it only stains the cells the lead has touched, and a few keep it.
   On the drop that cell and its three whole branches go solid gold, and the idea spreads a cell a beat
@@ -86,7 +88,8 @@ def setup(cube):
             "stain": np.zeros(CELL + 8, np.float32), "burst": np.zeros(CELL + 8, np.float32),
             "spread": 99.0, "from": [0], "beat": 0, "kick": 0.0, "turn": 0.0, "sleep": 0.0, "calm": 0.0,
             "argue": np.zeros(2), "recall": np.zeros(8, np.float32), "clock": 0.0, "step": -1,
-            "xyz": cube.xyz.astype(np.float32), "slice": np.array([-1.2, 1.2]), "breath": np.zeros(2), "birth": -1}
+            "xyz": cube.xyz.astype(np.float32), "slice": np.array([-1.2, 1.2]), "breath": np.zeros(2), "birth": -1,
+            "hold": np.zeros((2, CELL + 8), np.float32), "holding": -1, "held": 0.0, "press": None}
 
 
 def send(s, times, speed, power, fade):
@@ -113,7 +116,7 @@ def render(f, rgb):
         s["pulses"].clear()
         for name in ("idea", "stain", "burst"):
             s[name][:] = 0
-        s.update(spread=99.0, beat=0, sleep=0.0, calm=0.0)
+        s.update(spread=99.0, beat=0, sleep=0.0, calm=0.0, holding=-1, held=0.0, press=None)
         s["recall"][:] = 0
     nerves = f.knob["nerves"] * alive
     # The dark closes in on one cell, a bar at a time
@@ -131,6 +134,9 @@ def render(f, rgb):
         s["spread"], won = 0.0, True
         s["idea"][:] = 0
         s["stain"][:] = 0
+    for name in ("idea", "forget"):
+        if f.pad[name].pressed:
+            s["press"] = [0.0, name, s["from"][0] if name == "idea" else s["cell"]]
     if f.pad["forget"].pressed:
         s["spread"], won, m.drops = 99.0, False, 0
         s["idea"][:] = 0
@@ -140,7 +146,7 @@ def render(f, rgb):
     # The first cell takes its three whole branches at once, then it's a cell a beat
     reach = np.maximum(0, s["fork"][s["from"][0]] - 0.9)
     if len(s["from"]) > 1:  # a later drop: one corner, then the far one, then the bent ring between them
-        reach = np.where(s["fork"][s["from"][0]] <= 1, 0, np.where(s["fork"][s["from"][1]] <= 1, 1.0, 2.0))
+        reach = np.where(s["fork"][s["from"][0]] <= 1, 0, np.where(s["fork"][s["from"][1]] <= 1, 0.5, 1.5))
     since = s["spread"] - reach  # beats since the idea got to each bead
     if won:
         s["idea"] = np.maximum(s["idea"], (since >= 0) * 1.0)
@@ -323,6 +329,30 @@ def render(f, rgb):
     awake = awake * (s["fork"][[s["cell"], s["cell"] ^ 7]].min(axis=0) < 1)
     rgb += (shade * (awake * lit * nerves)[:, None])[spot] * fibre[:, None]
 
+    # --- a held thought: two whole fibres, solid, on opposite sides of the brain ---------------------
+    # Before the groove has found its feet there is only ever one of them, in violet
+    young = act < 1 and not won
+    want = float(m.opened >= 12) if young else float(np.clip(3 * s["calm"] - 0.6, 0, 1))
+    want = 0.0 if closing or spreading else want
+    s["held"] += (want - s["held"]) * (1 - np.exp(-beats / 0.5))
+    if s["held"] > 0.02:
+        turn, late = int(s["clock"] // 4), s["clock"] % 4
+        if turn != s["holding"]:
+            s["holding"], a = turn, s["cell"]
+            # posts two times out of three, then a rail
+            b = next(a ^ d for d in ((4, 2, 1) if turn % 2 else (1, 2, 4))
+                     if (s["up"][a ^ d] != s["up"][a]) == (turn % 3 < 2))
+            for j, (x, y) in enumerate(((a, b), (a ^ 7, b ^ 7))):
+                times = path(s, x, y)
+                times[CELL + x] = 0
+                s["hold"][j] = times
+        drawn = (s["hold"] <= late * 1.5) & (s["hold"] >= (late - 3.4) * 2)  # fills from the cell, then lets go from it
+        deep = c["rest"] + 0.12 * (c["spark"] - c["rest"])
+        near, far = (c["nectar"], c["flesh"]) if won else (deep if young else c["spark"], deep)
+        fill = near * (0.8 * drawn[0])[:, None] + far * ((0.0 if young else 1.0) * drawn[1])[:, None]
+        fill = fill * (s["held"] * f.knob["nerves"] * min(1.0, 6 * f.energy))
+        np.maximum(rgb, fill[spot], out=rgb)
+
     rgb *= (1 - 0.42 * h.shine * min(1.0, f.knob["thought"])) * m.light
 
     # --- the thought itself, on top ---------------------------------------------------------------
@@ -339,4 +369,18 @@ def render(f, rgb):
     if closing:
         top *= (np.minimum(s["fork"][s["birth"]] / room, 9) < 1)[:, None] * (0.6 if m.togo < 16 else 0.8)
     rgb += top[spot] * (solid * f.knob["thought"] * alive * m.hero_light)[:, None]
+
+    # A pad answers at once wherever the song is: the idea shoots solid gold out of its cell,
+    # and forgetting drains the frame in violet from its far side back to the busy cell.
+    if s["press"]:
+        s["press"][0] += beats
+        age, name, a = s["press"]
+        if name == "idea":
+            late, tint = age - np.maximum(0, s["fork"][a] - 0.9), c["nectar"]
+        else:
+            late, tint = age - np.maximum(0, 2.1 - s["fork"][a]) * 0.8, c["rest"] + 0.2 * (c["spark"] - c["rest"])
+        on = (late >= 0) & (late < (0.8 if name == "idea" else 0.45))
+        np.maximum(rgb, (tint * (1.2 * on * np.exp(-np.maximum(late, 0) / 1.2))[:, None])[spot], out=rgb)
+        if age > 4:
+            s["press"] = None
     f.light("idea", c["nectar"], 0.3 + 0.7 * s["kick"])

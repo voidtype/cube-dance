@@ -6,10 +6,10 @@ The hero (the fuzzy guitar and the voice on top of it) hangs a cream bead of mol
 note. It slides up and down with the pitch while it's held, then lets go and drips to the floor, and every
 new note knocks the plates out of register.
 Intro: one tangerine blob alone on one post, then sky sinks through it, two posts only, two left dark.
-Verses: the lamp, blobs crawling the top and floor rails and dripping, two sides that reach along bare rails
-and join. They come in a new order after each chorus. Breakdown and bridges: only outlines are left.
+Verses: a post fills with tangerine from the floor while the one across from it fills with sky from the roof,
+then the other two, and thin blobs crawl, drip and reach round them. They come in a new order after each chorus. Breakdown and bridges: only outlines are left.
 Drop: both inks land in one corner in perfect register, a cream and pink ball. Then the sky plate peels off
-and rolls through the cube to the far corner, and the tangerine goes after it. Second drop: the lamp has been
+and rolls through the cube to the far corner, and later the two trade corners. Second drop: the lamp has been
 knocked over, a wall of tangerine runs along the rails and the sky runs through it. Third: the never-ending
 valley on the sleeve, shells of the three inks opening out of one corner a step each beat, and it comes back.
 """
@@ -44,7 +44,7 @@ def setup(cube):
     return {"hero": Hero("voice", 300, 1000), "score": Score(), "xyz": xyz, "xx": np.einsum("ij,ij->i", xyz, xyz), "lap": 0.0, "ripple": 0.0,
             "at": np.tile(np.array([1.22, -1.2, 1.22], np.float32), (8, 1)), "size": np.zeros(8, np.float32),
             "bead": np.zeros((5, 3), np.float32), "bead_size": np.zeros(5, np.float32),
-            "next": 0, "fall": np.zeros(5, np.float32), "slip": 0.0, "way": SLIPS[0].copy(), "line": 0.0, "cast": 0.0, "bump": 0.0}
+            "next": 0, "fall": np.zeros(5, np.float32), "slip": 0.0, "way": SLIPS[0].copy(), "line": 0.0, "cast": 0.0, "fill": 0.0, "bump": 0.0}
 
 
 def wax(xyz, xx, at, size):
@@ -117,16 +117,19 @@ def gap(xyz, xx, at):
 
 def cast(act, xyz, xx, b, wob):
     """The big solids of a drop, beats since it landed: how deep each light is in tangerine and in sky."""
-    if act == 0:  # two plates in register in one corner, then one rolls off and the other follows
+    if act == 0:  # two plates in register in one corner, one rolls off, then they trade corners
         out = []
-        for go in (smooth((b - 4.5) / 3.5), smooth((b - 1) / 3.5)):
+        swap = smooth((b - 8) / 3.5)
+        for go in (swap, smooth((b - 1) / 3.5) - swap):
             at = CORNER * (1 - 2 * go)
-            r = 1.45 + 1.05 * np.exp(-b * b / 3) + 0.5 * go * (1 - go)
+            r = 1.45 + 1.05 * np.exp(-b * b / 3) + 1.5 * go * (1 - go)
             out.append(r + wob - gap(xyz, xx, at))
         return out
     if act == 1:  # a wall of wax from one side, and another through it
         x, half = xyz[:, 0] + wob, 0.36 + 0.45 * np.exp(-b / 0.9)
-        return (half - np.abs(x - 1.3 + 2.6 * smooth((b - 1) / 6)), 0.45 - np.abs(x + 1.95 - 2.2 * smooth((b - 2) / 5)))
+        back = smooth((b - 9) / 6)
+        return (half - np.abs(x - 1.3 + 2.6 * (smooth((b - 1) / 6) - back)),
+                0.45 - np.abs(x + 1.95 - 2.2 * smooth((b - 2) / 5) + 1.55 * back))
     far = gap(xyz, xx, CORNER) + wob * 0.5  # shells, a step each beat
     step = int(b) + smooth((b % 1.0) / 0.6)
     fat = 0.27 + 0.2 * np.exp(-b / 0.9)
@@ -168,10 +171,10 @@ def render(f, rgb):
     if s.drop:
         st["cast"] = 1.0
         st["size"] = np.zeros(8, np.float32)
-    # The drop's solids stand for eight beats, and the valley opens again later in its chorus
-    big = s.since < 8 or loud and act == 2 and s.scene % 2 == 1
+    # The drop's solids stand for sixteen beats, and the valley opens again later in its chorus
+    big = s.since < 16 or loud and act == 2 and s.scene % 2 == 1
     st["cast"] = min(1.0, st["cast"] + beats) if big else max(0.0, st["cast"] - beats * 0.6)
-    if big and s.since < 8 and s.since > 6.5:  # the blobs are back before the solids melt
+    if big and 14.5 < s.since < 16:  # the blobs are back before the solids melt
         size = size * 0.8
     elif big:
         size = size * 0
@@ -200,11 +203,27 @@ def render(f, rgb):
         a, b = np.maximum(a, 1 + 2.5 * one), np.maximum(b, 1 + 2.5 * two)
         rim = 1.35 + 1.2 * st["slip"] * f.knob["slip"]  # a rim of the other plate, wider when it's knocked
         a2, b2 = np.maximum(a2, rim + 2.5 * one), np.maximum(b2, rim + 2.5 * two)
+    # Two posts across from each other full of wax, then the other two
+    full = not (calm or big) and (s.drops > 0 or s.opened >= 32)
+    st["fill"] += (full * min(1.0, s.togo / 4) - st["fill"]) * (1 - np.exp(-beats / 0.8))
+    if st["fill"] > 0.02:
+        rim = 1.35 + 1.2 * st["slip"] * f.knob["slip"]
+        turn = (p / 16) % 2.0
+        up = smooth(turn * 5) - smooth((turn - 1) * 5)  # one pair sinks as the other rises
+        for k, high in ((0, up), (1, 1 - up)):
+            high = high * st["fill"] * 2.9
+            if high < 0.05:
+                continue
+            for q, q2, post, y in ((a, a2, SIDE[k], xyz[:, 1]), (b, b2, SIDE[k + 2], -xyz[:, 1])):
+                near = 0.34 - np.maximum(np.abs(xyz[:, 0] - post[0]), np.abs(xyz[:, 2] - post[1]))
+                deep = 2.5 * np.minimum(near, high - 1.4 - y)
+                np.maximum(q, 1 + deep, out=q)
+                np.maximum(q2, rim + deep, out=q2)
     A, B, A2, B2 = hard(a), hard(b), hard(a2), hard(b2)
 
     # Outlines: rings nested inside each other, sinking inwards for ever
     goal = 1.0 if calm or f.pad["outline"].active else 0.0
-    st["line"] += (goal - st["line"]) * (1 - np.exp(-beats / 1.5))
+    st["line"] += (goal - st["line"]) * (1 - np.exp(-beats / (0.3 if f.pad["outline"].active else 1.5)))
     st["ripple"] = (st["ripple"] + beats * 0.25) % 1.0
     line = st["line"]
 

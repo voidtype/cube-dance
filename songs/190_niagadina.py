@@ -6,9 +6,10 @@ ripple back across the pool. In a breakdown the falls thin to drips and a crack 
 in the far wall, and after the first chorus someone behind it swings a lantern: one thin sheet of
 light feels its way round the frame. On the drop the water is gone, the far wall is a gold doorway and
 its light shoots halfway out. The second drop comes from another wall and we go through: a corridor
-of doors, ice in front and gold behind, and the water falls upward. In a long chorus the falls move
+of doors, ice in front and gold behind, and the water falls upward and
+floods the doorway: gold above a rising waterline, blue below it. In a long chorus the falls move
 from face to face, then the lantern turns among them, then there are two falls. Between them only
-worms are left, later with a bubble rising from the pool. Lamplight on water or bubble is white.
+worms are left, with a solid fall down two opposite posts, later with a bubble rising from the pool. Lamplight on water or bubble is white.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -53,7 +54,7 @@ def setup(cube):
             "nest_at": np.arctan2(nest[:, 2], nest[:, 0]) / (2 * np.pi) % 1, "wake": np.zeros(WORMS),
             "flies": Walkers(cube, 7), "flow": 0.0, "spot": 0.1, "thread": 0.1, "open": 0.0, "part": 0.0,
             "rings": [], "ripples": [], "count": 0,
-            "drips": [], "lamp": 0.0, "none": np.zeros(cube.n), "rise": 0.0, "xyz": cube.xyz.astype(np.float32),
+            "drips": [], "lamp": 0.0, "none": np.zeros(cube.n), "rise": 0.0, "flood": 0.0, "pour": 0.0, "pipe": 0.0, "xyz": cube.xyz.astype(np.float32),
             "legs": legs, "feet": feet}
 
 
@@ -122,17 +123,27 @@ def render(f, rgb):
         st["count"] += 1
         if st["count"] % (4 if not through else 2) == 0:
             st["rings"].append(-1.1)
+    if s.drop or f.discontinuity:
+        st["flood"] = 0.0
+    lamp, ember = c["lamp"], c["ember"]
+    if through and raging:  # the doorway floods and drains: gold over a hard waterline, blue under it
+        st["flood"] = (st["flood"] + beats / 32) % 1
+        level = -1.15 + 3.6 * (1 - abs(2 * st["flood"] - 1))
+        under = (g.y < level)[:, None]
+        surface = (np.abs(g.y - level) < 0.05)[:, None]
+        lamp = np.where(surface, c["foam"], np.where(under, 0.8 * c["water"] + 0.4 * c["silk"], lamp))
+        ember = np.where(under, c["pool"], ember)
     door = side["back"] & (side["wide"] < st["open"])
     if raging:  # its outline: lintel, sill and jambs
         door = door & ((side["wide"] > 0.8) | (np.abs(g.y) > 0.8))
     glow = door * k["door"] * alive * (0.6 + 0.4 * s.ear.thump * s.drive if raging else 0.8)
-    rgb += glow[:, None] * c["lamp"]
+    rgb += glow[:, None] * lamp
     st["rings"] = [r + beats * (0.6 + 0.35 * (r + 1.1)) for r in st["rings"] if r < 1.1]
     for r in st["rings"]:
         away = r - side["depth"]
         front = np.clip(1.5 - np.abs(away) / 0.10, 0, 1)
         tail = np.where(away > 0, np.exp(-away / 0.28), 0) * 0.7
-        rgb += (front * k["door"])[:, None] * c["lamp"] + (tail * k["door"])[:, None] * c["ember"]
+        rgb += (front * k["door"])[:, None] * lamp + (tail * k["door"])[:, None] * ember
 
     # --- the bubble: it rises out of the pool among the wandering worms
     bubble = st["none"]
@@ -158,8 +169,25 @@ def render(f, rgb):
         rgb[cut] = (rgb[cut] * (1 - 0.8 * np.minimum(sheet, 1))[:, None] + (sheet * (1 - both))[:, None] * c["lamp"]
                     + both[:, None] * c["foam"])
 
-    # --- worms let go and wander when the falls run dry
-    if raging and scene == 2:
+    # --- worms let go and wander when the falls run dry; what's left of the water is a solid fall down
+    # two opposite posts, handed to the other two each bar. The first build has one, down a single post
+    dry = raging and scene == 2
+    ease("pipe", 1.0 if dry else 0.75 if not raging and not s.drops and s.drive > 0.4 else 0.0, 0.5)
+    if st["pipe"] > 0.03:
+        st["pour"] += beats * abs(way) / (4 if dry else 8)
+        turn, age = int(st["pour"]), st["pour"] % 1
+        head = min(1.05, 2.2 * age)
+        for q in range(4):
+            if not dry and q not in (turn % 4, (turn - 1) % 4):
+                continue
+            post, high = st["legs"][q]
+            down = high if through else 1 - high
+            pouring = q % 2 == turn % 2
+            solid = down < head if pouring else down > head  # the old one runs out as the new one fills
+            tip = solid & (np.abs(down - head) < 0.12)
+            rgb[post] += st["pipe"] * alive * k["water"] * (0.8 * solid[:, None] * c["water"]
+                                                            + 0.6 * tip[:, None] * c["foam"])
+    if dry:
         st["flies"].move(beats * 0.22 * abs(way))
         dots = st["flies"].light(0.22 + 0.08 * s.ear.thump).max(axis=1) * alive
         rgb += dots[:, None] * c["worm"]
@@ -178,6 +206,8 @@ def render(f, rgb):
         gold *= slam * alive * k["door"]
         rgb += gold[:, None] * (c["lamp"] + 0.2 * c["foam"])
     rgb *= s.light
+    if f.pad["part"].held:  # the curtain drawn back: two solid posts of water, in any section
+        rgb[side["face"] & (side["wide"] > 0.8)] = c["water"] + 0.3 * c["foam"]
 
     # --- the hero: each note wakes one cluster in the roof, and its silk drops
     if h.note:

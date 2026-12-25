@@ -2,8 +2,8 @@
 
 THE SMILE is a single bent line: a bottom rail with its ends turned up the two posts, one end always
 higher than the other. In the verses the guitar and voice hold the pen, so each note draws the next
-stretch, with a hot nib at the front. When it's done it cools to a rust scar, and the next one starts on the
-next side and reaches further up, until its ends bend back over the top of the cube.
+stretch, with a hot nib at the front. When it's done it cools to a rust scar, and the next one, on the next side,
+rubs that out as it's drawn and reaches further up, until its ends bend back over the top of the cube.
 After a chorus it is drawn with both hands at once, from the lip out to the two tips.
 THE MOUNTAIN is a lopsided cone in cold slate, seen only where the frame cuts its skin. It
 grows a notch with each smile, and the kick nudges it.
@@ -57,7 +57,7 @@ def setup(cube):
     return {"hero": Hero("lead", 330, 950), "score": Score(), "at": Place(cube), "xyz": cube.xyz,
             "smiles": smiles, "frowns": frowns, "ridge": _line(cube, ridge + ridge[:1]),
             "other": _line(cube, other + other[:1]), "marbles": [], "knock": 9.0, "band": 0.0,
-            "count": 0, "pen": 0.0, "goal": 0.0, "rest": 0.0, "heat": 0.0, "old": None, "old_for": 99.0,
+            "count": 0, "pen": 0.0, "goal": 0.0, "rest": 0.0, "heat": 0.0, "old": None,
             "peak": 0.0, "winks": [], "side": 1, "lean": 0.0, "to": 1.0, "crawl": 0.0, "float": 0.0, "calm": 0.0}
 
 
@@ -111,7 +111,7 @@ def render(f, rgb):
         lift = -1.7 + 3.0 * s["float"]
         tilt = 0.35 * crooked * np.sin(s["float"] * 2 * np.pi)
         bowl = g.y - lift - 0.75 * g.x**2 - tilt * g.x
-        rgb += (skin(bowl, 0.16) * 0.7 * s["calm"] * (0.4 + 0.6 * h.level))[:, None] \
+        rgb += (skin(bowl, 0.18) * 0.9 * s["calm"] * (0.4 + 0.6 * h.level))[:, None] \
             * (c["ice"] + (c["chalk"] - c["ice"]) * inside(cone)[:, None])
     rgb *= m.light
 
@@ -121,13 +121,14 @@ def render(f, rgb):
         bite = m.since - 2.0 if m.since < 6 else (m.since + every / 2) % every - every / 2 + 0.4
         if m.since > 900:
             bite = 9.0
-        wide = 1 - 0.7 * np.exp(-((bite / 0.32) ** 2))  # then the mouth snaps shut and opens again
+        wide = 1 - 0.3 * np.exp(-((bite / 0.32) ** 2))  # then the mouth snaps down onto its lip and opens again
         if ear.beat:
             s["to"] = -s["to"]
         ease("lean", s["to"], 0.16)
         lean = 0.42 * crooked * s["lean"]
         act = (m.drops - 1) % 3 if m.drops else 0
         turn = int(min(m.since, 900) // 8) if m.drops else m.scene
+        s["old"] = (turn if turn % 4 else turn + 2, 1.4, 1.1)  # the grin it leaves behind as a scar
         for w in s["winks"]:
             w[0] += beats * 1.6
         s["winks"] = [w for w in s["winks"] if w[0] < 2.4][-6:]
@@ -155,9 +156,9 @@ def render(f, rgb):
                 met = np.clip((rgb[pick].max(axis=1) - 0.6) / 0.1, 0, 1)[:, None]  # ice where they pass
                 rgb[pick] = rgb[pick] * (1 - on[:, None]) + on[:, None] * (c["rust"] + (c["ice"] - c["rust"]) * met)
         else:
-            both = [(s["smiles"][(turn + k) % 4], lean, 1.25, c["chalk"], c["rust"]) for k in (0, 2)]
+            both = [(s["smiles"][(turn + k) % 4], lean, 1.5, c["chalk"], c["rust"]) for k in (0, 2)]
             if act == 1:
-                both = [(line, tip, 1.05, body, end) for line, tip, _, body, end in both]
+                both = [(line, tip, 1.2, body, end) for line, tip, _, body, end in both]
                 both += [(s["frowns"][(turn + k) % 4], lean, 0.85, c["rust"], c["ice"]) for k in (1, 3)]
             for j, ((pick, p), tip, reach, body, end) in enumerate(both):
                 q = p - 2.5
@@ -174,7 +175,7 @@ def render(f, rgb):
                 elif j >= 2:  # where the jaws bite past each other
                     met = np.clip((rgb[pick].max(axis=1) - 0.6) / 0.05, 0, 1)[:, None]
                     col = col + (c["ice"] - col) * met
-                glow = max(hit, 0.72 + 0.28 * ear.thump)
+                glow = max(hit, 0.82 + 0.18 * ear.thump)
                 rgb[pick] = rgb[pick] * (1 - on[:, None]) + (on * glow)[:, None] * col
                 for go, side in s["winks"]:
                     dot = np.clip(1.5 - np.abs(q - side * go) / 0.10, 0, 1)
@@ -205,15 +206,14 @@ def render(f, rgb):
         s["goal"] += 0.34
     s["goal"] = min(length, s["goal"] + beats * 0.09 * alive * (1 - s["calm"]))
     ease("pen", s["goal"], 0.22)
-    s["old_for"] += beats
     if s["goal"] >= length:
         s["rest"] += beats
     pick, p = s["smiles"][s["count"] % 4]
     q = p - 2.5 + left  # 0 at the left tip
-    if s["old"] is not None and s["old_for"] < 12:
+    if s["old"] is not None:  # the new smile rubs the last one out, from its left tip to its right
         was, a, b = s["old"]
         i, r = s["smiles"][was % 4]
-        scar = stroke(r - 2.5, -a, b) * 0.55 * (1 - s["old_for"] / 12) ** 1.4
+        scar = stroke(r - 2.5, -a + (a + b) * s["pen"] / length, b) * 0.75 * (1 - 0.7 * s["calm"]) * (0.2 + 0.8 * alive)
         rgb[i] += (scar * m.light)[:, None] * c["rust"]
     if m.drops % 2:  # after a chorus it's drawn with both hands, from the lip out to the tips
         q = np.where(q < left, (left - q) / left, (q - left) / right) * length
@@ -222,10 +222,10 @@ def render(f, rgb):
         on = stroke(q, 0.0, s["pen"])
     nib = np.clip(1.5 - np.abs(q - s["pen"]) / (0.07 + 0.09 * s["heat"]), 0, 1)
     fresh = np.exp(-np.maximum(s["pen"] - q, 0) / 0.5)
-    glow = on * (0.24 + 0.24 * h.shine + 0.22 * m.drive + 0.4 * s["heat"] * fresh) * (1 - 0.6 * s["calm"]) * (0.15 + 0.85 * alive)
+    glow = on * (0.38 + 0.24 * h.shine + 0.22 * m.drive + 0.4 * s["heat"] * fresh) * (1 - 0.6 * s["calm"]) * (0.15 + 0.85 * alive)
     glow = np.maximum(glow, nib * (0.3 + 0.7 * s["heat"]) * (0.3 + 0.7 * alive))
     rgb[pick] = rgb[pick] * (1 - on[:, None]) + (glow * m.hero_light**2)[:, None] * c["chalk"]
     if s["rest"] > 2.5:
-        s["old"], s["old_for"] = (s["count"], left, right), 0.0
+        s["old"] = (s["count"], left, right)
         s["count"] += 1
         s.update(pen=0.0, goal=0.0, rest=0.0)

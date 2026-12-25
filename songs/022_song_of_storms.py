@@ -6,15 +6,15 @@ off each lit sail and carries it away along the frame. Between notes the mill is
 Rain runs down the posts on a slant and rings out where it lands. It thickens as the storm winds up.
 
 Alone, the tune has one sail to turn. The beat brings a second, then a third, and the storm all four. In a breakdown the
-rain turns to beads that climb, and the well fills. After the second storm the millstone lies drowned in it,
+rain turns to beads that climb, and the well fills, standing solid in two opposite posts. After the second storm the millstone lies drowned in it,
 violet, turning over. Every other scene of a verse the cloth is furled and
 the millstone tips up off the floor, a tilted slab cutting the frame, gold where a spar crosses it.
 
 The drop is the strike: lightning in a black cube, the mill burnt white and stopped dead for one beat, a ring
 of thunder leaving the place it hit, and then the sails tear loose. Four storms take turns. The first is
 one bolt and lit sails. In the second two bolts fall, the sky itself is lit and the sails are shadows chopping
-through it. In the third the full well goes up as two waterspouts, leaning funnels that walk round the mill
-and turn gold where they meet a sail, white where they cross. In the last the lightning walks the four corners, a beat each, and two
+through it. In the third two bolts fall again and the full well goes up as two waterspouts, leaning funnels that walk round the mill
+and turn gold where they meet a sail, white where they cross. In the last two bolts fall together, two more walk round to the other corners a beat apart, and two
 mills turn against each other, one before a violet sky and one before a red one.
 """
 import numpy as np
@@ -52,11 +52,11 @@ def roof(cube):
     return sorted(top, key=lambda i: np.arctan2(cube.corner_xyz[i][2], cube.corner_xyz[i][0]))
 
 
-def strike(cube, s, size=1.0, at=None, wait=0.0):
+def strike(cube, s, size=1.0, at=None, wait=0.0, rail=None):
     """A bolt down from the roof, along two rails and a post, with one fork."""
     if at is None:
         at = roof(cube)[int(cube.rng.integers(4))]
-    first, second = (4, 1) if cube.rng.random() < 0.5 else (1, 4)
+    first, second = (4, 1) if (cube.rng.random() < 0.5 if rail is None else rail) else (1, 4)
     path = [(at, at ^ first, 0), (at ^ first, at ^ first ^ 2, 1), (at ^ first ^ 2, at ^ first ^ 2 ^ second, 2)]
     if size > 0.9:
         path.append((at ^ first ^ 2, at ^ 2, 2))
@@ -124,9 +124,9 @@ def render(f, rgb):
     shadows = storm if tale % 2 else 0.0
     if q.drop or f.pad["strike"].pressed:
         first = int(f.cube.rng.integers(4))
-        corners = roof(f.cube)
-        for k, wait in {0: [(0, 0)], 1: [(0, 0), (2, 0)], 2: [(0, 0)], 3: [(0, 0), (1, 1), (2, 2), (3, 3)]}[tale]:
-            strike(f.cube, s, 1.0, corners[(first + k) % 4], wait)
+        corners, rail = roof(f.cube), bool(f.cube.rng.random() < 0.5)  # the same way round, so two bolts take two posts
+        for k, wait in {0: [(0, 0)], 1: [(0, 0), (2, 0)], 2: [(0, 0), (2, 0)], 3: [(0, 0), (2, 0), (1, 1), (3, 2)]}[tale]:
+            strike(f.cube, s, 1.0, corners[(first + k) % 4], wait, rail)
         s["scene"] = q.scene
         s["rush"] = 1.0
     elif q.scene != s["scene"]:
@@ -180,8 +180,10 @@ def render(f, rgb):
     add(rgb, c["timber"], worn * s["ground"] * (not tipped) * q.drive * (0.35 + 0.9 * ear.thump) * alive)
 
     # --- the well fills in a breakdown and drains when the wind is back ------
-    flood = f.pad["flood"].held or calm > 0.6 and q.calm > 4
-    ease("water", 0.62 if flood else 0.0, 10, 1.2)
+    lull = tale == 2 and storm > 0.1 and calm > 0.5  # the waterspouts lose their wind and drop back into the well
+    flood = f.pad["flood"].held or lull or calm > 0.6 and q.calm > 4
+    ease("water", 0.62 if flood else 0.0, 1.5 if f.pad["flood"].held or lull else 8, 1.2)
+    pillar = None
     if s["water"] > 0.02:
         s["ripple"] += beats
         ripple = float(s["ripple"])
@@ -189,7 +191,11 @@ def render(f, rgb):
             + 0.03 * np.sin(3.1 * g.z - 0.6 * ripple)
         deep = top - g.up
         caustic = np.sin(9 * g.x + 5 * g.up + 0.5 * ripple) * np.sin(8 * g.z - 6 * g.up - 0.4 * ripple) > 0.55
-        add(rgb, c["well"], alive * ((np.abs(deep) < 0.022) * 1.0 + (deep > 0) * (0.035 + 0.28 * caustic)))
+        add(rgb, c["well"], alive * ((np.abs(deep) < 0.03) * 1.3 + (deep > 0) * (0.035 + 0.6 * caustic)))
+        # Two posts, across from each other, stand full of water to the brim, and a swell climbs them
+        pillar = g.post & (deep > 0) & ((g.x * g.z > 0) == (q.scene % 2 == 0))
+        swell = (1.6 * g.up - 0.25 * ripple) % 1.0 < 0.3
+        pillar = pillar * (0.7 + 0.6 * swell) * alive
         if q.drops >= 2:  # the storm took the millstone: it turns over slowly at the bottom of the well
             sunk = (deep > 0.03) & (slab(turned(f.cube.xyz, 0.20 * ripple, 0.95), 0.24) < 0)
             add(rgb, c["sky"], sunk * (0.55 + 0.6 * h.level) * alive * min(1.0, 1.6 * s["water"]))
@@ -220,8 +226,10 @@ def render(f, rgb):
             funnel = gone if funnel is None else np.minimum(funnel, gone)
         spout = spouts[0] | spouts[1]
         rgb[np.flatnonzero(spout)] = 0
-        add(rgb, c["well"], spout * storm * settle * (0.8 + 0.6 * ear.thump) * alive)
+        add(rgb, c["well"], spout * float(np.clip(4 * storm - 0.4, 0, 0.95)) * settle * (0.95 + 0.5 * ear.thump) * alive)
         add(rgb, c["moon"], (spouts[0] & spouts[1]) * storm * settle * alive)
+    if pillar is not None:
+        add(rgb, c["well"], pillar)
     if shadows > 0.02:  # the sky lights up behind the mill, and the sails are cut out of it
         for n, (depth, which, off, there) in enumerate(parts):
             sky = (depth > back) * (off > 0.62)

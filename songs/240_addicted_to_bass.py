@@ -3,9 +3,10 @@
 Hard square rings of chrome sit dead still on the frame. Each bass note shoves the whole stack one
 step: out from the middle of the cone, round the lip, down the four long sides of the box, and shut
 at the back. They overshoot and spring back like rubber. No bass, no movement.
-The intro is one cone and a few cobalt squares. In a verse only two of the four long sides are
-wired up. In a breakdown the stack lets go: an empty cabinet hangs tilted in the dark, each bass note
-knocks it round a notch, and a beam as wide as the voice is loud burns white where it cuts the metal.
+The intro is one thin square, the mouth of the cone, and the first cobalt squares coming off it. In a
+verse only two of the four long sides are wired up. In a breakdown the stack lets go: all that's left is
+the thin outline of an empty cabinet. One solid chrome post is knocked on round it by the bass, and a
+beam as wide as the voice is loud burns white where it cuts the metal.
 Before a drop the amp charges: its red standby light creeps out from one corner, a step a beat, as
 the squares go out. Then black, then four booms. The first drop is one huge square that jumps off the
 cone, runs down the box and slams shut. In the second, two half squares pass each other like a zip.
@@ -16,7 +17,7 @@ amp itself blows, from the red corner. From the third on, the loudest notes clip
 import numpy as np
 
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, box, inside, skin, tube, turned
+from cube_dance.songkit import Hero, Place, Score, inside, tube, turned
 
 API = 1
 SONG = {"title": "Addicted to Bass", "artist": "Puretone", "bpm": 164.99, "seconds": 235}
@@ -40,7 +41,9 @@ def setup(cube):
     # Two of the four long sides, for each way the box can face
     halves = [p[:, k] > 0 for k in (1, 1, 0, 1, 1, 0)]
     lamp = np.linalg.norm(cube.xyz - cube.corner_xyz[5], axis=1) < 0.22
-    return {"hero": Hero("bass", 40, 170), "score": Score(), "at": at, "paths": paths, "halves": halves, "lamp": lamp,
+    # The cabinet's outermost line: one unbroken thin box
+    outline = np.sort(np.abs(cube.xyz), axis=1)[:, 1] > 1.26
+    return {"outline": outline, "hero": Hero("bass", 40, 170), "score": Score(), "at": at, "paths": paths, "halves": halves, "lamp": lamp,
             "size": np.zeros(RINGS, np.float32), "goal": 0.0, "push": 0.0, "speed": 0.0,
             "hit": 0.0, "blast": 9.0, "tumble": 0.0, "gleam": 0.0, "second": 0.0, "gap": 9.0,
             "voice": Hero("voice"), "scene": 0, "knock": 0.0, "adrift": 0.0, "clip": 0.0}
@@ -67,7 +70,7 @@ def boom(st, rgb, c, scene, kind, n, t):
     rgb[:] = 0
     if kind == 3:  # the amp blows: a hard shell from the red corner, then from the one facing it
         far = st["at"].gaps[:, 5 if n % 2 == 0 else 2]
-        edge = 1.0 + 1.25 * run
+        edge = 1.0 + 0.85 * run
         back = edge - 1.0 + 0.45 * min(1.0, 4 * run)  # a full corner of the frame, then a shell
         rgb[(far < edge) & (far > back)] = c["chrome"]
         rgb[(far < edge) & (far > back) & (far < back + 0.28)] = c["standby"]
@@ -146,11 +149,14 @@ def render(f, rgb):
     q = st["paths"][scene % 6]
     step = 1.0 if chorus else 1.6
     push = st["push"] + 0.12 * h.level * f.knob["shove"]
-    lit, part = stack(st, q, step, push, 0.6 - 0.16 * st["second"] if step == 1.0 else 0.42)
+    lit, part = stack(st, q, step, push, 0.6 - 0.16 * st["second"] if step == 1.0 else 0.42 if s.drops else 0.5)
     if s.drops == 0 and not chorus:  # the intro is just the cone and as much box as has been earned
         lit *= q < 1.0 + min(3.0, s.opened / 16)
-    if not chorus and s.opened > 8:  # a verse has two of its four sides wired up
-        lit *= st["halves"][scene % 6] ^ bool(scene // 2 % 2)
+    if not chorus:
+        if s.drops:  # a verse has two of its four sides wired up
+            lit *= st["halves"][scene % 6] ^ bool(scene // 2 % 2)
+        mouth = st["outline"] & (q <= 1.0)  # the mouth of the cone, one thin square that never goes out
+        rgb[mouth] = c["cobalt"] * (0.5 + 0.5 * st["hit"]) * (1 - rest) * (1 - 0.6 * charge) * min(1.0, 3 * f.energy + 0.25)
     # Chrome: a white sky, a black horizon and cobalt ground, sliding over the metal
     shine = np.sin(2 * np.pi * (0.55 * at.x + 0.8 * at.y - 0.4 * at.z + st["gleam"]))
     sky = (shine > 0.25) * f.knob["chrome"]
@@ -167,7 +173,7 @@ def render(f, rgb):
         late = float(s.drops >= 4)  # the last chorus keeps both woofers at full power
         solo = 1 - (0.55 - 0.45 * late) * st["second"]
         rgb += (other * (1 - lit) * st["second"] * glow * (0.6 + 0.3 * late))[:, None] * c["steel"]
-        rgb += (both * st["second"] * glow)[:, None] * c["chrome"]
+        rgb += (both * st["second"] * glow)[:, None] * c["standby" if held else "chrome"]  # the pad burns the crossing red
         lit = lit * solo
         white = white * (1 - (0.8 - 0.4 * late) * st["second"])
     rgb += (lit * glow)[:, None] * ((1 - white)[:, None] * c["cobalt"] + white[:, None] * c["chrome"])
@@ -178,17 +184,20 @@ def render(f, rgb):
     if st["blast"] < 4:
         n = int(st["blast"])
         kind = max(s.drops, 1) - 1 + (s.scene if s.drops >= 3 else 0)  # late on, every return is another kind
+        if held:  # both woofers fire, or if they already are, they pass like a zip
+            kind = 1 if kind % 4 == 2 else 2
         boom(st, rgb, c, scene, kind % 4, n, st["blast"] - n)
 
     # The empty cabinet, hanging. The bass knocks it round, the voice is a beam across it.
     if rest > 0 and st["blast"] >= 4:
         turn = st["tumble"] * 2 * np.pi / 64
         v = st["voice"].level
-        metal = skin(box(turned(f.cube.xyz, turn, 0.62, 0.35), 1.12, 1.12, 1.12), 0.20) > 0.3
+        metal = st["outline"]
+        post = at.post & (at.quarter == int(st["knock"] // 2) % 4)
         beam = inside(tube(turned(f.cube.xyz, 0.4 - turn, 1.0, 0.5 * np.sin(turn)), 0.25 + 0.6 * v)) > 0.5
-        rgb += (metal * rest * (0.45 + 0.55 * st["hit"]))[:, None] * c["cobalt"]
-        rgb[beam] += rest * (0.35 + 0.5 * v) * c["steel"]
+        rgb[metal] += rest * (0.5 + 0.35 * st["hit"]) * (1 - 0.6 * held) * c["cobalt"]
         rgb[beam & metal] = rest * c["chrome"]
+        rgb[post] = rest * c["chrome"] + (1 - rest) * rgb[post]
 
     rgb *= s.light
     # The amp never goes off: all that's left in the dark

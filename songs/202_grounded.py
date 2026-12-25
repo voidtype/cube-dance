@@ -135,7 +135,7 @@ def render(f, rgb):
         st["grow"] = max(0.35, st["grow"] - 0.06 * step)
         st["hair"] += step
         for i, r in enumerate(st["down"]):
-            long = 0.55 + 0.35 * np.sin(st["hair"] / 16 * TAU + i * TAU / 4)
+            long = 0.55 + 0.35 * np.sin(st["hair"] / 16 * TAU + i * TAU / 4) + 0.9 * st["kick"]
             if int(st["hair"] / 16) % 4 == i:  # one at a time feels its way right down and along the floor
                 long += 1.5 * np.sin(np.pi * (st["hair"] / 16 % 1.0)) ** 2
             paint(rope(r, long, st["hair"] * 0.12 * TAU + i, girth=0.35), c["moss"], 0.7 * k * alive, r[2])

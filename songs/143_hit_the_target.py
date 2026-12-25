@@ -53,7 +53,7 @@ def setup(cube):
     lamp = np.where(wire & (np.abs(spot % 1 - 0.5) < 0.24), spot.astype(int), 999)
     return {"hero": Hero("bass", 70, 260), "score": Score(), "at": at, "towers": towers, "duel": duel,
             "tipped": tipped, "lamp": lamp, "pucks": [], "bells": [], "turn": 0, "blows": np.zeros(4),
-            "last": 0, "won": 0, "kick": 9.0, "swing": 0.0, "aim": 6, "sight": np.zeros(3), "lock": 0.0,
+            "last": 0, "won": 0, "wind": 0.0, "post": 0, "kick": 9.0, "swing": 0.0, "aim": 6, "sight": np.zeros(3), "lock": 0.0,
             "feather": 1.0, "sway": 0.0, "bell_wait": 0.0, "strong": 0.0, "side": 0, "volley": 9.0,
             "growl": 0.0, "storm": False,
             "opening": 0, "cross": np.pi / 4, "cross_to": np.pi / 4, "march": 0.0,
@@ -151,10 +151,10 @@ def render(f, rgb):
         i = st["last"]
         old = [p for p in st["pucks"] if p[0] == i]
         throw(i, 1.0, max(0.3, old[0][5]) if old and len(old[0]) > 5 else 0.3)
-        st["bells"] = st["bells"][-1:] + [[i, 0.0]]
+        st["bells"] = st["bells"][-1:] + [[i, 0.0, f.pad["bell"].pressed]]
         st["aim"] = int((st["aim"] + (3, 5, 6)[int(f.cube.rng.integers(3))]) % 8)
     if opening == 0 and st["volley"] >= 1.0 and st["volley"] - beats < 1.0:
-        st["bells"] = [[0, 0.25]]                  # one huge target, and three dark corners
+        st["bells"] = [[0, 0.25, False]]                  # one huge target, and three dark corners
 
     # --- the fairground, long after closing ---------------------------------------
     st["sway"] += beats / 8
@@ -186,7 +186,24 @@ def render(f, rgb):
     # --- the bell nobody can reach yet ------------------------------------------------
     if not show and not calm:
         near = max((p[5] for p in st["pucks"] if len(p) > 5 and p[0] == 0), default=0.0)
-        rgb[f.cube.corner[FEET[0] ^ 2]] += c["red"] * ((0.42 + 0.5 * max(0.0, near) ** 2) * alive)
+        for i in (0, 3):                           # the far tower has one too, for the crowd behind
+            rgb[f.cube.corner[FEET[i] ^ 2]] += c["red"] * ((0.42 + 0.5 * max(0.0, near) ** 2) * alive)
+        if near < 0.12:                            # nobody's swinging: the puck bobs on its pad, waiting
+            y = 0.26 + 0.14 * np.sin(2 * np.pi * st["sway"])
+            for i in (0, 3):
+                idx, along, lamp, paint = st["towers"][i]
+                rgb[idx] += paint * (lamp * (along < y) * 0.6 * alive)[:, None]
+                rgb[idx] += c["hot"] * ((np.abs(along - y) < 0.05) * alive)[:, None]
+
+    # --- the verses: two solid columns wind up in opposite corners, red against teal ------
+    if show and not storm and not volley:
+        st["wind"] += beats / 8
+        if st["wind"] >= 1:
+            st["wind"], st["post"] = 0.0, st["post"] ^ 1
+        top = 0.4 + 0.6 * st["wind"]
+        for i, paint in ((st["post"], c["red"]), (st["post"] ^ 3, c["teal"])):
+            idx, along = st["towers"][i][:2]
+            rgb[idx] += paint * ((along < top) * 0.85)[:, None]
 
     # --- the shooting gallery: ducks along the floor, and the snare gets one -----------
     if show and scene == 4 and not volley:
@@ -260,19 +277,22 @@ def render(f, rgb):
         p = turned(xyz, yaw=way)
         ang = -0.80 + st["swing"]
         up, out = np.sin(ang), np.cos(ang)
-        far = p[:, 1] * up + p[:, 2] * out
-        off = p[:, 1] * out - p[:, 2] * up
-        head = (np.abs(far - 1.5) < 0.48) & (np.abs(off) < 0.36)
-        shaft = (far > 0.0) & (far <= 1.02) & (np.abs(off) < 0.07)
-        rgb += c["red"] * (head * (0.75 + 0.25 * ear.thump))[:, None]
-        rgb += c["cream"] * ((shaft * 0.8 + head * (np.abs(off) > 0.29) * 0.8))[:, None]
+        # The pad it lands on: a solid half of the floor. Later a teal one swings at it from the other side
+        for side, paint in ((1, c["red"]), (-1, c["teal"]))[:2 if late else 1]:
+            z = p[:, 2] * side
+            far, off = p[:, 1] * up + z * out, p[:, 1] * out - z * up
+            head = (np.abs(far - 1.5) < 0.48) & (np.abs(off) < 0.36)
+            shaft = (far > 0.0) & (far <= 1.02) & (np.abs(off) < 0.07)
+            pad = (g.up < 0.13) & (z > 0.12) & ~head
+            rgb += paint * (head * (0.75 + 0.25 * ear.thump) + pad * 0.8)[:, None]
+            rgb += c["cream"] * ((shaft * 0.8 + head * (np.abs(off) > 0.29) * 0.8))[:, None]
 
     # --- the bell: targets opening from the corner that was hit ---------------------
     for bell in st["bells"]:
         bell[1] += beats
-        i, age = bell
+        i, age, asked = bell
         on, band = bullseye(g.gaps[:, FEET[i] ^ 2], age)
-        fade = np.clip(1.9 - age, 0, 1) * k["target"] * (1.0 if volley else (1.0, 0.0, 0.0, 1.0, 0.6, 0.0)[scene])
+        fade = np.clip(1.9 - age, 0, 1) * k["target"] * (1.0 if volley or asked else (1.0, 0.0, 0.0, 1.0, 0.6, 0.0)[scene])
         mine = c["teal"] if second and i % 2 else c["red"]
         rgb += (on * fade)[:, None] * np.where((band == 2)[:, None], c["cream"], mine)
         rgb[f.cube.corner[FEET[i] ^ 2]] += c["hot"] * (np.exp(-age / 0.22) * k["target"])
@@ -320,7 +340,7 @@ def render(f, rgb):
         keep.append(p)
         gone = np.clip(1.5 - 0.75 * max(0.0, age - quick), 0, 1)
         for idx, along, lamp, paint in ((towers[i], towers[i ^ 1]) if second and storm and not late and not volley
-                                        else (towers[i],)):
+                                        else (towers[i], towers[i ^ 3]) if not show and not volley else (towers[i],)):
             under = lamp * (along < y)
             rgb[idx] *= (1 - 0.8 * gone * (along < y + 0.1))[:, None]
             rgb[idx] += paint * (under * gone * (0.75 if storm else 0.5) * s.hero_light)[:, None]

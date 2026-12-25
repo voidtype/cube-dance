@@ -151,11 +151,15 @@ def render(f, rgb):
             hero += amount * h.shine * inside(flat - 0.36) * (np.abs(turn - 0.375) < 0.04 + 0.2 * h.level)
         elif act == 1:  # a hand on the record: two wedges rocked to and fro
             turn, radius, height = st["lie"][1 if up else 0]
-            rock = 0.17 * np.sin(clock * np.pi) + 0.25 * np.floor(clock / 8)
+            # Thrown forward in half a beat, held trembling, and pulled back two beats later. Rocking it every
+            # beat made the corners blink too fast.
+            t = np.clip(np.array([q, q - 2]) / 0.5, 0, 1)
+            push = float(np.subtract(*(t * t * (3 - 2 * t))))
+            rock = 0.17 * (2 * push - 1) + 0.012 * np.sin(clock * TAU) + 0.25 * np.floor(clock / 8)
             for side, colour in ((0.0, label), (0.5, groove)):
                 sign = 1 if side == 0 else -1
                 w = np.abs((turn - side - sign * rock) % 1.0 - 0.5)
-                colour += amount * (w < 0.12) * (0.65 + 0.35 * ear.thump)
+                colour += amount * (w < 0.12) * (0.85 + 0.15 * ear.thump)
                 needle += amount * (np.abs(w - 0.13) < 0.009)
                 hero += amount * h.shine * (w < 0.02 + 0.075 * h.level) * (np.abs(height) < 0.2 + h.level)
         elif act == 3:  # two records, each cutting through the other

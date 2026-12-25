@@ -3,7 +3,8 @@ drawn shape (a doorway, a hexagon crystal, a star on one corner, a Z), until the
 
 The voice is the glass: a gold ball blown larger by higher notes, seen only where the frame cuts its skin,
 and it leans about like something held in two hands. Each syllable makes it ring. In the intro a few flakes
-come down and draw one thin line, and more snow joins every eight bars. In a breakdown the glass leans right
+come down and draw one thin line, and more snow joins every eight bars. Until the first shake, and again in
+a breakdown, one white bar of packed snow glides round the crystal's six edges (two, face to face, in a breakdown). In a breakdown the glass leans right
 over to one side and only the snow inside it is lit, the rest hangs in the dark; as the drop comes the globe
 is tipped over, so it all falls up to the ceiling.
 On the drop the globe is shaken: all the snow is flung from wall to wall, one wall a beat, then swirls up
@@ -72,6 +73,7 @@ def setup(cube):
         "rail1": [(spread(x, 3000), sum(len(q.split()) - 1 for q in x)) for x in SHAPES],
         "rail2": [(spread(x, 3000), sum(len(q.split()) - 1 for q in x)) for x in PAIRS],
         "rank": (mix + 0.5) / N, "run": 0.0, "step": 0.0,
+        "roof": spread(["-++ +++ ++- -+- -++"], N)[mix], "glide": 0.0, "guide": 0.0,
         "floor": spread(floor, N)[mix], "line": spread(["--+ +-+"], N)[mix],
         "p": spread(floor, N)[mix].copy(), "v": np.zeros((N, 3), np.float32),
         "seed": rng.random((N, 4)).astype(np.float32), "turn": 0.0, "many": 0.1,
@@ -105,10 +107,10 @@ def star(corner, seed):
 
 
 def sleds(rail, rank, run, each):
-    """The same shape cut into bars with equal gaps, `each` to an edge, pushed `run` edges along it."""
+    """The same shape cut into long bars with short gaps, `each` to an edge, pushed `run` edges along it."""
     places, legs = rail
     x = rank * legs * each
-    x = (np.floor(x) + 0.5 * (x % 1)) / each + run
+    x = (np.floor(x) + 0.8 * (x % 1)) / each + run
     return places[(x % legs / legs * len(places)).astype(int) % len(places)]
 
 
@@ -151,15 +153,18 @@ def render(f, rgb):
     late, shook = st["drops"] >= 2, st["shook"]
     st["rose"] = ease(st["rose"], float(late), 0.5)
     floating = s.calm > 3 and st["landed"] > 24
-    st["flip"] = ease(st["flip"], float(floating and s.togo < 20 or ear.lift > 0.5 and floating or f.pad["tip"].held), 2.0)
+    tip = f.pad["tip"].held
+    st["flip"] = ease(st["flip"], float(floating and s.togo < 20 or ear.lift > 0.5 and floating or tip), 0.3 if tip else 2.0)
     want = 1.0 if st["drops"] and not floating else 0.35 + 0.3 * st["flip"] if floating else 0.12 + 0.2 * act
-    st["many"] = ease(st["many"], want, 0.1 if st["landed"] < 4 else 3.0)
+    st["many"] = ease(st["many"], 1.0 if tip else want, 0.1 if tip or st["landed"] < 4 else 3.0)
 
     # --- where the snow wants to be ---
     p, flung = st["p"], 8.0 if st["big"] else 2.0
     st["turn"] += beats * (0.30 if floating else 0.75) * (-1 if f.reverse else 1)
-    air = floating or flung <= shook < flung + 4
-    if air:
+    air = floating or flung <= shook < flung + (4 if st["big"] else 2)
+    if tip and not floating:  # tipped by hand: every flake drops onto the ceiling and packs a solid square there
+        air, goal, quick = False, st["roof"], 0.12 + 0.2 * seed[:, 2]
+    elif air:
         a = st["turn"] * (0.7 + 0.6 * seed[:, 1]) + 6.283 * seed[:, 0]
         r = 1.45 + 0.4 * seed[:, 2]
         st["fall"] += beats * (0.05 if floating else -0.22)
@@ -180,7 +185,7 @@ def render(f, rgb):
     else:
         if st["drops"]:  # a quarter of an edge on every beat, so the shape itself is always running
             rails = st["rail2"] if late else st["rail1"]
-            st["step"] += 0.25 * bool(ear.beat)
+            st["step"] += 0.25 * bool(ear.beat and not f.freeze)
             st["run"] = ease(st["run"], st["step"], 0.12)
             goal = sleds(rails[st["shape"] % len(rails)], st["rank"], st["run"], 1 + st["shape"] % 2 * 0.5)
             quick = np.full(N, 0.1 + 1.2 * max(0.0, 1 - (shook - flung - 4) / 4 if st["big"] else 0.0))
@@ -205,14 +210,14 @@ def render(f, rgb):
     edge, along, off = bars(p)
     shown = np.clip((st["many"] - seed[:, 3]) * 12 + 1, 0, 1) * np.clip(1.25 - off / 0.5, 0, 1)
     twinkle = 0.55 + 0.45 * np.sin(6.283 * (seed[:, 1] + st["turn"] * (0.5 + seed[:, 2])))
-    shown = shown * (twinkle if air else 0.75 + 0.25 * twinkle)
+    shown = shown * (twinkle if floating else 0.75 + 0.25 * twinkle)
     line = np.zeros(12 * BINS + 2)
     spot = edge * BINS + (along * BINS).astype(int)
-    for step in (range(-3, 4) if floating else (-1, 0, 1)):
+    for step in (range(-3, 4) if air else (-1, 0, 1)):
         np.maximum.at(line, np.clip(spot + step, edge * BINS, edge * BINS + BINS - 1), shown)
     snow = line[st["cell"]].astype(np.float32)
     if floating:  # only the snow inside the glass is lit
-        snow *= np.where(gap < r, 1.0, 0.16 + 0.84 * st["flip"] ** 2).astype(np.float32)
+        snow *= np.where(gap < r, 1.0, 0.35 + 0.65 * st["flip"] ** 2).astype(np.float32)
     shut = 1.0 if shook < flung else 0.0
     white = max(shut, 0.85 * st["snap"] * s.drive, 0.12 * (not st["drops"]))
     cold = c["ice"] * 0.9 + (c["rose"] - c["ice"] * 0.9) * st["rose"]
@@ -222,9 +227,24 @@ def render(f, rgb):
         cold = c["deep"] + (c["ice"] - c["deep"]) * (0.35 + 0.65 * st["flip"])
     pale = c["snow"] + (c["rose"] - c["snow"]) * 0.7 * st["rose"] * shut
     tone = cold + (pale - cold) * white
-    push = (0.6 + 0.4 * st["kick"]) if not floating else 0.6 + 0.4 * st["flip"]
+    push = (0.75 + 0.25 * st["kick"]) if not floating else 0.6 + 0.4 * st["flip"]
     push = max(push, 0.95 * shut)
     rgb += snow[:, None] * (tone * push * alive * f.knob["snow"] * (1 - 0.4 * h.shine * (1 - shut)))
+    # --- one bar of packed snow gliding round the crystal while the rest is sparse ---
+    st["glide"] += beats * 0.25 * (-1 if f.reverse else 1)
+    st["guide"] = ease(st["guide"], float(floating or not st["drops"]) * (not tip), 0.06 if st["landed"] < 4 or tip else 0.5)
+    if st["guide"] > 0.01:
+        places, legs = st["rail1"][1]
+        back = np.arange(0, 0.9, 0.01)
+        if floating:
+            back = np.concatenate((back, back + legs / 2))
+        e, u, _ = bars(places[((st["glide"] - back) % legs / legs * len(places)).astype(int) % len(places)])
+        line[:] = 0
+        line[e * BINS + (u * BINS).astype(int)] = 1
+        bar = line[st["cell"]].astype(np.float32) * st["guide"]
+        rgb *= (1 - bar)[:, None]
+        rgb += bar[:, None] * (c["snow"] * 0.85 * alive * f.knob["snow"])
+        snow = np.maximum(snow, bar)
     rgb *= s.light
 
     # --- the voice: a ball of gold glass, there only where the frame cuts it ---

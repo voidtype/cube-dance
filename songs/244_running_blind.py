@@ -31,7 +31,16 @@ def setup(cube):
     corner = np.asarray(cube.corner_xyz, np.float32)
     xyz = np.asarray(cube.xyz, np.float32)
     down = int(FALLEN if corner[FALLEN][1] < 0 else FALLEN ^ 2)
-    return {"hero": Hero("bass", 60, 300), "score": Score(), "at": Place(cube), "xyz": xyz, "cols": tuple(np.ascontiguousarray(v) for v in xyz.T), "lap": corner[list(LAP)],
+    pts = corner[list(LAP)]
+    edges = []
+    for a, b in zip(pts, np.roll(pts, -1, axis=0)):  # each leg of the lap: its lights, and how far along they are
+        u = np.clip((xyz - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+        near = np.flatnonzero(np.linalg.norm(xyz - a - u[:, None] * (b - a), axis=1) < 0.3)
+        edges.append((near, u[near]))
+    posts = [np.flatnonzero((np.abs(xyz[:, 0] - x) < 0.3) & (np.abs(xyz[:, 2] - z) < 0.3))
+             for x in corner[:, 0][[corner[:, 0].argmin(), corner[:, 0].argmax()]]
+             for z in corner[:, 2][[corner[:, 2].argmin(), corner[:, 2].argmax()]]]
+    return {"edges": edges, "posts": posts, "hero": Hero("bass", 60, 300), "score": Score(), "at": Place(cube), "xyz": xyz, "cols": tuple(np.ascontiguousarray(v) for v in xyz.T), "lap": corner[list(LAP)],
             "corner": corner, "down": corner[down], "from_down": np.linalg.norm(xyz - corner[down], axis=1),
             "from_up": np.linalg.norm(xyz + corner[down], axis=1),
             "run": 0.0, "push": 0.0, "lunge": 0.0, "prints": [], "turn": 0.0, "look": 0.0, "burst": 99.0,
@@ -139,6 +148,10 @@ def render(f, rgb):
             d = gap(s, p)
             add(rgb, v * 0.8 * flick * pool(d, size), c[name])
             add(rgb, v * inside(d - 0.11, 0.03), c["white"])
+        # The leg being run burns solid from its corner up to the runner, a line that draws itself
+        for u, name in ((s["run"], "flare"), (s["run"] - 1.35, "torch"))[:1 if alone else 2]:
+            lights, along = s["edges"][int(np.floor(u)) % 8]
+            rgb[lights[along < u % 1.0]] += v * 0.5 * c[name]
         # The dark closes behind them with every growl, seen only by its lip
         back = on_lap(s, s["run"] - 2.6 + 0.5 * s["lunge"])
         ahead = second - back
@@ -169,6 +182,7 @@ def render(f, rgb):
         hunted = act % 3 == 0 if late else not both and act % 6 == 3
         scene = (0, 2, 1)[act % 3] if late else act % 3
         stamp = s["lap"][0]
+        runner = None
         if hunted:
             # The dark is a solid now, tumbling after them. A torch inside it burns white
             a = s["turn"] * TAU
@@ -187,6 +201,8 @@ def render(f, rgb):
                 add(rgb, v * inside(d - 0.15, 0.03), c["white"])
                 if k == s["side"]:
                     stamp = p
+                if k == 0 and not both:
+                    runner = p
         elif both and scene != 1:
             # Opposite ways round, one high, one low. Each beam alone is dim: together they blaze.
             a = s["turn"] * TAU
@@ -203,6 +219,7 @@ def render(f, rgb):
         elif scene != 1:
             # Round the cube: firelight only between the runner and the front behind
             lead = s["turn"]
+            runner = None if both else on_ring(lead, 0)
             behind = (lead - g.around) % 1.0
             length = 0.46 - 0.18 * s["lunge"] if scene == 0 else 0.27 - 0.10 * s["lunge"]
             stamp = on_ring(lead + 0.5 * (scene == 2 and s["side"]), (1.25, -1.25)[s["side"]])
@@ -238,9 +255,14 @@ def render(f, rgb):
             add(rgb, v * skin(over, 0.09), c["lip"])
             p = np.array([-1.3 * np.cos(a), 1.3 * up, -1.3 * np.sin(a)], np.float32)
             stamp = p
+            runner = None if both else p
             d = gap(s, p)
             add(rgb, v * pool(d, 0.75 + 0.35 * growl), c["torch"])
             add(rgb, v * inside(d - 0.2, 0.03), c["white"])
+        if runner is not None:  # whoever is running sets the nearest post alight; the dark holds the one across
+            here = 2 * int(runner[0] > 0) + int(runner[2] > 0)
+            for post, light in ((3 - here, (0.5 + 0.4 * s["lunge"]) * c["lip"]), (here, 0.9 * c["white"])):
+                rgb[s["posts"][post]] = rgb[s["posts"][post]] * (1 - v) + v * light
         # Every growl is a stamp of the foot: hard sparks run away from it along the truss
         s["stamped"] += beats
         if h.note and s["stamped"] > 0.4:
@@ -276,9 +298,9 @@ def render(f, rgb):
             rgb[shell & (d < 0.16) & (b < 1.6)] = c["white"]
         else:
             low, high = s["from_down"], s["from_up"]
-            fire = 2.15 + 1.4 * leap if how else 2.62 + 2.0 * leap
+            fire = 2.5 + 1.2 * leap if how else 2.62 + 2.0 * leap
             if how:  # the far torch starts smaller, so the first beat is lopsided, then they meet
-                high = high + 0.75 - 0.45 * leap
+                high = high + 0.55 - 0.3 * leap
             d = np.minimum(low, high) if how else low
             dark = (3.9 if how else 4.8) * dark - 0.1
             shell = (d < fire) & (d > dark)
@@ -311,5 +333,10 @@ def render(f, rgb):
             add(rgb, 0.8 * inside(d - 0.22, 0.03), c[("torch", "flare")[k]])
             add(rgb, inside(d - 0.1, 0.02), c["white"])
     if f.pad["lights out"].held:
-        rgb *= inside(gap(s, first) - 0.4, 0.03)[:, None]
+        # Nothing left but one torch, still running, in a hard violet ring
+        d = gap(s, first)
+        rgb[:] = 0
+        add(rgb, inside(d - 0.55, 0.03), c["torch"])
+        add(rgb, inside(d - 0.2, 0.03), c["white"])
+        add(rgb, skin(d - 0.8, 0.08), c["lip"])
     np.clip(rgb, 0, 1, out=rgb)

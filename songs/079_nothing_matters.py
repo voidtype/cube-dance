@@ -4,11 +4,14 @@ The board is the frame, five squares to an edge. While the drums play, ivory and
 beat: single steps, then rooks that draw whole edges, then knights that turn a corner. Captures burst claret
 and the piece stays gone, so the board empties as the song goes on. The singer is the queen: a gold sheet
 through the cube that takes a new rank, file or diagonal with each syllable and glides with her pitch.
-In a breakdown two opposite faces are a chess clock. Only one side runs, and her voice punches it over.
+Rooks and knights leave their whole file lit, and the other side answers across the board.
+In a breakdown two opposite faces are a chess clock. Only one side runs, and her voice punches it over. Each
+sitting puts the clock on another pair of faces: front and back, floor and roof, then left and right.
 
 The drop: giant squares swap once, twice, then shut down to one hard pool of white checkerboard with a hole in
 it. The hole is the king. He steps on the beat, the lamp hunts after him and the bass flips the squares under
-him. Later claret sheets give check, he meets his double, then he turns white in the dark. By the second drop
+him. Later claret sheets give check, he meets his double, then he turns white and
+charges down whole files, two solid posts across a claret board. By the second drop
 the empty squares have filled with claret and the whole board tips over a quarter turn every bar.
 """
 
@@ -66,7 +69,11 @@ def setup(cube):
     st = {
         "queen": Hero("voice", 300, 1250), "bass": Hero("bass"), "score": Score(), "at": Place(cube),
         "xyz": np.asfortranarray(cube.xyz, dtype=np.float32), "rng": rng, "turn": 0, "acts": 0,
-        "dial": np.arctan2(x, y) / (2 * np.pi) % 1.0, "face": (z > 1.0, z < -1.0),
+        "sittings": [  # dial, faces, and the button at twelve o'clock
+            (np.arctan2(a, b) / (2 * np.pi) % 1.0, (c > 1.0, c < -1.0), (b > 0.9) & (np.abs(a) < 0.45))
+            for a, b, c in ((x, y, z), (x, -z, y), (z, y, x))
+        ],
+        "sitting": 2, "sat": 99.0, "resting": False,
         "clock": [0.0, 0.0], "side": 0, "sheet": 0, "where": 0.0, "bright": 0.0,
         "king": np.array([2, -2, 2]), "was": np.array([2, -2, 1]), "gone": 9.0,
         "lamp": np.array([1.3, -1.3, 1.3]), "flip": 0, "punch": 0.0, "tip": 0.0, "tips": 0,
@@ -115,6 +122,8 @@ def _game(f, rgb, st, s, beats, power):
     if s.ear.beat and s.drive > 0.4:
         st["turn"] += 1
         style = (st["turn"] // 32) % 4  # steps, rooks, knights, then both sides at once
+        if len(men) < 3:  # with the board nearly empty, what's left crosses it wall to wall
+            style = 1
         for n in range(2 if style == 3 else 1):
             mine = [m for m in men if m["black"] == ((st["turn"] + n) % 2 == 0)] or men
             man = mine[rng.integers(len(mine))]
@@ -129,16 +138,16 @@ def _game(f, rgb, st, s, beats, power):
                 mid, axis = _slide(rng, at)
                 to, _ = _slide(rng, mid, axis)
                 to = mid + np.sign(to - mid) * 2
-            man["path"], man["age"] = [at, mid, to], 0.0
+            man["path"], man["age"], man["far"] = [at, mid, to], 0.0, style in (1, 2)
         # Down to three before the first drop, and to the king alone after the second
         if st["turn"] % 24 == 0 and len(men) > (3 if s.drops == 0 else 1):
             lost = men.pop(1 + rng.integers(len(men) - 1))
             st["hits"].append([lost["path"][2] * SQUARE, 0.0])
     for man in men:
         man["age"] += beats
-        u = min(1.0, man["age"] / 0.55)
+        u, far = min(1.0, man["age"] / 0.55), man.get("far", False)
         head, leg = _along(man["path"], 1 - (1 - u) ** 2)
-        tail, tail_leg = _along(man["path"], np.clip((man["age"] - 0.5) / 0.9, 0, 1))
+        tail, tail_leg = _along(man["path"], np.clip((man["age"] - (3.0 if far else 0.5)) / 0.9, 0, 1))
         knee = np.asarray(man["path"][1], float) * SQUARE
         fresh = np.exp(-man["age"] / 1.5)
         tint = c["ebony"] if man["black"] else c["ivory"]
@@ -146,6 +155,11 @@ def _game(f, rgb, st, s, beats, power):
             trail = _block(xyz, tail, knee, 0.13) | _block(xyz, knee, head, 0.13)
         else:
             trail = _block(xyz, tail, head, 0.13)
+        if far and man["age"] < 3.9:  # the long files stand solid for a bar, and are answered from across
+            rgb[trail] += tint * (0.35 * power)
+            if man["age"] > 0.5:
+                back = _block(xyz, -tail, -knee, 0.13) | _block(xyz, -knee, -head, 0.13)
+                rgb[back] += c["ivory" if man["black"] else "ebony"] * (0.7 * power)
         size = 0.32 if man["king"] else 0.29
         rgb[trail] += tint * (0.75 * power * min(1.0, 2 * fresh + 0.2))
         rgb[_block(xyz, head, head, size)] += tint * ((0.4 + 0.6 * fresh) * power)
@@ -170,16 +184,17 @@ def _clock(f, rgb, st, s, beats, power):
     if st["queen"].note and st["queen"].since < 0.01 and st["punch"] > 3.5:
         st["side"], st["punch"] = 1 - st["side"], 0.0
     st["punch"] += beats
+    dial, faces, button = st["sittings"][st["sitting"]]
     st["clock"][st["side"]] += beats / 16
-    for i, face in enumerate(st["face"]):
+    for i, face in enumerate(faces):
         run = i == st["side"]
         hand = np.floor(st["clock"][i] * 32) / 32 % 1.0  # it ticks, it doesn't sweep
-        gap = (st["dial"] - hand + 0.5) % 1.0 - 0.5
-        left = face & (st["dial"] > hand)
-        rgb[left] += c["felt"] * (power * (0.30 if run else 0.05))
-        rgb[face & (np.abs(gap) < 0.025)] += c["ivory"] * (power * (0.9 if run else 0.2))
+        gap = (dial - hand + 0.5) % 1.0 - 0.5
+        left = face & (dial > hand)
+        rgb[left] += c["felt"] * (power * (0.75 if run else 0.18))
+        rgb[face & (np.abs(gap) < 0.035)] = c["ivory"] * (power * (1.0 if run else 0.4))
         if run and st["punch"] < 1.5:  # the button on top goes down
-            rgb[face & (st["at"].y > 0.9) & (np.abs(st["at"].x) < 0.45)] += c["claret"] * power
+            rgb[face & button] = c["claret"] * power
 
 
 def _king(f, rgb, st, s, beats, power):
@@ -212,12 +227,17 @@ def _king(f, rgb, st, s, beats, power):
 
     light = _squares(board)
     light = light if st["flip"] else 1 - light
-    growl = 0.35 + 0.65 * bass.level
-    reach = 1.45 + 0.65 * bass.level
+    growl = 0.5 + 0.5 * bass.level
+    reach = 1.7 + 0.5 * bass.level
+    top, end = st["king"] * SQUARE, st["king"] * SQUARE  # the file he is moving along, wall to wall
+    axis = int(np.argmax(np.abs(st["king"] - st["was"])))
+    top[axis], end[axis] = 1.3, -1.3
     if scene == 3:  # colours reversed: he is the only white thing, and the board is claret embers
         near = _gap(xyz, -st["lamp"])
         rgb += (light * inside(near - 2.0 - 0.8 * bass.level) * growl * 0.8 * power)[:, None] * c["claret"]
-        rgb[_block(xyz, st["was"] * SQUARE, king, 0.36)] += c["ivory"] * power
+        for side in (1, -1):  # he charges, and the whole file is his
+            rgb[_block(xyz, side * top, side * end, 0.2)] = c["ivory"] * (0.8 * power)
+        rgb[_block(xyz, st["was"] * SQUARE, king, 0.36)] = c["ivory"] * power
         return
     for side in (1, -1) if scene == 2 else (1,):
         pool = inside(_gap(xyz, side * st["lamp"]) - reach * (0.85 if scene == 2 else 1))
@@ -228,12 +248,15 @@ def _king(f, rgb, st, s, beats, power):
         rgb[him] = 0  # nothing there but black
         rim = _block(xyz, side * king, side * king, 0.52) & ~him
         rgb[rim] = c["ivory"] * power if not late else c["claret"] * power
+    if scene == 0:  # the other king's rook, one solid post straight across the board
+        rgb[_block(xyz, -top, -end, 0.2)] = c["claret"] * power
     if scene == 1:  # check! A sheet comes at him, a new side each bar
-        bar = s.since % 4
+        bar = int(s.since % 4)  # a whole face lit first, then a step a beat until it is on him
         axis = int(s.since // 4) % 3
-        far = -1.45 if king[axis] >= 0 else 1.45
-        go = far + (king[axis] - far) * min(0.85, np.floor(bar * 2 + 1) / 6)
-        rgb += (inside(np.abs(xyz[:, axis] - go) - 0.09) * power)[:, None] * c["claret"]
+        far = -1.2 if king[axis] >= 0 else 1.2
+        go = far * (1 - 2 * bar / 3)
+        sheet = np.abs(xyz[:, axis] - go) < 0.2
+        rgb[sheet & ~_block(xyz, king, king, 0.52)] = c["claret"] * power
 
 
 def render(f, rgb):
@@ -247,9 +270,15 @@ def render(f, rgb):
         st.update(turn=0, acts=0, clock=[0.0, 0.0], tip=0.0, tips=0)
     if s.drop:
         st["men"], st["hits"] = [], []
-    alive = 0.12 + 0.88 * min(1.0, 3 * f.energy)
+    alive = 0.4 + 0.6 * min(1.0, 3 * f.energy)
     storm = s.storm > 0.6 or s.since < 20
     rest = not storm and s.calm > 4
+    st["sat"] += beats
+    if rest and not st["resting"] and st["sat"] > 16:
+        st["sitting"], st["sat"] = (st["sitting"] + 1) % 3, 0.0
+    if rest and st["sat"] > 64:  # a long breakdown moves the clock too
+        st["sitting"], st["sat"] = (st["sitting"] + 1) % 3, 0.0
+    st["resting"] = rest
     if storm:
         _king(f, rgb, st, s, beats, alive)
     elif rest:

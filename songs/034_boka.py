@@ -7,11 +7,11 @@
 2. Winding. In the breakdown the toys run down and stop where they are. A giant butterfly key turns
    through the cube, a notch a beat, and a steel mainspring on the posts is wound tighter and tighter.
 3. The drop. The lid of the toybox bangs shut in yellow, is thrown open through the frame, and two
-   giants climb out: a red block that rocks half an edge on each kick and a blue ball that hunts it on
-   the snares. Where one is inside the other they turn yellow. Then a nose to tail parade that all
+   giants climb out: a red block that rocks half an edge on each kick, straddling the cube with a whole
+   post for each leg, and a blue ball that hunts it on the snares. Where one is inside the other they turn yellow. Then a nose to tail parade that all
    turns about together, two toothed wheels ratcheting on facing sides, and the giants again, leaping.
 4. The second drop. The cube itself was a toy all along: both feet slam down with its eyes wide open,
-   then it stamps left and right, blinks on the snare and a great key turns in its back. Every eight
+   then it stamps left and right, turning to face another side every bar, blinks on the snare and a great key turns in its back. Every eight
    bars it learns a trick: cymbals that clap on the snare, its spring showing, somersaults, and
    then two at a time.
 """
@@ -85,7 +85,8 @@ def setup(cube):
             "routes": routes, "toys": toys, "sparks": [], "wound": 1.0, "turned": 0.0, "goal": 0.0,
             "coil": 0.0, "slip": 0.0, "march": 0.0, "way": 1, "stamp": [0.0, 0.0], "left": 0, "parade": False,
             "wheel": [np.arctan2(at.y, side) / TAU for side in (at.z, at.x)], "blink": 0.0, "idle": 0.0, "let": 0,
-            "giants": [Giant(5), Giant(0)], "clap": 1.0, "tip": 0.0, "tipped": 0.0}
+            "giants": [Giant(5), Giant(0)], "clap": 1.0, "tip": 0.0, "tipped": 0.0,
+            "face": 0.0, "faced": 0.0}
 
 
 def spark(st, at, size=1.0):
@@ -180,11 +181,11 @@ def render(f, rgb):
         st["wound"], st["slip"] = 1.0, 1.0
         spark(st, cube.corner_xyz[5], 1.6)
         st["giants"] = [Giant(5), Giant(0)]
-        st.update(stamp=[0.0, 0.0], tip=0.0, tipped=0.0, clap=1.0)
+        st.update(stamp=[0.0, 0.0], tip=0.0, tipped=0.0, clap=1.0, face=0.0, faced=0.0)
     wild = float(s.since < 5)
 
     # --- footsteps -----------------------------------------------------------------------------
-    st["wound"] += ((0.0 if resting else 1.0) - st["wound"]) * (1 - np.exp(-beats / (5.0 if resting else 0.5)))
+    st["wound"] += ((0.0 if resting else 1.0) - st["wound"]) * (1 - np.exp(-beats / (0.4 if f.pad["wind"].held else 5.0 if resting else 0.5)))
     heard = (ear.kick, ear.snap, st["click"].note)
     many = min(5, 1 + st["let"] // 20) if not s.drops else 12 if scene == 0 else 5
     if s.storm < 0.4 and s.drops:
@@ -205,6 +206,11 @@ def render(f, rgb):
         for toy in out:
             spark(st, place(cube, toy))
             toy.turn()
+        for one in st["giants"] if giants else ():
+            spark(st, cube.corner_xyz[one.start], 1.5)
+        if second:
+            spark(st, cube.corner_xyz[5], 1.5)
+            spark(st, cube.corner_xyz[2], 1.5)
     parade = scene == 1 and not second
     if parade:
         if not st["parade"]:
@@ -276,6 +282,10 @@ def render(f, rgb):
         for one in (red, blue):
             one.move(cube.corner_xyz, beats)
         one = inside(box(turned(cube.xyz, yaw=red.tilt, roll=red.tilt, at=red.at), 1.1, 1.1, 1.1))
+        if s.since > 1:  # its two legs, planted on opposite posts so every side sees one
+            foot = np.sign(cube.corner_xyz[red.start])
+            for sign in (1, -1):
+                one = np.maximum(one, (at.x * foot[0] * sign > 0.78) * (at.z * foot[2] * sign > 0.78))
         two = inside(ball(cube.xyz - blue.at, 1.22)) if s.since > 1 else 0.0 * one
         both = one * two
         big = s.storm
@@ -294,29 +304,36 @@ def render(f, rgb):
         if not tumble:  # back on its feet, the short way
             st["tip"] = TAU * round(st["tipped"] / TAU)
         st["tipped"] += (st["tip"] - st["tipped"]) * (1 - np.exp(-beats / 0.22))
+        if ear.beat and not slam and not tumble and ear.beats % 4 == 0:
+            st["face"] += np.pi / 2  # it stamps round to look at the next side
+        st["faced"] += (st["face"] - st["faced"]) * (1 - np.exp(-beats / 0.15))
+        cf, sf = np.cos(st["faced"]), np.sin(st["faced"])
+        ahead, across = cf * at.z + sf * at.x, cf * at.x - sf * at.z
         ct, sn = np.cos(st["tipped"]), np.sin(st["tipped"])
-        x, y = ct * at.x + sn * at.y, ct * at.y - sn * at.x
+        x, y = ct * across + sn * at.y, ct * at.y - sn * across
         st["blink"] = 1.0 if ear.snap and not slam else st["blink"] * np.exp(-beats / 0.25)
         for i, sign in enumerate((-1, 1)):
             up = float(st["left"] == i and not slam)
             st["stamp"][i] += (up - st["stamp"][i]) * (1 - np.exp(-beats / 0.10))
             sole = -1.02 + 0.75 * st["stamp"][i]
-            foot = (y > sole) * (y < sole + (0.55 if slam else 0.46)) * (x * sign > (0.0 if slam else 0.3))
+            foot = (y > sole) * (y < sole + (1.05 if slam else 0.95 - 0.5 * st["stamp"][i])) * (x * sign > (0.0 if slam else 0.15))
             shoe = c["blue" if i and trick >= 4 and not slam else "red"]
             rgb += shoe * (foot * big * (0.6 + 0.4 * (1 - st["stamp"][i])))[:, None]
             eye = np.hypot(x - sign * 0.95, y - 0.92)
             lid = 0.62 if slam else 0.34 * (1 - 0.85 * st["blink"])
-            eye = (eye < (0.62 if slam else 0.38)) * (np.abs(y - 0.92) < lid) * (at.z > 0.8)
+            eye = (eye < (0.62 if slam else 0.38)) * (np.abs(y - 0.92) < lid) * (ahead > 0.8)
             rgb += c["spark"] * (eye * big)[:, None]
         # The key in its back. Its blades run out to the frame of that side
         a = st["turned"] * (1 if s.scene % 2 == 0 else -1)
-        blade = np.abs(at.x * np.sin(a) - at.y * np.cos(a)) < 0.30
-        rgb += c["brass"] * (blade * (at.z < -0.86) * big * 0.9)[:, None]
+        blade = np.abs(across * np.sin(a) - at.y * np.cos(a)) < (0.55 if slam else 0.30)
+        rgb += c["brass"] * (blade * (ahead < -0.86) * big * 0.9)[:, None]
         if spring:  # its spring shows through its sides
             wire = (at.up * 3 + at.around + st["turned"] / TAU * 2) % 1.0 < 0.2
             rgb += c["blue"] * (wire * at.post * (at.up > 0.35) * big * 0.9)[:, None]
         # Two cymbals, flat sheets that shut on the snare and flare where they meet
         st["clap"] = 0.0 if ear.snap else st["clap"] + (1 - st["clap"]) * (1 - np.exp(-beats / 0.45))
+        if slam:  # and it claps them shut once, white hot
+            rgb += c["spark"] * ((np.abs(x) < 0.32) * big)[:, None]
         if cymbals:
             apart = 0.66 * st["clap"]
             brim = np.abs(np.abs(x) - apart) < 0.09

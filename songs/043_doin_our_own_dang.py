@@ -6,6 +6,8 @@ whoever has the mic. The mic changes hands every four bars, and the head moves w
 The two ends of the cube are speaker cones: the kick punches the left one and the snare the
 right. A punch starts in the middle of the face's sides, runs out to its corners and on along
 the box towards the other speaker.
+Two posts, corner to corner, are the mic stands: solid light in the rapper's colour with a cream
+grip that rides up with the voice, and they step round when the mic is passed.
 Between them the scenes change: a graphic equaliser on the posts made of record spines, two
 three-spoked reels, and fingers flicking through a crate. The DJ cuts everything but the voice
 for the last two beats of each. The intro is a short piece of tape and one speaker.
@@ -36,7 +38,7 @@ def spines(rng, coord, count):
     cuts = np.concatenate(([0], cuts / cuts[-1]))
     which = np.clip(np.searchsorted(cuts, coord, side="right") - 1, 0, count - 1)
     left, right = cuts[which], cuts[which + 1]
-    return which, (coord - left > 0.14 * (right - left)).astype(np.float32), (left + right) / 2
+    return which, (coord - left > 0.08 * (right - left)).astype(np.float32), (left + right) / 2
 
 
 def setup(cube):
@@ -50,15 +52,16 @@ def setup(cube):
     side = np.minimum(np.abs(y), np.abs(z)) + 1 - np.abs(x)
     end = np.minimum(np.abs(y), np.abs(x)) + 1 - np.abs(z)
     post = (np.abs(x) > 0.78) & (np.abs(z) > 0.78)
-    rec, gap, mid = spines(cube.rng, at.up, 11)
-    crate, crate_gap, crate_mid = spines(cube.rng, at.around, 44)
+    rec, gap, mid = spines(cube.rng, at.up, 5)
+    crate, crate_gap, crate_mid = spines(cube.rng, at.around, 20)
     return {
         "hero": Hero("voice", 280, 1300), "score": Score(), "at": at,
         "cell": np.where(where >= 0, (where * CELLS).astype(int), -1),
         "far": (side.astype(np.float32), end.astype(np.float32)), "half": (x < 0, z < 0),
-        "post_at": np.flatnonzero(post), "rec": rec, "gap": gap * post, "mid": mid, "dye": cube.rng.permutation(11) % 5,
+        "post_at": np.flatnonzero(post), "rec": rec, "gap": gap * post, "mid": mid, "dye": cube.rng.permutation(5),
         "crate": crate, "crate_at": np.flatnonzero((crate_gap > 0) & (np.abs(y) > 0.8)), "crate_mid": crate_mid,
-        "crate_dye": cube.rng.integers(0, 5, 44),
+        "crate_dye": cube.rng.integers(0, 5, 20),
+        "stands": [np.flatnonzero(at.post & (at.quarter % 2 == i)) for i in (0, 1)], "grip": 0.5,
         "theta": np.arctan2(y, x), "reel": np.abs(z) > 0.8,
         "tape": np.zeros(8 * CELLS), "who": np.zeros(8 * CELLS, int), "roll": 0.0, "wrote": 0, "head": 0,
         "waves": [], "cone": np.zeros(2), "bars": np.zeros(4), "caps": np.zeros(4), "tops": np.full(4, 0.2),
@@ -100,8 +103,11 @@ def render(f, rgb):
     else:
         show = ("eq", "crate", "reels", "bare")[scene]
     intro = p.opened < 16 and not late
-    if f.pad["scratch"].held:
+    held = f.pad["scratch"].held
+    if held:
         show = "scratch"
+        if f.pad["scratch"].pressed:  # the hand is on the record at once, whatever was playing
+            s["boom"], s["aim"] = 9.0, -0.75 if s["turn"] > 0 else 0.75
 
     # --- speakers -------------------------------------------------------------------
     s["cone"] *= np.exp(-beats / 0.35)
@@ -155,7 +161,7 @@ def render(f, rgb):
         rgb[belt] += c["gold"] * (1.2 * s["clash"])
 
     # --- the deck ---------------------------------------------------------------------
-    deck = k["deck"] * alive
+    deck = k["deck"] * (1.0 if held else alive)
     a = f.audio
     if a.buckets_l is not None and len(a.buckets_l) >= 8:
         b = 0.5 * (np.asarray(a.buckets_l)[:8] + np.asarray(a.buckets_r)[:8])
@@ -173,35 +179,35 @@ def render(f, rgb):
         if late:  # every other post hangs from the roof
             hung = g.quarter[idx] % 2 == 1
             up, mid = np.where(hung, 1 - up, up), np.where(hung, 1 - mid, mid)
-        lit = idx[(s["gap"][idx] > 0) & (mid < 0.9 * tall)]
+        lit = idx[(s["gap"][idx] > 0) & (mid < 0.28 + 0.65 * tall)]
         rgb[lit] += dyes[s["dye"][s["rec"][lit]]] * (deck * 0.75)
-        rgb[idx[np.abs(up - 0.04 - 0.92 * cap) < 0.022]] += c["cream"] * deck
+        rgb[idx[np.abs(up - 0.04 - 0.92 * cap) < 0.03]] += c["cream"] * deck
     s["spin"] += way * beats * (0.55 if p.drive > 0.5 else 0.2)
     if show == "reels":  # one reel each side, turning together as seen from the front
-        spoke = np.cos(3 * s["theta"] - s["spin"] * 2) > 0.62
+        spoke = np.cos(3 * s["theta"] - s["spin"] * 2) > 0.35
         rgb[s["reel"] & spoke] += c["gold"] * (deck * (0.62 if p.drive > 0.5 else 0.5))
     if show == "crate":
         if ear.beat:
-            s["goal"] += way * 2 / 44
+            s["goal"] += way / 20
         s["flick"] += (s["goal"] - s["flick"]) * (1 - np.exp(-beats / 0.08))
         idx = s["crate_at"]
         off = (s["crate_mid"][idx] - s["flick"] + 0.5) % 1 - 0.5
         off = np.where(np.abs(off) > 0.25, np.abs(off) - 0.5, off)  # a crate on each side
         lit = idx[np.abs(off) < 0.17]
         rgb[lit] += dyes[s["crate_dye"][s["crate"][lit]]] * deck
-        rgb[idx[np.abs(off) < 0.012]] += c["cream"] * (deck * 0.7)
+        rgb[idx[np.abs(off) < 0.02]] += c["cream"] * (deck * 0.7)
     if show == "night":  # one record left turning in the dark, tipping as it goes
         disc = turned(f.cube.xyz, 0.5 * s["spin"], 0.75, 0.0)
         cut = np.abs(disc[:, 1])
-        rgb[cut < 0.07] += c["grape"] * deck
+        rgb[cut < 0.17] += c["grape"] * deck
         mark = np.cos(np.arctan2(disc[:, 2], disc[:, 0]) - 2 * s["spin"]) > 0.82
-        rgb[(cut < 0.07) & mark] += c["cream"] * deck
+        rgb[(cut < 0.17) & mark] += c["cream"] * deck
     if show == "woofers" and not blown:  # two of them rolling round each other, cream where they overlap
         s["orbit"] += way * beats * 0.2
         o = s["orbit"]
         one = (1.15 * np.cos(o), 0.9 * np.sin(1.5 * o), 1.15 * np.sin(o))
         two = (1.15 * np.cos(2 - 0.6 * o), -0.9 * np.sin(1.5 * o), 1.15 * np.sin(2 - 0.6 * o))
-        a_in, b_in = (np.abs(ball(f.cube.xyz - np.array(at, np.float32), 1.0 + 0.35 * s["cone"][i])) < 0.27
+        a_in, b_in = (ball(f.cube.xyz - np.array(at, np.float32), 1.0 + 0.35 * s["cone"][i]) < 0.1
                       for i, at in enumerate((one, two)))
         rgb[a_in & ~b_in] += c["red"] * (deck * 1.25)
         rgb[b_in & ~a_in] += c["green"] * (deck * 1.25)
@@ -214,8 +220,9 @@ def render(f, rgb):
         s["turn"] += (s["aim"] - s["turn"]) * (1 - np.exp(-beats / 0.16))
         disc = turned(f.cube.xyz, 0.15 * s["spin"], 0.35, s["turn"])[:, 1]
         if show == "scratch":
-            rgb[np.abs(disc - 0.13) < 0.12] += c["gold"] * (deck * 1.25)
-            rgb[np.abs(disc + 0.13) < 0.12] += c["grape"] * (deck * 1.25)
+            wide = 0.21 if held else 0.14  # a hand on the pad makes it a fatter record
+            rgb[np.abs(disc - wide - 0.01) < wide] += c["gold"] * (deck * 1.25)
+            rgb[np.abs(disc + wide + 0.01) < wide] += c["grape"] * (deck * 1.25)
         else:  # the other hand has a record too
             other = turned(f.cube.xyz, 0.6 - 0.15 * s["spin"], -0.35, 1.1 - 0.7 * s["turn"])[:, 1]
             one, two = np.abs(disc) < 0.19, np.abs(other) < 0.19
@@ -227,7 +234,7 @@ def render(f, rgb):
     cut = s["pos"] >= 30 and not fresh and p.drive > 0.5 or p.togo < 1.1 and p.since > 20
     if cut and not f.pad["scratch"].held:
         rgb[:] = 0
-    rgb *= (1 - 0.35 * h.shine) * p.light
+    rgb *= (1 - 0.35 * h.shine) * (1.0 if held else p.light)
     if blown:
         rgb[:] = 0
         out = 0.55 * (1 - np.exp(-s["boom"] / 0.07)) * (1 - 0.45 * min(1.0, s["boom"]))  # jumps out, sinks back
@@ -250,7 +257,7 @@ def render(f, rgb):
     if h.note:
         s["tape"][(s["wrote"] - np.arange(3)) % total] = (1.0, 1.0, 0.0)
     back = (s["cell"] - s["head"]) % total  # cells since the head
-    on = np.flatnonzero((s["cell"] >= 0) & (back < (1.0 if p.since < 7.6 else 1.5 if intro or show == "night" else 2.6 if chorus else 4) * CELLS))
+    on = np.flatnonzero((s["cell"] >= 0) & (back < (1.0 if p.since < 7.6 else 1.5 if intro or show == "night" else 1.8 if chorus else 2.5) * CELLS))
     age = back[on]
     spot = (s["wrote"] - age) % total
     said = s["tape"][spot]
@@ -264,4 +271,14 @@ def render(f, rgb):
     rgb[on] += (c["cream"] * new * 1.2 + dye * (1 - new) * 0.95) * bright[:, None]
     head = on[age < 3]
     rgb[head] += c["cream"] * ((0.25 + 0.9 * h.shine) * alive * p.hero_light)
+
+    # --- the mic stands: one solid pair of posts, corner to corner, for whoever has the mic -------
+    s["grip"] += (min(1.0, 0.25 + 0.75 * h.level) - s["grip"]) * (1 - np.exp(-beats / 0.25))
+    if not (chorus or blown or held or show == "eq" and not cut or p.togo < 1.1 and p.since > 20):
+        idx = s["stands"][(ear.beats // 8 if intro else mc) % 2]
+        up = g.up[idx]
+        tall = (2 + ear.beats % 4) / 5 if intro else 1.0  # counts the bar in from the floor
+        glow = 0.75 * k["tape"] * alive * p.hero_light
+        rgb[idx] = np.where((up <= tall)[:, None], (c["gold"], c["teal"], c["grape"])[mc % 3] * glow, 0.0)
+        rgb[idx[np.abs(up - tall * (0.1 + 0.8 * s["grip"])) < 0.07]] = c["cream"] * (1.3 * glow)
     f.light("boom", c["red"], 0.2 + 0.8 * ear.thump)

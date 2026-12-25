@@ -5,12 +5,13 @@ tails side, a dark slit between. Four ideas:
 - Hesitation. Nothing here moves evenly. Every turn creeps, hangs, leans back a touch, then goes at once.
 - Balance. The intro is a hair-thin brass coin on its edge, a few hard cuts of light teetering. The
   breakdown has turned to verdigris: a thin cold line that leans further and further and holds its
-  breath, with a brass hairline for the fall it's thinking about.
+  breath, with a brass hairline for the fall it's thinking about,
+  propped on one solid post at a time.
 - Toppling. The first drop is the fall: half the cube goes solid brass with a white-hot rim and keels
   over on to the floor, thuds, then rattles round lower and faster until it's flat. At the second
   drop it's tossed: a brass wedge and a verdigris wedge flip end over end up to the roof. After that
   the coin tips its weight, knocks over a row, flips, meets another or spins on its edge; loose
-  change rolls along the frame, unsure at each corner; coins stack up one a beat until they topple.
+  change unrolls solid edges along the frame, unsure at each corner; coins stack up one a beat until they topple.
 - The glint. The stab this tune hangs on is a white-hot spark struck off the rim. Each one lands on
   another place where the coin meets the frame and rides along with it, in a patch of its own dark.
 """
@@ -33,7 +34,9 @@ def setup(cube):
             "xyz": np.array(cube.xyz, np.float32), "from": cube.corner_xyz[[a for a, _ in ends]],
             "to": cube.corner_xyz[[b for _, b in ends]],
             "heat": np.zeros((cube.n, 2), np.float32), "clock": 0.0, "fell": 99.0, "falls": 0,
-            "rolled": -1, "at_corner": np.arange(9) * 3 % 8, "axis": np.arange(9) % 3, "rng": cube.rng,
+            "rolled": -1, "at_corner": np.array([0, 3, 5, 6]), "axis": np.zeros(4, int),
+            "posts": sorted((p for p in cube.corner_xyz if p[1] < 0), key=lambda p: np.arctan2(p[2], p[0])),
+            "came": np.ones(4, int), "rng": cube.rng,
             "corners": np.array(cube.corner_xyz, np.float32), "sparks": [], "count": 0, "lean": 0.0, "act": 0.0}
 
 
@@ -58,19 +61,34 @@ def rattle(q):
     return coin(yaw, tilt, (0, FLOOR + RIM * np.sin(tilt), 0)), yaw, tilt
 
 
-def loose_change(m, c, count):
-    """Where the small coins are. Every two beats each leans out of its corner, thinks again, then goes."""
+def loose_change(m, c):
+    """Four coins, each unrolling a solid edge. Every two beats each leans out of its corner, thinks
+    again, then goes. They never share an edge or a corner, so some are on every side of the cube."""
     p = dither(c / 2)
     n = int(np.floor(c / 2))
+    bit = np.array([1, 2, 4])
     if n != m["rolled"]:
-        bit = np.array([1, 2, 4])
         if m["rolled"] >= 0:
-            m["at_corner"] = m["at_corner"] ^ bit[m["axis"]]
-        m["axis"] = (m["axis"] + m["rng"].integers(1, 3, 9)) % 3  # never straight back
+            m["at_corner"], m["came"] = m["at_corner"] ^ bit[m["axis"]], m["axis"]
+        m["axis"] = np.full(4, (m["came"][0] + 1) % 3)
+        for _ in range(12):
+            way = (m["came"] + m["rng"].integers(1, 3, 4)) % 3  # never straight back
+            if len(np.unique(m["at_corner"] ^ bit[way])) == 4:
+                m["axis"] = way
+                break
         m["rolled"] = n
     here = m["corners"][m["at_corner"]]
-    there = m["corners"][m["at_corner"] ^ np.array([1, 2, 4])[m["axis"]]]
-    return (here + (there - here) * np.float32(min(1.0, p - n)))[:count]
+    there = m["corners"][m["at_corner"] ^ bit[m["axis"]]]
+    back = m["corners"][m["at_corner"] ^ bit[m["came"]]]
+    q = np.float32(np.clip(p - n, 0, 1))
+    # Each is one edge long: the end behind lets go as the front rolls out
+    return here + (there - here) * q, here, back + (here - back) * q
+
+
+def between(xyz, a, b, r):
+    """The lights along the edge from a to b."""
+    out = (np.abs(xyz - (a + b) / 2) - np.abs(b - a) / 2).max(axis=1)
+    return np.clip((r - out) / 0.025 + 0.5, 0, 1)
 
 
 def flick(xyz, yaw, turn, y):
@@ -110,7 +128,7 @@ def render(f, rgb):
         m["clock"] += beats
         if ear.drive > 0.4:
             m["clock"] += (((f.audio.beat - m["clock"] + 0.5) % 1) - 0.5) * min(1.0, 3 * f.dt)
-    m["fell"] += beats
+        m["fell"] += beats
     if s.drop or f.pad["topple"].pressed:
         m["fell"], m["clock"] = 0.0, 0.0
         m["falls"] += 1
@@ -120,7 +138,7 @@ def render(f, rgb):
     storm = s.storm > 0.45
     kick = ear.thump * s.drive
     copper = np.zeros(g.n, np.float32)
-    others, white, solid, dots, stack = [], None, None, None, None
+    others, white, solid, dots, stack, prop = [], None, None, None, None, None
     tossed = m["falls"] > 0 and m["falls"] % 2 == 0
     sides = (1.0, 1.0)  # how much of the heads and the tails shows
     half, shine, trail = 0.24 + 0.20 * kick, 0.95, 0.9
@@ -177,9 +195,9 @@ def render(f, rgb):
             main = others[int(np.clip((p * 8 - 1.5) / 0.75, 0, 4))][0]
             half, trail = 0.14, 0.7
         elif scene == 5:  # loose change rolling along the frame
-            dots = loose_change(m, c, 9 if tossed else 6)
+            dots, bends, tails = loose_change(m, c)
             main = coin(0.0, 0.0, (0, 9, 0))
-            half, trail = 0.1, 1.1
+            half, trail = 0.1, 0.5
         elif scene == 6:  # a stack, one coin a beat, until it's one too many
             p = c % 16
             tip = np.clip((p - 9.5) / 3.5, 0, 1) ** 3
@@ -210,7 +228,7 @@ def render(f, rgb):
     elif s.drive > 0.4:  # the intro: a hair-thin coin on its edge
         act = min(3, s.opened // 16)
         main = coin(quarter / 2 * dither(c / 4) + 0.2, quarter + (0.10 + 0.07 * act) * np.sin(PI * dither(c / 2)))
-        half, shine, trail = 0.09 + 0.025 * act + 0.14 * kick, 0.9, 0.2 * act
+        half, shine, trail = 0.20 + 0.02 * act + 0.14 * kick, 0.9, 0.2 * act
         sides = (1.0, 1.0 if act == 3 else 0.0)
     else:  # the breakdown: leaning, leaning
         want = 0.25 + 0.85 * min(1.0, s.calm / 28)
@@ -218,11 +236,16 @@ def render(f, rgb):
         breath = np.sin(PI * c / 8)
         hush = np.clip(s.togo / 8, 0, 1)
         main = coin(0.3 + PI * c / 48, quarter - m["lean"] * (0.65 + 0.35 * breath * hush))
-        half, shine, trail = 0.13 + 0.05 * breath, (0.8 + 0.2 * breath) * alive, 0.9
+        half, shine, trail = 0.18 + 0.05 * breath, (0.85 + 0.15 * breath) * max(alive, 0.7), 0.9
         sides = "tails"
         # a ghost of the coin, a little behind: the fall it's thinking about
         ghost = coin(0.3 + PI * c / 48, quarter + m["lean"] * (0.65 + 0.35 * breath * hush))
         others.append((ghost, 0.045, 0.8 * alive))
+        # one post at a time holds it up, solid from the floor to where the coin leans on it
+        n, off = main
+        foot = m["posts"][int(c // 8) % 4]
+        high = abs(off - n[0] * foot[0] - n[2] * foot[2]) / max(n[1], 0.05)
+        prop = foot, np.array([foot[0], np.clip(high, -0.2, 1.28), foot[2]], np.float32)
     if s.drive > 0.4 or fell < 8:
         m["lean"] = 0.0
     half *= k["thick"] * f.size
@@ -241,7 +264,8 @@ def render(f, rgb):
     elif dots is not None:
         body, flip = np.zeros(g.n, np.float32), np.zeros(g.n, bool)
         for i, p in enumerate(dots):
-            block = hard(np.abs(xyz - p).max(axis=1), 0.24 * k["thick"] * f.size + 0.08 * kick)
+            wide = 0.26 * k["thick"] * f.size + 0.06 * kick
+            block = np.maximum(between(xyz, bends[i], p, wide), between(xyz, tails[i], bends[i], wide))
             body, flip = np.maximum(body, block), np.where(block > 0, bool(i % 2), flip)
         heads = ~flip
         slit = 1.0
@@ -279,6 +303,15 @@ def render(f, rgb):
         lit = hard(e, thick) * bright * dim
         paint[:, 0] = np.maximum(paint[:, 0], lit * (e > 0))
         paint[:, 1] = np.maximum(paint[:, 1], lit * (e <= 0))
+    if prop is not None:
+        paint[:, 1] = np.maximum(paint[:, 1], between(xyz, *prop, 0.26) * max(alive, 0.8) * dim)
+    if f.pad["hold breath"].held:  # it all goes cold where it hangs, with a white-hot line along the rim
+        paint = np.stack((np.zeros(g.n, np.float32), paint.max(axis=1)), 1)
+        line = hard(d, 0.06)
+        for p in dots if dots is not None else ():
+            line = np.maximum(line, hard(np.abs(xyz - p).max(axis=1), 0.2))
+        paint *= (1 - line)[:, None]
+        rgb += line[:, None] * col["glint"]
     rgb += paint[:, :1] * col["heads"] + paint[:, 1:] * col["tails"]
     if white is not None:
         both = body * hard(xyz @ white[0] - white[1], 0.36)

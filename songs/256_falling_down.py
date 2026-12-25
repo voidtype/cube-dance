@@ -5,11 +5,13 @@ sings drops off him like a spark, falls past him down the post, hits the floor a
 it. Everything else is cold, but wherever the building passes through his lamplight, a hard ball
 around him that opens as he sings, it turns to ember.
 
-Intro: him, one post, a torn floor, and the building's lights going out one by one until he's alone.
+Intro: him, one post, a torn floor, and the building's lights going out one by one, until
+only single storeys, hard and blue, still slide up past him on the other posts.
 Drop: the top storey, white, breaks loose, falls the height of the cube and hits the ground. Then the
 floor rips under him, later whole tilted floors sweep up past him, white where two cross.
 When the bass cuts out it all goes black but him, in free fall, and it lands again as rooms tumbling through the
 frame. Breakdown: he hangs in the air by one tall window whose blind goes up until it's dark.
+When he sings again, two half walls light at once, front and back, and their blinds come up in steps.
 Second drop: the building topples over sideways, and "down" is another side of the cube. In the last
 chorus down keeps changing, two rooms tumble through each other, and every window he has sung to stays warm.
 """
@@ -43,7 +45,8 @@ def setup(cube):
             "sparks": np.full(6, 99.0), "from": np.zeros(6, int), "next": 0,
             "fallen": 0.35, "rise": 0.0, "hush": 0.0, "lurch": 0.0, "crack": 0.0, "sung": 0.0, "lamp": 0.0,
             "fast": 0.0, "mean": 0.0, "slow": 1.0, "full": 0.0, "gone": 0.0, "stepped": 9.0, "passing": 99.0,
-            "since": 999.0, "count": 0.0, "act": 0, "storm": 0.0, "heavy": 0.0}
+            "since": 999.0, "count": 0.0, "act": 0, "storm": 0.0, "heavy": 0.0,
+            "mute": 0.0, "again": 99.0, "jump": 99.0}
 
 
 def paint(rgb, on, colour, power):
@@ -94,6 +97,12 @@ def render(f, rgb):
     beats = f.dt / span
     if f.discontinuity:
         st["warm"][:], st["sparks"][:] = 0, 99
+        st["jump"] = 0.0
+        if not st["act"]:
+            st.update(slow=1.0, since=999.0, count=0.0, passing=99.0, heavy=0.0)
+    # A loop inside a chorus stays a chorus. Only if it has gone quiet after a jump is it the intro again.
+    was, st["jump"] = st["jump"], min(99.0, st["jump"] + beats)
+    if was < 4 <= st["jump"] and st["act"] and 0 < st["gone"] < 6 and st["mean"] < 0.5 * st["full"]:
         st.update(slow=1.0, since=999.0, act=0, storm=0.0, gone=0.0, full=0.0, count=0.0, passing=99.0, hush=0.0, heavy=0.0)
     alive = min(1.0, 3 * f.energy)
     st["count"] += beats * (alive > 0.3)
@@ -111,6 +120,13 @@ def render(f, rgb):
     # How fast he falls. A kick is a lurch, a breakdown hangs him in the air.
     st["hush"] += (float(gone > 5) - st["hush"]) * (1 - np.exp(-beats / 1.5))
     hush = st["hush"] if gone else 0.0
+    st["again"] += beats
+    if h.held > 0.25:
+        if gone > 5 and st["mute"] > 6:  # he has been silent in the air, and now he sings
+            st["again"] = 0.0
+        st["mute"] = 0.0
+    else:
+        st["mute"] += beats
     st["stepped"] += beats
     step_now = (ear.beat or ear.kick) and st["stepped"] > 0.7
     if step_now:
@@ -164,7 +180,7 @@ def render(f, rgb):
         if since < 7:  # it holds until the storey lands on it, then rips from end to end
             under = np.clip((since - 3) / 3, 0, 1) ** 1.3
         old = away[before]
-        fade = 1.0 if act else np.clip(1.15 - st["count"] / 60, 0.35, 1)
+        fade = 1.0 if act else np.clip(1.15 - st["count"] / 60, 0.6, 1)
         power = alive * dark * fade * (0.32 + 0.60 * storm + 0.30 * lurch)
         paint(rgb, g["floor"] & (spin > under), c["floor"], power)
         far = g["post"][(before + 2) % 4]
@@ -191,6 +207,11 @@ def render(f, rgb):
         paint(rgb, two & ~both, c["pane"], 1.1 * power)
         paint(rgb, both, c["torn"], power)
 
+    # Intro: once the windows are out, one lit storey at a time still slides up the other posts
+    if not act and st["count"] > 20:
+        last = g["post"].any(axis=0) & (side != here) & (row % 6.5 < 1.7 * min(1.0, (st["count"] - 20) / 8))
+        paint(rgb, last, c["floor"], alive * (0.7 + 0.3 * lurch))
+
     # Intro: when the band swells, one lit storey slides up past him and is gone
     if st["passing"] < 6 and not act:
         passes = np.abs(up - (-1.05 + 2.4 * (st["passing"] / 5) ** 0.8)) < 0.16
@@ -214,7 +235,7 @@ def render(f, rgb):
         elif act == 3:  # the building topples: a slope that swings over on to its side
             lean = 0.6 + 1.0 * t ** 1.6
             tall = np.cos(lean) * st["xyz"][:, 1] - np.sin(lean) * st["xyz"][:, 0]
-            hit = tall > 0.15 + 0.5 * t
+            hit = tall > -0.05 + 0.6 * t
         elif rooms and act == 2 and since < 1.2:  # it lands: a white room, floor, ceiling and one wall
             hit = one | g["floor"] | g["roof"]
         else:
@@ -229,7 +250,12 @@ def render(f, rgb):
         left = max(0.0, 1 - (gone - 5) / 28)
         x, y, z = st["xyz"].T
         blind = (z > 0.9) & (y > 0.96 - 2.0 * left * (0.45 + 0.55 * h.held)) & (x < 2.2 * left - 1.0 + 0.1)
-        paint(rgb, blind, c["pane"], hush * alive * (0.65 + 0.5 * h.level))
+        paint(rgb, blind, c["floor"], hush * alive * (0.55 + 0.45 * h.level))
+        if st["again"] < 12:
+            shut = -1.1 + 2.1 * np.floor(st["again"] / 2) / 6
+            walls = ((z > 0.9) & (x > -0.2) | (z < -0.9) & (x < 0.2)) & (y > shut) & ~blind
+            first = np.clip(1.5 - st["again"] / 4, 0, 1)  # white as it opens, then the building's blue
+            paint(rgb, walls, c["torn"] * first + c["floor"] * (1 - first), alive)
     rgb *= (1 - 0.25 * h.shine) * s.light
 
     # The man

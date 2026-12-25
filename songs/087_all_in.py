@@ -23,6 +23,7 @@ API = 1
 SONG = {"title": "All In (Original Mix)", "artist": "DCarls", "bpm": 100, "seconds": 215}
 SWATCHES = {"red": "#ff0612", "ball": "#fff4e2", "gold": "#ff9a12", "zero": "#00e052"}
 POCKETS = 19
+FACING = (6, 5, 4, 7, 2, 1, 0, 3, 10, 11, 8, 9)  # the edge straight across the cube from each edge
 
 
 def wheel(cube, hub):
@@ -35,16 +36,22 @@ def wheel(cube, hub):
     turn = lambda p: np.arctan2(p @ v, p @ u) / TAU % 1.0
     ring = sorted((k for k in range(8) if k not in (hub, hub ^ 7)), key=lambda k: turn(c[k]))
     rim = np.zeros(cube.n, bool)
+    side = np.full(cube.n, -9)  # which of the rim's six edges
+    line = np.zeros((6, cube.n), bool)  # hub to hub through each rim edge: a spoke, that edge, a spoke
     path = []
-    for a, b in zip(ring, ring[1:] + ring[:1]):
+    for k, (a, b) in enumerate(zip(ring, ring[1:] + ring[:1])):
         rim[cube.route(a, b)[0]] = True
+        side[cube.route(a, b)[0]] = k
+        near_hub, far_hub = (a, b) if bin(a ^ hub).count("1") == 1 else (b, a)
+        for one, two in ((hub, near_hub), (a, b), (far_hub, hub ^ 7)):
+            line[k, cube.route(one, two)[0]] = True
         path.append(c[a] + (c[b] - c[a]) * np.linspace(0, 1, 60, endpoint=False)[:, None])
     path = np.concatenate(path)
     where = turn(path)
     order = np.argsort(where)
     near = np.abs(cube.xyz - c[hub]).sum(1) < np.abs(cube.xyz - c[hub ^ 7]).sum(1)
     return {"turn": turn(cube.xyz).astype(np.float32), "rim": rim, "spoke": ~rim, "side": np.where(near, 1, -1),
-            "path": path[order], "where": where[order], "hub": hub, "deep": (cube.xyz @ axis).astype(np.float32),
+            "path": path[order], "where": where[order], "sixth": side, "line": line, "at": np.repeat(np.arange(6), 60)[order], "hub": hub, "deep": (cube.xyz @ axis).astype(np.float32),
             "u": u, "v": v, "axis": axis}
 
 
@@ -154,8 +161,9 @@ def render(f, rgb):
         high = st["tall"][g.quarter]
         gold = g.post & chip & (level < high)
         top = gold & (level > high - 1.1)
-        rgb += (0.30 * gold + 0.6 * top * ear.thump)[:, None] * c["gold"] * (1 - push) * alive
-        rgb += (w["rim"] & zero & solid)[:, None] * c["zero"] * 0.35 * (1 - push) * alive
+        lead = g.post & (g.quarter == 0) & (level < high)  # the player who is ahead: one solid gold column
+        rgb += (0.42 * gold + 0.3 * lead + top * (0.3 + 0.28 * ear.thump) * ~lead)[:, None] * c["gold"] * (1 - push) * alive
+        rgb += (w["rim"] & zero & solid)[:, None] * c["zero"] * 0.6 * (1 - push) * alive
     elif calm > 0.5:
         # A lamp over a dark table: a sheet that turns with the ball and shows only what it cuts
         lean = (st["ball"] * 0.5 + 0.1) * TAU
@@ -163,7 +171,7 @@ def render(f, rgb):
         cut = np.abs(st["xyz"] @ (normal / np.linalg.norm(normal)).astype(np.float32))
         lamp = cut < 0.20 + 0.24 * h.level
         rgb += (lamp & w["rim"] & red & solid)[:, None] * main * 0.9 * table
-        rgb += (lamp & w["spoke"])[:, None] * c["ball"] * (0.25 + 0.45 * h.level) * table
+        rgb += (lamp & w["spoke"])[:, None] * c["ball"] * (0.45 + 0.4 * h.level) * table
         rgb += (w["rim"] & zero & solid)[:, None] * c["zero"] * 0.7 * table
     elif look == 0:
         beat = 0.5 + 0.5 * max(st["knock"], 0.5 * h.level)
@@ -184,12 +192,16 @@ def render(f, rgb):
         # Each growl throws a stack on an edge. The rake takes them, once every four bars
         rake = (ear.beats - s._began) % 16 + min(1.0, f.audio.beat)
         st["bets"] *= np.exp(-n / (4 if late else 10))
-        edge = st["bets"][g.edge]
+        # The last three bets stay on the table, and the newest is one solid edge with its answer across the cube
+        last = [(st["laid"] - k) * 5 % 12 for k in (1, 2, 3)]
+        st["bets"][last] = np.maximum(st["bets"][last], 0.75)
+        newest = (g.edge == last[0]) | (g.edge == FACING[last[0]])
+        edge = np.maximum(st["bets"][g.edge], 0.85 * newest)
         colour = np.where((g.edge % 2 == 0)[:, None], main, c["gold"])
         x = st["xyz"][:, 0] * (1 if game // 4 % 2 == 0 else -1)
         line = -1.6 + 3.2 * np.clip((rake - 13) / 2.6, 0, 1)
         kept = x > line if rake > 13 else True
-        along = stripes(st)
+        along = stripes(st) | newest
         fresh = np.clip(edge * 2.2 - 0.9, 0, 1) * (edge > 0.42)
         rgb += (along * fresh * kept * (0.6 + 0.4 * (edge > 0.93)) * table)[:, None] * colour
         if rake > 13:
@@ -214,7 +226,13 @@ def render(f, rgb):
         # Everything on one number: a single wedge, hub to hub, that follows the ball
         gap = np.abs((w["turn"] - st["ball"] + 0.5) % 1.0 - 0.5)
         wide = 0.045 + 0.06 * h.level
-        wedge = gap < wide
+        # One solid line from hub to hub, along the rim edge the ball is on. Each growl moves the bet, and a stack of chips covers it from across the wheel
+        spot = min(len(w["where"]) - 1, int(np.searchsorted(w["where"], st["ball"] % 1.0)))
+        bet = w["line"][w["at"][spot]]
+        if not late:
+            cover = w["sixth"] == (w["at"][spot] + 3) % 6
+            rgb += cover[:, None] * c["gold"] * (0.75 * table)
+        wedge = (gap < wide) | bet
         rgb += (wedge * (0.6 + 0.4 * st["knock"]) * table)[:, None] * main
         if late:
             # A second bet comes the other way round, and they flare cream as they pass
@@ -222,10 +240,13 @@ def render(f, rgb):
             rgb *= 1 - (rival & wedge)[:, None]
             rgb += (rival & ~wedge & stripes(st))[:, None] * other * 0.9 * table
             rgb += (rival & wedge)[:, None] * c["ball"] * 0.9 * table
-        rgb += (((gap > wide + 0.02) & (gap < wide + 0.045)) * 0.8 * st["fret"] * table)[:, None] * c["gold"]
+        rgb += ((~wedge & (gap > wide + 0.02) & (gap < wide + 0.045)) * 0.8 * st["fret"] * table)[:, None] * c["gold"]
     if playing and calm < 0.5 and look != 1:
         # The snare rattles the frets
-        rgb += (w["rim"] & ((inside < 0.07) | (inside > 0.93)))[:, None] * c["ball"] * (0.7 * st["fret"] * table)
+        rattle = w["rim"] & ((inside < 0.07) | (inside > 0.93))
+        if look == 3:
+            rattle &= ~wedge
+        rgb += rattle[:, None] * c["ball"] * (0.7 * st["fret"] * table)
     rgb *= s.light
 
     # --- all in: every chip is pushed into one corner ------------------------
@@ -258,7 +279,7 @@ def render(f, rgb):
         rgb += ((along & (d < 0) & (d > -0.45)) * 0.9 * alive * (1 - push))[:, None] * c["gold"]
 
     # --- the ball, on top -------------------------------------------------------
-    st["trail"] *= np.exp(-n / (0.22 + 0.5 * calm))
+    st["trail"] *= np.exp(-n / (0.22 + 0.5 * calm + 0.6 * (not playing)))
     way = max(1, min(6, int(abs(st["ball"] - was) * 60) + 1))
     for q in range(1, way + 1):
         spot = (was + (st["ball"] - was) * q / way) % 1.0
@@ -266,6 +287,10 @@ def render(f, rgb):
         off = st["xyz"] - there
         gap = np.einsum("ij,ij->i", off, off)
         st["trail"][gap < 0.17**2] = q / way
+        if not playing:  # on the quiet table the ball has a reflection straight across the wheel
+            there = w["path"][min(len(w["where"]) - 1, np.searchsorted(w["where"], (spot + 0.5) % 1.0))]
+            away = st["xyz"] - there.astype(np.float32)
+            st["trail"][np.einsum("ij,ij->i", away, away) < 0.17**2] = q / way
     now = gap < (0.19 + 0.09 * st["knock"]) ** 2
     show = alive * s.hero_light * (1 - push)
     rgb *= 1 - (gap < 0.42**2)[:, None] * 0.9 * show  # a moat of dark, so it always reads

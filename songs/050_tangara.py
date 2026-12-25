@@ -1,8 +1,8 @@
 """An orange grove at sunset, for a tune named after a bright little bird.
 
 Oranges hang on the bare frame, each a round lamp with a red rim. Every lead note ripens one, higher
-notes higher in the tree: it lights the dark leaves beside it and sends out one thin turquoise ring, the
-bird's own song. Swallows with swept wings cut through: a turquoise blade with a black shadow behind it.
+notes higher in the tree, and lights the dark leaves beside it; in the choruses two turquoise beads run out
+along its branch, the bird's own song. Swallows with swept wings cut through: a turquoise blade with a black shadow behind it.
 Breakdown: a crimson sun sinks behind one corner to a waterline, and its broken reflection climbs to meet it.
 First drop, the shaken tree: the fruit hits the ground and the juice jumps up the four posts as a lopsided
 crown, a different post tallest each time. Then oranges roll round the rails painting wet red trails,
@@ -11,7 +11,7 @@ Second drop, the cut orange: half a fruit lands bright and whole, then its segme
 notch on each beat. Later loose oranges roll across the slices.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, TAU, inside, skin, turned
+from cube_dance.songkit import Hero, Place, Score, TAU, turned
 
 API = 1
 SONG = {"title": "Etherwood, Hugh Hardie - TANGARA (Original Mix)", "artist": "", "bpm": 174, "seconds": 223}
@@ -47,6 +47,8 @@ def setup(cube):
         p = turned(xyz, yaw=yaw, pitch=0.45)
         slices.append((np.arctan2(p[:, 1], p[:, 0]) / TAU * 10, np.hypot(p[:, 0], p[:, 1])))
     gap = np.linalg.norm(xyz[:, None] - hung[None], axis=2)
+    # The one edge each fruit hangs on: close to it in the two directions it doesn't run
+    branch = np.sort(np.abs(xyz[:, None] - hung[None]), axis=2)[:, :, 1] < 0.24
     post = (np.abs(xyz[:, 0]) > 1.05) & (np.abs(xyz[:, 2]) > 1.05)
     which = np.array([[3, 0], [2, 1]])[(xyz[:, 0] > 0).astype(int), (xyz[:, 2] > 0).astype(int)]
     walls = np.array([(2 * a - 1, 2 * b - 1) for a, b in RING], np.float32) * 1.27
@@ -54,7 +56,7 @@ def setup(cube):
     return {"standing": post, "square": np.square(xyz).sum(axis=1), "which": which, "floor": floor, "low_rail": (xyz[:, 1] < -1.05) & ~post,
             "high_rail": (xyz[:, 1] > 1.05) & ~post,
             "wet": np.zeros(cube.n, np.float32), "song": [], "hero": Hero("lead", 290, 950), "score": Score(), "at": Place(cube), "xyz": xyz,
-            "hung": hung, "gap": gap.astype(np.float32), "leaf": leaf, "ripe": np.zeros(HUNG), "last": 0,
+            "hung": hung, "gap": gap.astype(np.float32), "branch": branch, "leaf": leaf, "ripe": np.zeros(HUNG), "last": 0,
             "birds": [], "beats": 0.0, "wait": 4.0, "turn": 0, "splash": np.zeros(8), "low": np.zeros(8, bool),
             "side": 0, "cut": 0.0, "goal": 0.0, "sliced": False, "slices": slices, "ground": np.flatnonzero(xyz[:, 1] < -0.6)}
 
@@ -126,10 +128,12 @@ def twins(rgb, c, xyz, square, b, thump, power):
     a = TAU * b / 32
     way = np.array([np.cos(a + 0.7), 0.75 * np.sin(2 * a + 0.5), np.sin(a + 0.7)], np.float32)
     way *= 1.45 * np.cos(TAU * b / 16)
-    r = 1.38 + 0.10 * thump
+    # Bigger as they meet: the frame is 1.8 m from the middle, so a small one would vanish inside it
+    r = 1.36 + 0.52 * np.sin(TAU * b / 16) ** 2 + 0.06 * thump
     one, two = away(xyz, square, np.stack((way, -way)).astype(np.float32)) - np.float32(r)
     for d, name in ((one, "orange"), (two, "rind")):
-        rgb += ((skin(d + 0.12, 0.17) + 0.28 * inside(d + 0.29)) * power)[:, None] * c[name]
+        # Solid flesh, a thin dark line, then a hard rim
+        rgb += (((d < 0) & (d > -0.14) | (d < -0.22)) * power * (0.8 + 0.2 * thump))[:, None] * c[name]
     both = np.maximum(one, two) < -0.03
     rgb[both] = c["zest"] * power * (0.65 + 0.35 * thump)
 
@@ -253,11 +257,13 @@ def render(f, rgb):
         gap = st["gap"][:, k]
         rgb[(gap > size) & (gap < size + 0.16)] *= 1 - 0.95 * min(1, glow[k] * 1.5)  # a dark moat, so it reads
         fruit(rgb, c, xyz, gap, size, glow[k] * hero_light, st["hung"][k])
-    # The bird's song: one thin ring leaves the fruit on every note
+    # The bird's song, once the tree is shaken: two turquoise beads run out along the fruit's own branch.
+    # In the quiet parts the swallows have the turquoise to themselves
     for ring in st["song"]:
         ring[1] += step
-        gap = st["gap"][:, ring[0]]
-        rgb[np.abs(gap - 0.38 - 0.75 * ring[1]) < 0.055] = c["bird"] * hero_light * heard
+        if storm > 0.5:
+            gap = st["gap"][:, ring[0]]
+            rgb[st["branch"][:, ring[0]] & (np.abs(gap - 0.45 - 0.75 * ring[1]) < 0.10)] = c["bird"] * hero_light * heard
     st["song"] = [v for v in st["song"] if v[1] < 1.1]
 
     # Swallows: a swept blade, dark behind it
@@ -265,7 +271,7 @@ def render(f, rgb):
     if (st["wait"] <= 0 or ear.snap and storm > 0.5 and st["wait"] < 2) and heard > 0.3 and len(st["birds"]) < 3:
         st["turn"] += 1
         st["birds"].append([0.0, st["turn"] * TAU * 0.382, rng.uniform(-0.5, 0.5), 5.0 if storm < 0.5 else 2.6])
-        st["wait"] = 8.0 if storm < 0.5 else 4.0
+        st["wait"] = 6.0 if storm < 0.5 else 4.0
     for bird in st["birds"]:
         bird[0] += step / bird[3]
         u, yaw, lift, _ = bird

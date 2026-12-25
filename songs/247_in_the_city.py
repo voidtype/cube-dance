@@ -6,7 +6,8 @@ signs are flat sheets on the pavement that show only as hard bars where the fram
 Intro: stopped at the lights. One post is a traffic light, red, then amber as the drop nears, then
 nothing. A streetlamp slides over the roof and a passenger sleeps against one post: a small warm head
 that sinks as it breathes and jerks awake on a bump. Between the choruses it's raining, and cyan
-drops run down the posts and away along the floor. Each drop is its own event. First the lights go
+drops run down the posts and away along the floor, past shopfronts: a whole post and its awning in pink
+or violet, a lower one with its doorstep across the road, and every bar the bus rolls on to the next. Each drop is its own event. First the lights go
 green and the doors slam open. Then a hard right turn: an upright pink sheet swings through a banked cyan
 one, white where they cross. Then a tunnel, with a second bus coming the other way. The street changes
 every eight bars: neon strip, turn, leaning sodium lamps, a wet road with the signs upside down below.
@@ -49,6 +50,9 @@ def setup(cube):
         "windows": [np.flatnonzero(w) for w in windows], "glow": np.zeros(6), "tone": np.zeros(6), "seat": 0,
         "signal": [lamp & (np.abs(g.y - y) < .17) for y in (.55, 0, -.55)],
         "sleeper": (g.x < -.8) & (g.z > .8),
+        "shops": [[np.flatnonzero((g.x * way * sx > .8) & ((g.z * way * sz > .8) | (g.y * way > .85)) & (g.y < top))
+                   for way, top in ((1, 9), (-1, .3))] for sx, sz in ((-1, 1), (1, 1), (1, -1), (-1, -1))],
+        "shop": 0, "passed": 0.0,
         "gutters": gutters, "rain": [], "drip": 0, "lane": lane, "road": g.z[lane],
         "signs": [], "count": 0, "wait": 0.0, "yaw": 0.0, "turn": 0.0, "scene": None,
         "nod": 0.0, "breath": 0.0, "lamps": 0.0, "kick": 9.0, "brake": 9.0, "go": 0.0,
@@ -116,19 +120,29 @@ def render(f, rgb):
     # Late in the song other hoops come the other way, and it's white where two meet
     st["lamps"] = (st["lamps"] + beats * (.5 if street == 2 else .25)) % 1.0
     if street == 2:
-        lean = z + .5 * y
+        lean = z + y  # steep enough that a hoop always has hold of some post
         ahead = np.zeros(len(z), bool)
         for k in (0, .5):
-            ahead |= np.abs(lean - 1.6 + 3.2 * ((st["lamps"] + k) % 1.0)) < .15
-        rgb[ahead] += c["sodium"] * (storm * alive)
+            ahead |= np.abs(lean - 1.95 + 3.9 * ((st["lamps"] + k) % 1.0)) < .36
+        rgb[ahead] += c["sodium"] * (max(.75, storm) * alive)
         if late:
-            against = np.abs(z - .5 * y + 1.6 - 3.2 * st["lamps"]) < .13
+            against = np.abs(z - y + 1.95 - 3.9 * st["lamps"]) < .26
             rgb[against] = c["cyan"] * (storm * alive)
             rgb[against & ahead] = c["glare"] * (storm * alive)
     elif not moving:  # stopped, or crawling: one streetlamp slides along one roof rail
         roof = (g.y > .85) & (g.x < -.8)
         rgb += c["sodium"] * (roof * np.clip(1 - np.abs(g.z - 1.3 + 2.6 * st["lamps"]) / .22, 0, 1)
                               * .9 * alive)[:, None]
+
+    # --- shops in the rain: a tall front and a low one across the road, a corner further each bar ---
+    st["passed"] += beats
+    if st["passed"] > 3.5 and ear.beat or st["passed"] > 4.5:
+        st["passed"], st["shop"] = 0.0, st["shop"] + 1
+    if raining and s.togo > 8:  # the last two bars belong to the traffic light
+        tall, short = st["shops"][st["shop"] % 4]
+        one, other = ("pink", "violet") if st["shop"] % 2 else ("violet", "pink")
+        rgb[tall] = c[one] * (.9 * alive)
+        rgb[short] = c[other] * (.9 * alive)
 
     # --- rain on the glass: each drop runs down a post and off along the floor -----------
     if raining and alive > .3 and len(st["rain"]) < 6 and (voice.note or ear.snap or ear.beat and s.drive > .5):

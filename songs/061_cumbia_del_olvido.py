@@ -12,7 +12,8 @@ along a rail and down the next, with the same limp, and flare when they meet a p
 
 Intro: a few embers, one footprint a step, feathers in the dark; then one candle walks in, then another.
 When the band comes in the fire front crosses the cube and the dancers stand in what it burned: two bells
-on opposite corners, two skirts flung flat that turn pale where they cross, then only the candles. The
+on opposite corners, two skirts flung flat that turn pale where they cross, only the candles, then two
+skirts held up like doors that whirl and trade corners. The
 quiet part is the owl: two amber eyes in the top corners that blink, and one hard beam of moonlight that
 jumps to wherever it looks. After the dark the owl strikes: two pale wings, wide open on the first beat,
 beat down once and then fly with the steps. When the drums return it dives, one white sheet falling
@@ -60,7 +61,7 @@ def setup(cube):
             "tongue": 0.55 + 0.45 * at.lane, "ground": np.flatnonzero(at.up < 0.43), "feathers": [], "marks": [], "slot": 0, "usual_pitch": 0.3, "foot": 0,
             "goal": 0.0, "turn": 0.0, "fling": 0.0, "parity": 0, "steps": 0, "lick": 0.0,
             "loud": 0.0, "usual": 0.0, "full": 1e-3, "heard": 0.0, "dance": 0.0, "caught": 0, "age": 99.0,
-            "part": 0, "owl": 0.0, "stare": 0.0, "head": 0, "since_step": 9.0, "wing": 0.0, "wait": 0.0}
+            "part": 0, "owl": 0.0, "stare": 0.0, "head": 0, "since_step": 9.0, "door": 0.25 * np.pi, "front": False, "wing": 0.0, "wait": 0.0}
 
 
 def candle(st, rgb, at, way, tone, tip, power, size, tail):
@@ -103,6 +104,8 @@ def render(f, rgb):
         st["wait"] = 2.0
     catch = st["age"] > 64 and (s.drop or st["wait"] > 0 and (ear.beat or ear.kick))
     if catch or f.pad["catch fire"].pressed:
+        # The burning front crosses the cube the first time, and whenever the pad asks for it
+        st["front"] = f.pad["catch fire"].pressed or not st["caught"]
         st["wait"], st["age"], st["dance"], st["part"] = 0.0, 0.0, 1.0, st["steps"]
         st["caught"] += 1
         st["feathers"].clear(), st["marks"].clear()  # it burns what was there
@@ -184,7 +187,12 @@ def render(f, rgb):
         if look == 0:  # two bells of cloth on opposite corners, each a solid the frame cuts through
             for n, tone in enumerate((c["clay"], c["turquoise"])):
                 a = 2 * np.pi * (turn + n / 2)
-                body = turned(st["xyz"], roll=0.30 * (fling - 0.35) * (1 - 2 * n), at=(1.2 * np.cos(a), 0, 1.2 * np.sin(a)))
+                # They dance at a post, close in, then hurry along the side to the next
+                q = a / (np.pi / 2) - 0.5
+                leg = float(np.clip((q % 1.0 - 0.36) / 0.28, 0, 1))
+                a = np.pi / 2 * (q // 1 + 0.5 + leg * leg * (3 - 2 * leg))
+                out = 1.2 + 0.28 * abs(np.sin(2 * a))
+                body = turned(st["xyz"], roll=0.30 * (fling - 0.35) * (1 - 2 * n), at=(out * np.cos(a), 0, out * np.sin(a)))
                 y = body[:, 1]
                 hem = -1.12 + 0.55 * fling
                 wide = 0.22 + (0.42 + 0.22 * fling) * np.clip(0.95 - y, 0, 2.1)
@@ -194,11 +202,27 @@ def render(f, rgb):
                 tier = (y - hem) / 0.42 % 1.0 > 0.16  # flounces, with a dark seam between them
                 rgb *= (1 - cloth * dance)[:, None]
                 rgb += tone * (cloth * tier * (1 - lip) * lit * 1.1)[:, None] + c["bone"] * (lip * lit)[:, None]
+        elif look == 1 and stand:
+            # Two skirts held up like doors, crossed from corner to corner: clay has two posts and
+            # turquoise the others. Every other step they whirl a quarter round and change places.
+            # The dancer whose step it is kicks up her hem, and the other's hangs to the ground.
+            step = st["steps"] - st["part"]
+            post = np.pi * (0.25 + 0.5 * (st["steps"] // 2))
+            st["door"] = max(st["door"], post - np.pi / 2)  # never more than a quarter round behind
+            st["door"] += (post - st["door"]) * (1 - np.exp(-beats * 3.2 * abs(way)))
+            lean = 0.10 * (fling - 0.4) * (1 - 2 * (step % 2))
+            x, y, z = st["xyz"].T
+            for n, tone in enumerate((c["clay"] * 1.1, c["turquoise"])):
+                a = float(st["door"]) + n * np.pi / 2
+                hem = -1.0 + (0.75 * fling if step % 2 == n else 0.0)
+                door = solid(np.abs(x * np.cos(a) + z * np.sin(a) + lean * y) - 0.30) * (y > hem) * (y < 1.02)
+                rgb *= (1 - door * dance)[:, None]
+                rgb += np.where((y < hem + 0.17)[:, None], c["bone"], tone) * (door * lit)[:, None]
         elif look == 1:  # two skirts flung flat: sheets that rock against each other
-            rock = 0.34 + 0.34 * fling + (np.pi / 2 - 0.2) * stand  # later on they stand up like doors
+            rock = 0.34 + 0.34 * fling
             a = 2 * np.pi * turn
-            one = solid(slab(turned(st["xyz"], yaw=2 * a, roll=rock, at=(0, 0.12, 0)), 0.17 + 0.09 * stand))
-            two = solid(slab(turned(st["xyz"], yaw=2 * a + 0.5, roll=-rock, at=(0, -0.2, 0)), 0.17 + 0.09 * stand))
+            one = solid(slab(turned(st["xyz"], yaw=2 * a, roll=rock, at=(0, 0.12, 0)), 0.17))
+            two = solid(slab(turned(st["xyz"], yaw=2 * a + 0.5, roll=-rock, at=(0, -0.2, 0)), 0.17))
             both = one * two
             rgb *= (1 - np.maximum(one, two) * dance)[:, None]
             rgb += c["clay"] * ((one - both) * lit * 1.2)[:, None] + c["turquoise"] * ((two - both) * lit * 1.1)[:, None]
@@ -256,7 +280,7 @@ def render(f, rgb):
             rgb += c["bone"] * (solid(slab(sheet, 0.36)) * 1.15)[:, None]
 
     # --- the fire catches: a burning edge goes out from one corner, and behind it is only dark ----
-    if st["age"] < 14 and not second:
+    if st["age"] < 14 and st["front"]:
         far = g.gaps[:, st["low"][0]]  # 1 is one edge away, 1.73 the far corner
         front = 0.62 + 0.24 * st["age"]
         behind = front - far

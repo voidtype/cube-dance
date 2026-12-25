@@ -76,6 +76,7 @@ def render(f, rgb):
     known = s.drops >= 2 and not in_drop  # afterwards everybody looks at the right corner
     quiet = 1 - float(np.clip((storm - 0.6) / 0.35, 0, 1))
     calm = float(np.clip((s.calm - 6) / 6, 0, 1)) * (1 - storm)
+    lamp = float(np.clip(2.5 * s.drive - 1.25, 0, 1)) * quiet * (1 - calm) * (s.drops > 0)
 
     def paint(level, name, amount=1.0):
         if amount > 0.004:
@@ -90,13 +91,15 @@ def render(f, rgb):
         st["count"] += 1
         st["tick"] = 0.0
     every = 1 if in_drop else 4
-    if ear.beat and s.drive > 0.4 and st["count"] % every == 0 and (in_drop or act > 0 or s.drops):
+    # The beat thinned out but the song is still loud: the case goes on, with two whole strings pulled tight
+    tense = quiet * (1 - lamp) * (1 - calm) * float(np.clip(4 * f.energy - 1, 0, 1)) * (s.drops == 1)
+    if ear.beat and (s.drive > 0.4 or tense > 0.3) and st["count"] % every == 0 and (in_drop or act > 0 or s.drops):
         st["leg"] = leg = (st["leg"] + 1) % 12
-        for k in (leg, (leg + 6) % 12) if in_drop else (leg,):
+        for k in (leg, (leg + 6) % 12) if in_drop or tense > 0.3 else (leg,):
             if st["glow"][k] < 1:
                 st["laid"][k], st["glow"][k] = 0.0, 1.2
     st["laid"] += (1.02 - st["laid"]) * (1 - np.exp(-b / (0.22 if in_drop else 0.9)))
-    st["glow"] *= np.exp(-b / (2.5 if in_drop else min(8 + 5 * act, 22)))
+    st["glow"] *= np.exp(-b / (3.2 if in_drop else min(8 + 5 * act, 22)))
     at_beat = st["count"] + min(1.0, st["tick"])
 
     # The torch looks somewhere new every two bars, quickly, then lingers with a shaky hand
@@ -109,7 +112,6 @@ def render(f, rgb):
     big = f.knob["torch size"] * (1 + 0.12 * ear.thump)
 
     # --- before and between: the desk in the dark -----------------------------
-    lamp = float(np.clip(2.5 * s.drive - 1.25, 0, 1)) * quiet * (1 - calm) * (s.drops > 0)
     if quiet > 0.02:
         gap = ball(xyz - st["spot"], big * 1.45)
         paint(inside(gap, 0.03) * (0.45 + 0.55 * inside(gap + big * 0.7, 0.03)), "torch",
@@ -215,11 +217,14 @@ def render(f, rgb):
 
     # --- red string -----------------------------------------------------------
     if string:
-        for (pixels, far, fine), laid, glow in zip(st["legs"], st["laid"], st["glow"]):
+        for k, ((pixels, far, fine), laid, glow) in enumerate(zip(st["legs"], st["laid"], st["glow"])):
             if glow > 0.12:
                 level = (far < laid) * min(1.0, glow * 1.5) * string * f.knob["string"] * (1 - 0.35 * lamp) * (1 - 0.75 * calm)
                 # Fresh string glows across the whole truss, old string is one thin line
-                level = level * np.maximum(fine, storm * np.clip(1.6 * glow - 0.7, 0, 1))
+                wide = storm * np.clip(6 * glow - 2.2 if in_drop else 1.6 * glow - 0.7, 0, 1)
+                if k % 6 == st["leg"] % 6:
+                    wide = max(wide, tense)
+                level = level * np.maximum(fine, wide)
                 rgb[pixels] += np.multiply.outer(level, c["string"]).astype(np.float32)
                 if laid < 0.97:
                     rgb[pixels] += np.multiply.outer(np.abs(far - laid) < 0.05, c["flash"] * string).astype(np.float32)

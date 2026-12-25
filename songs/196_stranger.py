@@ -1,11 +1,11 @@
 """A stranger on a train platform. One top corner is a face: warm coral, and it never moves.
-Every syllable opens its eyes wider and sends a ring down the edges that meet there: one edge at a time
-in the intro, all three in the drop. Everything else is trains: cold lit windows with hard sides.
+Every syllable opens its eyes wider and sends a ring down all three edges that meet there; outside the
+drops it also draws one of the three as a solid line, a different one each time. Everything else is trains: cold lit windows with hard sides.
 
 Intro: an empty platform, only its yellow line and a red signal that swaps ends with the kick.
 Verse: one slow train low on the far side, a window a beat, then the empty gap behind it.
 Breakdown: the train has gone. A pane of glass turns like a slow revolving door with the face's
-reflection in it; later there are two panes, and they go yellow where they cross.
+reflection in it, over the two yellow platform edges; later there are two panes, and they go yellow where they cross.
 First drop: the express slams in broadside, a whole side at once, and tears away with its red tail. Then
 trains in opposite directions, two carriages that cut through each other and go yellow where they meet,
 doors sliding on the beat, and at the end the night train: only the gaps between its windows are lit.
@@ -46,7 +46,7 @@ def setup(cube):
     return {"hero": Hero("voice", 280, 1250), "score": Score(), "at": Place(cube), "p": p,
             "tracks": tracks, "me": far(cube.corner_xyz[me]), "you": far(-cube.corner_xyz[me]),
             "go": 0.0, "pace": 0.0, "rings": [], "turn": 0, "count": 0, "kick": 0.0, "eyes": [0.0, 0.0],
-            "drift": 0.0, "stop": 0.0, "beats": 0, "tunnel": 0.0, "arms": arms}
+            "drift": 0.0, "stop": 0.0, "beats": 0, "tunnel": 0.0, "land": 99.0, "since": 0.0, "arms": arms}
 
 
 def train(track, go, open_=0.62, cars=3, gap=2):
@@ -92,8 +92,6 @@ def arrive(rgb, p, st, c, kind, t):
         rgb[a] = c["glass"]
         rgb[b] = c["blush"]
         rgb[a & b] = c["line"]
-        for on, lead in ((a, x - 0.75 - 2.0 * t), (b, -z - 0.75 - 2.0 * t)):
-            rgb[on & (lead > -0.6)] = c["tube"]
 
 
 def render(f, rgb):
@@ -118,10 +116,17 @@ def render(f, rgb):
     want = 0.0 if stopped else (0.25 + 0.75 * drive + 1.25 * storm) * (0.75 + 0.6 * kick) * k["speed"]
     st["pace"] += (want - st["pace"]) * (1 - np.exp(-beats / (0.12 if raging else 0.6)))
     st["go"] += way * st["pace"] * beats
-    st["tunnel"] += way * beats * 0.5 * k["speed"]
-    st["drift"] += way * beats / 16
+    held = f.pad["all stop"].held
+    roll = 0.0 if held else beats * k["speed"]  # the pad stops everything that moves, the knob paces it
+    st["tunnel"] += way * roll * 0.5
+    st["drift"] += way * roll / 16
+    if f.discontinuity or not -0.01 < s.since - st["since"] < 2:  # a drop, or a jump
+        st["land"] = s.since
+    else:
+        st["land"] += abs(way) * roll
+    st["since"] = s.since
     go, p = st["go"], st["p"]
-    landing = s.since < 1.5
+    landing = st["land"] < 1.5 and s.since < 8
 
     def put(name, power, shift=0.0, ratio=1.0, open_=0.62, cars=3, gap=2):
         window, tail, odd = train(st["tracks"][name], go * ratio + shift, open_, cars, gap)
@@ -134,7 +139,7 @@ def render(f, rgb):
     quiet = drive < 0.5 and not raging
     line = (g.y < -0.9) & (g.z > 0.9)
     if raging and landing:
-        arrive(rgb, p, st, c, (s.drops - 1) % 3 if s.drops else 0, s.since)
+        arrive(rgb, p, st, c, (s.drops - 1) % 3 if s.drops else 0, st["land"])
         rgb *= min(1.0, k["windows"])
     elif raging and aboard:
         # Tunnel lamps: leaning hoops that whip past, one every other beat. On the last ride they cross.
@@ -176,14 +181,16 @@ def render(f, rgb):
         put("near", glow * 1.1, open_=doors, cars=4, gap=1)
         put("high", glow * 0.9, 6, open_=1.0 - doors if stopped else 0.62, cars=4, gap=1)
     elif quiet:
+        # Both platform edges, one solid line each
+        rgb[(g.y < -0.9) & (np.abs(g.z) > 0.9) & (np.abs(g.x) < 0.85)] = c["line"] * (0.4 + 0.25 * kick)
         # A pane of glass turns like a revolving door, the face's reflection in its upper half
         power = 0.75 * max(alive, 0.4) * min(1.0, 0.25 + s.togo / 20)  # it dims as the train comes
         turn = 2 * np.pi * st["drift"]
-        pane = np.abs(p[:, 0] * np.cos(turn) + p[:, 2] * np.sin(turn)) < 0.17
+        pane = np.abs(p[:, 0] * np.cos(turn) + p[:, 2] * np.sin(turn)) < 0.24
         rgb[pane] = c["glass"] * power
         rgb[pane & (g.y > 0)] = c["blush"] * (power * (0.3 + h.level))
         if s.drops:  # later there's a second one the other way, off centre
-            other = np.abs(p[:, 0] * np.cos(1.5 * turn) - p[:, 2] * np.sin(1.5 * turn) - 0.5) < 0.13
+            other = np.abs(p[:, 0] * np.cos(1.5 * turn) - p[:, 2] * np.sin(1.5 * turn) - 0.5) < 0.2
             rgb[other] = c["tunnel"] * power
             rgb[other & pane] = c["line"] * power
         if s.togo < 16:
@@ -201,6 +208,9 @@ def render(f, rgb):
             put("low", glow * 0.75, cars=2, gap=1)
             if s.opened // 32 % 2:
                 put("over", glow * 0.5, 5, ratio=0.5, cars=2, gap=1)
+
+    if held:  # every signal goes red: the two posts beside the face
+        rgb[g.post & (g.x * g.z < 0) & (np.abs(g.y) < 0.6)] = c["tail"]
 
     rgb *= s.light
     # --- the face. The trains go dark behind it, and it never moves. ---------------------------
@@ -228,7 +238,9 @@ def render(f, rgb):
         tint = c["blush"] + (c["line"] - c["blush"]) * float(np.clip(ring[2], 0, 1))
         ink = np.clip((0.13 - np.abs(gap - 0.35 - 0.95 * ring[0])) * 25, 0, 1) * (fade * 1.1)
         if ring[3] is not None:
-            ink = ink * st["arms"][ring[1]][ring[3]]
+            # The line this syllable draws, solid from the face to its ring
+            drawn = st["arms"][ring[1]][ring[3]] & (gap > 0.45) & (gap < 0.35 + 0.95 * ring[0])
+            ink = np.maximum(ink, drawn * (0.7 * fade))
         on = np.flatnonzero(ink)
         rgb[on] += tint * ink[on, None]
     st["rings"] = [r for r in st["rings"] if r[0] < 2]

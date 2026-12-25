@@ -4,7 +4,7 @@ makes it let go and it pops back, with one white ring running away through the s
 
 Intro: one strip of bubble wrap on a dark frame, and each hit bursts a blister. New strips are added as it goes.
 Breakdown: loose cling film, one thin fold sliding through the air, then drawn in tight round a corner.
-First drop: two thumbs trade blows across the cube; then the plastic is pulled out along the edges like gum and
+First drop: two thumbs trade blows across the cube while two whole posts of film stretch and neck yellow between them; then the plastic is pulled out along the edges like gum and
 snaps back; then whole patches of wrap burst. Second drop: a roll of film winds round the cube on the skew while
 the thumb tears bites out of it, and the pulls come from both ends at once. Third: two stiff sheets cross through
 the cube like polarisers, pink and blue, and burn yellow where they cut each other; every new bass note twists them.
@@ -47,8 +47,11 @@ def setup(cube):
             idx, way = cube.route(c, c ^ bit)
             d[idx] = np.minimum(d[idx], way)
         pull.append(d)
+    up = 1 << int(np.abs(corners[[1, 2, 4]] - corners[0])[:, 1].argmax())     # the corner bit that means height
+    posts = [cube.route(c & ~up, c | up) for c in range(8)]
     return {"hero": Hero("bass", 60, 420), "score": Score(), "at": at, "pts": pts, "along": along,
-            "blister": at.edge * CELLS + cell, "dome": dome, "far": far, "pull": pull, "rng": cube.rng,
+            "blister": at.edge * CELLS + cell, "dome": dome, "far": far, "pull": pull, "posts": posts,
+            "sides": [7 ^ up ^ b for b in (4, 2, 1) if b != up], "rng": cube.rng,
             "full": np.ones(12 * CELLS, np.float32), "burst": np.full(12 * CELLS, 9.0, np.float32),
             "edge_of": np.repeat(np.arange(12), CELLS), "order": np.array(ROW),
             "rank": np.argsort(ROW), "thumb": 0, "deep": 0.0, "speed": 0.0, "pops": [], "turn": 0.0,
@@ -85,7 +88,8 @@ def render(f, rgb):
     if f.discontinuity:
         q["pops"].clear()
         q["full"][:], q["burst"][:] = 1, 9
-        q.update(deep=0.0, speed=0.0, hits=0, snap=9.0, acts=0, low=0.0, clock=0.0)
+        q.update(deep=0.0, speed=0.0, hits=0, snap=9.0, acts=0, low=0.0, clock=0.0,
+                 twist=0.0, aim=0.0)
     # A long chorus is reported again every phrase. Only a drop out of a lighter stretch is a new act.
     big = s.drop and q["low"] < 0.75
     if big:
@@ -146,7 +150,7 @@ def render(f, rgb):
         b, dome = q["blister"], q["dome"]
         whole = (q["full"] * on)[b]
         rim = np.clip((dome - 0.45) * 8, 0, 1) * (dome < 0.80)      # the blister's two shiny sides
-        rgb += (whole * (dome < 0.80) * 0.28 * wrap)[:, None] * c["petrol"]
+        rgb += (whole * (dome < 0.80) * (0.28 if storm > 0.4 else 0.5) * wrap)[:, None] * c["petrol"]
         rgb += (whole * rim * 0.85 * wrap)[:, None] * c["air"]
         old = (q["burst"] + 9 * ~on)[b]
         rgb += ((dome < 0.8) * np.exp(-old / 0.28) * 1.2 * wrap)[:, None] * c["film"]
@@ -159,8 +163,8 @@ def render(f, rgb):
         p = turned(q["pts"], 0.7 * t, 0.9 + 0.25 * np.sin(0.8 * t), 0, (0, 0.9 * np.sin(1.1 * t), 0))
         sag = 0.16 * (1 - pull) * np.sin(3.1 * p[:, 0] + 2 * t) * np.cos(2.3 * p[:, 2] - 1.4 * t)
         d = np.abs(p[:, 1] + sag)
-        lit = calm * alive * (1 - 0.5 * h.shine)
-        rgb += (skin(d, 0.16) * 0.9 * lit)[:, None] * c["film"]
+        lit = calm * alive * (1 - 0.3 * h.shine)
+        rgb += (skin(d, 0.24) * lit)[:, None] * c["film"]
         rgb += (skin(d - 0.32, 0.09) * 0.8 * lit)[:, None] * c["petrol"]
         rgb += (skin(d - 0.54, 0.06) * 0.6 * lit)[:, None] * c["pink"]
         if pull > 0:                          # shrink wrap: a shell closing on the corner the thumb will leave
@@ -175,11 +179,16 @@ def render(f, rgb):
             seam = np.clip((0.03 - np.abs(np.abs(lap - 0.5) - 0.17)) * 90, 0, 1)
             rgb += (tape * 0.6 * storm)[:, None] * c["petrol"] + (seam * storm)[:, None] * c["film"]
         if scene == 4 and q["snap"] >= 2:     # crossed sheets, twisted on by each new note
-            sheets(q, c, rgb, 0.17 + 0.06 * ear.thump, 0.8, storm)
+            sheets(q, c, rgb, 0.27 + 0.06 * ear.thump, 0.8, storm)
         if scene == 1:                        # gum: pulled out of a corner along its edges, then let go
             ends = (q["thumb"], q["thumb"] ^ 7) if second else (q["thumb"],)
+            hold = min(1.0, max(0.42, deep * k["stretch"]))       # it never quite lets go of the corner
+            if not second:                    # the far corner grips the rest, and gives as the gum is drawn out
+                d, grip = q["pull"][q["thumb"] ^ 7], 0.95 - 0.5 * hold
+                rgb += ((d < grip - 0.07) * 0.9 * storm)[:, None] * c["petrol"]
+                rgb += ((d >= grip - 0.07) & (d < grip))[:, None] * c["film"] * storm
             for e in ends:
-                d, reach = q["pull"][e], 0.98 * min(1.0, deep * k["stretch"])
+                d, reach = q["pull"][e], 0.98 * hold
                 thin = np.clip((reach - d) * 25, 0, 1)
                 neck = d > 0.62 * reach       # it whitens to yellow where it's pulled thinnest
                 rgb += (thin * ~neck * 0.8 * storm)[:, None] * c["pink"] + (thin * neck * 0.8 * storm)[:, None] * c["acid"]
@@ -195,6 +204,12 @@ def render(f, rgb):
         for e in ((q["thumb"], q["thumb"] ^ 7) if scene == 0 and second else (q["thumb"],)):
             rgb *= (1 - inside(far[e] - r - bands * tight, 0.03))[:, None]
             fringes(far[e], r, tight, c, rgb, show * min(1.0, 1.6 * deep), bands)
+    if scene == 0:                            # the film between the blows: two whole posts, necking yellow as it's pressed
+        for side in q["sides"]:
+            idx, way_up = q["posts"][q["thumb"] ^ side]
+            off, neck = np.abs(way_up - 0.5), 0.07 + 0.24 * min(1.0, deep)
+            dye = np.stack((c["acid"], c["film"], c["petrol"]))[(off > neck) * 1 + (off > neck + 0.05)]
+            rgb[idx] = np.maximum(rgb[idx] * (1 - storm), dye * 0.9 * storm * s.light * alive)
     # let go: one white ring runs off through the skin
     for pop in q["pops"]:
         pop[0] += beats
@@ -213,13 +228,13 @@ def render(f, rgb):
                 rgb += ((d >= lo) & (d < hi))[:, None] * c[name]
             rgb += ((tear > 0.66) & (d >= 0.36))[:, None] * c["petrol"]
         elif act == 1:                        # two fists from opposite corners, yellow where they go through each other
-            r = 1.15 + 1.75 * t ** 0.7
+            r = 1.75 + 1.25 * t ** 0.7
             a, b = r - far[q["thumb"]], r - far[q["thumb"] ^ 7]
             both = (a > 0) & (b > 0)
             for d in (a, b):
-                for lo, hi, name in ((0, 0.16, "film"), (0.16, 0.55, "pink"), (0.70, 1.15, "petrol")):
+                for lo, hi, name in ((0, 0.16, "film"), (0.16, 0.80, "pink"), (0.92, 1.75, "petrol")):
                     rgb += ((d >= lo) & (d < hi) & ~both)[:, None] * c[name]
             rgb += both[:, None] * c["acid"]
         else:                                 # the folded sheet springs open
-            sheets(q, c, rgb, 0.62 - 0.36 * t, 0.12 + 0.68 * (1 - (1 - t) ** 3), 1.0)
+            sheets(q, c, rgb, 0.92 - 0.42 * t, 0.12 + 0.68 * (1 - (1 - t) ** 3), 1.0)
     f.light("press", c["pink"], 0.2 + 0.8 * min(1.0, deep))

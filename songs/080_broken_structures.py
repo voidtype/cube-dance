@@ -8,7 +8,7 @@ a wrecking ball that starts on one post and swings through to the far side. The 
 flies UP past a wedge coming down. When the beat only returns, two girders scissor shut. Between them the blocks are
 stacked, sawn in two, pushed about by a sliding wall, and at the end hit by two solid crates that turn white where
 they meet. Breakdowns are a survey: the building is only there where a thin tilted sheet cuts it, and a crane
-carries a hollow crate past. With the beat still going but no chorus, everything leans on one post.
+carries a hollow crate past, while two posts across from each other, rust and slate, hold up what's left. With the beat still going but no chorus, everything leans on one post.
 """
 
 import numpy as np
@@ -284,7 +284,20 @@ def render(f, rgb):
     # A gap in the music is a gap in the building
     gone = s.drops > 0 and not raging and f.audio.level < 0.36
     st["hush"] += (gone - st["hush"]) * (1 - np.exp(-f.dt / (0.15 if gone else 0.04)))
-    rgb *= s.light * (1 - 0.92 * st["hush"])
+    rgb *= s.light * (1 - 0.75 * st["hush"])
+    if hang > 0.02:  # the props: what's left stands on one post, and a new one rises across from it to take the load
+        g, y = st["at"], st["cols"][1]
+        turn, rise = divmod(st["sway"] / 8, 1.0)
+        level = -1.3 + 2.7 * min(1.0, rise * 4)  # two beats to go up
+        new, old = int(turn) % 4, int(turn - 1) % 4
+        steady = hang * max(0.6, alive) * s.light * (1 - 0.3 * st["hush"])
+        for q, hue, bright in ((0, c["rust"], 1.25), (2, c["slate"], 0.9)):
+            up = np.flatnonzero(g.post & (g.quarter == (new + q) % 4) & (y < level))
+            down = np.flatnonzero(g.post & (g.quarter == (old + q) % 4) & (y >= level))
+            rgb[up] = rgb[up] * (1 - hang) + hue * (bright * steady)
+            rgb[down] = rgb[down] * (1 - hang) + hue * (bright * steady)
+            load = up[np.abs(y[up] - 1.15 * np.sin(st["sway"] * np.pi / 8 + q)) < 0.16]
+            rgb[load] = c["chalk"] * steady  # the weight, riding up and down it
 
     # --- the blow: white on black for a beat, then it moves off and cools ---
     if age < 5:
@@ -300,6 +313,14 @@ def render(f, rgb):
         rgb *= (1 - a)[:, None]
         rgb += hue * a[:, None]
         rgb += (c["chalk"] - rgb) * white[:, None]
+
+    # --- the hang pad: a whole floor swings on the hook, over whatever is playing ---
+    if f.pad["hang"].held:
+        swing = st["sway"] * np.pi / 8
+        floor = np.abs(turned(xyz, 0.35 * swing, 0.0, 0.42)[:, 1] - 0.55 * np.sin(swing))
+        rgb[np.flatnonzero(floor < 0.34)] = 0
+        rgb[np.flatnonzero(floor < 0.26)] = c["slate"] * 1.5
+        rgb[np.flatnonzero(np.abs(floor - 0.23) < 0.03)] = c["chalk"]
 
     # --- the machine: the block it has hold of, rust to white with the growl ---
     power = h.level * h.shine * alive * k["heat"] * s.hero_light * st["shown"][st["grab"]] * (age >= 1) * (1 - st["hush"])

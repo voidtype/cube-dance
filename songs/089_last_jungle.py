@@ -8,7 +8,7 @@
    As the build goes on, moonlight falls through the scaffold: a hard sheet, then a shaft, then
    two sheets crossing. It's cold blue on steel, and lime wherever it touches a vine.
 3. THE JUNGLE. First drop: the root throws out a solid lime claw, all three edges at once, which
-   leaps a whole edge further on each beat and bursts into a great magenta flower at the far corner.
+   leaps a whole edge further on each beat and bursts into great magenta flowers, two at a time on opposite corners.
    Then a banded yellow snake, the owner of the eyes, hunts round the frame through the vines. Then
    only eyes and undergrowth. Then a machete on the snare fells everything above its cut.
 4. THE FIRE. Second drop: the far half goes up at once, with green in front, a white-orange lip and
@@ -69,7 +69,7 @@ def setup(cube):
             "stops": stops, "far": far.astype(np.float32), "flies": Walkers(cube, 5),
             "lick": (0.10 * np.sin(9 * at.x + 5 * at.z) + 0.12 * at.lane).astype(np.float32),
             "grown": np.zeros(len(WAYS)), "leaf": [], "turn": 0.0, "burn": 0.0, "puff": 0.0, "slash": 9.0,
-            "cut": 0, "count": 0, "bloom": np.zeros(8), "rise": 0.0, "eyes": 0.0, "pair": 0, "act": -1, "storms": 0}
+            "cut": 0, "count": 0, "bloom": np.zeros(8), "rise": 0.0, "eyes": 0.0, "pair": 0, "act": -1, "storms": 0, "held": False, "caught": 99.0}
 
 
 def stem(st, v, grown, fat, turn):
@@ -105,7 +105,8 @@ def render(f, rgb):
         st["grown"][:] = 0
         st["bloom"][:] = 0
         st["act"], st["burn"], st["slash"] = -1, 0.0, 9.0
-    alive = min(1.0, 3 * f.energy)
+    held = f.pad["burn"].held
+    alive = max(min(1.0, 3 * f.energy), 0.7 * held)
     storming = s.drops > 0 and (s.storm > 0.6 or s.drive > 0.5)  # loose until the next breakdown
     st["storms"] += s.drop
     fire = (storming and st["storms"] % 2 == 0) or f.pad["burn"].held
@@ -126,6 +127,10 @@ def render(f, rgb):
         st["burn"] = 1.5  # already well alight as it lands
     else:
         st["hit"] += beats
+    if held and not st["held"]:  # the pad lands as a blaze, never as an ember
+        st["burn"], st["caught"] = max(st["burn"], 1.5) if st["burn"] < 2.6 else 1.5, 0.0
+    st["held"] = held
+    st["caught"] += beats
     hit = st["hit"]
     if fire and hit < 4:  # the burst pad lights the whole blaze again, whichever fire is on
         scene = 0
@@ -167,7 +172,7 @@ def render(f, rgb):
     # --- the vines ------------------------------------------------------------------------
     green = np.zeros(f.cube.n, np.float32)
     tips = np.zeros(f.cube.n, np.float32)
-    fat = (0.24 + 0.16 * ear.rumble) * (0.68 if storming else 1.0)  # thin, so the big shapes stand clear
+    fat = (0.24 + 0.16 * ear.rumble) * ((1.5 if scene >= 2 and not fire else 0.68) if storming else 1.0)  # thin beside big shapes, thick stumps
     for v in range(4):
         if storming:
             power = 1.0
@@ -217,17 +222,18 @@ def render(f, rgb):
     if fire and scene in (0, 2):
         st["burn"] += beats * ((0.02 + 0.15 * ear.thump) if scene == 0 else (0.04 + 0.25 * ear.thump))
         if st["burn"] > 3.5:  # burnt out. The root shoots again
-            st["burn"], st["grown"][:] = 0.0, 0.0
+            st["burn"], st["grown"][:] = (1.0 if held else 0.0), 0.0
         front = st["burn"] + st["lick"] + 0.05 * np.sin(5 * st["rise"] + 20 * g.lane) - st["far" if scene == 0 else "fall"]
         green *= front < 0
         tips *= front < 0
         hot = np.clip(1.25 - front / 0.9, 0, 1) * (front > 0)
         tongue = (np.sin(14 * g.up - 6.3 * st["rise"] * 2 + 9 * g.lane) > 0.1 - 0.9 * hot)
         glow = hot * tongue * (0.7 + 0.5 * ear.thump)
-        if hit < 2:  # it lands as one solid blaze, white at the heart, and only then breaks up into flames
-            blaze = (front > 0) * (1.0 - 0.25 * hit)
+        landed = min(hit, st["caught"])
+        if landed < 2:  # it lands as one solid blaze, white at the heart, and only then breaks up into flames
+            blaze = (front > 0) * (1.0 - 0.25 * landed)
             glow = np.maximum(glow, blaze)
-            rgb += c["lip"] * ((st["far"] < 0.75 - 0.35 * hit) * blaze * alive)[:, None]
+            rgb += c["lip"] * ((st["far"] < 0.75 - 0.35 * landed) * blaze * alive)[:, None]
         rgb += c["flame"] * (glow * alive)[:, None]
         rgb += c["lip"] * ((np.abs(front - 0.05) < 0.05) * 0.95 * alive)[:, None]
     elif fire and scene == 1:  # two fireballs roll through what's left, white where they meet
@@ -278,13 +284,15 @@ def render(f, rgb):
         rgb *= ~claw[:, None]
         rgb += (c["leaf"] if leap < 2 else c["vine"]) * (claw * (1 - 0.4 * (hit - leap)) * alive)[:, None]
     if not fire and storming and scene == 0 and hit >= 3:
-        k, age = (7 - ROOT) ^ (0, 5, 2, 3)[int((hit - 3) // 8) % 4], (hit - 3) % 8
-        if age < 7.5:
-            petal = 1.3 * min(1.0, 0.45 + age * 1.1) * min(1.0, (7.5 - age) / 1.5)
-            gap = g.gaps[:, k] * 2.6 - petal * (0.8 + 0.2 * np.cos(12.6 * g.lane))
+        # two at a time on opposite corners, so every side of the cube has one; the first is over the root
+        k, age = (ROOT ^ 2, 4, 6, 2)[int((hit - 3) // 8) % 4], (hit - 3) % 8
+        if age < 7.8:
+            petal = 1.3 * min(1.0, 0.5 + age * 1.1) * min(1.0, 0.35 + (7.8 - age) / 1.5)
+            away = 2.6 * np.minimum(g.gaps[:, k], g.gaps[:, 7 - k])
+            gap = away - petal * (0.88 + 0.12 * np.cos(12.6 * g.lane))
             rgb *= (gap > 0)[:, None]
-            rgb += c["flower"] * (inside(gap) * (g.gaps[:, k] * 2.6 > 0.3) * (0.7 + 0.3 * ear.thump) * alive)[:, None]
-            rgb += c["eye"] * ((g.gaps[:, k] * 2.6 < 0.24) * alive)[:, None]
+            rgb += c["flower"] * (inside(gap) * (away > 0.3) * (0.75 + 0.25 * ear.thump) * alive)[:, None]
+            rgb += c["eye"] * ((away < 0.24) * alive)[:, None]
 
     # --- flowers where a vine reaches a corner: a ring that opens ----------------------------
     if storming and not fire and hit < 3:
@@ -303,7 +311,7 @@ def render(f, rgb):
             for bit in (4, 1):  # one eye on each side of the corner, along the rails
                 other = f.cube.corner_xyz[k ^ bit]
                 spot = f.cube.corner_xyz[k] * 0.74 + other * 0.26
-                rgb += c["eye"] * ((np.linalg.norm(f.cube.xyz - spot, axis=1) < 0.21) * alive)[:, None]
+                rgb += c["eye"] * ((np.linalg.norm(f.cube.xyz - spot, axis=1) < (0.34 if storming else 0.21)) * alive)[:, None]
 
     # --- quiet: fireflies ---------------------------------------------------------------
     st["flies"].move(beats * 0.12)
@@ -312,7 +320,7 @@ def render(f, rgb):
         glow = st["flies"].light(0.16) * (0.5 + 0.5 * np.sin(st["rise"] * 4 + np.arange(5) * 1.9))
         rgb += c["eye"] * (glow.max(axis=1) * calm * 0.8)[:, None]
         rgb += c["moss"] * ((g.gaps[:, ROOT] < 0.22) * calm)[:, None]
-    rgb *= s.light
+    rgb *= max(s.light, 0.8 * (held or hit < 2))  # a pad still shows in the dark before a drop
 
     # --- the hero: a leaf for each note ---------------------------------------------------
     if h.note:

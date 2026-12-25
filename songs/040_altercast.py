@@ -12,8 +12,8 @@ of thin skin rolls about, a violet one joins it, and what's inside both is lit a
 Each drop is a pour: one beat of swollen, white-hot metal out of black, then the shapes are stamped one a
 beat. The first drop starts from the cube. The second starts from the ring and pours green and pink at once,
 dark where they overlap. The third starts from the spiral and splits the cube along a turning cut: green
-metal on one side, a different shape in pink on the other. Later scenes are hollow castings with drops of
-metal running down the posts.
+metal on one side, a different shape in pink on the other. Later scenes are hollow castings: two opposite
+posts stand as solid ingots, poured across into the other two at each melt, while pink drops run down those.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -26,7 +26,7 @@ KNOBS = {"metal": Knob(1.0, 0.5, 1.6), "melt": Knob(1.0, 0.0, 2.0)}
 PADS = {"recast": Pad("fire", "sulphur"), "two metals": Pad("hold", "alloy")}
 CUBE, CROSS, RING, SPIRAL = range(4)
 SWELL = (0.10, 0.24, 0.20, 0.08)  # metres each shape swells by as it's poured
-ACTS = ((0, 1, 2), (1, 2, 3), (3, 1, 2))  # after each drop: 0 one metal, 1 two, 2 hollow, 3 split
+ACTS = ((0, 1, 2), (1, 2, 0), (3, 1, 2))  # after each drop: 0 one metal, 1 two, 2 hollow, 3 split
 
 
 def setup(cube):
@@ -38,7 +38,7 @@ def setup(cube):
             "now": (CUBE, 0.0, 0.0, 1), "old": (SPIRAL, 0.4, 0.0, 1), "morph": 1.0, "pace": 1.0,
             "heat": 0.0, "age": 9.0, "turn": 0.0, "drip": 0.0, "stamp": 0, "two": 0.0, "hollow": 0.0,
             "split": 0.0, "splash": 0.0, "hop": 0.0, "roll": 0.0, "ring": 0.0, "bubble": 0.0, "quiet": 0.0, "join": 0.0, "hits": [], "corner": 0,
-            "full": 0.0, "flow": 0.0, "punch": 0.0, "was": 0.0}
+            "full": 0.0, "flow": 0.0, "punch": 0.0, "was": 0.0, "pair": 0, "press": 0.0, "cast": 0.0}
 
 
 def shape(st, cast, p):
@@ -61,7 +61,12 @@ def recast(st, pace, order=None):
     rng = st["rng"]
     kind = (st["now"][0] + 1) % 4 if order is None else order
     st["old"], st["morph"], st["pace"], st["age"], st["heat"] = st["now"], 0.0, pace, 0.0, 1.0
+    st["pair"] ^= 1
     st["now"] = (kind, rng.uniform(-0.35, 0.35), rng.integers(0, 4) * 1.571 + 0.35, int(rng.choice((-1, 1))))
+
+
+def scene_now(s):
+    return ACTS[(max(s.drops, 1) - 1) % 3][s.scene % 3]
 
 
 def edge(d, soft):
@@ -74,7 +79,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, step = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(morph=1.0, heat=0.0, full=0.0, stamp=0, two=0.0, hollow=0.0, split=0.0, splash=0.0, bubble=0.0, hits=[])
+        st.update(morph=1.0, heat=0.0, full=0.0, stamp=0, two=0.0, hollow=0.0, split=0.0, splash=0.0, bubble=0.0, cast=0.0, hits=[])
     alive = min(1.0, 3 * f.energy)
     # a chorus whose drums thin out for a bar is still a chorus, and so is not a breakdown
     phrase = getattr(f.track, "phrase", None)
@@ -95,22 +100,26 @@ def render(f, rgb):
         st["stamp"] = 8
         recast(st, 0.05, (CUBE, RING, SPIRAL)[(max(s.drops, 1) - 1) % 3])
         st.update(full=1.0, splash=1.0, bubble=0.0, hits=[])
+    elif f.pad["recast"].pressed:  # the whole new casting shows for a moment, wherever we are
+        recast(st, 0.25)
+        st.update(splash=max(st["splash"], 0.6), cast=1.0)
     elif st["stamp"] > 0:
         if st["age"] > 0.6 and ear.beat or st["age"] > 1.12:
             st["stamp"] -= 1
             recast(st, 0.12)
-            st["splash"] = 0.35
-    elif f.pad["recast"].pressed or alive > 0.2 and (h.note and st["age"] > (1.7 if storm > 0.6 else 3.7)
-                                                     or st["age"] > 8):
+            st["splash"] = 0.6 if scene_now(s) == 3 else 0.35
+    elif alive > 0.2 and (h.note and st["age"] > (1.7 if storm > 0.6 else 3.7) or st["age"] > 8):
         recast(st, 0.9 if storm > 0.6 else 2.4)
     st["morph"] = min(1.0, st["morph"] + step / st["pace"])
     m = st["morph"] ** 2 * (3 - 2 * st["morph"])
     st["turn"] += step * (0.03 + 0.16 * h.level * s.drive)
     st["flow"] += step * (0.10 + 0.25 * h.level)
     st["splash"] *= np.exp(-step / 0.7)
+    st["cast"] *= np.exp(-step / 1.2)
+    ease("press", float(f.pad["two metals"].held), 0.08)
     ease("join", float(st["quiet"] > 16 or f.pad["two metals"].held), 0.4 if f.pad["two metals"].held else 2.0)
     st["quiet"] = st["quiet"] + step if ear.drive < 0.5 else 0.0
-    scene = ACTS[(max(s.drops, 1) - 1) % 3][s.scene % 3]
+    scene = scene_now(s)
     raging = storm > 0.6
     ease("two", float(raging and scene == 1 or f.pad["two metals"].held), 0.4)
     ease("hollow", float(raging and scene == 2), 0.4)
@@ -139,7 +148,9 @@ def render(f, rgb):
     new = shape(st, st["now"], q)
     ghosts = st["two"] <= 0.01 and st["age"] < 5
     old = shape(st, st["old"], q) if m < 1 or ghosts else new  # only while it can be seen
-    fat = k["metal"] * (0.09 * h.level * s.drive + 0.05 * st["punch"] + SWELL[st["now"][0]] * st["splash"]) - 0.02
+    fat = k["metal"] * (0.09 * h.level * s.drive + 0.05 * st["punch"] + SWELL[st["now"][0]] * st["splash"] * (1 - 0.5 * st["split"])) - 0.02
+    if s.togo < 16 and s.since > 20:  # the metal draws in before it's poured
+        fat -= 0.009 * (16 - s.togo)
     d = old + (new - old) * m - fat
     hot = min(1.0, 0.75 * st["heat"] + 0.55 * h.level * h.pitch + 0.25 * liquid + st["splash"])
     body = edge(d, 0.05)
@@ -159,7 +170,7 @@ def render(f, rgb):
         np.minimum(away, gap, out=away)
     reach = 0.65 + 0.12 * min(4, s.opened / 32) + 0.3 * h.level + 0.8 * h.held * alive
     near = np.clip((reach - away) / 0.12, 0, 1)
-    show = np.maximum(near * (0.45 + 0.55 * max(s.drive, h.held)), st["full"])
+    show = np.maximum(near * (0.45 + 0.55 * max(s.drive, h.held)), max(st["full"], min(1.0, 1.6 * st["cast"])))
     bead = np.clip((blob - 0.8) * 3, 0, 1) * (1 - st["full"])
 
     # the front of each strike, only where there's metal to carry it
@@ -181,22 +192,27 @@ def render(f, rgb):
         other = edge(shape(st, st["old"], turned(st["xyz"], -st["turn"] * 1.571, 0.5)) - fat, 0.05)
         keep = 1 - st["split"] * (1 - here)
         a, seam, strike = a * keep, seam * keep, strike * keep
-        rgb += c["alloy"] * (other * (1 - here) * st["split"] * show * alive * (0.45 + 0.4 * h.level + 0.6 * front))[:, None]
+        rgb += c["alloy"] * (other * (1 - here) * st["split"] * show * alive * np.minimum(1, 0.65 + 0.3 * h.level + 0.5 * st["splash"] + 0.6 * front))[:, None]
         rgb += c["sulphur"] * (np.clip(1.5 - np.abs(side) / 0.05, 0, 1) * st["split"] * alive * 0.9)[:, None]
     elif st["two"] > 0.01:  # the second metal is the casting before, still standing. Overlap goes dark.
         other = edge(shape(st, st["old"], turned(st["xyz"], -st["turn"] * 1.571, 0.5)) - fat, 0.05)
-        both = body * other * st["two"]
+        both = body * show * other * st["two"]
         a = a * (1 - both)
         seam = seam * (1 - both)
         strike = strike * (1 - both)
-        rgb += c["alloy"] * (other * (1 - body) * st["two"] * show * alive * (0.35 + 0.65 * h.level))[:, None]
+        rgb += c["alloy"] * (other * (1 - body * show) * st["two"] * np.maximum(show, st["press"]) * alive * min(1.0, 0.45 + 0.55 * max(h.level, st["press"]) + 0.6 * st["splash"]))[:, None]
     elif ghosts:  # the empty mould the metal just left
         ghost = np.clip(1 - np.abs(old) / 0.11, 0, 1) * np.exp(-st["age"] / 1.3) * (1 - body)
-        rgb += c["mould"] * (ghost * show * alive * 0.9)[:, None]
+        rgb += c["mould"] * (ghost * show * alive * 0.9 * (1 - st["hollow"]))[:, None]
     if st["hollow"] > 0.01:  # drops of metal running off the casting, down the posts
         st["drip"] += step * (0.25 + 0.5 * h.level)
         fall = (g.up + st["drip"] * (0.6 + 0.8 * g.lane) + g.lane * 7) % 1.0
-        tail = np.clip(1 - fall / 0.22, 0, 1) * g.post * (1 - body)
+        # two opposite posts are solid; at each melt they empty into the other two
+        mine = (g.x * g.z > 0) == bool(st["pair"])
+        poured = np.clip((m * 1.04 - 0.02 - g.up) / 0.02 + 0.5, 0, 1)
+        ingot = g.post * np.where(mine, poured, 1 - poured) * st["hollow"] * alive
+        tail = np.clip(1 - fall / 0.22, 0, 1) * g.post * (1 - body) * (1 - ingot)
+        a, seam = np.maximum(a * (1 - 0.6 * st["hollow"]), ingot * (0.55 + 0.45 * max(h.level, st["heat"]))), seam * (1 - 0.6 * st["hollow"])
         rgb += c["alloy"] * (tail * st["hollow"] * alive * 0.8)[:, None]
     lit = s.hero_light
     if st["bubble"] > 0.01:  # the breakdown: two bubbles, a clear note swells and lights one of them
@@ -211,9 +227,9 @@ def render(f, rgb):
         rgb *= 1 - st["bubble"]
         bead = bead * (1 - st["bubble"])
         a, seam, strike = a * (1 - st["bubble"]), seam * (1 - st["bubble"]), strike * (1 - st["bubble"])
-        lens = edge(np.maximum(one, two), 0.04)
+        lens = np.maximum(edge(np.maximum(one, two), 0.04), edge(two + 0.06, 0.04) * st["press"])
         rgb += c["alloy"] * (lens * there * st["join"] * (0.22 + 0.55 * max(st["ring"], f.pad["two metals"].held)))[:, None]
-        rgb += c["mould"] * (skin(two, 0.07) * there * st["join"])[:, None]
+        rgb += c["mould"] * (skin(two, 0.06) * there * st["join"] * 0.85)[:, None]
         rgb += (c["patina"] + (c["sulphur"] - c["patina"]) * st["ring"]) * (skin(one, 0.07) * there * (0.6 + 0.4 * st["ring"]))[:, None]
     if s.togo < 1 and s.since > 4:  # the beat before a drop is black
         lit = min(lit, s.light ** 2)

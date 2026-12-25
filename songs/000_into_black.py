@@ -7,11 +7,12 @@ wires that meet there, as far as the bass is open, and drops an echo that is eat
 Breakdown: the black grows until it has eaten the cube, and starlight bends round its edge.
 First drop: the hole turns inside out. Its corner of the cube is ice, all at once, and that block tears
 loose and crosses the frame. It spits hard blocks down the wires while an amber disc tips over; then it's
-a pulsar, two beams sweeping round and gold where they cut the red disc; then it prowls the frame.
-The second time round a second disc crosses the first, and the prowling hole burns blue.
+a pulsar, two beams sweeping round and gold where they cut the red disc; then it prowls the frame, and the post it hangs on burns, with a cold one across the cube.
+The second time round a second disc crosses the first, the pulsar's disc stands up on two tall amber posts
+and jumps to the other two, and the prowling hole burns blue.
 After it the falling scraps are blue: what the star threw out comes back.
-Second drop: amber and ice take opposite corners and pass through each other. The two holes are eclipsed
-crescents, then two hollow stars that spiral together, gold where they cut into each other. They merge,
+Second drop: amber and ice take opposite corners and pass through each other. The two holes are eclipsed:
+each burns down two whole wires while a shadow covers its third and moves round, then two hollow stars that spiral together, gold where they cut into each other. They merge,
 and the whole frame rings: some edges stretch while the others shrink. What's left is a pulsar.
 """
 
@@ -52,11 +53,12 @@ def setup(cube):
     for name in ("grain", "arm"):
         setattr(at, name, getattr(at, name).astype(np.float32))
     at.edge = at.edge.astype(np.float32)
+    posts = [cube.route(home, home ^ 2) for home in range(8)]  # the upright in each corner, from that corner on
     lie = np.abs(cube.xyz01 - 0.5).argmin(axis=1)  # which way each edge runs
-    return {"hero": Hero("bass"), "score": Score(), "at": at, "lie": lie,
+    return {"hero": Hero("bass"), "score": Score(), "at": at, "lie": lie, "posts": posts,
             "spots": spots, "falls": falls, "where": cube.xyz01.astype(np.float32), "xyz": cube.xyz.astype(np.float32),
             "swirl": (np.arctan2(cube.xyz @ b, cube.xyz @ a)  / (2 * np.pi)).astype(np.float32),
-            "home": HOME, "from": HOME, "gone": 9.0, "flow": 0.0, "turn": 0.0,
+            "home": HOME, "from": HOME, "gone": 9.0, "flow": 0.0,
             "scraps": [], "shells": [], "echo": [], "gulp": 0.0, "size": 0.3, "thump": 0.0,
             "notes": 0, "count": 0, "wave": 0.0, "tilt": 0.0, "spits": 0, "burst": 9.0, "acts": 0, "ago": 999.0,
             "pulse": 0.0, "scene": 0, "stay": 0.0, "sweep": 0.0, "orbit": 0.0}
@@ -96,6 +98,7 @@ def render(f, rgb):
     storm = float(np.clip((s.storm - 0.57) / 0.25, 0, 1)) * (not f.pad["swallow"].held and not eaten)
     raging = storm > 0.4
     second = v["acts"] >= 2
+    landing = 3.0 if second else 2.2  # beats that the drop's own blocks last
     v["stay"] = 0.0 if s.drop or s.scene != v["scene"] else v["stay"] + beats
     v["scene"] = s.scene
     scene, again = s.scene % 3, (s.scene // 3) % 2 == 1
@@ -223,15 +226,12 @@ def render(f, rgb):
             rgb += (c["amber"] * 0.7 + c["ember"] * 0.3) * ((stars[0] - both) * power * 0.9)[:, None]
             rgb += (c["ice"] * 0.5 + c["deep"] * 0.5) * ((stars[1] - both) * power * 0.9)[:, None]
             rgb += c["gold"] * (both * power)[:, None]
-        elif twin:  # two crescents: each hole eclipsed by a shadow that goes round it
-            v["turn"] += beats / 4
-            centre = (spot - 0.5) * 2.6
-            a = 2 * np.pi * v["turn"]
-            shade = 0.85 * np.array([np.cos(a), np.cos(a - 2.1), np.cos(a + 2.1)], np.float32)
-            for sign, tone in ((1, c["amber"] * 0.8 + c["ember"] * 0.2), (-1, c["deep"] * 0.6 + c["ice"] * 0.4)):
-                p = v["xyz"] - sign * centre
-                moon = inside(ball(p, 1.65)) * (1 - inside(ball(p - shade, 1.25)))
-                rgb += tone * (moon * power * (0.6 + 0.4 * v["thump"]))[:, None]
+        elif twin:  # each hole burns down its three wires, and a shadow going round it covers one of them
+            shade = v["count"] // 2
+            for here, dark, tone in ((~side, shade % 3, c["amber"] * 0.8 + c["ember"] * 0.2),
+                                     (side, (shade + 1) % 3, c["deep"] * 0.4 + c["ice"] * 0.6)):
+                moon = np.clip((1.0 - far) * 30, 0, 1) * here * (arm != dark)
+                rgb += tone * (moon * power * (0.7 + 0.3 * v["thump"]))[:, None]
             # The tear between them opens on the snare
             rgb += c["gold"] * (np.clip((0.09 - np.abs(whole - 1.5)) * 30, 0, 1) * ear.crack * power)[:, None]
         elif prowl:  # it hunts from corner to corner, and the light has to turn and follow
@@ -239,15 +239,27 @@ def render(f, rgb):
             lit = np.clip((0.24 - drift) * 24, 0, 1) * np.clip((2.1 - far) * 8, 0, 1)
             tone = c["ice"] * 0.35 + c["deep"] * 0.65 if again else c["ember"]
             rgb += tone * (lit * power)[:, None]
+            # The post it hangs on burns solid from its end, and the one across the cube answers cold
+            over = c["ember"] * 0.4 + c["amber"] * 0.6 if again else c["ice"] * 0.6 + c["deep"] * 0.4
+            for corner, hue in ((v["home"], tone), (v["home"] ^ 7, over)):
+                idx, along = v["posts"][corner]
+                full = np.clip((go * 1.1 - along) * 30, 0, 1) * power * (0.7 + 0.3 * v["thump"])
+                rgb[idx] = np.maximum(rgb[idx] * (go < 0.5), hue * full[:, None])
         else:  # a pulsar: two beams swing round, a lurch on every beat, and cut a red disc
             v["sweep"] += beats * (0.25 + 1.9 * v["thump"] ** 2) * (-1 if second else 1)
             p = turned(v["xyz"], yaw=v["sweep"], pitch=1.08 + 0.14 * np.sin(v["sweep"] / 4))
             ray = inside(cone(p, 0.42), 0.015)
             back = inside(cone(-p, 0.42 if again else 0.24), 0.015)
-            disc = inside(slab(turned(v["xyz"], pitch=0.55, roll=0.35), 0.24), 0.015)
+            if again:  # the disc stands on edge through two far posts, and every four beats jumps to the others
+                yaw = np.pi * (0.25 + 0.5 * (ear.beats // 4 % 2))
+                disc = inside(np.abs(v["xyz"][:, 0] * np.sin(yaw) + v["xyz"][:, 2] * np.cos(yaw)) - 0.26, 0.015)
+                red = c["ember"] if second else c["amber"] * 0.8 + c["ember"] * 0.2
+            else:
+                disc = inside(slab(turned(v["xyz"], pitch=0.55, roll=0.35), 0.24), 0.015)
+                red = c["ember"] * 0.8
             beam = np.maximum(ray, back)
             both = beam * disc
-            rgb += c["ember"] * ((disc - both) * power * 0.8)[:, None]
+            rgb += red * ((disc - both) * power)[:, None]
             rgb += c["ice"] * ((ray - ray * disc) * power)[:, None]
             rgb += (c["amber"] if second else c["deep"]) * ((back - back * disc) * power)[:, None]
             rgb += c["gold"] * (both * power)[:, None]
@@ -256,7 +268,7 @@ def render(f, rgb):
             one[0] += beats
             idx, gap = v["falls"][one[1]][one[2]]
             behind = 3.5 * (one[0] / 3) ** 0.8 - gap
-            long = 0.16 if twin else 0.42
+            long = 0.34 if twin else 0.42
             block = np.clip(behind * 30, 0, 1) * np.clip((long - behind) * 30, 0, 1)
             tone = c["gold"] if twin else c["ice"] * 0.55 + c["deep"] * 0.45
             if out or twin and not merging:
@@ -270,10 +282,11 @@ def render(f, rgb):
         rim = np.exp(-np.square((far - size - 0.07) / 0.05))
         glow = (0.30 + 0.7 * v["gulp"] + 0.4 * v["thump"] * drive) * alive * (1 if raging or act else 0.6)
         rgb += (c["amber"] * 0.8 + c["ember"] * 0.2) * (rim * min(1.0, glow))[:, None]
-    if v["burst"] < 2.2:  # a whole corner of the cube at once; then that block tears loose and crosses the frame
-        go = np.clip((v["burst"] - 0.4) / 1.6, 0, 1) ** 0.9
+    if v["burst"] < landing:  # a whole corner of the cube at once; then that block tears loose and crosses the frame
+        # The second time both corners stand there for a whole beat first
+        go = np.clip((v["burst"] - (1.0 if second else 0.4)) / (1.8 if second else 1.6), 0, 1) ** 0.9
         pull = min(1.0, 6 * go)
-        front, long = (1.0 + 2.4 * go, 0.95 - 0.55 * pull) if second else (1.3 + 2.2 * go, 1.35 - 0.85 * pull)
+        front, long = (1.1 + 2.3 * go, 1.05 - 0.6 * pull) if second else (1.3 + 2.2 * go, 1.35 - 0.85 * pull)
         first = np.clip((front - whole) * 30, 0, 1) * np.clip((whole - front + long) * 30, 0, 1)
         if second:  # two go through each other, gold where they cross
             other = np.clip((front - 3 + whole) * 30, 0, 1) * np.clip((3 - whole - front + long) * 30, 0, 1)
@@ -286,7 +299,8 @@ def render(f, rgb):
             rgb += c["ice"] * first[:, None] + c["deep"] * np.maximum(tail, 0)[:, None]
     else:
         rgb *= s.light
-    held = 0.0 if s.togo < 1 and s.since > 19 else 1.0  # the last beat before a drop is black
+    held = 0.0 if s.togo < 1 and s.since > 19 and v["burst"] > landing else 1.0
+    # The last beat before a drop is black, but for the burst pad
     rgb *= held
 
     # --- the growl ------------------------------------------------------------------------------
@@ -301,7 +315,7 @@ def render(f, rgb):
         tone = np.where(side[:, None], c["ice"] * 0.6 + c["deep"] * 0.4, c["amber"] * 0.6 + c["gold"] * 0.4)
     if h.shine > 0.03:
         back = reach - far
-        if raging and v["burst"] > 2.2:  # its wire goes black, and the note is a hard block on it
+        if raging and v["burst"] > landing:  # its wire goes black, and the note is a hard block on it
             rgb *= 1 - (lead * (far < 1.25) * min(1.0, h.shine * loud))[:, None]
             bite = np.clip((back + 0.02) * 30, 0, 1) * np.clip((0.2 + 0.5 * h.level - back) * 30, 0, 1)
         else:

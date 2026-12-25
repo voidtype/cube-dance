@@ -3,7 +3,8 @@
 Every note is recorded there as a hard bar of light that travels away along the frame. At the
 end of each take the tape rewinds: colours turn cold, the whole picture is sucked back along
 its own edges into that corner, newest and oldest together, and begins again reaching further.
-The intro therefore starts as a stub on three edges and earns the cube a take at a time.
+The intro therefore starts as a stub on three edges and earns the cube a take at a time, led by
+one whole edge a bar that steps outward and runs home again.
 The breakdown is one very long rewind: a ball around that corner shrinks a tick on every beat, and
 what is left of the picture, one turning sheet, survives only inside it. The drop begins again in
 three hard steps, the corner's own edges in white, the ring of six in gold, the far three in red,
@@ -37,7 +38,7 @@ def setup(cube):
         ways.append([np.flatnonzero((d[:, a] >= d[:, b] - 0.09) & (d[:, b] >= d[:, c] - 0.09)) for a, b, c in permutations(range(3))])
     return {"hero": Hero("lead", 300, 900), "score": Score(), "xyz": cube.xyz,
             "away": away, "ways": ways, "gaps": gaps, "marks": [], "count": 0, "home": HOMES[0],
-            "tape": 0.0, "arm": 0.0, "reach": 1.0, "zoom": 0.0, "cold": 0.0, "take": -1, "thump": 0.0, "burst": 9.0, "punch": 1.0}
+            "tape": 0.0, "arm": 0.0, "reach": 1.0, "zoom": 0.0, "cold": 0.0, "take": -1, "thump": 0.0, "burst": 9.0, "punch": 1.0, "held": 0.0, "within": 0.0}
 
 
 def bar(d, head, tail):
@@ -82,13 +83,15 @@ def render(f, rgb):
             if not s.drop and inside == 0:
                 st.update(burst=0.0, punch=0.75)  # every eight bars it begins again
     rewinding = f.pad["rewind"].held or s.togo < 3.5 and s.since > 8 or inside >= 30 and n > 8 and not calm
+    held = f.pad["rewind"].held
+    st["held"] = st["held"] + beats if held else 0.0
     pull = storm and inside % 4 == 3
     back = rewinding or pull or calm
     st["cold"] += (back - st["cold"]) * ease(0.12)
     if calm:
         goal = 0.25 + 2.35 * min(1.0, s.togo / 24)
     else:
-        goal = min(3.1, 2.2 + 0.45 * take) if storm and s.drops < 2 else 3.1 if storm else min(3.0, 0.9 + 0.3 * max(0, take))
+        goal = min(3.1, 2.2 + 0.45 * take) if storm and s.drops < 2 else 3.1 if storm else min(3.0, 1.0 + 0.4 * max(0, take))
     st["reach"] += (goal - st["reach"]) * ease(1.5)
     st["zoom"] += ((0.0 if rewinding else 1.0) - st["zoom"]) * ease(0.55 if rewinding else 0.45)
     rate = -0.12 if calm else -1.5 * k["backspin"] if rewinding or pull else 0.75 if storm else 0.3
@@ -106,7 +109,12 @@ def render(f, rgb):
 
     # --- beginning again: three hard steps out, one long pull home
     t = st["burst"]
-    if t < 4:
+    if held:  # by hand, at any moment: solid lengths of tape hauled home, one every two beats
+        head = 3.6 * (1 - st["held"] / 2 % 1.0)
+        add(rgb, bar(d, head, head - 0.8), c["back"])
+        if second and storm:
+            add(rgb, bar(far, head, head - 0.8) * 0.8, c["deep"])
+    elif t < 4:
         lo, hi = ((0, 1.3), (1, 2), (1.6, 3.1))[int(t)] if t < 3 else (2 - 3 * (t - 3), 3 - 3 * (t - 3))
         tone = (c["bone"], c["gold"], c["play"], c["back"])[int(t)]
         size = st["punch"] * (1 - 0.35 * (t % 1.0))
@@ -166,6 +174,24 @@ def render(f, rgb):
         size = 0.10 + 0.22 * st["thump"] * s.drive
         add(rgb, (d < size) * 0.7 * alive, ink)
         add(rgb, (np.abs(d - reach + 0.03) < 0.03) * 0.8 * alive, ink)  # how far this take has got
+    st["within"] = 0.0 if ear.beat else min(0.99, st["within"] + beats)
+    if not storm and not held:
+        # the leader: one whole edge a bar, drawn outward from the first frame, and every fourth
+        # bar run home cold. A second runs two bars behind it, round the other side, so one of them
+        # is always near. In the breakdown both only run home.
+        steps = 3 if calm else min(3, 1 + max(0, take))
+        way = int(n // 16) % 6
+        for w, late in ((way, 0), (5 - way, 2))[:1 if take < 1 and not calm else 2]:
+            bars = ((n % 16 + st["within"]) / 4 + late) % 4
+            if calm or bars >= 3:
+                head = (steps + 1) * (1 - (bars / 4 if calm else bars - 3))
+                tail, tone = head - 1, c["back"]
+            else:
+                tail = int(bars) % steps
+                head, tone = tail + min(1.0, 0.25 + 3 * (bars % 1.0)), ink
+            path = st["ways"][home][w]
+            lit = bar(d[path], head, tail) * alive * (0.6 if calm else 0.6 + 0.3 * st["thump"] * s.drive)
+            rgb[path] = np.maximum(rgb[path], np.outer(lit, tone))
     rgb *= s.light
 
     # --- the notes on the tape

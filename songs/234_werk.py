@@ -8,8 +8,8 @@ only a sequinned cape hangs in the air, lifting its hem on each note; later a th
 rival waiting in the wings, sways against it. The first drop is a death drop: the figure hits the floor and
 gold bursts across it. The second is a twirl: a pleated skirt flies up the posts with a white hem, falls,
 and is kicked up again by every bass note, later over a fuchsia petticoat that spins the other way. The
-third is a battle: the rival answers from the far corner, and where the fans cross it's white. It ends as
-a duet, both posing at once with their two hems swinging through each other.
+third is a battle: the rival answers from the far corner, and where the fans cross it's white. Before it she
+poses with her own reflection in the opposite corner. It ends as a duet, both posing at once with their two hems swinging through each other.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -115,6 +115,7 @@ def render(f, rgb):
         a = 2 * np.pi * st["sway"]
         p = turned(xyz * [1, -1, 1], .5 * a, .42 * np.sin(a), .35 * np.cos(.7 * a), (0, -1.7, 0))
         spread = .56 + .10 * np.sin(1.3 * a) + .38 * min(1.0, st["flare"])
+        spread *= .6 + .4 * f.knob["fan"]
         cloth = np.abs(cone(p, spread) / np.hypot(1, spread) + .16) < .16
         sequin = np.clip(np.sin(2 * np.pi * (g.grain * 9 + st["sway"] * (2 + 3 * g.grain))) * 1.6 - .5, 0, 1)
         glow = cloth * (.16 + 1.2 * sequin) * st["float"] * alive * (.5 + .5 * h.level)
@@ -126,30 +127,31 @@ def render(f, rgb):
             rgb[line] = c["acid"] * (wings * (.35 + .5 * h.level))
             rgb[line & cloth] = c["flash"] * wings
 
+    flare = st["flare"] * (.3 + .7 * f.knob["fan"])   # the fan knob opens and shuts the skirts too
     # --- the skirt of the second drop, and the two hems of the last duet ---------------------------
     if twirl:
         burst = min(1.0, np.exp(-.45 * (s.since - 2)))
         way = -1 if s.scene == 1 else 1
-        cloth, hem, angle = skirt(xyz, way * st["spin"], .34, st["flare"], .2 + .5 * burst)
-        gold = cloth & (np.sin(5 * angle) > -.4 * burst)   # it opens out flat, then the pleats close
+        cloth, hem, angle = skirt(xyz, way * st["spin"], .34, flare, .2 + .5 * burst)
+        gold = cloth & (np.sin(5 * angle) > -1.3 * burst)   # one solid sheet as it lands, then it breaks into pleats
         power = alive * dance * max(burst, .5 + .5 * h.level)
         rgb[gold] = c["gold"] * power
         if s.scene >= 2 and s.since > 60:
-            cloth, _, angle = skirt(xyz, -st["spin"], -.45, .55 * (1 - .6 * st["flare"]), .2)
+            cloth, _, angle = skirt(xyz, -st["spin"], -.45, .55 * (.3 + .7 * f.knob["fan"]) * max(0.0, 1 - .6 * st["flare"]), .2)
             under = cloth & (np.sin(5 * angle) > 0)
             rgb[under] = c["fuchsia"] * power
             rgb[under & gold] = c["flash"] * power
         rgb[hem] = c["flash"] * (alive * dance * max(burst, .35 + .65 * h.level))
     elif duet:
-        hers, _, _ = skirt(xyz, st["spin"], .5, .75 * st["flare"], .09)
-        his, _, _ = skirt(xyz, st["spin"] + np.pi, .5, .75 * st["flare"], .09)
+        hers, _, _ = skirt(xyz, st["spin"], .5, .75 * flare, .09)
+        his, _, _ = skirt(xyz, st["spin"] + np.pi, .5, .75 * flare, .09)
         power = alive * dance * (.4 + .6 * h.level)
         rgb[hers] = c["gold"] * power
         rgb[his] = c["acid"] * power
         rgb[hers & his] = c["flash"] * power
 
     # --- cameras in the dark ---------------------------------------------------------------------
-    if (ear.crack > .75 or ear.air > .8 or f.pad and f.pad["camera"].pressed) and st["wait"] <= 0 and alive > .3:
+    if f.pad["camera"].pressed or (ear.crack > .75 or ear.air > .8) and st["wait"] <= 0 and alive > .3:
         st["wait"] = float(st["rng"].choice([1.5, 2.5, 3.0])) if raging else 2.0
         st["pops"].append([int(st["rng"].integers(8)), 0.0])
     for pop in st["pops"]:
@@ -160,7 +162,10 @@ def render(f, rgb):
     # --- strike a pose ------------------------------------------------------------------------------
     if s.drop:
         st.update(pose=WIDE if act == 1 else DIP, age=0.0, turn=0, open=1.0)
-    elif ((ear.snap and st["age"] > 1.6 or ear.beat and st["age"] > 2.7) and s.since > 2.5 and s.drive > .3) or f.pad["pose"].pressed:
+        if act == 1:
+            st["base"] = 3   # she steps to the front post, arms out over the gold skirt
+    elif ((ear.snap and st["age"] > 1.6 or ear.beat and st["age"] > 2.7) and s.since > 2.5 and s.drive > .3
+          or st["age"] > 4 and s.drops and st["float"] < .3 and s.light > .9) or f.pad["pose"].pressed:
         st["turn"] += 1
         st["pose"] = (st["pose"] + 1 + int(st["rng"].integers(len(POSES) - 1))) % len(POSES)
         st["age"] = 0.0
@@ -168,7 +173,10 @@ def render(f, rgb):
             st["base"] = (st["base"] + 1) % 4
     rgb *= s.light
     reach = 3.2 * (1 - np.exp(-9 * st["age"]))
-    hold = (.3 + .3 * dance + (.7 - .3 * dance) * np.exp(-1.1 * st["age"])) * np.clip(5 - st["age"], 0, 1) * alive * s.light
+    build = act == 1 and s.since > 100 and not twirl and s.togo < 90   # the last build: she holds it in a mirror
+    low = .6 if build else .3 + .3 * dance + (.2 * (1 - dance) if s.drops else 0)
+    stay = 1 - st["float"] if s.drops else 0.0   # a gap in the beat never drops the pose, only the cape does
+    hold = (low + ((.75 if build else 1) - low) * np.exp(-1.1 * st["age"])) * np.clip(5 - st["age"], stay, 1) * alive * s.light
     rival = act == 2 and st["turn"] % 2 == 1
     me = (st["base"] + 2 * rival) % 4
     body = st["figure"][me, st["pose"]] < reach
@@ -176,6 +184,10 @@ def render(f, rgb):
         look = c["acid"] if rival else c["fuchsia"]
         rgb[body] = look * hold
         rgb[body & (st["glove"][me, st["pose"]] > 0)] = c["flash"] * hold
+        if build:   # her reflection
+            twin = st["figure"][(me + 2) % 4, st["pose"]] < reach
+            rgb[twin] = c["fuchsia"] * hold
+            rgb[twin & (st["glove"][(me + 2) % 4, st["pose"]] > 0)] = c["flash"] * hold
         if duet:   # the same pose at the same moment, corner to corner
             you = (me + 2) % 4
             body = st["figure"][you, st["pose"]] < reach
@@ -203,7 +215,7 @@ def render(f, rgb):
     if size > .05 and not twirl and s.since > 1:
         def fan(i, way):
             q = st["pleat"][i] if way > 0 else 1 - st["pleat"][i]
-            ribs = (q * 9) % 1 < .5
+            ribs = (q * 5) % 1 < .55
             return (q > 0.02) & (q < .15 + .85 * size) & (q < 1.01) & ribs & ((g.up > .5) if way > 0 else (g.up < .5))
         a = fan(st["base"], st["side"])
         bright = (.3 + .7 * size) * alive * s.hero_light * (.45 + .55 * max(storm, s.drive)) * (.7 + .3 * dance)

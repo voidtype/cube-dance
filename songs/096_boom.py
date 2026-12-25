@@ -11,10 +11,12 @@ sixteenth of a beat at a time like cheap animation.
    jump with the bass. Red on blue prints yellow. In the second drop there are three, and they mix
    the way ink does: blue, red and green where two cross, black where all three do.
 
-The intro is an ink pen outlining one empty panel. Without the beat a stray spark hops about the
+The intro is an ink pen outlining an empty panel on one side while the opposite one is rubbed out;
+after the first chorus it comes back in cyan and magenta. Between bangs two posts of the panel stand. Without the beat a stray spark hops about the
 frame looking for the fuse, and before the second drop three do, and two fuses burn. The first drop is red, yellow and blue. In the
 second the printing plates have slipped: every star is struck in cyan, magenta and yellow from
-three places, one over the other. The end is dots of smoke, shrinking.
+three places, one over the other. The end is dots of smoke, shrinking,
+and two last sparks with nothing left to light.
 """
 
 import numpy as np
@@ -109,10 +111,11 @@ def render(f, rgb):
     if s.drops and storm > 0.15 and s.calm < 10 and ear.drive > 0.5:  # a one-bar fill: come straight back in with the beat
         drive, storm = ear.drive, max(storm, 0.5)
     act = min(3, s.opened // 32)
-    second = s.drops >= 2 and storm > 0.3 or f.pad["plates"].held
+    plates = f.pad["plates"].held
+    second = s.drops >= 2 and storm > 0.3 or plates
     scene = s.scene % 4
     late = storm > 0.4 and s.scene % 6 >= 4
-    sheets = late or second and storm > 0.4 and scene == 1
+    sheets = plates or late or second and storm > 0.4 and scene == 1
     st["clock"] += beats
     st["wait"] += beats
     fusing = s.togo <= 16 and storm < 0.7
@@ -127,7 +130,7 @@ def render(f, rgb):
             st["page"] += 1
     which, gutter = st["pages"][st["page"] % 3]
     here = (which == st["panel"] % 8) & gutter
-    tone = 0.30 + 0.32 * ear.thump
+    tone = 0.28 + 0.27 * ear.thump
     inks = (c["cyan"], c["magenta"], c["yellow"]) if second else (c["yellow"], c["red"], c["paper"])
     page_ink = (c["magenta"] if st["panel"] % 2 else c["cyan"]) if second else (c["red"] if st["panel"] % 4 == 3 else c["blue"])
     if drive > 0.3 and not hush and st["spell"] >= 4 and not sheets and (act >= 1 or s.drops):
@@ -141,19 +144,23 @@ def render(f, rgb):
             dash = ((far * 1.1 + st["clock"] * 0.5 + 0.5 * (g.lane > 0.5)) % 1.0 < 0.20) & (far > 0.8)
             rgb[dash] = c["paper"] * 0.55
 
+        if storm > 0.4 and st["wait"] > 1.0:  # between two bangs the panel's own borders stand: two solid posts, corner to corner
+            for q, ink in ((st["panel"] % 8, page_ink), (st["panel"] % 8 ^ 5, c["yellow"] if second else c["red"])):
+                rgb[f.cube.route(q, q ^ 2)[0]] = ink * (0.70 + 0.20 * ear.thump)
+
     # --- overprint: loose sheets of ink that jump with the bass, drawn an eighth at a time -------
     if boom.note or ear.kick:
         st["turning"] += (0.42, -0.31, 0.36)
-    st["turning"] += beats * np.array((0.07, -0.05, 0.06))
+    st["turning"] += beats * np.array((0.07, -0.05, 0.06)) * (5 if plates else 1)
     st["sheets"] += (st["turning"] - st["sheets"]) * (1 - np.exp(-beats * 5))
-    if sheets and drive > 0.3 and st["spell"] >= 4 and not hush:
+    if plates or sheets and drive > 0.3 and st["spell"] >= 4 and not hush:  # the pad drops them in anywhere
         a, b, d = held = tuple(np.floor(st["sheets"] * 12) / 12)
         if st["cut"].get("at") != held:
             xyz = st["small"]
             st["cut"] = {"at": held, "by": [slab(turned(xyz, *way), 0.0) for way in (
                 (a, 0.5 + 0.3 * a, 0.0, (0.35, -0.2, 0.2)), (b, 0.0, 1.1 + 0.4 * b, (-0.3, 0.3, 0.1)),
                 (0.0, d, 0.7 * d + 0.8, (0.1, 0.1, -0.4)))]}
-        thick = (0.14 if second else 0.20) + 0.09 * boom.level
+        thick = (0.24 if plates else 0.115 if second else 0.15) + 0.09 * boom.level
         one, two, three = (cut < thick for cut in st["cut"]["by"])
         ink = 0.55 + 0.25 * ear.thump
         if second:
@@ -166,15 +173,17 @@ def render(f, rgb):
             rgb[two & (dot < 0.62)] = c["blue"]
             rgb[one & two] = c["yellow"]
 
-    # --- the pen: outlines one empty panel, a side each beat --------------------------
-    if drive > 0.3 and storm < 0.6 and not hush and s.drops == 0:
+    # --- the pen: outlines an empty panel, a side each beat, while the one opposite is rubbed out --------
+    if storm < 0.6 and not hush and not fusing and s.drops < 2 and not plates:
         st["pen"] += beats
-        loop = ((0, 1), (1, 3), (3, 2), (2, 0)) if int(st["pen"] / 8) % 2 == 0 else ((4, 5), (5, 7), (7, 6), (6, 4))
-        for i, (a, b) in enumerate(loop):
-            idx, u = f.cube.route(a, b)
-            done = st["pen"] % 8 - i
-            rgb[idx[u < done]] += c["paper"] * (0.40 * alive)
-            rgb[idx[np.abs(u - done) < 0.06]] += c["paper"]
+        for k, loop in enumerate((((0, 1), (1, 3), (3, 2), (2, 0)), ((4, 5), (5, 7), (7, 6), (6, 4)))):
+            line = c[("cyan", "magenta")[k]] if s.drops else c["paper"]  # the plates start to slip
+            now = (st["pen"] + 8 * k) % 16
+            for i, (a, b) in enumerate(loop):
+                idx, u = f.cube.route(a, b)
+                done, gone = now - i, now - 4.3 - i
+                rgb[idx[(u < done) & (u > gone)]] = line * ((0.60 if s.drops else 0.36 + 0.04 * act) * alive)
+                rgb[idx[np.abs(u - done) < 0.08]] = c["paper"] * alive
 
     # --- smoke: what's left when the beat goes -----------------------------------------
     calm = (1 - drive) * alive * (s.calm > 1 and drive < 0.5)
@@ -185,16 +194,16 @@ def render(f, rgb):
         rgb[dot < size] += c["cyan" if s.drops >= 2 else "blue"] * ((0.8 if s.drops >= 2 else 0.5) * st["smoke"])
 
     # --- stray sparks, hopping about for a fuse to light --------------------------------------------
-    if s.calm > 4 and drive < 0.5 and s.drops < 2 and storm < 0.5 and not fusing and not hush:
+    if s.calm > 4 and drive < 0.5 and storm < 0.5 and not fusing and not hush:
         st["hop"] += beats
         if st["hop"] >= 0.25:
             st["hop"] %= 0.25
             st["strays"].move(np.array((0.125, 0.10, 0.15)))
             gaps = [np.square(st["small"] - at.astype(np.float32)).sum(axis=1) for at in st["strays"].at]
             st["trail"] = [gaps] + st["trail"][:4]
-        for j in range(3 if s.drops else 1):
+        for j in range((1, 3, 2)[min(s.drops, 2)]):
             for k, gaps in reversed(list(enumerate(st["trail"]))):
-                size = 0.17 + 0.10 * ear.crack if k == 0 else 0.13 - 0.018 * k
+                size = (0.17 + 0.10 * ear.crack if k == 0 else 0.13 - 0.018 * k) * (1.5 if s.drops >= 2 else 1)
                 tail = c[("cyan", "magenta", "yellow")[j]] if s.drops else c["red" if k > 2 else "yellow"]
                 rgb[gaps[j] < size * size] = (c["paper"] if k == 0 else tail) * alive
     elif drive > 0.5 or fusing:
@@ -225,7 +234,7 @@ def render(f, rgb):
     if s.drop or f.pad["boom"].pressed:
         st["hits"].clear()
         st["spell"], st["smoke"] = 1, 0.0
-        hit(SPELL[0], 3.2, 1.9, 0.9)
+        hit(SPELL[0], 3.2 if second or s.drops >= 2 else 2.75, 1.9, 0.9)
     elif st["spell"] < 4:
         if st["wait"] >= 0.98:
             hit(SPELL[st["spell"]], 2.8 + 0.3 * st["spell"], 1.9 if st["spell"] < 3 else 3.0, 0.9)
@@ -235,9 +244,9 @@ def render(f, rgb):
         st["turn"] += 1
         big = storm > 0.4
         spot = SPELL[st["turn"] % 4] if scene == 3 or not big else HITS[st["turn"] % 8]
-        hit(spot, (1.9 + 0.7 * boom.pitch) if big else 0.75 + 0.25 * act, 1.7 if big else 0.9, 0.7 if big else 0.4)
+        hit(spot, (1.48 + 0.42 * boom.pitch) if big else 0.75 + 0.25 * act, 1.7 if big else 0.9, 0.7 if big else 0.4)
         if late and spot < 8:  # and an echo from the far corner
-            hit(7 - spot, 1.5, 1.2)
+            hit(7 - spot, 1.3, 1.2)
     for one in st["hits"]:
         one["age"] += beats
         if one["hold"] < 0.8:  # a held bass note growls in the spikes

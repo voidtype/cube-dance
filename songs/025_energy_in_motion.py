@@ -6,7 +6,7 @@ white-headed charge down one of the four WIRES to the far side. In the intro the
 and die on the way, a bit further along every four bars. THE VALLEY is the opposite face: a street of
 amber windows, and each charge that arrives switches the next house on.
 
-Before a drop the blades choke down to white slivers racing round, then one dark breath. The drop opens
+Before a drop the blades choke down to white slivers, then one dark breath. The drop opens
 the gate: a solid hard-sided block of water stands on the turbine from its first instant, crosses the
 cube, and the houses come on where it lands. Between drops the gates shut and it floats: a still
 reservoir surface tilts and rises, and the drowned town's lamp drifts under it, cut off dead level.
@@ -51,7 +51,8 @@ def _dam(p, kind):
         spot = (quarter + np.clip(side + 1, 0, 1.999) / 2) * HOUSES / 4
         house, place = np.where(far, spot.astype(int), 0), spot % 1
     window = far & (np.abs(place - 0.5) < 0.33)
-    return {"line": (p[:, WAYS[kind][0]] * (-1 if kind == 2 else 1)).astype(np.float32),
+    post = (np.minimum(np.abs(p[:, 0]), np.abs(p[:, 2])) > 0.80) & (p[:, 0] * p[:, 2] > 0)
+    return {"post": post, "line": (p[:, WAYS[kind][0]] * (-1 if kind == 2 else 1)).astype(np.float32),
             "a": a.astype(np.float32), "b": b.astype(np.float32), "u": u.astype(np.float32), "ang": ang.astype(np.float32), "wire": wire, "on": corner & (np.abs(u) <= 1.1),
             "rotor": (u < -0.70) & (big > 0.70), "house": house, "window": window}
 
@@ -103,7 +104,7 @@ def render(f, rgb):
             st["charges"] = st["charges"][-9:] + [[st["sent"] * way % 4, -1.0]]
     st["push"] *= np.exp(-beats / 0.45)
     st["spin"] = (st["spin"] + way * beats * f.knob["flow"] * alive
-                  * (0.045 + 0.17 * st["push"] * (0.6 + 0.4 * run)) * (1 - 0.6 * rest) * (2.6 - 1.6 * choke)) % 1.0
+                  * (0.045 + 0.17 * st["push"] * (0.6 + 0.4 * run)) * (1 - 0.6 * rest) * (1.5 - 0.5 * choke)) % 1.0
     st["phase"] = (st["phase"] + way * beats * f.knob["flow"] * (0.25 + 0.3 * st["push"])) % 12.0
 
     # --- the turbine: hard blades, with a white leading edge -------------------------------
@@ -127,6 +128,15 @@ def render(f, rgb):
         dash = on * (np.abs(u) < 0.93) * (wave < 0.34) * run
         rgb += c["water"] * (dash * (0.25 + 0.5 * ear.rumble))[:, None]
         rgb += c["foam"] * (on * (np.abs(u) < 0.93) * (wave > 0.27) * (wave < 0.34) * run * 0.9)[:, None]
+
+    # --- the wires under load: one opposite pair solid from end to end, the other pair next --------
+    if not first and scene != 1 and run > 0.1 and gate > 2:
+        turn4 = s.since / 4 % 2  # not the gate, which stops counting at 99
+        drawn = u < -1.1 + 2.3 * min(1.0, 2.5 * (turn4 % 1))  # it draws itself out from the turbine
+        live = on * (wire % 2 == int(turn4)) * drawn * run * (0.6 + 0.25 * st["push"])
+        warm = dam["line"] > 0 if s.drops % 3 == 2 else np.zeros(len(u), bool)
+        rgb += (c["deep"] * 0.55 + c["water"] * 0.35) * (live * ~warm)[:, None]
+        rgb += c["lamp"] * (live * warm)[:, None]
 
     # --- night traffic: white one way, red behind ------------------------------------------
     if scene == 3 and run > 0.1:
@@ -189,6 +199,9 @@ def render(f, rgb):
         a = 2 * np.pi * st["sway"]
         water = turned(st["xyz"], yaw=a, pitch=0.30 * np.cos(a * 0.7), at=(0, -1.2 + 2.4 * st["level"], 0))
         rgb += c["water"] * (skin(slab(water, 0.0), 0.16) * rest * (0.55 + 0.45 * h.level))[:, None]
+        # Two opposite posts stand solid in the water, up to the line, and brighten as it fills
+        under = (dam["post"] * (water[:, 1] < -0.08)) * rest * (0.4 + 0.45 * near)
+        rgb += (c["deep"] * 0.8 + c["water"] * 0.3) * under[:, None]
         # The drowned town: a lamp drifting round below, lit only as far up as the water
         deep_at = (1.25 * np.cos(a * 1.5), -1.5 + 2.0 * st["level"], 1.25 * np.sin(a * 1.5))
         town = ball(st["xyz"] - np.asarray(deep_at, np.float32), 0.85)
@@ -203,14 +216,14 @@ def render(f, rgb):
         kind = max(0, s.drops - 1) % 3
         # Already standing on the turbine when the beat lands. The third falls a post at a time.
         front = (-0.35, -0.6, -0.55)[kind] + 1.15 * gate
+        if kind == 1:  # two solid blocks, amber and cold, face off across a dark gap for a beat, then close it
+            front = min(front, -0.2 + 1.3 * max(0.0, gate - 0.9))
         edge = front - (0.28 * wire if kind == 2 else 0.0)
         back = -1.1 + 1.3 * max(0.0, gate - 0.9)
         wet = (u < edge) & (u > back)
         rgb *= np.where(u < edge, 0.25 + 0.15 * gate, 0.0)[:, None] if gate < 1.6 else min(1.0, 0.45 + 0.12 * gate)
-        if gate > 1.0:  # solid for a beat, then it breaks up
+        if gate > 1.0 and kind != 1:  # solid for a beat, then it breaks up
             wet &= (u * 3 - gate * 4 + wire * 0.25) % 1.0 < 0.62
-        if kind == 1:
-            wet &= (dam["ang"] * 8) % 1.0 < 0.72
         hot = wet & (dam["line"] > 0) if kind == 1 else np.zeros(len(u), bool)
         rgb[wet] = c["deep"] * 0.35 + c["water"] * 0.85
         rgb[hot] = c["lamp"] * 0.9 + c["tail"] * 0.1

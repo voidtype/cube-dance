@@ -11,7 +11,7 @@ into spines on the next, and sends the pieces flying. The first is a corner of s
 of the breakdown it's two corners, banknote green against gold. The next is a tilted brick of cash with a
 paper band round it, thumbed open into layers. The last is two giant cassettes ramming into each other,
 white where they overlap; those two then keep swapping places, a jerk a beat, and in the late choruses the
-bill counter turns from two hinges at once.
+bill counter turns from two hinges at once. The cash pad stands a green brick of notes across the cube, any time.
 """
 
 import numpy as np
@@ -155,9 +155,9 @@ def render(f, rgb):
     if act == "swap":
         step = s["tape"] // 1 + min(1.0, (s["tape"] % 1) / 0.35)
         there = []
-        for turn, up in ((step * np.pi / 8, 0.6), (np.pi * 0.75 - step * np.pi / 8, -0.6)):
-            at = (1.45 * np.cos(turn), up, 1.45 * np.sin(turn))
-            there.append(inside(box(turned(s["xyz"], turn, at=at), 0.75, 0.9, 1.35)))
+        for turn, up in ((step * np.pi / 8, 0.45), (np.pi - step * np.pi / 8, -0.45)):
+            at = (1.25 * np.cos(turn), up, 1.25 * np.sin(turn))
+            there.append(inside(box(turned(s["xyz"], turn, at=at), 0.62, 1.0, 1.6)))
         both = there[0] * there[1]
         for one, hue in zip(there, (0, 1) if cash else (2, 1)):
             rgb += tint[hue] * (one * (1 - both) * (0.75 + 0.25 * spine) * level)[:, None]
@@ -184,9 +184,17 @@ def render(f, rgb):
     if sc.togo < 4 and sc.calm <= 10:  # the light drains into the corner the drop will come out of
         rgb *= (s["gap"][0][cell] < 0.25 + sc.togo * 0.3)[:, None]
     if s["burst"] < 7:
-        rgb *= 0.0 if s["burst"] < 2 else max(0.0, s["burst"] - 4) / 3
+        rgb *= 0.0 if s["burst"] < 2 else min(1.0, max(0.0, s["burst"] - 3) / 2)
         blast(s, rgb, tint, c, alive)
     rgb *= sc.light
+
+    # --- the cash pad: a brick of notes with a paper band stands across the cube and turns a jerk a beat
+    if f.pad["cash"].held:
+        step = s["tape"] // 1 + min(1.0, (s["tape"] % 1) / 0.35)
+        brick = turned(s["xyz"], np.pi / 4 + step * np.pi / 8)
+        lit = np.abs(brick[:, 0]) < 0.42
+        rgb *= np.where(lit, 0.0, 0.5)[:, None]
+        rgb += np.where((np.abs(brick[:, 1]) < 0.2)[:, None], c["paper"], c["note"]) * (lit * (0.8 + 0.3 * thump))[:, None]
 
     # --- the count, always on top
     if h.note:
@@ -211,7 +219,7 @@ def render(f, rgb):
         lit = spine * s["shelf"][cell]
         hot = s["white"][cell]
         # Behind the locked door the tapes have lost their colour
-        ink = c["steel"] * 1.2 if act == "vault" else tint[s["deck"][cell]]
+        ink = c["steel"] * 1.2 if act == "vault" and not f.pad["cash"].held else tint[s["deck"][cell]]
         rgb += ink * (lit * (1 - hot) * 0.85 * power)[:, None]
         rgb += c["paper"] * (spine * hot * 1.4 * power)[:, None]
         tray = (s["axis"] == s["edge_axis"][n // SLOTS]) & (s["slot"] == n % SLOTS) & ~here
@@ -236,8 +244,9 @@ def blast(s, rgb, tint, c, alive):
                 rgb += ink * (lit[cell] * crack * fade)[:, None]
             else:  # a new shell every two beats, two corners a beat apart, hard front and tail
                 behind = ((out + n) % 2) * 1.0 + 0.3 - d
-                shell = (behind > 0) & (behind < (0.36 if show == "pair" else 0.55))
-                rgb += tint[s["deck"][cell]] * (shell[cell] * spine * fade)[:, None]
+                shell = (behind > 0) & (behind < (0.5 if show == "pair" else 0.55))
+                ink = tint[(1, 0)[n]] if show == "pair" else tint[s["deck"][cell]]
+                rgb += ink * (shell[cell] * (1.0 if show == "pair" else spine) * fade)[:, None]
     elif show == "brick":
         jerk = b // 1 + min(1.0, b % 1 / 0.3) - 1 if b >= 1 else 0.0
         p = turned(xyz, 0.35, 0.0, 0.5 + jerk * np.pi / 8)

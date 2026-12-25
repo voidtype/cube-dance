@@ -70,14 +70,14 @@ def carriages(q, st, inks, length=1.7, gap=0.45, rush=None):
     return inks[ink] * (body & ~window)[:, None], end, car
 
 
-def junction(p, go, st, c, climbing, dusk):
+def junction(p, go, st, c, climbing, dusk, length=1.3):
     """Two solid carriages crossing. The frame shows where it cuts each one, and acid where it cuts both."""
     first, second = go * 1.1 + 0.25, go * 0.8 + 0.35
     if climbing:  # one goes up the front of the cube, the other passes behind it
         a, b, low, high = p[:, 1], p[:, 0], p[:, 2] > -0.4, p[:, 2] < 0.4
     else:
         a, b, low, high = p[:, 0], p[:, 2], p[:, 1] < 0.4, p[:, 1] > -0.4
-    pitch, length = 2.8, 1.3
+    pitch = 2.8
     one = low & ((first - a) % pitch < length)
     two = high & ((second + b) % pitch < length)
     both = one & two
@@ -87,6 +87,11 @@ def junction(p, go, st, c, climbing, dusk):
     # Windows only on the skins that slide along an edge, so the posts stay solid blocks of paint.
     pane = np.abs(((first - a) % pitch) / length * 4 % 1 - 0.5) < 0.13
     out[one & ~two & pane & st["long"][1 if climbing else 0]] = 0
+    # A post with no carriage at it holds a signal: one solid block of lamp light, so no corner goes dead.
+    if not climbing:
+        lane = st["long"][1]
+        waiting = ((first - np.sign(a)) % pitch >= length) & ((second + np.sign(b)) % pitch >= length)
+        out[lane & waiting & (np.abs(p[:, 1]) < 0.5)] = c["lamp"]
     return out
 
 
@@ -121,7 +126,7 @@ def render(f, rgb):
     if storm > 0.05:
         service = SERVICE[min(max(s.drops, 1), 3) - 1]
         scene = 0 if st["arrive"] < 16 else s.scene
-        kind = service[scene % len(service)]
+        kind = "express" if st["called"] < 6 else service[scene % len(service)]
         if kind == "loop":
             busy = s.drops >= 2
             head = go * 0.8
@@ -133,7 +138,9 @@ def render(f, rgb):
             called = st["at_station"] & (late < 0.7)[st["station"]]
             rgb[called] = c["lamp"] * storm
         elif kind in ("junction", "climb"):
-            rgb += junction(p, go, st, c, kind == "climb", scene > 0 and s.drops < 3) * storm
+            rgb += junction(p, go, st, c, kind == "climb", scene > 0 and s.drops < 3,
+                            # the third drop arrives with longer carriages, which then pull in
+                            1.3 + 0.6 * float(np.clip(4 - st["arrive"], 0, 1)) * (s.drops >= 3)) * storm
         else:
             axis = 1 if kind == "lift" else 2 if kind == "express" else 0
             way = np.where(p[:, 1] > 0, 1.0, -1.0) if kind == "rush" else np.where(p[:, 0] > 0, 1.0, -1.0) if kind == "lift" else 1.0
@@ -158,8 +165,15 @@ def render(f, rgb):
                 # the doorframe a carriage end is passing through
                 door = end & came & ~st["long"][axis] & (np.abs(p[:, axis]) > 0.8)
                 rgb += (door * (0.9 * storm))[:, None] * c["lamp"]
-                if st["arrive"] < 3:  # the white nose of the train, bursting out through the last frame
+                if kind == "rush" and st["arrive"] < 3:  # the white nose of the train, bursting out through the last frame
                     rgb[came & (q < 0.3)] = c["spark"]
+                    if st["arrive"] < 2.5:  # and each holds its own end: one side up high, the other down low
+                        rgb[way * p[:, 0] > 0.8] = c["spark"]
+
+        # The express's white nose: it fills the far frame on the beat, then the near one as it bursts out.
+        if kind == "express" and st["arrive"] < 2.5:
+            rgb *= 0.65  # the train behind steps back for it
+            rgb[p[:, 2] < -0.8 if st["arrive"] < 0.5 else p[:, 2] > 0.8] = c["spark"]
 
     # --- the tunnel: a lamp going by, and the third rail -----------------------------------
     quiet = riding * (1 - storm)

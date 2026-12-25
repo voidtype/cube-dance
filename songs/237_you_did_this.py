@@ -11,12 +11,13 @@ three edges that meet there: low notes, middle notes and high notes each have th
 Intro: someone walks alone in the dark. First drop: accusation, chase, grip, then a police line-up
 with height marks. It lands as THE HAND: four slanted fingers slapped across the accused's half of the
 cube, a thumb on the other, let go one finger at a time. Second drop: the blame turns round. HANDCUFFS,
-a white ring and a red one, snap shut and ratchet round in opposite ways, blue where they cross. Two
+two square rings linked through one edge, hit all white, then one stays white and one goes red, blue where
+they lock. A notch ratchets round each, opposite ways, and every four beats they snap on to other sides. Two
 fingers close in from both sides on the same corner, and the prints that run from it are white.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import Hero, Place, Score, donut, turned as tilted
+from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "You Did This", "artist": "RoyGreen & Protone, Dual", "bpm": 174, "seconds": 311}
@@ -43,13 +44,21 @@ def setup(cube):
                 for k in range(6):
                     old[idx[on]] = np.maximum(old[idx[on]], foot(along[on], 0.05 + k * 0.18, (p > q)[on] == k % 2))
     c = cube.corner_xyz
-    return {"hero": Hero("voice", 300, 950), "score": Score(), "at": at, "trail": trail, "path": path, "old": old,
+    # The four edges round each side of the cube, and how far round it each light is
+    edgy, cuff = np.sort(flat, axis=1)[:, 1] > 0.88, {}
+    here = cube.xyz / np.abs(cube.xyz).max(axis=0)
+    for axis in range(3):
+        u, v = (here[:, j] for j in range(3) if j != axis)
+        rim = np.maximum(np.abs(u), np.abs(v)) > 0.78
+        for sign in (1, -1):
+            cuff[axis, sign] = (here[:, axis] * sign > 0.78) & rim, np.arctan2(v, u) / TAU % 1.0
+    return {"cuff": cuff, "hero": Hero("voice", 300, 950), "score": Score(), "at": at, "trail": trail, "path": path, "old": old,
             "flat": np.hypot(cube.xyz[:, 0], cube.xyz[:, 2]), "turn": np.arctan2(cube.xyz[:, 2], cube.xyz[:, 0]),
             "bearing": np.arctan2(c[:, 2], c[:, 0]),
-            "edgy": np.sort(flat, axis=1)[:, 1] > 0.88,
+            "edgy": edgy,
             "clock": 0.0, "last": 0, "accused": 6, "swing": [0.0, 0.0, 1.0, 1.0], "hit": 9.0,
             "who": [[0, 4, 0.0, 0], [7, 4, 0.0, 1], [5, 1, 0.0, 0], [2, 1, 0.0, 1]], "prints": [], "darts": [], "grips": [], "lamp": 0.0, "dark": 0.0,
-            "slap": [0, 99.0], "wait": 0.0, "ratchet": 0.0, "rest": 0.0, "seen": False, "blame": False}
+            "slap": [0, 99.0], "wait": 0.0, "ratchet": 0.0, "told": 9.0, "rest": 0.0, "seen": False, "blame": False}
 
 
 def foot(along, place, side):
@@ -84,6 +93,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         m["prints"].clear(), m["darts"].clear(), m["grips"].clear()
+        m["told"] = 9.0
         m["slap"][1], m["wait"], m["rest"] = 99.0, 0.0, 0.0
     alive = min(1.0, 4 * f.energy)
     # A steady clock, pulled on to the beats that are heard
@@ -166,9 +176,11 @@ def render(f, rgb):
         rgb += c["lamp"] * ((np.abs(gap - 1.35) < 0.05) * m["dark"] * 0.9)[:, None]
 
     # --- the grip -------------------------------------------------------------
-    if scene == 2 and tick and half % 2 == 0 or f.pad["grip"].pressed:
+    if tick and (scene == 2 and half % 2 == 0 or scene == 1 and half % 8 == 0) or f.pad["grip"].pressed:
         posts = [q for q in range(4) if not m["grips"] or q != m["grips"][-1][0]]
         m["grips"].append([int(rng.choice(posts)), float(rng.uniform(-0.25, 0.35)), 0.0])
+        if scene == 1:  # both hands, on posts across from each other, held while they run
+            m["grips"].append([(m["grips"][-1][0] + 2) % 4, float(rng.uniform(-0.25, 0.35)), 0.0])
     for one in m["grips"]:
         one[2] += beats
     m["grips"] = [one for one in m["grips"] if one[2] < 5][-5:]
@@ -177,7 +189,7 @@ def render(f, rgb):
         hand = np.zeros(g.n, bool)
         for k, y in enumerate((0.42, 0.24, 0.06, -0.12, -0.46)):  # the last is the thumb
             hand |= np.abs(tall - y) < (0.065 if k < 4 else 0.10)
-        shade = c["red"] * (0.35 + 0.9 * np.exp(-age / 0.8)) + c["finger"] * (0.7 * np.exp(-age / 0.15))
+        shade = c["red"] * (0.6 + 0.65 * np.exp(-age / 0.8)) + c["finger"] * (0.7 * np.exp(-age / 0.15))
         rgb += (hand & g.post & (g.quarter == post))[:, None] * shade * min(1.0, 5 - age)
 
     # --- the hand: four fingers across the accused's half, the thumb across the other -----
@@ -198,17 +210,26 @@ def render(f, rgb):
 
     # --- the handcuffs --------------------------------------------------------
     if scene == 4:
-        m["ratchet"] += beats * (-1 if f.reverse else 1)
-        click = m["ratchet"] / 2
-        click = np.floor(click) + min(1.0, (click % 1) * 5)  # a sharp notch every two beats
-        thick = 0.48 if s.since < 2 else 0.33
-        one, two = (donut(tilted(f.cube.xyz, way * click * TAU / 16 + lean, 0.95 * way), 1.95, thick) < 0
-                    for way, lean in ((1, 0.0), (-1, 0.8)))
-        beat = 0.7 + 0.4 * ear.thump
-        rgb[one | two] *= 0.15
-        rgb += c["finger"] * ((one & ~two) * beat)[:, None]
-        rgb += c["red"] * ((two & ~one) * (beat + 0.2))[:, None]
-        rgb += c["luminol"] * ((one & two) * 1.2)[:, None]
+        m["ratchet"] = 0.0 if s.drop else m["ratchet"] + beats * (-1 if f.reverse else 1)
+        far = m["ratchet"]
+        turn, click = int(far // 4), np.floor(far) + min(1.0, far % 1 * 5)  # a sharp notch every beat
+        shut = 1.0 if s.since < 4 else min(1.0, 0.25 + 1.5 * (far % 4))  # the jaws close from both sides
+        rings = []
+        for side, way in (((0, 2, 0, 2)[turn % 4], (1, 1, -1, -1)[turn % 4]), 1), ((1, (1, -1)[turn // 2 % 2]), -1):
+            rim, round_it = m["cuff"][side]
+            jaws = np.abs((round_it - 0.125 + 0.5) % 1.0 - 0.5) < 0.5 * shut
+            notch = np.abs((round_it - way * click / 16 + 0.5) % 1.0 - 0.5) < 0.035
+            rings.append(rim & jaws & ~notch & (m["edgy"] | (s.since < 4)))
+        one, two = rings
+        beat = 0.8 + 0.3 * ear.thump
+        # All else goes dim, but a grip or a lamp asked for by hand still shows around them
+        rgb[(one | two) if m["grips"] or f.pad["luminol"].held else slice(None)] *= 0.15
+        if s.since < 1:  # it lands all white
+            rgb[one | two] = c["finger"]
+        else:
+            rgb[one] = c["finger"] * beat
+            rgb[two] = c["red"] * (beat + 0.15)
+            rgb[one & two] = c["luminol"] * 1.1
 
     # --- the line-up ------------------------------------------------------------
     stopped = m["hit"] >= 0
@@ -256,4 +277,8 @@ def render(f, rgb):
             rgb[idx[(along > far) & (along < far + 0.26)]] = c["finger"] * (1.15 * s.hero_light * alive)
         elif one[1] < 1.4:  # and it lands
             rgb[g.gaps[:, one[0]] < 0.13] = c["finger"] * (1.15 * s.hero_light * alive)
+    # A finger pointed by hand always shows: three arms of light out of whoever it picks
+    m["told"] = 0.0 if f.pad["accuse"].pressed else m["told"] + beats
+    if m["told"] < 2:
+        rgb[(gap < 0.6 * min(1.0, 0.4 + 2 * m["told"])) & (gap > 0.6 * max(0.0, m["told"] - 1))] = c["red"]
     f.light("accuse", white, 1.0 if stopped else 0.4)

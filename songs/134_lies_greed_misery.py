@@ -97,6 +97,16 @@ def strike(st, k, burning, count=4):
         throw(st, k, count)
 
 
+def ignite(st, k, count):
+    """Sign k burns through while the next in line stands whole, waiting its turn."""
+    whole = st["power"][k] > .5 and st["burn"][k] >= 9
+    strike(st, k, True, count)
+    if whole:
+        st["gas"][k] = 1.0
+    k = (k + 1) % 3
+    st["power"][k], st["burn"][k], st["gas"][k] = 1.0, 9.0, 0.0
+
+
 def mix(rgb, masks, colours, arc):
     """Hard shapes in their own colours, and white where two of them cross."""
     total = sum(masks)
@@ -111,7 +121,7 @@ def tangle(st, zap, three):
     a = np.pi / 4 * (st["beat"] - (1 - min(1.0, st["turn"] / .45)) ** 3)
     x, y, z = st["axes"]
     ca, sa, cb, sb = (float(v) for v in (np.cos(a), np.sin(a), np.cos(a + np.pi / 4), np.sin(a + np.pi / 4)))
-    half = float(.15 + .13 * zap)
+    half = float(.20 + .09 * zap)
     sheets = [ca * x + sa * z, sa * y - ca * z]
     if three:
         sheets.append(cb * y + sb * x)
@@ -175,13 +185,13 @@ def render(f, rgb):
             for k in range(3):
                 strike(st, k, True, 5)
         elif accident == 0 and n % 2 == 0:
-            strike(st, (n // 2) % 3, True)
+            ignite(st, (n // 2) % 3, 4)
             if n % 4 == 0:
                 st["plate"][st["now"]] = 0.0
         elif accident == 1 and n % 8 == 0:
             strike(st, (n // 8) % 3, False)
         elif accident == 2 and n % 4 == 0:
-            strike(st, (n // 4) % 3, True, 3)
+            ignite(st, (n // 4) % 3, 3)
     if not raging and not slam and not dead and alive > .2:
         phrase = voice.note and st["held"] > 3 and st["rest"] + st["held"] > 7
         if phrase or st["held"] > 16:
@@ -236,6 +246,7 @@ def render(f, rgb):
                 continue
             if first:  # it tries, and can't
                 reach *= .25 + .55 * st["push"] * voice.level + .2 * ear.thump
+        if not slam:
             reach *= brown
         lit = inside(ends - reach, .008)
         front = np.abs(u - st["fault"][k])
@@ -257,8 +268,14 @@ def render(f, rgb):
                 col = col + .55 * c["arc"]
             if kind == 2:  # the halves are wired to the wrong signs, and swap on every beat
                 other = (u > st["fault"][k]) ^ (st["beat"] % 2 == 0)
+                if st["beat"] == 1:  # first every sign whole, in its own colour and overloaded
+                    other[:] = False
+                glow = 1.15
                 col = np.where(other[:, None], c[NAMES[(k + 1) % 3]], c[NAMES[k]])
-                lit *= front > .03 + .3 * min(1.0, st["turn"])  # torn open, then slammed shut
+                if st["beat"] > 1:
+                    lit *= front > .03 + .12 * min(1.0, st["turn"])  # torn open, then slammed shut
+        elif raging:  # next to burn: the whole letter, solid, swelling with the bass
+            glow = .75 + .2 * st["zap"]
         else:
             glow = .34 + .26 * voice.level + .30 * st["push"]
             if s.drops:  # mended badly
