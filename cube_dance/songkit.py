@@ -221,3 +221,89 @@ class Score:
             slow = 0.03 if self.since < 3 or goal < now else 0.5
             setattr(self, name, float(now + (goal - now) * (1 - np.exp(-dt / slow))))
         return self
+
+
+# --- Solids. Each gives metres from every light to a surface, negative inside, so they can be
+# cut with each other: max(a, b) is where both are, min(a, b) either, max(a, -b) one without the other.
+def turned(xyz, yaw=0.0, pitch=0.0, roll=0.0, at=(0.0, 0.0, 0.0)):
+    """The lights as seen by a solid that has been moved and turned (radians)."""
+    (a, b), (c, d), (e, g) = ((np.cos(v), np.sin(v)) for v in (yaw, pitch, roll))
+    about_y = np.array([[a, 0, -b], [0, 1, 0], [b, 0, a]])
+    about_x = np.array([[1, 0, 0], [0, c, d], [0, -d, c]])
+    about_z = np.array([[e, g, 0], [-g, e, 0], [0, 0, 1]])
+    return ((xyz - np.asarray(at)) @ (about_z @ about_x @ about_y).T).astype(np.float32)
+
+
+def slab(p, half=0.1):
+    """A flat sheet across y."""
+    return np.abs(p[:, 1]) - half
+
+
+def ball(p, r=0.8):
+    return np.sqrt(np.square(p).sum(axis=1)) - r
+
+
+def box(p, x=0.6, y=0.6, z=0.6):
+    q = np.abs(p) - np.array([x, y, z], np.float32)
+    return np.sqrt(np.square(np.maximum(q, 0)).sum(axis=1)) + np.minimum(q.max(axis=1), 0)
+
+
+def tube(p, r=0.4):
+    """An endless pipe along y."""
+    return np.hypot(p[:, 0], p[:, 2]) - r
+
+
+def cone(p, spread=0.5):
+    """A beam from the origin along +y that widens as it goes."""
+    return np.where(p[:, 1] > 0, np.hypot(p[:, 0], p[:, 2]) - spread * p[:, 1], 9.0)
+
+
+def donut(p, r=0.9, thick=0.2):
+    return np.hypot(np.hypot(p[:, 0], p[:, 2]) - r, p[:, 1]) - thick
+
+
+def inside(d, edge=0.02):
+    """Light the solid itself, with a hard side."""
+    return np.clip(0.5 - d / (2 * edge), 0, 1)
+
+
+def skin(d, width=0.05):
+    """Light only where the frame passes through its surface."""
+    return np.clip(1.5 - 1.5 * np.abs(d) / width, 0, 1)
+
+
+class Walkers:
+    """Dots that walk along the frame and pick a way at each corner. ``move`` then ``light``."""
+
+    def __init__(self, cube, count=6):
+        self.xyz, self.rng, self.count = cube.xyz, cube.rng, count
+        self.corner = np.asarray(cube.corner_xyz)
+        self.start = self.rng.integers(0, 8, count)
+        self.axis = self.rng.integers(0, 3, count)
+        self.along = self.rng.random(count)
+
+    def move(self, edges):
+        """Go forward by this many edges, one number or one for each dot."""
+        self.along = self.along + np.abs(edges)
+        for i in np.flatnonzero(self.along >= 1):
+            self.start[i] ^= (4, 2, 1)[self.axis[i]]
+            self.axis[i] = (self.axis[i] + self.rng.integers(1, 3)) % 3  # never straight back
+            self.along[i] %= 1.0
+
+    @property
+    def at(self):
+        """Where each dot is, in metres."""
+        there = self.corner[self.start ^ np.array([4, 2, 1])[self.axis]]
+        here = self.corner[self.start]
+        return here + (there - here) * self.along[:, None]
+
+    def light(self, size=0.12):
+        """Brightness of every light for every dot, shape (lights, dots)."""
+        gap = np.zeros((len(self.xyz), self.count), np.float32)
+        for k, there in enumerate(self.at.T.astype(np.float32)):
+            off = np.subtract.outer(self.xyz[:, k].astype(np.float32), there)
+            gap += off * off
+        np.sqrt(gap, out=gap)
+        gap *= (-1.5 / np.maximum(size, 1e-3)).astype(np.float32) if np.ndim(size) else -1.5 / max(size, 1e-3)
+        gap += 1.5
+        return np.clip(gap, 0, 1, out=gap)

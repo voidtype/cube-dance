@@ -45,5 +45,5 @@ reference/local-photos/
 # Local Cloudflare development state
 .wrangler/
 
-# Programs made for songs in a private library
-/songs/
+# Working notes next to the song programs
+/songs/BRIEF.md

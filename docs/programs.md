@@ -100,7 +100,21 @@ When a song goes on air, the focused F1 deck loads the closest program. Titles a
 | `0.5` (default) | Remixes and other edits too. A remix with a program of its own gets that one. |
 | `1` | Anything that looks similar |
 
-[songkit.py](../cube_dance/songkit.py) has the ears and timing for these programs. `Hero` hears the sound a song is known for (a lead, a voice, a bass, stabs or drums) note by note. `Score` follows the song: intro, breakdown, the fade to black, the drop on the beat and what comes after. `Place` says where each light is. What it looks like is up to you. The `songs/` folder is git-ignored, so a private playlist stays private.
+[songkit.py](../cube_dance/songkit.py) has the ears and timing for these programs. `Hero` hears the sound a song is known for (a lead, a voice, a bass, stabs or drums) note by note. `Score` follows the song: intro, breakdown, the fade to black, the drop on the beat and what comes after. `Place` says where each light is. What it looks like is up to you.
+
+It also has solids to cut through the frame: `slab`, `ball`, `box`, `tube`, `cone` and `donut` give each light's distance to a surface, negative inside. `turned` moves and turns them. `inside` lights the solid with a hard side and `skin` only its outline. `max(a, b)` is where two solids meet. `Walkers` are dots that walk along the edges and pick a way at each corner.
+
+```python
+from cube_dance import songkit as kit
+block = kit.turned(f.cube.xyz, yaw=f.t)
+rgb += kit.inside(np.maximum(kit.box(block), kit.ball(f.cube.xyz, 1.4)))[:, None] * f.colour["hot"]
+```
+
+The [songs](../songs) folder has one program for each song of a real set. Check a folder of them on your computer, without any music files, with:
+
+```bash
+uv run python -m cube_dance.songcheck songs
+```
 
 ## Reading the song that's playing
 
