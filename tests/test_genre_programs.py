@@ -107,10 +107,11 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     info = SimpleNamespace(genre="Techno")
     deck = SimpleNamespace(number=3, source="USB", title="One", artist="A", bpm=128., elapsed=1., remaining=9., info=info)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
-                          _last_recalled_track=None, _reset_pickup=lambda: None, genre_looks=False,
+                          _last_recalled_track=None, _reset_pickup=lambda: None, genre_looks=False, songs=None,
                           f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
                           link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None)))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
+    app._load_song_program = lambda *a: CubeWindow._load_song_program(app, *a)
     before = app.visual.preset_name[0]
 
     def play(title, genre):

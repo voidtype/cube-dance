@@ -21,6 +21,7 @@ from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
 from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
+from .songmatch import SongPrograms
 from .track_controls import TrackControlStore, built_in_look
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
@@ -87,6 +88,8 @@ class CubeWindow(mglw.WindowConfig):
     dj_link_bind: str = ""
     track_controls_path: str | None = None
     genre_looks: bool = False
+    song_programs: str | None = None
+    match_tolerance: float = 0.5
     initial_zoom: frozenset[int] = frozenset()
 
     def __init__(self, **kwargs) -> None:
@@ -216,6 +219,13 @@ class CubeWindow(mglw.WindowConfig):
         self.track_controls = (
             TrackControlStore(self.track_controls_path) if self.track_controls_path else TrackControlStore()
         )
+        self.songs = None
+        if self.song_programs or self.genre_looks:
+            self.songs = SongPrograms(self.song_programs, tolerance=self.match_tolerance)
+            for problem in self.songs.problems:
+                print(f"[songs] skipped {problem}")
+            if self.song_programs:
+                print(f"[songs] {len(self.songs.programs)} programs ready")
         self._last_recalled_track = None
 
         self._refresh_hud()
@@ -691,8 +701,28 @@ class CubeWindow(mglw.WindowConfig):
         )
         return (deck.number, deck.source, deck.title, deck.artist, details["genre"]), details
 
+    def _load_song_program(self, deck: int, details) -> bool:
+        """Load the program made for this song, if there is one. True if it's now showing."""
+        match = self.songs.best(**details) if self.songs else None
+        if match is None:
+            return False
+        program, score = match
+        if program.name != self.visual.preset_name[deck]:
+            try:
+                if program.preset:
+                    self.visual.set_deck_preset(deck, program.preset)
+                else:
+                    self.visual.load_code(deck, program.path.read_text(encoding="utf-8"), program.name)
+            except Exception as exc:  # a broken file must never stop the show
+                print(f"[songs] {program.name} wouldn't load: {exc}")
+                return False
+            self._reset_pickup()
+            self.f1.mark_dirty()
+        print(f"[songs] {program.name} for {details['title']!r} (match {score:.2f})")
+        return True
+
     def _maybe_recall_track_controls(self) -> None:
-        if not (self.genre_looks or self.track_controls.has_any()) or self.audio is None or not self.audio.sound_live:
+        if not (self.genre_looks or self.songs or self.track_controls.has_any()) or self.audio is None or not self.audio.sound_live:
             return
         track = self._on_air_track()
         if track is None:
@@ -703,9 +733,11 @@ class CubeWindow(mglw.WindowConfig):
             return
         self._last_recalled_track = track_id
         found = self.track_controls.match(**details)
+        deck = int(self.controls.focus_deck) % self.visual.n_decks
+        if (found is None or found[0].kind == "genre") and self._load_song_program(deck, details):
+            return
         if found is None:
-            look = built_in_look(**details) if self.genre_looks else None
-            deck = int(self.controls.focus_deck) % self.visual.n_decks
+            look = built_in_look(genre=details["genre"]) if self.genre_looks else None
             if look and look != self.visual.preset_name[deck]:
                 self.visual.set_deck_preset(deck, look)
                 self._reset_pickup()
@@ -766,6 +798,8 @@ def run(
     dj_link_bind: str = "",
     track_controls_path: str | None = None,
     genre_looks: bool = False,
+    song_programs: str | None = None,
+    match_tolerance: float = 0.5,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -786,6 +820,8 @@ def run(
     CubeWindow.dj_link_bind = dj_link_bind
     CubeWindow.track_controls_path = track_controls_path
     CubeWindow.genre_looks = genre_looks
+    CubeWindow.song_programs = song_programs
+    CubeWindow.match_tolerance = match_tolerance
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS

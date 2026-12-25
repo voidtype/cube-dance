@@ -95,6 +95,8 @@ uv run cube-dance --live --dj-link-udp --dj-link-announce    # real CDJs
 ```
 
 Add `--genre-looks` to change program with each song's genre ([which programs](docs/programs.md#programs-for-genres)).
+Add `--song-programs FOLDER` to load a program made for the song itself, and `--match-tolerance 0-1` to set how
+loosely a song may match ([how it works](docs/programs.md#programs-for-one-song)).
 Add `--track-controls looks.json` to save a look per track. Press `B` while a track plays on
 air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its
 genre. A song's own look wins over its genre's. They come back when that track, or

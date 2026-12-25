@@ -76,6 +76,32 @@ It also has `kick`, `snap`, `crack`, `rumble`, `voice`, `air`, `burst`, and `lif
 
 Start the desktop app with `--dj-link-udp --genre-looks` and the focused F1 deck changes program as each song goes on air. A look you saved for that song or genre with **B** wins. Genres it doesn't know, like "Electronic", leave the program alone.
 
+## Programs for one song
+
+Say which song a program is for with a plain `SONG` dictionary. Only `title` is needed, but the more it has, the surer the match:
+
+```python
+SONG = {"title": "Night Swim (Late Remix)", "artist": "Luke", "bpm": 124, "seconds": 312}
+```
+
+Put these programs in a folder and start the desktop app with it:
+
+```bash
+uv run cube-dance --live --dj-link-udp --song-programs songs --genre-looks
+```
+
+When a song goes on air, the focused F1 deck loads the closest program. Titles and artists are compared by the three-letter pieces they share, so track numbers, "Extended Mix", swapped fields and small typos don't matter. A title without an artist also needs the right length. If nothing is close enough, the genre's program is used, or nothing changes. A look you saved for that song with **B** comes first.
+
+`--match-tolerance` sets how close is close enough:
+
+| Value | Takes |
+| --- | --- |
+| `0` | That version of the song only |
+| `0.5` (default) | Remixes and other edits too. A remix with a program of its own gets that one. |
+| `1` | Anything that looks similar |
+
+[songkit.py](../cube_dance/songkit.py) has the ears and timing for these programs. `Hero` hears the sound a song is known for (a lead, a voice, a bass, stabs or drums) note by note. `Score` follows the song: intro, breakdown, the fade to black, the drop on the beat and what comes after. `Place` says where each light is. What it looks like is up to you. The `songs/` folder is git-ignored, so a private playlist stays private.
+
 ## Reading the song that's playing
 
 `f.track` describes the song on the deck the audience is hearing. It is `None` in the browser, without PRO DJ LINK, when no deck is on air, and while the live input is silent. **Always check for `None`** and make the visual work without it. Text fields are empty when the DJ's library doesn't have them.

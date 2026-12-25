@@ -347,10 +347,11 @@ def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
     show, PlayerState, fields = _monitor()
     model = build_hardware_model()
     app = SimpleNamespace(visual=DeckMixer(model), controls=ControlState(), track_controls=TrackControlStore(),
-                          _last_recalled_track=None, genre_looks=False, _reset_pickup=lambda: None,
+                          _last_recalled_track=None, genre_looks=False, songs=None, _reset_pickup=lambda: None,
                           f1=SimpleNamespace(mark_dirty=lambda: None), link=show(),
                           audio=SimpleNamespace(sound_live=True))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
+    app._load_song_program = lambda *a: False
     recall = lambda: CubeWindow._maybe_recall_track_controls(app)
     app.controls.faders[0] = .7
     CubeWindow._bind_active_track_controls(app)
@@ -427,6 +428,7 @@ def test_missing_genre_saves_nothing_and_a_song_beats_its_genre(capsys):
                           track_controls=TrackControlStore(), _last_recalled_track=None,
                           link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None)))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
+    app._load_song_program = lambda *a: False
     CubeWindow._bind_active_track_controls(app, as_genre=True)
     assert not app.track_controls.has_any() and "no genre" in capsys.readouterr().out
     info.genre = "Jungle"

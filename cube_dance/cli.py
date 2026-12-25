@@ -70,6 +70,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="JSON file storing per-track lighting controls (auto-recalled on LINK track change; press B to bind).")
     p.add_argument("--genre-looks", action="store_true",
                    help="Pick a built-in program for each song's genre as it goes on air. Looks saved with B come first.")
+    p.add_argument("--song-programs", default=None, metavar="FOLDER",
+                   help="Folder of programs made for one song each (they have a SONG). The best match on air is loaded.")
+    p.add_argument("--match-tolerance", type=float, default=0.5, metavar="0-1",
+                   help="How loosely a song may match its program: 0 = that version only, 0.5 = remixes too, 1 = anything similar.")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
     p.add_argument("--input-mono", action="store_true", help="Capture input 1 only and use it for both channels.")
     p.add_argument("--input-gain", type=float, default=1.0, help="Live input gain multiplier (default 1.0).")
@@ -289,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         dj_link_port=ns.dj_link, dj_link_demo=ns.dj_link_demo,
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
         track_controls_path=ns.track_controls, genre_looks=ns.genre_looks,
+        song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
     )
     return 0
 
