@@ -162,6 +162,10 @@ class Score:
         self.since, self.togo = 999.0, 99.0
         self.drop = self._raging = self._rested = self._ready = self._verse = False
         self._late = 0.0
+        self._fresh = True  # nothing but a chorus heard of so far
+        self._here = self._before = None
+        self._looped = False
+        self._left = self._in = 0.0
 
     def follow(self, f, hero=None):
         a, dt = f.audio, f.dt
@@ -186,18 +190,37 @@ class Score:
             self.opened += 1
         song = f.track if f.track and f.track.phrase else None
         chorus = bool(song and song.phrase.kind == "chorus")
+        here = getattr(song, "elapsed", None)
+        if here is not None:
+            if self._here is not None and here < self._here - 0.15 and not chorus:
+                self._looped = True  # the deck went back: a loop or a cue
+                self._wait = 0.0
+                if self.drops and self.since < 2 and self._before:  # that was the end of a loop, not the drop
+                    (self._raging, self._rested, self.calm, self.since, self._began, self.drops, self.storm) = self._before
+                    self._verse = True
+            self._here = here
+        self._in = self._in + beats if chorus else 0.0
         nearly = song and not chorus and song.next_phrase and song.next_phrase.kind == "chorus"
         self.togo = togo = song.next_phrase_in / span if nearly and song.next_phrase_in is not None else 99.0
+        self._left = togo if togo < 90 else self._left - beats  # counts on if the deck's data stops
+        self._looped = self._looped and (chorus or togo < 17)
+        soon = togo < (0.0 if self._looped else 0.15)
         # A beat that only thinned out inside a chorus creeps back too late to be a drop.
         back = self._steady > 3 and not (chorus and not self._verse)
         if self._rested and self.since > 20 and (ear.drop or back) and (chorus or togo < 8 or not song):
             self._ready = True  # the weight is back. Land it on a beat, the deck's if it's close.
         heard = f.energy > 0.15 and (max(ear.thump, ear.rumble, ear.drive) > 0.5 or hero is not None and hero.held > 0.25)
         # The deck says a chorus just started, and there's a beat under it
-        came = bool(chorus and self._verse and self.since > 20 and a.beat < 0.4 and heard)
-        self.drop = bool(came or self._ready and ear.beat and (togo > 90 or togo < 0.3)
-                         or self._wait > 0 and (togo < 0.15 or togo > 90 and a.beat < 0.4) and heard)
+        came = bool(chorus and self._verse and self.since > 20 and a.beat < (0.6 if self._looped else 0.4) and heard
+                    and (not self._looped or self._in > 0.2))
+        came = came or bool(chorus and self._fresh and ear.beat and heard and (song.next_phrase_in or 0) > 16 * span and max(ear.drive, ear.rumble) > 0.5)
+        if song and not chorus:
+            self._fresh = False
+        self.drop = bool(came or self._ready and ear.beat and (togo > 90 and not (chorus and self._looped and self._in < 0.2) or togo < 0.3 and not self._looped)
+                         or self._wait > 0 and (soon or not song and self._left < 0.15 and a.beat < 0.4) and heard)
         if self.drop:
+            self._before = (self._raging, self._rested, self.calm, self.since, self._began, self.drops, self.storm)
+            self._looped = self._fresh = False
             self._ready = self._rested = self._verse = False
             self._wait = 0.0
             self._raging, self.since, self._began, self.storm = True, 0.0, ear.beats, 1.0
@@ -216,9 +239,9 @@ class Score:
             self._wait = 2.5
             to, hero_to = np.clip((togo - 1) / 6, 0, 1) ** 1.5, np.clip((togo - 1) / 2.5, 0, 1)
         else:
-            self._wait = self._wait - beats if togo > 90 and not self.drop else 0.0
+            self._wait = self._wait - beats if togo > 90 and not song and not self.drop else 0.0
             to = hero_to = 0.0 if self._wait > 0 else 1.0
-            if self.fade and togo < 1 and self.since > 19:  # no breakdown first: one dark beat, then the drop
+            if self.fade and togo < 1 and self.since > 19 and not self._looped:  # no breakdown first: one dark beat, then the drop
                 to, hero_to = 0.1, 0.4
         for name, goal in (("light", to), ("hero_light", hero_to)):
             now = getattr(self, name)

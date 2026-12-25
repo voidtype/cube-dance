@@ -106,3 +106,52 @@ def test_the_beat_before_a_chorus_goes_dark_even_without_a_breakdown():
     assert _drops([(40, 1, False)], [(0, "verse"), (16, "chorus"), (28, "verse"), (32, "chorus")], light) == [16.0, 32.0]
     assert light[15 * 60] > 0.95 and light[int(15.95 * 60)] < 0.15 and light[int(16.1 * 60)] > 0.9
     assert min(light[17 * 60:31 * 60]) > 0.95
+
+
+def _deck(moves, phrases, quiet=()):
+    """Play a deck that jumps about: ``moves`` are (from, to) places in the song, None a second of silence.
+
+    Returns where in the song each drop landed. 120 bpm, and no drums in ``quiet`` (from, to).
+    """
+    score, landed, i = kit.Score(), [], 0
+    score.ear = SimpleNamespace(hear=lambda f: ear)
+    for move in moves:
+        a, b = move or (None, None)
+        for k in range(int(round(((b - a) if move else 1) * 60))):
+            at = a + k / 60 if move else moves[0][0]
+            full = float(bool(move) and not any(s <= at < e for s, e in quiet))
+            n = int(round(at * 60)) if move else 0
+            ear = SimpleNamespace(drive=full, beat=bool(full) and n % 30 == 0, thump=full, rumble=full, beats=i // 30, drop=False)
+            track = None
+            if move:
+                kind = [x for s, x in phrases if s <= at][-1]
+                nxt = next(((s, x) for s, x in phrases if s > at), None)
+                track = SimpleNamespace(elapsed=at, phrase=SimpleNamespace(kind=kind),
+                                        next_phrase=nxt and SimpleNamespace(kind=nxt[1]), next_phrase_in=nxt and nxt[0] - at)
+            score.follow(SimpleNamespace(audio=SimpleNamespace(bpm=120, beat=n % 30 / 30), dt=1 / 60,
+                                         energy=0.5 if move else 0.0, discontinuity=False, track=track))
+            if score.drop:
+                landed.append(round(at, 1))
+            i += 1
+    return landed
+
+
+@pytest.mark.parametrize("quiet", [(), ((20, 40),)])
+def test_a_loop_before_the_drop_holds_it_back(quiet):
+    song = [(0, "verse"), (40, "chorus"), (80, "verse")]
+    assert _deck([(0, 60)], song, quiet) == [40.0]
+    held = _deck([(0, 40), (36, 40), (36, 40), (36, 40), (36, 60)], song, quiet)
+    assert 40.0 <= held[-1] <= 40.15  # a moment to be sure the deck has left the loop
+    assert len(held) == 1
+
+
+def test_stopping_during_the_fade_is_not_the_drop():
+    song, quiet = [(0, "verse"), (40, "chorus"), (80, "verse")], ((20, 40),)
+    assert _deck([(0, 39), None, None, (39, 60)], song, quiet) == [40.0]
+    assert _deck([(0, 39), (24, 60)], song, quiet) == [40.0]  # cued back to the breakdown
+
+
+def test_a_song_brought_in_at_its_chorus_opens_with_the_drop():
+    song = [(0, "verse"), (40, "chorus"), (80, "verse"), (96, "chorus")]
+    assert _deck([(50, 100)], song)[0] < 51
+    assert _deck([(77, 100)], song) == [96.0]  # but not for the last bars of one
