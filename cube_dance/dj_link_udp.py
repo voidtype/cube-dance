@@ -165,9 +165,16 @@ def format_track_type(track_type: int) -> str:
     return TRACK_TYPES.get(track_type, "Unknown")
 
 
+def _local_net(ip: str, prefixlen: int) -> ipaddress.IPv4Network:
+    """The network ``ip`` is on. Self-assigned 169.254 addresses, as players use without a router, are a /16."""
+    if ip.startswith("169.254."):
+        prefixlen = min(prefixlen, 16)
+    return ipaddress.IPv4Network(f"{ip}/{prefixlen}", strict=False)
+
+
 def _subnet_broadcast(ip: str, prefixlen: int = 24) -> str:
     try:
-        net = ipaddress.IPv4Network(f"{ip}/{prefixlen}", strict=False)
+        net = _local_net(ip, prefixlen)
         return str(net.broadcast_address)
     except ValueError:
         return "255.255.255.255"
@@ -175,7 +182,7 @@ def _subnet_broadcast(ip: str, prefixlen: int = 24) -> str:
 
 def _same_subnet(ip_a: str, ip_b: str, prefixlen: int = 24) -> bool:
     try:
-        net = ipaddress.IPv4Network(f"{ip_a}/{prefixlen}", strict=False)
+        net = _local_net(ip_a, prefixlen)
         return ipaddress.IPv4Address(ip_b) in net
     except ValueError:
         return False

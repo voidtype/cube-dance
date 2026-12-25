@@ -10,7 +10,7 @@ import pytest
 import test_dj_link_db as db
 from cube_dance import dj_link
 from cube_dance.dj_link_db import (
-    ANLZ_TAG_SONG_STRUCTURE, MSG_ANLZ_TAG, MSG_ANLZ_TAG_REQ, MSG_BEAT_GRID, MSG_BEAT_GRID_REQ,
+    ANLZ_TAG_COLOR_DETAIL, ANLZ_TAG_COLOR_PREVIEW, ANLZ_TAG_SONG_STRUCTURE, MSG_ANLZ_TAG, MSG_ANLZ_TAG_REQ, MSG_BEAT_GRID, MSG_BEAT_GRID_REQ,
     MSG_CUE_LIST, MSG_CUE_LIST_EXT, MSG_CUE_LIST_EXT_REQ, MSG_CUE_LIST_REQ, MSG_UNAVAILABLE,
     MetadataCache, TrackBundle, TrackMeta, binary_field, encode_message, int4,
 )
@@ -98,8 +98,8 @@ def test_cues_with_names_colours_and_loops():
 class _Server(db._MockPioneerServer):
     """The mock player, with song data. ``broken`` requests hang up instead of answering."""
 
-    def __init__(self, *, broken=(), old_cues=False):
-        self.broken, self.old_cues, self.asked = set(broken), old_cues, []
+    def __init__(self, *, broken=(), old_cues=False, once=()):
+        self.broken, self.old_cues, self.asked, self.once = set(broken), old_cues, [], set(once)
         super().__init__()
 
     def _handle_db_conn(self, conn):
@@ -109,6 +109,10 @@ class _Server(db._MockPioneerServer):
             while True:
                 msg = original(sock)
                 kind = msg.msg_type
+                tag = msg.args[2].value if kind == MSG_ANLZ_TAG_REQ else None
+                if tag in server.once:
+                    server.once.discard(tag)
+                    raise EOFError
                 if kind == MSG_ANLZ_TAG_REQ and msg.args[2].value != ANLZ_TAG_SONG_STRUCTURE:
                     return msg
                 if kind not in (MSG_ANLZ_TAG_REQ, MSG_BEAT_GRID_REQ, MSG_CUE_LIST_EXT_REQ, MSG_CUE_LIST_REQ):
@@ -174,6 +178,17 @@ def test_a_player_that_hangs_up_keeps_its_title_and_the_rest():
     assert b.meta.title == "Solaris" and b.preview and len(b.cues) == 3
     assert b.grid is None and b.structure is None
     assert all(server.asked.count(k) == 3 for k in broken)  # then it leaves the player alone
+
+
+@pytest.mark.parametrize("lost", [ANLZ_TAG_COLOR_PREVIEW, ANLZ_TAG_COLOR_DETAIL])
+def test_a_lost_waveform_does_not_cost_the_title_and_is_asked_for_again(lost):
+    with _Server(once={lost}) as server:
+        first = fetch(server, lambda b: True, retry_after=30)
+        assert first.meta.title == "Solaris"
+        assert (first.preview is None) or (first.detail is None)
+    with _Server(once={lost}) as server:
+        b = fetch(server, lambda b: b.preview and b.detail and b.cues, retry_after=30)
+    assert b.meta.title == "Solaris" and b.grid
 
 
 GRID = parse_beat_grid(grid_blob())

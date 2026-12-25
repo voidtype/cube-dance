@@ -466,3 +466,12 @@ def test_viewer_panel_is_steady_between_updates_and_reports_a_partial_port_clash
     monitor._rx.errors = {PORT_STATUS: "in use"}
     clock[0] += 0.1
     assert "50002" in monitor.current().status
+
+
+def test_players_without_a_router_are_announced_to_across_their_whole_network():
+    from cube_dance.dj_link_udp import _same_subnet, _subnet_broadcast
+
+    assert _subnet_broadcast("169.254.12.40") == "169.254.255.255"
+    assert _same_subnet("169.254.12.40", "169.254.99.5")
+    assert _subnet_broadcast("192.168.1.20") == "192.168.1.255"
+    assert not _same_subnet("192.168.1.20", "192.168.2.5")

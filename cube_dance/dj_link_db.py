@@ -768,7 +768,7 @@ class MetadataCache:
         *,
         requesting_player: int = 7,
         max_entries: int = 256,
-        retry_after: float = 30.0,
+        retry_after: float = 5.0,
         timeout: float = 1.5,
         portmapper_port: int = PORTMAPPER_PORT,
     ) -> None:
@@ -849,8 +849,14 @@ class MetadataCache:
         try:
             with DbServerClient(ip, port, requesting_player=requesting_player, timeout=self.timeout) as client:
                 meta = client.fetch_metadata(slot, track_type, rekordbox_id)
-                preview = client.fetch_waveform_preview(slot, track_type, rekordbox_id)
-                detail = client.fetch_waveform_detail(slot, track_type, rekordbox_id)
+                preview = detail = None
+                try:
+                    preview = client.fetch_waveform_preview(slot, track_type, rekordbox_id)
+                    detail = client.fetch_waveform_detail(slot, track_type, rekordbox_id)
+                except (OSError, EOFError, ValueError):
+                    if meta is None:
+                        raise
+                    # The title is what picks a song's show. The worker asks for the waveforms again.
                 if meta is None and preview is None and detail is None:
                     return None
                 return TrackBundle(meta=meta, preview=preview, detail=detail)
@@ -861,7 +867,7 @@ class MetadataCache:
             return None
 
     def _fetch_extra(self) -> None:
-        """Fetch one due grid, cue list or phrase list, on a connection of its own.
+        """Fetch one due grid, cue list, phrase list or missing waveform, on a connection of its own.
 
         A player that drops or garbles one of these must not cost us its title.
         """
@@ -880,7 +886,8 @@ class MetadataCache:
             if port is None:
                 raise OSError("no dbserver")
             with DbServerClient(key[0], port, requesting_player=asking, timeout=self.timeout) as client:
-                value = getattr(client, f"fetch_{name}")(*key[1:])
+                kind = f"waveform_{name}" if name in ("preview", "detail") else name
+                value = getattr(client, f"fetch_{kind}")(*key[1:])
         except (OSError, EOFError, ValueError, LookupError, TypeError, struct.error):
             if tries > 1:
                 self._extras.append((now + self.retry_after, key, asking, name, tries - 1))
@@ -912,6 +919,8 @@ class MetadataCache:
                     self._failed_keys.pop(key, None)
                     self._extras = [j for j in self._extras if j[1] != key]
                     self._extras += [(now, key, requesting_player, n, 3) for n in ("grid", "structure", "cues")]
+                    self._extras += [(now, key, requesting_player, n, 3) for n in ("preview", "detail")
+                                     if getattr(bundle, n) is None]
                     self._extras.sort(key=lambda j: j[0])
                 else:
                     self._failed_keys[key] = now
