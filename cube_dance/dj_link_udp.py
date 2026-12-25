@@ -74,14 +74,12 @@ PLAY_STATE_1_ENDED = 0x11
 
 # CdjStatus PlayState3 values at byte offset 157.
 PLAY_STATE_3_LOOPING = 0x04
-PLAY_STATE_3_REVERSE = 0x05
-PLAY_STATE_3_FWD_VINYL = 0x06
-PLAY_STATE_3_FWD_CDJ = 0x07
-PLAY_STATE_3_CDJ_PLAY = 0x09
-PLAY_STATE_3_VINYL_PLAY = 0x0A
-PLAY_STATE_3_CUED_PLAY = 0x0C
+PLAY_STATE_3_REVERSE = 0x01  # also paused, so check play state 1 as well
+PLAY_STATE_3_FWD_VINYL = 0x09
+PLAY_STATE_3_SLIPPING = 0x0B
+PLAY_STATE_3_FWD_CDJ = 0x0D
 
-VIRTUAL_PLAYER_CANDIDATES = (7, 6, 5, 8, 9, 10, 11, 12, 13, 14, 15)
+VIRTUAL_PLAYER_CANDIDATES = (7, 8, 9, 10, 11, 12, 13, 14, 15)
 
 SOURCE_SLOTS = {
     0: "No Track",
@@ -199,6 +197,25 @@ def _route_local_ip(target_ip: str) -> str | None:
         return None
     finally:
         s.close()
+
+
+def _interface_for(ip: str) -> tuple[str | None, int]:
+    """``(our address, interface index)`` on the network ``ip`` is on, else ``(None, 0)``. macOS only."""
+    if sys.platform != "darwin":
+        return None, 0
+    import fcntl
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for index, name in socket.if_nameindex():
+            ask = struct.pack("16s16x", name.encode())
+            try:
+                ours = socket.inet_ntoa(fcntl.ioctl(s, 0xC0206921, ask)[20:24])  # SIOCGIFADDR
+                mask = socket.inet_ntoa(fcntl.ioctl(s, 0xC0206925, ask)[20:24])  # SIOCGIFNETMASK
+                if ipaddress.IPv4Address(ip) in ipaddress.IPv4Network(f"{ours}/{mask}", strict=False):
+                    return ours, index
+            except (OSError, ValueError):
+                continue
+    return None, 0
 
 
 # --- Parsed packet dataclasses -----------------------------------------------
@@ -474,7 +491,8 @@ def build_keepalive_packet(
     except OSError:
         pkt[44:48] = b"\x00\x00\x00\x00"
     pkt[48] = max(1, min(255, int(peer_count)))
-    pkt[53] = 0x01
+    pkt[52] = 0x01  # a CDJ
+    pkt[53] = 0x64  # or CDJ-3000s set to player 5 or 6 may leave the network
     return bytes(pkt)
 
 
@@ -545,7 +563,8 @@ class PlayerState:
 
     @property
     def is_playing_backwards(self) -> bool:
-        return self.is_playing is True and self.play_state_3 == PLAY_STATE_3_REVERSE
+        return (self.is_playing is True and self.play_state_1 == PLAY_STATE_1_PLAYING
+                and self.play_state_3 == PLAY_STATE_3_REVERSE)
 
     @property
     def is_playing_forwards(self) -> bool:
@@ -666,11 +685,11 @@ class PlayerState:
             "is-playing": is_playing,
             "is-playing-backwards": self.is_playing_backwards if s_fresh else False,
             "is-playing-cdj-mode": (
-                self.play_state_3 in (PLAY_STATE_3_FWD_CDJ, PLAY_STATE_3_CDJ_PLAY) if s_fresh else False
+                self.play_state_3 == PLAY_STATE_3_FWD_CDJ if s_fresh else False
             ),
             "is-playing-forwards": self.is_playing_forwards if s_fresh else False,
             "is-playing-vinyl-mode": (
-                self.play_state_3 in (PLAY_STATE_3_FWD_VINYL, PLAY_STATE_3_VINYL_PLAY) if s_fresh else False
+                self.play_state_3 == PLAY_STATE_3_FWD_VINYL if s_fresh else False
             ),
             "is-searching": self.is_searching if s_fresh else False,
             "is-track-loaded": track_loaded,
@@ -838,6 +857,11 @@ class LinkStateStore:
                     rate = 1000.0 * pitch_mult * (-1 if cur.is_playing_backwards else 1)
                     clock = (cur.clock.report(t, packet.playhead_ms, rate) if cur.clock
                              else PlayClock.start(t, packet.playhead_ms, rate))
+                # This BPM has one decimal and would flicker against the status packets' two.
+                # Keep it only when it says something else, such as a new track's tempo.
+                tempo = packet.effective_bpm if packet.effective_bpm is not None else cur.tempo
+                if tempo and cur.track_bpm and abs(cur.track_bpm * pitch_mult - tempo) < 0.11:
+                    tempo = cur.track_bpm * pitch_mult
                 moved = clock.moves - cur.clock.moves if clock and cur.clock else 0
                 nxt = replace(
                     cur,
@@ -847,7 +871,7 @@ class LinkStateStore:
                     position_ms=packet.playhead_ms,
                     pitch_pct=packet.pitch_pct,
                     pitch_multiplier=pitch_mult,
-                    tempo=packet.effective_bpm if packet.effective_bpm is not None else cur.tempo,
+                    tempo=tempo,
                     last_seen=t,
                     position_at=t,
                     clock=clock,
@@ -869,7 +893,8 @@ class LinkStateStore:
                 clock = cur.clock if packet.is_playing and pos_ms is not None else None
                 if packet.is_playing and pos_ms is not None and clock is None:
                     # Playback has just started from a standstill.
-                    back = packet.play_state_3 == PLAY_STATE_3_REVERSE
+                    back = (packet.play_state_1 == PLAY_STATE_1_PLAYING
+                            and packet.play_state_3 == PLAY_STATE_3_REVERSE)
                     clock = PlayClock.start(t, pos_ms, 1000.0 * pitch_mult * (-1 if back else 1))
                 nxt = replace(
                     cur,
@@ -1037,9 +1062,17 @@ class DirectLinkReceiver:
         self._stop.clear()
         self.errors.clear()
         self.bound_ports.clear()
+        self._bind()
+        self._thread = threading.Thread(target=self._loop, name="cube-dj-link-udp", daemon=True)
+        self._thread.start()
+
+    def _bind(self) -> None:
+        """Open every port not held yet. Tried again later if another program has one."""
         bind_host = self._socket_bind_host()
         logical_ports = (PORT_DISCOVERY, PORT_BEAT, PORT_STATUS)
         for logical, actual in zip(logical_ports, self.ports):
+            if logical in self.bound_ports:
+                continue
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
                 # Fail loudly on port clashes instead of silently splitting unicast status packets:
@@ -1055,12 +1088,10 @@ class DirectLinkReceiver:
                 self.bound_ports[logical] = sock.getsockname()[1]
                 if logical == PORT_DISCOVERY:
                     self._announce_sock = sock
+                self.errors.pop(logical, None)
             except OSError as exc:
                 self.errors[logical] = str(exc)
                 sock.close()
-
-        self._thread = threading.Thread(target=self._loop, name="cube-dj-link-udp", daemon=True)
-        self._thread.start()
 
     def close(self) -> None:
         """Stop the background receiver thread and close all sockets."""
@@ -1110,7 +1141,7 @@ class DirectLinkReceiver:
         if self.bind_address and self.bind_address not in ("0.0.0.0", ""):
             local_ip = self.bind_address
         elif self._last_peer_ip:
-            local_ip = _route_local_ip(self._last_peer_ip) or self._local_ip or "127.0.0.1"
+            local_ip = _interface_for(self._last_peer_ip)[0] or _route_local_ip(self._last_peer_ip) or self._local_ip or "127.0.0.1"
         else:
             local_ip = _route_local_ip("192.0.2.1") or "127.0.0.1"
         self._local_ip = local_ip
@@ -1138,6 +1169,8 @@ class DirectLinkReceiver:
         )
         dest_port = self.bound_ports.get(PORT_DISCOVERY, PORT_DISCOVERY)
         try:
+            if sys.platform == "darwin":  # else a 169.254 broadcast can leave by Wi-Fi
+                sock.setsockopt(socket.IPPROTO_IP, 25, _interface_for(local_ip)[1])  # IP_BOUND_IF, 0 for any
             sock.sendto(pkt, (bcast, dest_port))
         except OSError:
             pass
@@ -1159,6 +1192,8 @@ class DirectLinkReceiver:
                 last_announce = now
             if (now - last_prune) >= 2.0:
                 self.store.prune(now)
+                if self.errors:
+                    self._bind()
                 last_prune = now
 
             socks = list(self._sockets)

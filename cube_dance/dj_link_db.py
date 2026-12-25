@@ -352,7 +352,8 @@ def parse_menu_items(items: list[DbMessage]) -> TrackMeta:
     for item in items:
         if item.msg_type != MSG_MENU_ITEM or len(item.args) < 7:
             continue
-        item_type = item.args[6].value
+        kind = item.args[6].value
+        item_type = kind & 0xFFFF if isinstance(kind, int) else 0  # CDJ-3000s fill the high bytes too
         num_val = item.args[1].value if isinstance(item.args[1].value, int) else 0
         str_val = item.args[3].value.strip() if isinstance(item.args[3].value, str) else ""
         if item_type == ITEM_TITLE and str_val:

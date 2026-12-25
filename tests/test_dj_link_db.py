@@ -206,10 +206,10 @@ class _MockPioneerServer:
                     elif msg.msg_type == MSG_RENDER_MENU_REQ:
                         conn.sendall(encode_message(msg.tx_id, MSG_MENU_HEADER))
                         for raw in (
-                            _menu_item(msg.tx_id, ITEM_TITLE, 101, "Solaris"),
+                            _menu_item(msg.tx_id, ITEM_TITLE | 0x01000000, 101, "Solaris"),  # CDJ-3000s fill the high bytes
                             _menu_item(msg.tx_id, ITEM_ARTIST, 12, "Voidtype"),
                             _menu_item(msg.tx_id, ITEM_ALBUM, 3, "Cube Nights"),
-                            _menu_item(msg.tx_id, ITEM_GENRE, 4, "Drum & Bass"),
+                            _menu_item(msg.tx_id, ITEM_GENRE | 0xFFFF0000, 4, "Drum & Bass"),
                             _menu_item(msg.tx_id, ITEM_KEY, 5, "Fm"),
                             _menu_item(msg.tx_id, ITEM_LABEL, 6, "Dustlight"),
                             _menu_item(msg.tx_id, ITEM_DURATION, 240, ""),

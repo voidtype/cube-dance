@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import struct
 import threading
+import time
 
 import pytest
 
@@ -475,3 +476,24 @@ def test_players_without_a_router_are_announced_to_across_their_whole_network():
     assert _same_subnet("169.254.12.40", "169.254.99.5")
     assert _subnet_broadcast("192.168.1.20") == "192.168.1.255"
     assert not _same_subnet("192.168.1.20", "192.168.2.5")
+
+
+def test_keepalive_ends_the_way_newer_players_expect():
+    assert build_keepalive_packet(7, "10.0.0.1")[52:] == b"\x01\x64"
+
+
+def test_a_port_another_program_held_is_picked_up_once_it_is_free():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+        other.bind(("127.0.0.1", 0))
+        taken = other.getsockname()[1]
+        receiver = DirectLinkReceiver(bind_address="127.0.0.1", ports=(0, 0, taken))
+        receiver.start()
+        try:
+            assert receiver.errors
+            other.close()
+            end = time.monotonic() + 10
+            while receiver.errors and time.monotonic() < end:
+                time.sleep(0.05)
+            assert not receiver.errors and receiver.bound_ports[PORT_STATUS] == taken
+        finally:
+            receiver.close()

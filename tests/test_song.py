@@ -235,7 +235,7 @@ def test_track_position_phrases_and_cues():
 def test_times_ahead_allow_for_pitch_and_direction():
     show = monitor()
     assert show(deck(pitch_multiplier=1.25)).next_phrase_in == pytest.approx(0.4)
-    back = show(deck(play_state_3=dj_link_reverse()))
+    back = show(deck(play_state_1=3, play_state_3=dj_link_reverse()))
     assert back.next_phrase_in is None and back.phrase.name == "Intro 1"
     e = np.r_[np.full(1200, 0.1), np.full(1200, 1.0)].astype(np.float32)
     env = WaveformEnvelope.from_arrays(e)
