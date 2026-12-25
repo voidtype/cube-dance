@@ -108,7 +108,7 @@ def test_the_beat_before_a_chorus_goes_dark_even_without_a_breakdown():
     assert min(light[17 * 60:31 * 60]) > 0.95
 
 
-def _deck(moves, phrases, quiet=(), lost=(0, 0)):
+def _deck(moves, phrases, quiet=(), lost=(0, 0), seen=None):
     """Play a deck that jumps about: ``moves`` are (from, to) places in the song, None a second of silence.
 
     Returns where in the song each drop landed. 120 bpm, and no drums in ``quiet`` (from, to). No deck data in ``lost``.
@@ -132,6 +132,8 @@ def _deck(moves, phrases, quiet=(), lost=(0, 0)):
                                          energy=0.5 if move else 0.0, discontinuity=False, track=track))
             if score.drop:
                 landed.append(round(at, 1))
+            if seen is not None:
+                seen.append((score.light, score.hero_light, score.togo))
             i += 1
     return landed
 
@@ -184,3 +186,21 @@ def test_losing_the_deck_just_before_a_chorus_does_not_bring_the_drop_forward():
     assert _deck([(0, 60)], song, quiet) == [40.0]
     assert _deck([(0, 60)], song, quiet, lost=(35, 60)) == [40.0]
     assert _deck([(0, 60)], song, quiet, lost=(35, 36.5)) == [40.0]
+
+
+@pytest.mark.parametrize("quiet", [(), ((20, 40),)])
+@pytest.mark.parametrize("beats", [1, 2, 4])
+def test_a_loop_held_just_before_the_drop_keeps_the_lights_on(quiet, beats):
+    song, back = [(0, "verse"), (40, "chorus"), (80, "verse")], 40 - beats / 2
+    before, held, after = [], [], []
+    _deck([(0, 40)], song, quiet, seen=before)
+    assert min(x[0] for x in before[-20:]) < 0.2  # played straight, it goes dark
+    loops = [(0, 40)] + [(back, 40)] * 12
+    _deck(loops, song, quiet, seen=held)
+    tail = held[len(before) + 120:]
+    assert min(x[0] for x in tail) > 0.5 and min(x[1] for x in tail) > 0.9 and min(x[2] for x in tail) == 8.0
+    landed = _deck(loops + [(back - 4, 60)], song, quiet, seen=after)  # let go from further back
+    assert len(landed) == 1 and 40.0 <= landed[0] <= 40.15
+    assert after[-20 * 60 - 20][2] < 1  # the countdown is back for the last beat
+    if quiet:
+        assert min(x[0] for x in after[-20 * 60 - 30:-20 * 60]) < 0.2  # and out of a breakdown it goes dark first

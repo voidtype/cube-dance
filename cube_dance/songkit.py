@@ -165,6 +165,7 @@ class Score:
         self._fresh = True  # nothing but a chorus heard of so far
         self._here = self._before = None
         self._looped = False
+        self._hop = 99.0  # beats since the deck last went back
         self._left = self._in = 0.0
 
     def follow(self, f, hero=None):
@@ -192,9 +193,11 @@ class Score:
         song = f.track if f.track and f.track.phrase else None
         chorus = bool(song and song.phrase.kind == "chorus")
         here = getattr(song, "elapsed", None)
+        self._hop += beats
         if here is not None:
             if self._here is not None and here < self._here - 0.15 and not chorus:
                 self._looped = True  # the deck went back: a loop or a cue
+                self._hop = 0.0
                 self._wait = 0.0
                 if self.drops and self.since < 2 and self._before:  # that was the end of a loop, not the drop
                     (self._raging, self._rested, self.calm, self.since, self._began, self.drops, self.storm) = self._before
@@ -244,6 +247,9 @@ class Score:
             to = hero_to = 0.0 if self._wait > 0 else 1.0
             if self.fade and togo < 1 and self.since > 19 and not self._looped:  # no breakdown first: one dark beat, then the drop
                 to, hero_to = 0.1, 0.4
+        if self._hop < 4.5 and togo < 8:  # a short loop held before the drop: keep going, don't sit in the dark
+            self.togo = 8.0
+            to, hero_to = max(to, 0.6), 1.0
         for name, goal in (("light", to), ("hero_light", hero_to)):
             now = getattr(self, name)
             slow = 0.03 if self.since < 3 or goal < now else 0.5
