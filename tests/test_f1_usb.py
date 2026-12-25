@@ -4,8 +4,11 @@ import sys
 import time
 import types
 
+import numpy as np
+
 from cube_dance.control.f1_usb import F1Usb, lights
 from cube_dance.control.state import BUTTONS, ControlState
+from cube_dance.render.virtual_f1 import VirtualF1, _font
 
 
 def report(pads=0, buttons=0, encoder=0, analog=(2048,) * 4 + (0,) * 4):
@@ -184,3 +187,19 @@ def test_unplug_lets_go_and_it_comes_back(monkeypatch):
     finally:
         f1.close()
     assert until(lambda: not any(Device.written[-1][1:]), 1)  # dark when the app closes
+
+
+def test_browse_moves_the_needles_on_screen():
+    panel = VirtualF1.__new__(VirtualF1)
+    panel.cells, panel._font, panel._small = None, _font(15), _font(11)
+    panel._layout()
+    state = ControlState(knobs=[0.0] * 4)  # where the real knobs were left
+
+    def draw(settings, engaged):
+        return panel._image(state, knob_labels=["a"] * 4, knob_targets=settings, knob_engaged=[engaged] * 4)
+
+    turned, reset = draw([0.0] * 4, True), draw([0.7] * 4, False)
+    x, y, r = panel.knobs[0]
+    angle = 0.4 * 2.3  # a needle at 0.7
+    tip = (round(x + 0.6 * r * np.sin(angle)), round(y - 0.6 * r * np.cos(angle)))
+    assert turned.getpixel(tip) != reset.getpixel(tip)

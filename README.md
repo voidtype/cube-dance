@@ -199,7 +199,7 @@ See [`docs/effect-ideas.md`](docs/effect-ideas.md) for the design brainstorm + s
 behind those 20 effects (now all implemented in `visuals/engine/effects.py`).
 - **Knob soft-takeover.** Each channel keeps its own knob values; switching channels never
   jumps a param. A knob re-takes control only once you turn it *through* the channel's stored
-  value (the panel shows a blue pick-up dot and ghosts the needle until it engages) — so it
+  value (the panel's needle shows the setting in use, and a blue dot where the knob is) — so it
   behaves correctly on a real F1 whose knobs can't move.
 - **Colour mode.** Change one named colour at a time on the selected deck.
   Older presets expose their trigger colours for feedback.

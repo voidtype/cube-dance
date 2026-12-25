@@ -246,12 +246,14 @@ class VirtualF1:
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(48, 48, 54), outline=(90, 90, 98), width=2)
             d.ellipse((cx - r + 6, cy - r + 6, cx + r - 6, cy + r - 6), fill=(34, 34, 40))
             engaged = not knob_engaged or i >= len(knob_engaged) or knob_engaged[i]
-            # Target tick = the deck's stored value; turn the knob onto it to pick up.
+            # The needle is the setting in use. Until the knob is turned onto it, a blue dot shows where the knob is.
+            value = state.knobs[i]
             if knob_targets is not None and i < len(knob_targets) and not engaged:
-                ta = (float(knob_targets[i]) - 0.5) * 2.0 * 2.30
+                ta = (value - 0.5) * 2.0 * 2.30
                 tx, ty = cx + (r - 3) * np.sin(ta), cy - (r - 3) * np.cos(ta)
-                d.ellipse((tx - 3, ty - 3, tx + 3, ty + 3), fill=(90, 200, 255))  # blue = pick-up point
-            ang = (state.knobs[i] - 0.5) * 2.0 * (2.30)  # +-130 deg
+                d.ellipse((tx - 3, ty - 3, tx + 3, ty + 3), fill=(90, 200, 255))
+                value = float(knob_targets[i])
+            ang = (value - 0.5) * 2.0 * (2.30)  # +-130 deg
             ex = cx + (r - 6) * np.sin(ang)
             ey = cy - (r - 6) * np.cos(ang)
             d.line((cx, cy, ex, ey), fill=(230, 180, 60) if engaged else (120, 120, 96), width=3)

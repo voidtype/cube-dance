@@ -406,6 +406,7 @@ class CubeWindow(mglw.WindowConfig):
         browse = bool(c.buttons.get("BROWSE"))  # BROWSE press -> reset deck knobs to preset defaults
         if browse:
             mx.reset_knobs(focus)
+            print(f"[deck {focus + 1}] knobs back to normal")
             self._reset_pickup()
             self.f1.mark_dirty()
         c.buttons["BROWSE"] = False
