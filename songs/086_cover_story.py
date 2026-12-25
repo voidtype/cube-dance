@@ -1,0 +1,188 @@
+"""A detective's desk at night. A torch hunts over the dark frame, and each sung or played note takes a
+flash photo of the corner it lands on, which then fades to a sepia print. Red string is pulled tight from
+photo to photo. But the string never goes to one corner: the picture is wrong. In the breakdown light
+falls through window blinds and somebody's shadow walks past. The first drop strings up the wrong story
+(string, instant photos, crossed torches, a tumbling print). The second turns to cold film negative, and
+every string runs the other way, into the corner nobody looked at."""
+import numpy as np
+from cube_dance.program import Knob, Pad
+from cube_dance.songkit import Hero, Place, Score, ball, box, cone, inside, skin, turned
+
+API = 1
+SONG = {"title": "Cover Story", "artist": "Cyantific/Matrix", "bpm": 174, "seconds": 396}
+SWATCHES = {"torch": "#FFB04A", "string": "#FF0A12", "flash": "#FFF2DC", "sepia": "#A8480E",
+            "blinds": "#2C50B0", "negative": "#00B8B0"}
+KNOBS = {"torch size": Knob(0.42, 0.2, 0.8), "string": Knob(1.0, 0.3, 1.5)}
+PADS = {"photo": Pad("fire", "flash"), "the truth": Pad("hold", "negative")}
+
+CULPRIT = 7  # the corner that nothing points at until the second drop
+WALK = [3, 1, 0, 4, 5, 1, 3, 2, 0, 4, 6, 2]  # a closed walk past the other seven
+AIMS = np.array([0, 5, 2, 4, 3, 1, 6])  # where the torch looks, in turn
+
+
+def setup(cube):
+    at, corners = Place(cube), np.asarray(cube.corner_xyz)
+    size = np.abs(cube.xyz).max(axis=0)
+    off = np.sort(size - np.abs(cube.xyz), axis=1)
+    thin = np.hypot(off[:, 0], off[:, 1]) < 0.10  # the outer line of each truss, thin like string
+    legs = []
+    for a, b in zip(WALK, WALK[1:] + WALK[:1]):
+        pixels, far = cube.route(a, b)
+        keep = thin[pixels]
+        legs.append((pixels, far.astype(np.float32), np.where(keep, 1.0, 0.0).astype(np.float32)))
+    # How far each light is from the culprit, walking along the frame: 0 to 3 edges
+    to = np.abs(cube.xyz - corners[CULPRIT]).sum(axis=1) / 2.6
+    faces = []
+    for axis in range(3):  # the three sides that don't touch the culprit, as instant photos
+        on = cube.xyz[:, axis] < -0.95
+        a, b = [k for k in range(3) if k != axis]
+        rim = np.maximum(np.abs(cube.xyz[:, a]) / size[a], np.abs(cube.xyz[:, b]) / size[b])
+        base = cube.xyz[:, 1 if axis != 1 else 2]
+        faces.append((on & ((rim > 0.95) | (base < -0.95)), (base / size[1] + 1) / 2))
+    return {"hero": Hero("voice", 300, 1000), "score": Score(), "at": at, "legs": legs, "thin": thin,
+            "corners": corners, "to": to.astype(np.float32), "faces": faces, "count": 0,
+            "laid": np.zeros(12, np.float32), "glow": np.zeros(12, np.float32), "flash": np.zeros(8, np.float32),
+            "print": np.zeros(8, np.float32), "aim": 0, "spot": corners[0].copy(), "clock": 0.0, "leg": 0,
+            "tick": 9.0, "turn": 0.0, "snapped": 0.0, "last": 0, "gaze": 0.0}
+
+
+def render(f, rgb):
+    st, c, h, g = f.state, f.colour, f.state["hero"], f.state["at"]
+    s = st["score"].follow(f, h)
+    ear, xyz, corners = s.ear, f.cube.xyz, st["corners"]
+    if f.discontinuity:
+        for name in ("glow", "laid", "flash", "print"):
+            st[name][:] = 0
+    b = 0.0 if f.freeze else f.dt / s.span
+    st["clock"] += b
+    st["tick"] += b
+    clock, alive = st["clock"], min(1.0, 3 * f.energy)
+    truth = s.drops >= 2 or f.pad["the truth"].held
+    storm = max(s.storm, float(f.pad["the truth"].held))
+    in_drop, scene = storm > 0.6, (int(s.scene) + 2 * max(s.drops - 2, 0)) % 4
+    calm = float(np.clip((s.calm - 6) / 6, 0, 1)) * (1 - storm)
+
+    def paint(level, name, amount=1.0):
+        if amount > 0.004:
+            rgb[:] += np.multiply.outer(level * amount, c[name]).astype(np.float32)
+
+    if s.drop:
+        # The whole web snaps tight at once: a red cube with one corner missing
+        st["print"][:] = st["laid"][:] = 0
+        st["glow"][:] = 1.7
+        st["tick"] = st["count"] = 0
+    if ear.beat:
+        st["count"] += 1
+        st["tick"] = 0.0
+    every = 1 if in_drop else 4
+    if ear.beat and s.drive > 0.4 and st["count"] % every == 0:
+        st["leg"] = leg = (st["leg"] + 1) % 12
+        for k in (leg, (leg + 6) % 12) if in_drop else (leg,):
+            if st["glow"][k] < 1:
+                st["laid"][k], st["glow"][k] = 0.0, 1.2
+    st["laid"] += (1.02 - st["laid"]) * (1 - np.exp(-b / (0.22 if in_drop else 0.9)))
+    st["glow"] *= np.exp(-b / (2.5 if in_drop else 8))
+
+    # The torch looks somewhere new every two bars, quickly, then lingers with a shaky hand
+    st["gaze"] += b
+    if st["gaze"] > 8:
+        st["gaze"], st["aim"] = 0.0, (st["aim"] + 1) % len(AIMS)
+    goal = corners[AIMS[st["aim"]]] * (1, 1 - 0.5 * np.sin(clock * 0.21) ** 2, 1 - 0.55 * np.sin(clock * 0.16) ** 2)
+    st["spot"] = st["spot"] + (goal - st["spot"]) * (1 - np.exp(-b / 1.3))
+    big = f.knob["torch size"] * (1 + 0.12 * ear.thump)
+
+    # --- before and between: the desk in the dark -----------------------------
+    if storm < 0.95:
+        gap = ball(xyz - st["spot"], big * 1.45)
+        paint(inside(gap, 0.03) * (0.45 + 0.55 * inside(gap + big * 0.7, 0.03)), "torch",
+              (0.3 + 0.8 * alive) * (1 - storm) * (1 - 0.8 * calm))
+    if calm > 0.01:
+        # Moonlight through blinds on two sides of the room, and a shadow that walks by
+        slats = (g.up * 9 + 0.05 * clock) % 1 < 0.34
+        wall = (g.x < -0.8) | (g.z < -0.8)
+        who = (clock / 24 % 1) * 5.2 - 2.6
+        along = np.where(g.x < -0.8, g.z + 1, -g.x - 1) * 1.3
+        shadow = np.abs(along - who) < 0.42
+        paint((slats & wall & ~shadow).astype(np.float32), "blinds", 1.1 * calm * (0.4 + 0.6 * alive))
+        paint(((np.abs(np.abs(along - who) - 0.46) < 0.04) & wall).astype(np.float32), "torch", 0.5 * calm)
+
+    # --- the wrong story --------------------------------------------------------
+    hit = float(np.exp(-st["tick"] / 0.7))
+    string = 1.0 if not in_drop else 0.0 if truth else (1.0, 0.45, 0.3, 0.7)[scene]
+    if in_drop and not truth:
+        if scene == 1:  # the whole side is an instant photo, sliding out on every bar
+            on, height = st["faces"][st["count"] // 4 % 3]
+            age = st["count"] % 4 + min(1.0, st["tick"])
+            out = on & (height > 1 - age * 1.6)
+            paint(out.astype(np.float32), "flash", 0.75 * np.exp(-age / 1.2) * storm)
+            paint(out.astype(np.float32), "sepia", 0.75 * storm)
+        elif scene == 2:  # two torches cross. Only what both can see is bright
+            beams = []
+            for way in (1, -1):
+                swing = way * (0.75 * np.sin(clock * np.pi / 8) + 0.2)
+                beams.append(cone(turned(xyz, swing + way * 0.6, 1.1 + 0.5 * np.sin(clock * np.pi / 16), 0,
+                                         (way * 1.9, -1.9, -1.9 * way)), 0.36))
+            paint(skin(np.minimum(*beams), 0.05), "torch", 0.8 * storm)
+            paint(inside(np.maximum(*beams)), "flash", (0.55 + 0.45 * hit) * storm)
+        elif scene == 3:  # a print tumbles through the room, a quarter turn a beat
+            st["turn"] += (st["count"] * np.pi / 4 - st["turn"]) * (1 - np.exp(-b / 0.2))
+            p = turned(xyz, st["turn"] * 0.5, st["turn"], 0.4)
+            card = box(p, 2.4, 0.13, 2.4)
+            paint(inside(card), "sepia", 0.9 * storm)
+            paint(skin(card, 0.05), "flash", (0.4 + 0.6 * hit) * storm)
+
+    # --- the truth: film negative, and everything leads to one corner -------------
+    if in_drop and truth:
+        to = st["to"]
+        fall = st["count"] % 2 + min(1.0, st["tick"])
+        if scene in (0, 2):  # strings pulled in from the far corner, two beats a run
+            front = 3.1 - 1.7 * fall
+            tail = to - front
+            lit = (tail > 0) & (tail < 0.85)
+            paint(lit.astype(np.float32), "string", storm)
+            paint(((np.abs(tail) < 0.05)).astype(np.float32), "flash", storm)
+        if scene in (1, 3):  # the search closes in, a circle that shrinks over a bar
+            age = st["count"] % 4 + min(1.0, st["tick"])
+            shell = ball(xyz - corners[CULPRIT], 0.35 + 3.4 * (1 - age / 4) ** 1.3)
+            paint(skin(shell, 0.16), "string", storm)
+            if scene == 3:
+                paint(((g.up * 9 - clock / 4) % 1 < 0.3) * inside(-shell), "negative", 0.45 * storm)
+        if scene in (1, 2):  # the old photos as negatives: the rails lit, the corner cut out
+            on, _ = st["faces"][st["count"] // 4 % 3]
+            paint((on & ~g.corner).astype(np.float32), "negative", 0.7 * storm)
+        near = inside(ball(xyz - corners[CULPRIT], 0.5))
+        paint(near, "string", (0.35 + 0.65 * hit) * storm)
+
+    # --- red string -----------------------------------------------------------
+    if string:
+        for (pixels, far, fine), laid, glow in zip(st["legs"], st["laid"], st["glow"]):
+            if glow > 0.12:
+                level = (far < laid) * min(1.0, glow * 1.5) * string * f.knob["string"] * (1 - 0.75 * calm)
+                # Fresh string glows across the whole truss, old string is one thin line
+                level = level * np.maximum(fine, storm * np.clip(1.6 * glow - 0.7, 0, 1))
+                rgb[pixels] += np.multiply.outer(level, c["string"]).astype(np.float32)
+                if laid < 0.97:
+                    rgb[pixels] += np.multiply.outer(np.abs(far - laid) < 0.05, c["flash"] * string).astype(np.float32)
+    rgb *= s.light
+
+    # --- the hero: each note is a photo, a white flash that fades to a print --------
+    if h.note and alive > 0.2 or f.pad["photo"].pressed:
+        if truth and in_drop:
+            who = CULPRIT
+        elif in_drop:
+            who = WALK[(st["leg"] + 1) % 12]
+        else:
+            who = AIMS[(st["aim"] + st["last"]) % len(AIMS)]
+            st["last"] = (st["last"] + 1) % 3
+        st["flash"][who] = st["print"][who] = 1.0
+    st["flash"] *= np.exp(-f.dt / (0.45 * s.span))
+    st["print"] *= np.exp(-b / 3.5)
+    keep = max(s.hero_light, float(f.pad["photo"].pressed))
+    for i in np.flatnonzero(st["print"] > 0.08):
+        idx = f.cube.corner[i]
+        cold = truth and in_drop
+        tone = c["string"] if cold else c["sepia"]
+        rgb[idx] *= 1 - 0.8 * st["print"][i]
+        rgb[idx] += (c["flash"] * st["flash"][i]
+                     + np.multiply.outer(np.where(f.cube.diagonals[idx], 1.0, 0.15), tone * st["print"][i])) .astype(np.float32) * keep
+    np.clip(rgb, 0, 1, out=rgb)

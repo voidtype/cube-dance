@@ -1,0 +1,218 @@
+"""The cube is a crooked one-armed bandit. Three posts are reels, the fourth is the lever.
+
+Cherries, bars, limes and sevens roll down the reels and lock one, two, three on the beat. In the
+intro it's always a near miss. The corners are dice: a snare throws a number and that many light up.
+The voice is a horseshoe, a bright U on one side with seven nails, and each syllable drives the next
+nail. "Good luck" is a curse in this song, so in the breakdown the shoe hangs upside down and the
+luck drips out of it while one big die turns slowly in the dark. Before the drop the lever comes down.
+First drop: three sevens, and coins pour down the posts and roll out along the floor. Second drop:
+double or nothing. The house colours turn to emerald and violet, two loaded dice tumble through the
+frame, and the coins fly back up into the machine.
+"""
+import numpy as np
+from cube_dance.program import Knob, Pad
+from cube_dance.songkit import Hero, Place, Score, box, skin, turned
+
+API = 1
+SONG = {"title": "Good Luck - Circadian Remix", "artist": "Basement Jaxx/Circadian", "bpm": 174, "seconds": 212}
+SWATCHES = {"gold": "#ffb000", "cherry": "#ff0a22", "lime": "#35ff18", "seven": "#ff0c9a",
+            "emerald": "#00e87a", "violet": "#7420ff", "shoe": "#ffe8b4"}
+KNOBS = {"voice": Knob(1.0, 0, 1.4), "reels": Knob(1.0, 0.2, 1.4), "coins": Knob(1.0, 0, 1.5)}
+PADS = {"jackpot": Pad("fire", "gold"), "lever": Pad("hold", "cherry")}
+COINS = 20
+SPIN = 8  # beats from one pull of the lever to the next
+
+
+def setup(cube):
+    at = Place(cube)
+    column = (np.abs(at.x) > 0.74) & (np.abs(at.z) > 0.74)
+    floor = ~column & (at.y < -0.74)
+    # A coin's way out: down a post (0 to 1), then along the floor to the next one (1 to 2)
+    side = at.around * 4
+    path = np.where(column, 1 - at.up, np.where(floor, 1 + (side - 0.5) % 1.0, -9))
+    lane = np.where(column, at.quarter, ((side - 0.5) // 1).astype(int) % 4)
+    # A horseshoe on each side: how far each light is from the toe, along the U, 0 to 1
+    shoes = []
+    for flat, wide in ((at.z, at.x), (at.x, at.z), (-at.z, at.x), (-at.x, at.z)):
+        for up in (at.y, -at.y):
+            face = flat > 0.86
+            arm = np.abs(wide) > 0.86
+            toe = up < -0.86
+            far = np.where(arm, 1 + (up + 1), np.abs(wide)) / 3
+            on = np.flatnonzero(face & (arm | toe))
+            nails = np.abs((np.sign(wide) * far)[on, None] - np.linspace(-0.84, 0.84, 7)) < 0.045
+            shoes.append((on, far[on], nails.astype(np.float32), nails.any(axis=1)))
+    return {"hero": Hero("voice", 300, 1200), "score": Score(), "at": at, "column": column,
+            "path": path, "shoes": shoes, "top": np.flatnonzero(~column & (at.y > 0.86)),
+            "bulb": (side * 6).astype(int),
+            "on_reel": np.flatnonzero(column & (at.quarter < 3)), "tray": floor,
+            "out": [np.flatnonzero((lane == i) & (path >= 0)) for i in range(4)],
+            "xyz": cube.xyz.astype(np.float32),
+            "lever_post": np.flatnonzero(column & (at.quarter == 3)),
+            "coin_lane": np.arange(COINS) % 4, "coin_late": np.sort(cube.rng.random(COINS)),
+            "roll": np.array([0.2, 1.3, 2.6]), "goal": np.zeros(3), "locked": np.ones(3, bool),
+            "clack": np.zeros(3), "beat": -1, "pull": 0.0, "dice": np.zeros(8), "tumble": np.zeros(3),
+            "nail": 0, "nails": np.zeros(7), "side": 0, "quiet": 9.0, "pour": 99.0, "house": 0, "age": 999.0}
+
+
+def symbols(k, u):
+    """How each picture sits in its window. u runs -0.5 to 0.5 through it."""
+    a = np.abs(u)
+    return np.select([k == 0, k == 1, k == 2],
+                     [np.abs(a - 0.17) < 0.10,             # a pair of cherries
+                      (a < 0.05) | (np.abs(a - 0.21) < 0.05),  # three bars
+                      (a < 0.30) & (a > 0.11)],            # a lime, cut in half
+                     a < 0.33)                             # a seven, solid
+
+
+def render(f, rgb):
+    st, c, k = f.state, f.colour, f.knob
+    h, g = st["hero"], st["at"]
+    s = st["score"].follow(f, h)
+    ear, dt = s.ear, f.dt
+    beats = dt / s.span
+    way = 0 if f.freeze else -1 if f.reverse else 1
+    alive = min(1.0, 3 * f.energy)
+    st["age"] += beats
+    if s.drop and st["age"] > 150:  # a lull inside a chorus doesn't change the house colours
+        st["house"], st["age"] = st["house"] + 1, 0.0
+    second = st["house"] >= 2
+    rng = f.cube.rng
+    if f.discontinuity:
+        st["pour"], st["house"], st["age"] = 99.0, 0, 999.0
+        st["locked"][:] = True
+        st["dice"][:] = st["nails"][:] = 0
+    jackpot = s.drop or f.pad["jackpot"].pressed
+    scene = s.scene % 4 if s.storm > 0.4 else -1
+    coin, trim = (c["emerald"], c["violet"]) if second else (c["gold"], c["cherry"])
+    paint = np.stack([c["cherry"], c["gold"], c["lime"], c["seven"]])
+    if second:
+        paint = np.stack([c["violet"], c["emerald"], c["lime"], c["seven"]])
+
+    # --- the reels ----------------------------------------------------------------
+    st["clack"] *= np.exp(-beats / 0.7)
+    st["dice"] *= np.exp(-beats / 0.8)
+    if ear.beat and s.drive > 0.4:
+        st["beat"] = (st["beat"] + 1) % SPIN
+        if st["beat"] == 0:
+            st["locked"][:] = False
+        n = st["beat"] - 3
+        if 0 <= n < 3 and not st["locked"][n]:
+            prize = 3 if s.storm > 0.4 and s.scene % 2 == 0 else s.opened // SPIN % 3
+            lucky = s.storm > 0.4 or n < 2  # outside the drop the third reel always misses by one
+            land = np.ceil(st["roll"][n])
+            st["goal"][n] = land + (prize + (0 if lucky else 1) - land) % 4
+            st["roll"][n] = st["goal"][n] - 0.35
+            st["locked"][n], st["clack"][n] = True, 1.0
+            if n == 2 and s.storm > 0.4:
+                st["pour"] = 0.0  # a win pays out
+    if jackpot:
+        st["beat"], st["pour"] = 5, 0.0
+        st["locked"][:], st["clack"][:] = True, 1.0
+        st["goal"][:], st["roll"][:] = 3, 2.65
+    winding = (1 - s.drive) * min(1.0, ear.lift * 1.2) if s.calm > 4 else 0.0
+    if s.togo < 16 and s.drive < 0.5:
+        winding = max(winding, 1 - s.togo / 16)
+    rolling = ~st["locked"] | (winding > 0.05)
+    speed = np.where(rolling, 1.6 + 2.6 * winding, 0.0) * (1 + 0.15 * np.arange(3))
+    st["roll"] = np.where(rolling, (st["roll"] + way * speed * beats) % 400,
+                          st["goal"] + (st["roll"] - st["goal"]) * np.exp(-beats / 0.16))
+    show = alive * (max(s.drive, winding) ** 1.5) * k["reels"]
+    if show > 0.01:
+        idx = st["on_reel"]
+        reel, y = g.quarter[idx], g.y[idx]
+        near = st["roll"][reel] + y / 0.68
+        which = np.floor(near + 0.5)
+        look = symbols(which.astype(int) % 4, near - which)
+        spinning = rolling[reel]
+        won = s.storm > 0.4 and st["pour"] < 3  # a win throws the whole reel open
+        middle = np.abs(y) < (0.36 if not won else 0.36 + 0.9 * min(1.0, st["pour"]))
+        clack = st["clack"][reel]
+        # Rolling reels show every picture dimly. A locked one keeps only the window lit.
+        bright = np.where(spinning, 0.55, np.where(middle, 0.85 + 0.55 * clack, 0.06))
+        picture = np.full(len(idx), 3) if won else which.astype(int) % 4
+        if st["house"] == 0:  # the machine wakes up one reel at a time
+            bright = bright * (reel <= s.opened // 32)
+            clack = clack * (reel <= s.opened // 32)
+        rgb[idx] += paint[picture] * (look * bright * show)[:, None]
+        # the lock bangs outward from the window
+        ring = np.abs(np.abs(y) - 0.4 - 0.75 * (1 - clack)) < 0.05
+        rgb[idx] += c["shoe"] * (ring * (clack > 0.12) * clack * show)[:, None]
+
+    # --- the dice in the corners ----------------------------------------------------
+    if ear.snap and s.drive > 0.4:
+        st["dice"][:] = 0
+        st["dice"][rng.permutation(8)[:int(rng.integers(1, 5 if s.storm > 0.4 else 3))]] = 1.0
+    pips = st["dice"][g.near] * g.corner * (g.arm < 0.36)
+    rgb += (trim if s.storm > 0.4 else c["shoe"]) * (pips * 0.75 * s.drive * alive)[:, None]
+
+    # --- the bulbs on the sign, only when it's paying --------------------------------
+    if scene in (0, 2, 3):
+        lit = (st["bulb"][st["top"]] + way * ear.beats) % (2 if st["pour"] < 4 else 3 if scene == 2 else 4) == 0
+        rgb[st["top"]] += coin * (lit * s.storm * alive * (1.1 if st["pour"] < 4 else 0.75))[:, None]
+
+    # --- a big die, turning in the frame ---------------------------------------------
+    floating = (1 - s.drive) * alive * min(1.0, s.calm / 4) * (1 - 0.7 * winding)
+    st["tumble"] += way * beats * np.array([0.11, 0.07, 0.05]) * (1 + 2.2 * s.storm + 1.5 * ear.thump * s.storm)
+    rolls = s.storm * (scene in (1, 3)) if not second else s.storm
+    if max(floating, rolls) > 0.02:
+        yaw, pitch, roll = st["tumble"]
+        d = box(turned(st["xyz"], yaw, pitch, roll), 1.08, 1.08, 1.08)
+        rgb += (c["violet"] if rolls < 0.02 else trim) * (skin(d, 0.09) * max(0.75 * floating, 0.8 * rolls * alive))[:, None]
+        if second and rolls > 0.02:  # double or nothing: a second one against it
+            d = box(turned(st["xyz"], -1.3 * yaw + 0.6, pitch + 0.8, -roll), 1.12, 1.12, 1.12)
+            rgb += coin * (skin(d, 0.08) * 0.7 * rolls * alive)[:, None]
+
+    # --- coins --------------------------------------------------------------------------
+    st["pour"] += beats
+    since = st["pour"] - st["coin_late"] * 3.0
+    fell = np.where(since < 1.2, np.square(np.maximum(since, 0) / 1.2), 1 + (since - 1.2) / 1.6)
+    if second:
+        fell = np.where((since > 0) & (since < 3.0), 2 - fell, 99.0)
+    fell = np.where((since > 0) & (fell < 2.0) & (fell > 0), fell, 99.0)
+    if (fell < 9).any() and s.storm > 0.05:
+        for lane in range(4):
+            here = st["out"][lane]
+            gap = np.abs(st["path"][here, None] - fell[st["coin_lane"] == lane]).min(axis=1)
+            rgb[here] += coin * (np.clip(2.5 - gap / 0.028, 0, 1) * 1.3 * k["coins"] * s.storm * alive)[:, None]
+
+    # What has landed heaps up in the tray from the middle of each side, then it's gone
+    if s.storm > 0.4 and st["pour"] < 7:
+        heap = np.clip(st["pour"] / 4, 0, 1) * np.clip((7 - st["pour"]) / 2, 0, 1) * 0.42
+        full = st["tray"] & (np.abs(st["path"] - 1.5) < heap) & (g.grain > 0.25)
+        rgb[full] += coin * (0.6 * k["coins"] * s.storm * alive)
+
+    rgb *= (1 - 0.55 * h.shine * min(1.0, k["voice"])) * s.light
+
+    # --- the lever: the last thing you see before the drop --------------------------------
+    pulled = max(winding, float(f.pad["lever"].held), 0.8 * (st["beat"] == SPIN - 1) * (s.drive > 0.5))
+    st["pull"] += (pulled - st["pull"]) * (1 - np.exp(-beats / 0.22))
+    knob_y = 0.72 - 1.45 * st["pull"]
+    idx = st["lever_post"]
+    y = g.y[idx]
+    ball = np.abs(y - knob_y) < 0.13
+    stem = (y < knob_y) & (np.abs((y * 9) % 1 - 0.5) < 0.16)
+    lever = (ball * 1.0 + stem * 0.22) * alive * max(s.drive, winding) * s.hero_light
+    rgb[idx] += trim * lever[:, None]
+
+    # --- the voice: a horseshoe with seven nails --------------------------------------------
+    st["nails"] *= np.exp(-beats / 1.1)
+    st["quiet"] = 0.0 if h.on else st["quiet"] + beats
+    if h.note:
+        if st["nail"] >= 7:  # all seven in: hang it on the next side
+            st["nail"], st["side"] = 0, (st["side"] + 1) % 4
+        st["nails"][(3, 2, 4, 1, 5, 0, 6)[st["nail"]]] = 1.0
+        st["nail"] += 1
+    glow = h.shine * h.level * alive * k["voice"] * s.hero_light
+    if max(glow, st["nails"].max() * s.hero_light) > 0.02:
+        cursed = s.drive < 0.5
+        idx, far, hole, holes = st["shoes"][2 * st["side"] + int(cursed)]
+        on = far < 0.30 + 0.72 * h.level
+        metal = c["shoe"] * 0.65 + (c["violet"] if cursed else c["gold"]) * 0.35
+        rgb[idx] *= 1 - 0.7 * min(1.0, h.shine)
+        rgb[idx] += metal * (on * ~holes * glow * 1.15)[:, None]
+        rgb[idx] += c["seven"] * ((hole @ st["nails"]) * 1.3 * alive * s.hero_light * k["voice"])[:, None]
+    # and the luck running out of it
+    if floating > 0.02:
+        drip = (g.up + 0.16 * way * s.calm + 0.37 * g.quarter) % 1.0
+        rgb += c["gold"] * (st["column"] * (drip < 0.035) * floating * 0.8 * s.hero_light)[:, None]
