@@ -138,3 +138,21 @@ def test_deck_settles_a_fast_plain_beat():
     for times in (1, 0.5):
         clock, out = follow(track(174, 14), says(174, times))
         assert clock.bpm == pytest.approx(174, rel=0.005) and off(out, 174, 6).max() < 0.15
+
+
+def test_beat_stops_soon_after_the_sound_does_and_keeps_its_place():
+    x = track(120, 16)
+    x[int(9.98 * SR):int(11.2 * SR)] = 0  # shorter than the two seconds a pause may last
+    source = AudioSource(AudioFile(np.column_stack((x, x)), SR), mute=True)
+    source.start()
+    asked, hits = [], []
+    for _ in range(15 * 60):
+        source.update(1 / 60)
+        frame = source.visual_frame(1 / 60, tempo=lambda: asked.append(source.position) or says(120)(source.position))[1]
+        if 10.4 < source.position < 11.2:
+            assert not frame.beat_hit and frame.beat_confidence == 0
+        elif frame.beat_hit:
+            hits.append(source.position)
+    assert not [t for t in asked if 10.4 < t < 11.2]
+    back = [t for t in hits if t > 11.2]
+    assert back[0] < 11.6 and all(abs((t * 2 + 0.5) % 1 - 0.5) < 0.12 for t in back)

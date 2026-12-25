@@ -34,7 +34,9 @@ In the desktop app, use `f.t` for time, `f.audio.beat_hit` for the beat and `f.a
 | `f.audio.bpm` | Tempo, 0 until it is found. |
 | `f.audio.beat_confidence` | 0 to 1. Below about 0.4 there is no steady beat to rely on. |
 
-While PRO DJ LINK reports where the heard deck is in its beat, the beat comes from there, pitch fader and breakdowns included, once the sound has confirmed the tempo. The delay between deck and sound is measured and taken off. Half and double BPM tags are put right. Without a deck, or after LINK drops out, the beat is followed in the sound, which works best on music with a clear kick. It all stops when the sound does.
+While PRO DJ LINK reports where the heard deck is in its beat, the beat comes from there, pitch fader and breakdowns included, once the sound has confirmed the tempo. The delay between deck and sound is measured and taken off. Half and double BPM tags are put right. Without a deck, or after LINK drops out, the beat is followed in the sound, which works best on music with a clear kick. The beat stops 0.4 seconds after the input goes dead silent, or two seconds after the music stops on an input with some hiss.
+
+This is separate from the waveform forecasts below. The deck's beat position leads `beat`, `beat_hit` and `bpm`, while forecasts such as `is_drop()` never move the beat or fire anything.
 
 The clock and onsets follow audio samples. The deck display can keep scrolling independently when the input is silent or disconnected.
 

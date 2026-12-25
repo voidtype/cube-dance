@@ -36,6 +36,7 @@ class AudioSource:
         self.analyzer = SpectrumAnalyzer(audio.sr, n_buckets=n_buckets)
         self.processor = FeatureProcessor(self.analyzer, agc)
         self.events = EventDetector(audio.sr, win=self.analyzer.win)
+        self._dead_for = 0.0  # seconds without a single sample of sound
         self.beat = BeatClock(audio.sr)
         self.playing = False
         self._silent_for = float("inf")  # seconds since sound was last heard
@@ -79,8 +80,8 @@ class AudioSource:
 
         An optional LINK forecast and song are sampled *after* the audio analysis. They
         cannot supply time, events or audio samples. ``tempo`` returns the heard deck's BPM
-        and place in the beat, or ``None``. It narrows down the tempo, and the sound says
-        when the beats land.
+        and place in the beat, or ``None``. It leads the beat clock, but only while there is
+        sound, and the sound can overrule it.
         """
         frame_dt = dt
         if self._is_live and hasattr(self.audio, "latest_window"):
@@ -117,9 +118,16 @@ class AudioSource:
             feats.events = self.events.process(window, dt)
         if not 0 <= new < 2 * self.audio.sr:  # a seek or a loop
             self.beat.reset()
-        # With no sound there's nothing to follow, so don't let the deck run the lights
-        self.beat.process(window, new, tempo() if tempo and self.playing and self.sound_live else None)
-        feats.beat, feats.beat_hit = self.beat.phase, self.beat.hit and self.sound_live
+        # With no sound there's nothing to follow, so don't let the deck run the lights.
+        # ``sound_live`` allows pauses in the music. Dead silence stops the beat much sooner,
+        # though not at once: sparse tracks have nothing at all between two kicks. The
+        # clock keeps its place underneath in case the sound comes back.
+        if new > 0:
+            loud = np.abs(window[-new:]).max(initial=0.0) > 1e-5
+            self._dead_for = 0.0 if loud else self._dead_for + dt
+        sounding = self.playing and self.sound_live and self._dead_for < 0.4
+        self.beat.process(window, new, tempo() if tempo and sounding else None)
+        feats.beat, feats.beat_hit = self.beat.phase, self.beat.hit and sounding
         feats.beats, feats.bpm = self.beat.beats, self.beat.bpm
         w = np.asarray(window, dtype=np.float32)  # short stereo waveform for oscilloscope visuals
         if w.ndim == 1:
@@ -127,7 +135,7 @@ class AudioSource:
         if w.shape[1] == 1:
             w = np.repeat(w, 2, axis=1)
         step = max(1, w.shape[0] // 192)
-        feats.beat_confidence = self.beat.confidence if self.sound_live else 0.0
+        feats.beat_confidence = self.beat.confidence if sounding else 0.0
         feats.mono = getattr(self.audio, "input_channels", getattr(self.audio, "channels", 2)) == 1
         feats.wave = w[::step, :2][:192]
         # A second draw of the same captured block must not move a cue or
