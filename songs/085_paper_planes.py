@@ -159,7 +159,7 @@ def render(f, rgb):
         lift = 1.7 - 3.4 * down + 0.22 * np.cos(4 * np.pi * st["sway"])
         p = turned(xyz, yaw=2.4 * st["fall"], roll=0.55 * swing, at=(0.5 * swing, lift, 0))
         leaf = inside(np.abs(p[:, 1]) - 0.09)
-        ends = np.sin(np.pi * down) ** 0.5
+        ends = np.maximum(np.sin(np.pi * down), 0) ** 0.5
         rgb += (leaf * calm * paper * 0.9 * ends * dim)[:, None] * np.where(p[:, :1] > 0, c["cream"] * 0.6, c["sky"])
         # A red one, half a fall behind and rocking the other way. Where they meet it's all cream.
         down = (st["fall"] + 0.5) % 1.0

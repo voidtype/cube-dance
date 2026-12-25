@@ -195,7 +195,7 @@ class Score:
         here = getattr(song, "elapsed", None)
         self._hop += beats
         if here is not None:
-            if self._here is not None and here < self._here - 0.15 and not chorus:
+            if self._here is not None and here < self._here - 0.09 and not chorus:
                 self._looped = True  # the deck went back: a loop or a cue
                 self._hop = 0.0
                 self._wait = 0.0

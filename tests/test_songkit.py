@@ -189,13 +189,13 @@ def test_losing_the_deck_just_before_a_chorus_does_not_bring_the_drop_forward():
 
 
 @pytest.mark.parametrize("quiet", [(), ((20, 40),)])
-@pytest.mark.parametrize("beats", [1, 2, 4])
+@pytest.mark.parametrize("beats", [0.25, 0.5, 1, 2, 4])
 def test_a_loop_held_just_before_the_drop_keeps_the_lights_on(quiet, beats):
     song, back = [(0, "verse"), (40, "chorus"), (80, "verse")], 40 - beats / 2
     before, held, after = [], [], []
     _deck([(0, 40)], song, quiet, seen=before)
     assert min(x[0] for x in before[-20:]) < 0.2  # played straight, it goes dark
-    loops = [(0, 40)] + [(back, 40)] * 12
+    loops = [(0, 40)] + [(back, 40)] * int(48 / beats)
     _deck(loops, song, quiet, seen=held)
     tail = held[len(before) + 120:]
     assert min(x[0] for x in tail) > 0.5 and min(x[1] for x in tail) > 0.9 and min(x[2] for x in tail) == 8.0

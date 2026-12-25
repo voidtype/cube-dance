@@ -218,7 +218,7 @@ def render(f, rgb):
             g = 3 - st["creep"] if k else st["creep"]
             # Half a tooth apart, so one fills the edges as the other leaves them
             wave = np.cos(3 * (st["turn"] + (-1 if k else 1) * st["spin"])) * (-1 if k else 1)
-            edge = 1 - 0.95 * np.sin(np.pi * np.clip(g / max(size, 0.05), 0, 1)) ** 0.45
+            edge = 1 - 0.95 * np.maximum(np.sin(np.pi * np.clip(g / max(size, 0.05), 0, 1)), 0) ** 0.45
             petal = (g < size) & (wave > edge)
             rim = petal & (wave < edge + 0.25)
             tint = c["coral"] if (k == 1) != (act == 3) else c["petal"]
