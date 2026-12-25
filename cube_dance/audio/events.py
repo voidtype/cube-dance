@@ -5,8 +5,8 @@ threshold + per-band refractory) -> **classify** each onset into kick/snare/hat/
 from simple features (onset band frequency + spectral flatness). Sustained bass is
 *not* handled here -- it is the continuous AGC'd `bass` from the FeatureProcessor;
 because flux only spikes on transients, a sustained bass tone produces no kick events
-while a sharp kick does, which is exactly the kick-vs-bass split. A rough tempo/phase
-is tracked from onset intervals. No precompute; same path works for live audio.
+while a sharp kick does, which is exactly the kick-vs-bass split. The beat is
+followed in ``beat.py``. No precompute; same path works for live audio.
 """
 
 from __future__ import annotations
@@ -41,10 +41,6 @@ class EventDetector:
         self._flux_avg = np.full(n_bands, 1e-6, dtype=np.float32)
         self._refractory = np.zeros(n_bands, dtype=np.float32)
         self._freqs = freqs
-        self.t = 0.0
-        self._onset_times: list[float] = []
-        self.tempo = 120.0
-        self._last_onset = -1.0
 
     def _classify(self, band: int, flatness: float) -> str:
         center = self.band_center[band]
@@ -54,8 +50,7 @@ class EventDetector:
             return "hat" if flatness > 0.18 else "perc"
         return "snare" if flatness < 0.4 else "perc"
 
-    def process(self, window_stereo: np.ndarray, dt: float) -> tuple[list[Event], float]:
-        self.t += dt
+    def process(self, window_stereo: np.ndarray, dt: float) -> list[Event]:
         mono = window_stereo.mean(axis=1) if window_stereo.ndim == 2 else window_stereo
         spec = np.abs(np.fft.rfft(mono * self.window)).astype(np.float32)
         band = np.array([spec[m].sum() if m.any() else 0.0 for m in self.band_masks], dtype=np.float32)
@@ -82,32 +77,10 @@ class EventDetector:
                 events.append(Event(self._classify(db, flatness),
                                     float(min(1.0, ratio[db] / 3.0))))
                 self._refractory[db] = 0.05 if self.band_center[db] >= 1800 else 0.09
-                self._track_tempo()
                 if self.band_center[db] < 150.0:  # kick + simultaneous hat is common
                     for hb in range(self.n_bands):
                         if self.band_center[hb] >= 1800 and ok[hb] and ratio[hb] > 1.5:
                             events.append(Event("hat", float(min(1.0, ratio[hb] / 3.0))))
                             self._refractory[hb] = 0.05
                             break
-        return events, self.beat_phase()
-
-    def _track_tempo(self) -> None:
-        if self._last_onset >= 0:
-            ioi = self.t - self._last_onset
-            if 0.25 <= ioi <= 1.2:  # 50..240 BPM beat range
-                self._onset_times.append(ioi)
-                self._onset_times = self._onset_times[-16:]
-                self.tempo = 60.0 / float(np.median(self._onset_times))
-        self._last_onset = self.t
-
-    @property
-    def confidence(self):
-        if len(self._onset_times) < 3 or self.t-self._last_onset > 1.5:
-            return 0.
-        period = 60./self.tempo
-        return float(np.mean(np.abs(np.asarray(self._onset_times)-period) < .1*period))
-
-    def beat_phase(self) -> float:
-        if self._last_onset < 0 or self.tempo <= 0:
-            return 0.0
-        return ((self.t - self._last_onset) / (60.0 / self.tempo)) % 1.0
+        return events

@@ -21,7 +21,7 @@ from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.midi import MidiInput
 from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
-from .track_controls import TrackControlStore
+from .track_controls import TrackControlStore, built_in_look
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
@@ -86,6 +86,7 @@ class CubeWindow(mglw.WindowConfig):
     dj_link_announce: bool = False
     dj_link_bind: str = ""
     track_controls_path: str | None = None
+    genre_looks: bool = False
     initial_zoom: frozenset[int] = frozenset()
 
     def __init__(self, **kwargs) -> None:
@@ -409,6 +410,7 @@ class CubeWindow(mglw.WindowConfig):
             t, features = self.audio.visual_frame(
                 frame_time, forecast=getattr(self.link, "active_lookahead", None),
                 track=getattr(self.link, "active_track", None),
+                tempo=getattr(self.link, "active_tempo", None),
             )
             self._apply_perf_controls(features, frame_time)
         else:
@@ -690,7 +692,7 @@ class CubeWindow(mglw.WindowConfig):
         return (deck.number, deck.source, deck.title, deck.artist, details["genre"]), details
 
     def _maybe_recall_track_controls(self) -> None:
-        if not self.track_controls.has_any() or self.audio is None or not self.audio.sound_live:
+        if not (self.genre_looks or self.track_controls.has_any()) or self.audio is None or not self.audio.sound_live:
             return
         track = self._on_air_track()
         if track is None:
@@ -702,6 +704,13 @@ class CubeWindow(mglw.WindowConfig):
         self._last_recalled_track = track_id
         found = self.track_controls.match(**details)
         if found is None:
+            look = built_in_look(**details) if self.genre_looks else None
+            deck = int(self.controls.focus_deck) % self.visual.n_decks
+            if look and look != self.visual.preset_name[deck]:
+                self.visual.set_deck_preset(deck, look)
+                self._reset_pickup()
+                self.f1.mark_dirty()
+                print(f"[track] {look} for {details['title'] or details['genre']!r}")
             return
         binding, score = found
         self.track_controls.apply_to_live(binding, self.visual, self.controls)
@@ -756,6 +765,7 @@ def run(
     dj_link_announce: bool = False,
     dj_link_bind: str = "",
     track_controls_path: str | None = None,
+    genre_looks: bool = False,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -775,6 +785,7 @@ def run(
     CubeWindow.dj_link_announce = dj_link_announce
     CubeWindow.dj_link_bind = dj_link_bind
     CubeWindow.track_controls_path = track_controls_path
+    CubeWindow.genre_looks = genre_looks
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS

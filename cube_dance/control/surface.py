@@ -107,9 +107,9 @@ class Surface:
     def tick(self, features, dt):
         self.clock += dt
         phase = float(features.beat)
-        boundary = any(e.kind == "kick" for e in features.events or ()) or (
-            self.phase > 0.6 and phase < 0.3
-        )
+        boundary = features.beat_hit or self.phase > 0.6 and phase < 0.3
+        if features.beat_confidence < 0.4:  # no steady beat, so the next kick will do
+            boundary = boundary or any(e.kind == "kick" for e in features.events or ())
         self.phase = phase
         waiting = []
         for deck, row, strength, at in self.pending:

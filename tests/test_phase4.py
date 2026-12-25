@@ -29,16 +29,16 @@ def test_classifies_kick_hat_snare():
 
     d = EventDetector(SR, win=WIN)
     d.process(silence, 1 / 60)
-    assert "kick" in _kinds(d.process(_tone(55), 1 / 60)[0])
+    assert "kick" in _kinds(d.process(_tone(55), 1 / 60))
 
     d = EventDetector(SR, win=WIN)
     d.process(silence, 1 / 60)
     noise = _w(0.5 * np.random.default_rng(1).standard_normal(WIN))
-    assert "hat" in _kinds(d.process(noise, 1 / 60)[0])
+    assert "hat" in _kinds(d.process(noise, 1 / 60))
 
     d = EventDetector(SR, win=WIN)
     d.process(silence, 1 / 60)
-    assert "snare" in _kinds(d.process(_tone(450), 1 / 60)[0])
+    assert "snare" in _kinds(d.process(_tone(450), 1 / 60))
 
 
 def test_sustained_tone_fires_once_not_repeatedly():
@@ -46,7 +46,7 @@ def test_sustained_tone_fires_once_not_repeatedly():
     kick = _tone(55)
     fired = []
     for _ in range(30):
-        ev, _ = d.process(kick, 1 / 60)
+        ev = d.process(kick, 1 / 60)
         fired += _kinds(ev)
     # A sustained tone is a transient once, then flux ~0 -> no kick stream.
     assert fired.count("kick") <= 1
@@ -56,9 +56,8 @@ def test_sustained_tone_fires_once_not_repeatedly():
 def test_strength_in_range_and_events_are_dataclass():
     d = EventDetector(SR, win=WIN)
     d.process(_w(np.zeros(WIN)), 1 / 60)
-    ev, phase = d.process(_tone(55), 1 / 60)
+    ev = d.process(_tone(55), 1 / 60)
     assert ev and 0.0 <= ev[0].strength <= 1.0
-    assert 0.0 <= phase <= 1.0
 
 
 # --- Element engine + presets ------------------------------------------------

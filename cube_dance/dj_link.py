@@ -274,8 +274,12 @@ class LinkMonitor:
         self._displayed = snapshot, waves, zoomed, panel
         return panel
 
-    def active_track(self) -> Track | None:
-        """The song being heard, as far as Beat Link Trigger's overlay describes it."""
+    def active_tempo(self) -> tuple[float, float | None] | None:
+        """The heard deck's BPM now, pitch fader included. The overlay has no beat position."""
+        deck = self._heard_deck()
+        return (deck.bpm, None) if deck is not None and deck.bpm else None
+
+    def _heard_deck(self):
         stamp, snapshot = self._latest
         now = time.monotonic()
         if now - stamp > 2:
@@ -285,6 +289,11 @@ class LinkMonitor:
         deck = (next((d for d in heard if d.number == self._following), None) if known else None) or next(
             (d for d in heard if d.master), None) or (heard[0] if heard else None)
         self._following = deck.number if deck else None
+        return deck
+
+    def active_track(self) -> Track | None:
+        """The song being heard, as far as Beat Link Trigger's overlay describes it."""
+        deck = self._heard_deck()
         if deck is None:
             return None
         info = deck.info
@@ -495,11 +504,15 @@ class DirectLinkMonitor:
         deck = next((d for d in self._cached.decks if d.number == num), None)
         return None if deck is None else (deck, self._bundles.get(num))
 
-    def _heard(self):
-        """``(player, bundle, seconds into the track)`` for the deck being heard, else ``None``.
+    def active_tempo(self) -> tuple[float, float | None] | None:
+        """``(BPM, place in the beat 0-1)`` of the heard deck now, pitch fader included."""
+        snap, now, player = self._heard_player()
+        if player is None or not player.tempo:
+            return None
+        return player.tempo, player.live_beat_phase(now) if player.beat_fresh(now) else None
 
-        Stays with one deck while it qualifies, so a mix doesn't swap songs back and forth.
-        """
+    def _heard_player(self):
+        """Stays with one deck while it qualifies, so a mix doesn't swap songs back and forth."""
         snap = self._rx.snapshot()
         now = time.monotonic()
 
@@ -510,9 +523,13 @@ class DirectLinkMonitor:
 
         if not (snap.on_air_known and heard(self._following)):
             self._following = snap.active_player if heard(snap.active_player) else None
-        if self._following is None:
+        return snap, now, snap.players[self._following] if self._following is not None else None
+
+    def _heard(self):
+        """``(player, bundle, seconds into the track)`` for the deck being heard, else ``None``."""
+        snap, now, player = self._heard_player()
+        if player is None:
             return None
-        player = snap.players[self._following]
         if self._track_key(snap, player) != self._loaded.get(player.number):
             return None  # what we hold is still the previous track's
         bundle = self._bundles.get(player.number)

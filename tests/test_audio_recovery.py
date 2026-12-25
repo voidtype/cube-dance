@@ -117,7 +117,7 @@ def test_input_disconnect_clears_stale_beat_and_recovers_by_name_after_renumber(
         opened[1].block(480, .2)
         assert live.active and live.error is None
         assert source.features(.1).level > 0
-        assert source.events.t == pytest.approx(.01)
+        assert source.beat.t == pytest.approx(.01)
         assert live.capture_time == pytest.approx(.12)
         recorded = live.stop_record()
         assert recorded.shape == (5760, 2)

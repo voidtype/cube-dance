@@ -20,7 +20,7 @@ def test_capture_advancing_during_analysis_cannot_move_visual_timestamp(monkeypa
     stamp, features = source.visual_frame(.2)
     assert feed.capture_time == pytest.approx(.03)
     assert stamp == pytest.approx(.02)
-    assert source.events.t == pytest.approx(stamp)
+    assert source.beat.t == pytest.approx(stamp)
     assert features.wave.max() == pytest.approx(.1)
     assert source.visual_frame(.001)[0] == pytest.approx(.03)
 
@@ -65,7 +65,7 @@ def test_link_bursts_silence_and_device_loss_never_drive_a_hit():
     for _ in range(21):
         _, stalled = frame()
     assert stalled.lookahead is None and len(calls) == 2
-    assert source.events.t == pytest.approx(.01)
+    assert source.beat.t == pytest.approx(.01)
 
 
 def test_forecast_jumps_and_loss_leave_audio_identical():

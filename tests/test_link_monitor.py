@@ -108,7 +108,7 @@ def test_stream_is_identical_at_live_input_without_track_data(monkeypatch):
     source = AudioSource(audio)
     features = source.features(1/60)
     assert features.level > 0
-    assert abs(source.events.t - len(expected) / SR) < 1e-6
+    assert abs(source.beat.t - len(expected) / SR) < 1e-6
     assert not audio.stats[0]
 
 

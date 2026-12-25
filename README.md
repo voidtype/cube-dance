@@ -94,6 +94,7 @@ uv run cube-dance --live --dj-link-udp                       # listen only
 uv run cube-dance --live --dj-link-udp --dj-link-announce    # real CDJs
 ```
 
+Add `--genre-looks` to change program with each song's genre ([which programs](docs/programs.md#programs-for-genres)).
 Add `--track-controls looks.json` to save a look per track. Press `B` while a track plays on
 air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its
 genre. A song's own look wins over its genre's. They come back when that track, or
@@ -260,7 +261,8 @@ musical events**, not just raw bands:
 
 - **Event detection** (streaming, heuristic): per-band spectral-flux onsets → classify
   **kick / hat / snare / perc**; sustained bass stays the continuous stream (kick-vs-bass by
-  attack). Rough tempo/beat phase.
+  attack). The beat comes from the deck when
+  PRO DJ LINK is connected, checked against the sound, and from the sound otherwise.
 - **Elements** subscribe to events + features and composite: `BassCorners`, `SpectrumBeams`,
   `KickPulse`, `HatSparkle`, `Sweep`, `Chase`, `AmbientWash`, with LFO/envelope/evolver
   modulators.

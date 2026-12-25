@@ -29,7 +29,23 @@ PRESET_ORDER = (
     "ember", "dust", "monolith", "sunrise",
     # New Year — a 10 -> 1 countdown the cube performs (the START pad), then the bells
     "countdown",
+    # one for each genre, picked by the song on air with --genre-looks
+    "neuro", "mirrorball", "cabinet", "mandala", "piston",
+    "sandstorm",
 )
+
+# Which look a genre gets with --genre-looks. Tags match by whole words, so "Liquid Drum &
+# Bass" gets the drum & bass look. "Electronic" and "Dance" say too little to choose by.
+GENRE_LOOKS = {
+    "Drum & Bass": "neuro", "Jungle": "neuro", "Neurofunk": "neuro", "Breakbeat": "neuro",
+    "House": "mirrorball", "Nu Disco": "mirrorball", "Disco": "mirrorball", "UK Garage": "mirrorball",
+    "Dubstep": "cabinet", "Glitch Hop": "cabinet", "Trap": "cabinet", "Electro House": "cabinet",
+    "Complextro": "cabinet", "Bass House": "cabinet",
+    "Psy Trance": "mandala", "Psychedelic": "mandala", "Goa": "mandala", "Trance": "mandala",
+    "Techno": "piston", "Minimal": "piston", "Tech House": "piston",
+}
+# Songs with a look of their own: (title, artist)
+SONG_LOOKS = {("Sandstorm", "Darude"): "sandstorm"}
 BUILTINS = PRESET_ORDER
 
 

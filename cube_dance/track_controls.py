@@ -326,6 +326,18 @@ def score_track_match(query: TrackSignature, candidate: TrackSignature) -> float
     return max(0.0, min(1.0, combined * bpm_factor))
 
 
+def built_in_look(title: str = "", artist: str = "", genre: str = "", **_) -> str | None:
+    """The preset made for this song, or else for its genre, or ``None``."""
+    from .presets import GENRE_LOOKS, SONG_LOOKS
+
+    song = TrackSignature(title=title, artist=artist)
+    for (its_title, its_artist), preset in SONG_LOOKS.items():
+        if artist and score_track_match(song, TrackSignature(title=its_title, artist=its_artist)) >= 0.72:
+            return preset
+    best = max(GENRE_LOOKS, key=lambda g: score_genre_match(genre, g))
+    return GENRE_LOOKS[best] if score_genre_match(genre, best) >= 0.78 else None
+
+
 class TrackControlStore:
     """Persistent JSON store of track-attached lighting controls with tolerant lookup."""
 

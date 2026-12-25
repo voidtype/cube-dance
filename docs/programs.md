@@ -24,9 +24,53 @@ Open **Studio** from the toolbar, including while walking or in the booth. Choos
 
 ## Timing a visual to live sound
 
-In the desktop app, use `f.t` for time and `f.audio.events` for hits. The clock, beat phase and onsets follow audio samples. The deck display can keep scrolling independently when the input is silent or disconnected.
+In the desktop app, use `f.t` for time, `f.audio.beat_hit` for the beat and `f.audio.events` for every other hit.
+
+| Input | Meaning |
+| --- | --- |
+| `f.audio.beat_hit` | True on the frame of each beat. |
+| `f.audio.beat` | Place in the beat, 0 on it and 0.5 halfway to the next. |
+| `f.audio.beats` | Beats so far. `int((beats + beat) * 4)` counts sixteenths. |
+| `f.audio.bpm` | Tempo, 0 until it is found. |
+| `f.audio.beat_confidence` | 0 to 1. Below about 0.4 there is no steady beat to rely on. |
+
+While PRO DJ LINK reports where the heard deck is in its beat, the beat comes from there, pitch fader and breakdowns included, once the sound has confirmed the tempo. The delay between deck and sound is measured and taken off. Half and double BPM tags are put right. Without a deck, or after LINK drops out, the beat is followed in the sound, which works best on music with a clear kick. It all stops when the sound does.
+
+The clock and onsets follow audio samples. The deck display can keep scrolling independently when the input is silent or disconnected.
 
 With direct PRO DJ LINK, `f.is_riser()`, `f.is_quiet()`, `f.is_drop(4.0)` and `f.drop_in()` are waveform forecasts. For example, `is_drop(4.0)` can be true **four seconds before** a predicted drop. Use it to prepare a colour or effect. Seconds allow for the deck's pitch. Trigger the accent on a fresh kick or bass attack in the live mix. Keep reacting to live sound when the prediction is missing or wrong. The helpers return `False` or `None` when no forecast is available.
+
+## A steadier ear
+
+`f.audio.events` reports every onset, several a beat on a full mix. `Listener` sorts out the ones worth moving to, and tells a breakdown from a drop:
+
+```python
+from cube_dance.listen import Listener
+
+def setup(cube):
+    return {"ear": Listener()}
+
+def render(f, rgb):
+    ear = f.state["ear"].hear(f)  # once a frame
+    if ear.beat: ...              # each beat, or each kick when there's no steady beat
+    if ear.drop: ...              # the weight of the track has just come back
+    glow = ear.thump * ear.drive  # drive is 0 in a breakdown and 1 at full weight
+```
+
+It also has `kick`, `snap`, `crack`, `rumble`, `voice`, `air`, `burst`, and `lift`, which climbs from 0 to 1 over the last eight bars before a chorus when there's a deck to ask. See [listen.py](../cube_dance/listen.py).
+
+## Programs for genres
+
+| Program | Made for |
+| --- | --- |
+| [neuro](../cube_dance/presets/neuro.py) | Drum & bass. Kicks launch razors round the frame, snares crack the corners. |
+| [mirrorball](../cube_dance/presets/mirrorball.py) | House. Flecks from a turning mirror ball over light that pumps with the kick. |
+| [cabinet](../cube_dance/presets/cabinet.py) | Dubstep and glitch hop. Jaws of blocks that open with the bass, and an equaliser. |
+| [mandala](../cube_dance/presets/mandala.py) | Psytrance. A kaleidoscope folded eight ways that rolls forward on each beat. |
+| [piston](../cube_dance/presets/piston.py) | Techno. One part of the frame per kick, in patterns, and a red scanner. |
+| [sandstorm](../cube_dance/presets/sandstorm.py) | One song, start to finish: dunes, the riff note by note, and two storms. |
+
+Start the desktop app with `--dj-link-udp --genre-looks` and the focused F1 deck changes program as each song goes on air. A look you saved for that song or genre with **B** wins. Genres it doesn't know, like "Electronic", leave the program alone.
 
 ## Reading the song that's playing
 

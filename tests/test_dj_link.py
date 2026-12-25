@@ -294,3 +294,29 @@ def test_extra_tags_keep_second_deck_zoom_target_aligned():
     assert waveform_at(snapshot, 100, 195) is None
     assert waveform_at(snapshot, 100, 255) is None
     assert waveform_at(snapshot, 100, 320) == 3
+
+
+def test_heard_deck_reports_its_tempo_with_the_pitch_fader():
+    import time
+    from types import SimpleNamespace
+
+    from cube_dance.dj_link import Deck, DirectLinkMonitor, LinkMonitor, Snapshot
+
+    now = time.monotonic()
+    player = SimpleNamespace(is_playing=True, is_on_air=True, tempo=131.2, beat_fresh=lambda t: True,
+                             live_beat_phase=lambda t: 0.25, status_fresh=lambda t, s: True)
+    snap = SimpleNamespace(players={2: player}, on_air_known=True, active_player=2, stale_timeout=2.0)
+    m = DirectLinkMonitor.__new__(DirectLinkMonitor)
+    m._following, m._rx = None, SimpleNamespace(snapshot=lambda: snap)
+    assert m.active_tempo() == (131.2, 0.25)
+    player.beat_fresh = lambda t: False
+    assert m.active_tempo() == (131.2, None)
+    player.is_on_air = False
+    assert m.active_tempo() is None
+
+    blt = LinkMonitor.__new__(LinkMonitor)
+    blt._following = None
+    blt._latest = now, Snapshot(decks=(Deck(number=1, title="A", artist="", state="PLAYING", on_air=True, bpm=126.5, elapsed=1.0, remaining=9.0),))
+    assert blt.active_tempo() == (126.5, None)
+    blt._latest = now - 5, blt._latest[1]
+    assert blt.active_tempo() is None

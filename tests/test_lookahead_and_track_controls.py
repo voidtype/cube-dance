@@ -347,7 +347,7 @@ def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
     show, PlayerState, fields = _monitor()
     model = build_hardware_model()
     app = SimpleNamespace(visual=DeckMixer(model), controls=ControlState(), track_controls=TrackControlStore(),
-                          _last_recalled_track=None, _reset_pickup=lambda: None,
+                          _last_recalled_track=None, genre_looks=False, _reset_pickup=lambda: None,
                           f1=SimpleNamespace(mark_dirty=lambda: None), link=show(),
                           audio=SimpleNamespace(sound_live=True))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)

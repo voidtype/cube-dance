@@ -28,7 +28,10 @@ class Features:
     buckets_l: Optional[np.ndarray] = None  # (n_buckets,) per-channel spectrum
     buckets_r: Optional[np.ndarray] = None
     events: Optional[list] = None  # classified onset Events this frame (kick/hat/snare/perc)
-    beat: float = 0.0  # rough beat phase 0..1
+    beat: float = 0.0  # place in the beat, 0 on it and 0.5 halfway to the next
+    beat_hit: bool = False  # True on the frame of a beat
+    beats: int = 0  # beats so far
+    bpm: float = 0.0  # tempo of the sound, 0 until it is found
     wave: Optional[np.ndarray] = None  # short downsampled (m, 2) stereo waveform (for scopes)
     beat_confidence: float = 0.0
     event_kinds: tuple = ("kick","snare","hat","perc")

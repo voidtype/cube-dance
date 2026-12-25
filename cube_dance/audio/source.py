@@ -14,6 +14,7 @@ import threading
 import numpy as np
 
 from .analysis import SpectrumAnalyzer
+from .beat import BeatClock
 from .device import DeviceStream
 from .events import EventDetector
 from .file import AudioFile
@@ -35,6 +36,7 @@ class AudioSource:
         self.analyzer = SpectrumAnalyzer(audio.sr, n_buckets=n_buckets)
         self.processor = FeatureProcessor(self.analyzer, agc)
         self.events = EventDetector(audio.sr, win=self.analyzer.win)
+        self.beat = BeatClock(audio.sr)
         self.playing = False
         self._silent_for = float("inf")  # seconds since sound was last heard
         self._pos = 0.0  # seconds, advanced by the callback or silent clock, never both
@@ -72,11 +74,13 @@ class AudioSource:
         """Stream-analyse the window at the current position -> dynamic Features."""
         return self.visual_frame(dt)[1]
 
-    def visual_frame(self, dt: float, *, forecast=None, track=None):
+    def visual_frame(self, dt: float, *, forecast=None, track=None, tempo=None):
         """Return the audio timestamp and features of the very same window.
 
         An optional LINK forecast and song are sampled *after* the audio analysis. They
-        cannot supply time, phase, events or audio samples.
+        cannot supply time, events or audio samples. ``tempo`` returns the heard deck's BPM
+        and place in the beat, or ``None``. It narrows down the tempo, and the sound says
+        when the beats land.
         """
         frame_dt = dt
         if self._is_live and hasattr(self.audio, "latest_window"):
@@ -93,29 +97,37 @@ class AudioSource:
                 self._silent_for = float("inf")
                 self._forecast = self._track = None
                 self.events = EventDetector(self.audio.sr, win=self.analyzer.win)
+                self.beat.reset()
                 # A quieter replacement device must not inherit the last
                 # input's peak levels. Retain the operator's gain settings.
                 self.processor = FeatureProcessor(self.analyzer, self.processor.p)
             dt = (end - self._analyzed_frame) / self.audio.sr
-            self._analyzed_frame = end
         else:
             stamp = self.position
             window = self.audio.window_at(stamp, self.analyzer.win)
+            end = round(stamp * self.audio.sr)
+        new, self._analyzed_frame = end - self._analyzed_frame, end
         feats = self.processor.process(window, dt)
         # A lost input repeats its last samples (dt 0), which isn't new sound.
         heard = feats.level > 0.25 and dt > 0
         self._silent_for = 0.0 if heard else self._silent_for + frame_dt
         if self._is_live and dt == 0:
-            feats.events, feats.beat = [], self.events.beat_phase()
+            feats.events = []
         else:
-            feats.events, feats.beat = self.events.process(window, dt)
+            feats.events = self.events.process(window, dt)
+        if not 0 <= new < 2 * self.audio.sr:  # a seek or a loop
+            self.beat.reset()
+        # With no sound there's nothing to follow, so don't let the deck run the lights
+        self.beat.process(window, new, tempo() if tempo and self.playing and self.sound_live else None)
+        feats.beat, feats.beat_hit = self.beat.phase, self.beat.hit and self.sound_live
+        feats.beats, feats.bpm = self.beat.beats, self.beat.bpm
         w = np.asarray(window, dtype=np.float32)  # short stereo waveform for oscilloscope visuals
         if w.ndim == 1:
             w = w[:, None]
         if w.shape[1] == 1:
             w = np.repeat(w, 2, axis=1)
         step = max(1, w.shape[0] // 192)
-        feats.beat_confidence = self.events.confidence
+        feats.beat_confidence = self.beat.confidence if self.sound_live else 0.0
         feats.mono = getattr(self.audio, "input_channels", getattr(self.audio, "channels", 2)) == 1
         feats.wave = w[::step, :2][:192]
         # A second draw of the same captured block must not move a cue or

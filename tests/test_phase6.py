@@ -12,12 +12,12 @@ def test_live_onsets_follow_samples_across_render_stalls():
     source = AudioSource(live)
     live._write(np.ones((480, 1), np.float32))
     source.features(.2)
-    assert source.events.t == .01
+    assert source.beat.t == .01
     assert not source.features(.1).events
-    assert source.events.t == .01
+    assert source.beat.t == .01
     live._write(np.zeros((960, 1), np.float32))
     source.features(.001)
-    assert source.events.t == .03
+    assert source.beat.t == .03
 
 
 def test_mono_device_opens_one_channel_and_counts_overflows(monkeypatch):
