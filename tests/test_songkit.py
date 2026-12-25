@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -58,3 +60,49 @@ def test_songcheck_finds_programs_that_fail(tmp_path, code, error):
     file.write_text(PROGRAM % code, encoding="utf-8")
     found = check(file, seconds=2.0)["error"]
     assert (error in found) if error else found == ""
+
+
+def _drops(parts, phrases=None, light=None):
+    """Seconds where Score lands a drop, 120 bpm, and the light at each frame in ``light``. ``parts``: (seconds, drive, ear hears a drop as it starts)."""
+    score, landed = kit.Score(), []
+    starts, t = [], 0.0
+    for seconds, drive, hit in parts:
+        starts.append((t, drive, hit))
+        t += seconds
+    heard = SimpleNamespace(hear=lambda f: ear)
+    score.ear = heard
+    for i in range(int(t * 60)):
+        now = i / 60
+        began, drive, hit = [s for s in starts if s[0] <= now][-1]
+        beat = i % 30 == 0
+        ear = SimpleNamespace(drive=drive, beat=beat and drive > 0.4, thump=drive, rumble=drive, beats=i // 30,
+                              drop=hit and now - began < 1 / 60)
+        track = None
+        if phrases:
+            kind = [k for s, k in phrases if s <= now][-1]
+            nxt = next(((s, k) for s, k in phrases if s > now), None)
+            track = SimpleNamespace(phrase=SimpleNamespace(kind=kind), next_phrase=nxt and SimpleNamespace(kind=nxt[1]),
+                                    next_phrase_in=nxt and nxt[0] - now)
+        score.follow(SimpleNamespace(audio=SimpleNamespace(bpm=120, beat=i % 30 / 30), dt=1 / 60, energy=0.5,
+                                     discontinuity=False, track=track))
+        if light is not None:
+            light.append(score.light)
+        if score.drop:
+            landed.append(round(now, 1))
+    return landed
+
+
+def test_a_thin_patch_in_a_chorus_is_not_another_drop():
+    chorus = [(0, "verse"), (16, "chorus")]
+    assert _drops([(36, 1, False), (8, 0.2, False), (20, 1, False)], chorus) == [16.0]
+    # but the bass slamming back in is one
+    assert _drops([(36, 1, False), (8, 0.2, False), (20, 1, True)], chorus) == [16.0, 44.0]
+    # and without a deck, a steady beat after a breakdown still counts
+    assert len(_drops([(36, 1, False), (8, 0.2, False), (20, 1, False)])) >= 1
+
+
+def test_the_beat_before_a_chorus_goes_dark_even_without_a_breakdown():
+    light = []
+    assert _drops([(40, 1, False)], [(0, "verse"), (16, "chorus"), (28, "verse"), (32, "chorus")], light) == [16.0, 32.0]
+    assert light[15 * 60] > 0.95 and light[int(15.95 * 60)] < 0.15 and light[int(16.1 * 60)] > 0.9
+    assert min(light[17 * 60:31 * 60]) > 0.95

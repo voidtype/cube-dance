@@ -188,7 +188,9 @@ class Score:
         chorus = bool(song and song.phrase.kind == "chorus")
         nearly = song and not chorus and song.next_phrase and song.next_phrase.kind == "chorus"
         self.togo = togo = song.next_phrase_in / span if nearly and song.next_phrase_in is not None else 99.0
-        if self._rested and self.since > 20 and (ear.drop or self._steady > 3) and (chorus or togo < 8 or not song):
+        # A beat that only thinned out inside a chorus creeps back too late to be a drop.
+        back = self._steady > 3 and not (chorus and not self._verse)
+        if self._rested and self.since > 20 and (ear.drop or back) and (chorus or togo < 8 or not song):
             self._ready = True  # the weight is back. Land it on a beat, the deck's if it's close.
         heard = f.energy > 0.15 and (max(ear.thump, ear.rumble, ear.drive) > 0.5 or hero is not None and hero.held > 0.25)
         # The deck says a chorus just started, and there's a beat under it
@@ -216,6 +218,8 @@ class Score:
         else:
             self._wait = self._wait - beats if togo > 90 and not self.drop else 0.0
             to = hero_to = 0.0 if self._wait > 0 else 1.0
+            if self.fade and togo < 1 and self.since > 19:  # no breakdown first: one dark beat, then the drop
+                to, hero_to = 0.1, 0.4
         for name, goal in (("light", to), ("hero_light", hero_to)):
             now = getattr(self, name)
             slow = 0.03 if self.since < 3 or goal < now else 0.5
