@@ -497,8 +497,7 @@ If the lights are one universe out, add `--sacn-universe-offset 0` or `2`. sACN 
 0-70 go out as 1-71 unless you say otherwise. In the controller's settings, turn "hold last frame" off, so a dead laptop
 leaves the cube dark.
 
-**Power.** Full white on every LED could draw about 670 A at 5 V if each colour takes 20 mA. Ask what the supplies are
-rated for and set `--led-max-amps`. It dims only the frames that would go over, and counts the whole cube, not each supply.
+**Power.** There is no limit on the light by default. `--led-max-amps` can cap it if a rig ever needs that.
 
 **The show.** Find the sound input with `--list-audio-inputs` and check it with `--input-test --input-device "NAME"`. Then:
 
