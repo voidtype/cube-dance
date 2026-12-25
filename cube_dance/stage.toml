@@ -80,21 +80,26 @@ facing = "crowd"
 # degrees looking up, upright = strips run up and down. The first spot is the usual one.
 [boards]
 size = [1.03, 0.64]
+[boards.spot.trees]      # on the ground behind the cube, throwing light up at the gums
+x = 1.4
+z = -2.6
+tilt = 50
+facing = "trees"
 [boards.spot.truss]      # on the ends of the speaker arms, above the tops
 x = 1.15
 y = 1.38
 z = 2.35
 upright = true
 tilt = -8
+[boards.spot.foldbacks]  # on the side of each DJ foldback that faces the crowd
+x = 1.96
+y = 0.31
+z = 0.03
+upright = true
 [boards.spot.subs]       # on the ground, 40 cm in front of each sub
 x = 1.15
 z = 2.75
 tilt = 20
-[boards.spot.trees]      # on the ground behind the cube, throwing light up at the gums
-x = 1.4
-z = -2.6
-tilt = 50
-facing = "trees"
 
 # Approximate booth dimensions. Z is the table centre, height is measured
 # from the flat stage. Foldbacks face in from tripods on the ground outside the cube.

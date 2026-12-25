@@ -519,8 +519,8 @@ MadMapper: 170 RGB pixels per universe, last two channels unused.
 
 ### The LED boards
 
-Luke's two extra boards (15 strips of 60 WS2812Bs each) are drawn on the ends of the speaker arms. `L` moves them in front
-of the subs, then behind the cube to light the trees, then off. `--boards trees` starts with them there. Positions and size
+Luke's two extra boards (15 strips of 60 WS2812Bs each) stand behind the cube and light up the trees. `T` moves them to the
+ends of the speaker arms, the crowd side of the DJ's foldbacks, in front of the subs, then off. `--boards truss` starts with them there. Positions and size
 are in `cube_dance/stage.toml`. The size is an estimate from a photo.
 
 They're for atmosphere and strobes, and will be on WiFi, so they keep to what a slow link can carry: a soft wash in the

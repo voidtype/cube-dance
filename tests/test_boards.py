@@ -31,7 +31,7 @@ def cube(rgb):
     return np.tile(np.float32(rgb), (MODEL.n, 1))
 
 
-@pytest.mark.parametrize("spot", ["truss", "subs", "trees"])
+@pytest.mark.parametrize("spot", ["truss", "foldbacks", "subs", "trees"])
 def test_every_spot_is_clear_of_the_ground_and_cabinets(spot):
     stage = load_stage(CubeConfig())
     size, spots = load_boards(stage)
@@ -135,7 +135,7 @@ def test_each_spot_draws_and_only_the_trees_get_board_light():
         cam = OrbitCamera(distance=8)
         cam.aspect = 4 / 3
         seen = {}
-        for _ in range(4):
+        for _ in range(5):
             scene.boards.update(cube([0, 0, 0]), 0.05, dark=True)
             scene.boards.update(cube([1, 1, 1]), 0.05)
             fbo.clear()
@@ -143,8 +143,8 @@ def test_each_spot_draws_and_only_the_trees_get_board_light():
             seen[scene.boards.spot] = np.frombuffer(fbo.read(components=3), np.uint8).astype(int)
             assert any(scene.boards.wash()["u_wash"]) == (scene.boards.spot == "trees")
             scene.boards.next_spot()
-        assert list(seen) == ["truss", "subs", "trees", "off"] and scene.boards.spot == "truss"
-        for spot in ("truss", "subs", "trees"):
+        assert list(seen) == ["trees", "truss", "foldbacks", "subs", "off"] and scene.boards.spot == "trees"
+        for spot in ("truss", "foldbacks", "subs", "trees"):
             assert (np.abs(seen[spot] - seen["off"]) > 12).sum() > 300, spot
     finally:
         ctx.release()

@@ -121,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--sacn-test", nargs="?", const="", default=None, metavar="WHICH",
         help="Send a moving rainbow to the controller over sACN for a few seconds, then exit. WHICH is as for --sacn.",
     )
-    p.add_argument("--boards", choices=["truss", "subs", "trees", "off"], default="",
+    p.add_argument("--boards", choices=["truss", "foldbacks", "subs", "trees", "off"], default="",
                    help="Where to draw the extra LED boards (default trees). T moves them while it runs.")
     p.add_argument("--list-leds", action="store_true", help="List the PixLite LED controllers on the network, then exit.")
     out = p.add_mutually_exclusive_group()
