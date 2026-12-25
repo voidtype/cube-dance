@@ -62,6 +62,7 @@ class Bridge:
         self.n = int(self.model.n)
         self.panels = PanelMesh(self.model)
         self.panel_means = np.zeros((len(self.model.panels), 3), np.float32)
+        self._beat_seen, self._beat_at, self._beats, self._bpm = (0.0, 0.0), -9.0, 0, 0.0
         self.mixer = DeckMixer(self.model, deck_presets=[preset, "snake", "impulse", "countdown"])
         self.mixer.volumes[0] = 1.0
         self.surface = self.mixer.surface
@@ -307,6 +308,19 @@ class Bridge:
         self.mixer.reset_knobs(self.surface.focus)
         return self.mixer.knob_vals(self.surface.focus)
 
+    def _mark_beat(self, f, t, kick):
+        """The page sends a kick and a beat phase. Programs also get whole beats and a tempo."""
+        phase, at = self._beat_seen
+        rate = (f.beat - phase) / (t - at) if t > at else 0.0
+        if 1.0 < rate < 3.4 and not kick:  # beats per second, on frames that don't cross one
+            self._bpm = rate * 60
+        if t < self._beat_at:
+            self._beat_at = -9.0
+        if (kick or f.beat < phase - 0.5) and t - self._beat_at > 0.28:
+            f.beat_hit, self._beats, self._beat_at = True, self._beats + 1, t
+        self._beat_seen = f.beat, t
+        f.beats, f.bpm = self._beats, self._bpm
+
     # --- the frame --------------------------------------------------------
     def step(self, t: float, confidence=0.0, studio_deck=-1) -> None:
         b = self.feat
@@ -333,6 +347,7 @@ class Bridge:
                 axis=1,
             ),
         )
+        self._mark_beat(feats, float(t), bool(evs))
         external = (studio_deck, self.studio_rgb) if studio_deck >= 0 else None
         self.mixer.update(self.model, float(t), feats, external=external)
         self.panel_means[:] = self.panels.average(self.out)
