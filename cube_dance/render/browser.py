@@ -41,7 +41,7 @@ class SongBrowser:
 
     def image(self, width, height, *, typed, typing, songs, picked, hover, stars, decks, hint, note,
               side=(), source=None):
-        """``side`` has ``(name, depth, count, open)`` for each line of playlists: open is None unless it's a folder."""
+        """``side`` has ``(name, depth, (songs with a look, songs), open)`` for each playlist: open is None unless it's a folder."""
         k = self.scale = width / 1500
         self.rows = max(0, int((height / k - HEAD - NAMES - 8) // ROW))
         self.side_rows = max(0, int((height / k - HEAD - 8) // ROW))
@@ -93,9 +93,11 @@ class SongBrowser:
                 p.rectangle((8 * k, y * k, SIDE * k, (y + ROW - 1) * k), fill="#24405c")
             if is_open is not None:
                 text(x, y + ROW / 2, "v" if is_open else ">", ACCENT)
-            text(x + 18, y + ROW / 2, name, INK if here or is_open is not None else "#c6d1dd", 226 - x)
-            if is_open is None:
-                text(SIDE - 10, y + ROW / 2, str(count), DIM, anchor="rm")
+            text(x + 18, y + ROW / 2, name, INK if here or is_open is not None else "#c6d1dd", (190 if is_open is None and 0 < count[0] < count[1] else 226) - x)
+            if is_open is None:  # how many have a look of their own. Green once they all do.
+                have, all_ = count
+                words = f"{have}/{all_}" if 0 < have < all_ else str(all_)
+                text(SIDE - 10, y + ROW / 2, words, "#64edca" if have == all_ > 0 else ACCENT if have else DIM, anchor="rm")
         p.line((299 * k, HEAD * k, 299 * k, height), fill="#1d2938", width=max(1, round(k)))
         for x, top, rows, first, count in ((1489, HEAD + NAMES, self.rows, self.top, len(songs)),
                                            (291, HEAD, self.side_rows, self.side_top, len(side))):

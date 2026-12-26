@@ -35,6 +35,8 @@ class CdjWindow(mglw.WindowConfig):
     sender: CdjSender | None = None
     mute = False
     looks = ()  # songs that have a look of their own, shown until something is typed
+    stars = frozenset()  # the ids of those songs, every copy
+    have = {}  # how many of those each playlist has
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -53,7 +55,6 @@ class CdjWindow(mglw.WindowConfig):
 
     def begin(self) -> None:
         self.browser = SongBrowser()
-        self.stars = frozenset(s.id for s in self.looks)
         self.search = ""
         self.typing = False
         self.skip = False  # the key that opened the search arrives as text too
@@ -155,8 +156,8 @@ class CdjWindow(mglw.WindowConfig):
             self.list_hud.set_image(self.browser.image(
                 *size, typed=self.search, typing=self.typing, songs=songs, picked=self.pick, hover=self.hover, stars=self.stars,
                 decks=decks, hint=hint, note=note,
-                side=[("Songs with their own look", 0, len(self.looks), None) if p is None else
-                      (p.name, len(p.folders), len(p.songs), p.id in self.opened if p.is_folder else None) for p in side],
+                side=[("Songs with their own look", 0, (len(self.looks), len(self.looks)), None) if p is None else
+                      (p.name, len(p.folders), (self.have.get(p.id, 0), len(p.songs)), p.id in self.opened if p.is_folder else None) for p in side],
                 source=None if self.search.strip() else next(
                     (i for i, p in enumerate(side) if (p and p.id) == (self.playlist and self.playlist.id)), None)))
             self.shown = showing
@@ -279,8 +280,8 @@ class CdjWindow(mglw.WindowConfig):
             self.sender.close()
 
 
-def songs_with_looks(library, programs) -> list:
-    """The best copy in the library of each song that has a program made for it."""
+def songs_with_looks(library, programs) -> tuple[list, frozenset]:
+    """The best copy in the library of each song with a program of its own, and the ids of every copy."""
     from .songmatch import plain, typed
 
     wanted = {i: set(typed(plain(p.title, p.artist))) for i, p in enumerate(programs.programs)}
@@ -288,7 +289,7 @@ def songs_with_looks(library, programs) -> list:
     for i, names in wanted.items():
         if names:  # the longest word is the rarest, near enough
             by_word.setdefault(max(names, key=len), []).append(i)
-    found = {}
+    found, copies = {}, set()
     for song in library.songs:
         if not song.bpm or (song.seconds or 0) < 60:
             continue
@@ -296,10 +297,12 @@ def songs_with_looks(library, programs) -> list:
         for i in {i for word in names & by_word.keys() for i in by_word[word]}:
             if wanted[i] <= names:
                 score = programs.score(i, song.title, song.artist, song.bpm, song.seconds)
-                if score >= programs.enough and score > found.get(i, (0,))[0]:
-                    found[i] = score, song
+                if score >= programs.enough:
+                    copies.add(song.id)
+                    if score > found.get(i, (0,))[0]:
+                        found[i] = score, song
     songs = {song.id: song for _, song in found.values()}
-    return sorted(songs.values(), key=lambda s: (not s.artist, s.artist.lower(), s.title.lower()))
+    return sorted(songs.values(), key=lambda s: (not s.artist, s.artist.lower(), s.title.lower())), frozenset(copies)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -315,13 +318,14 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as exc:
         parser.error(str(exc))
     folder = Path(__file__).resolve().parents[1] / "songs"
-    looks = songs_with_looks(mix.library, SongPrograms(folder if folder.is_dir() else None))
+    looks, copies = songs_with_looks(mix.library, SongPrograms(folder if folder.is_dir() else None))
     print(f"{len(mix.library.songs)} songs in your rekordbox library, {len(looks)} with a look of their own.")
     try:
         sender = CdjSender(mix)
     except OSError as exc:
         parser.error(f"Couldn't start the decks ({exc}). Is another Simple CDJ open?")
-    CdjWindow.mix, CdjWindow.sender, CdjWindow.mute, CdjWindow.looks = mix, sender, ns.mute, tuple(looks)
+    CdjWindow.mix, CdjWindow.sender, CdjWindow.mute, CdjWindow.looks, CdjWindow.stars = mix, sender, ns.mute, tuple(looks), copies
+    CdjWindow.have = {p.id: sum(s.id in copies for s in p.songs) for p in mix.library.playlists}
     if not any(a in ("-wnd", "--window") for a in extra):
         extra += ["--window", "glfw"]
     mglw.run_window_config(CdjWindow, args=extra)

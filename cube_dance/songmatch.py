@@ -19,6 +19,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from .track_controls import _EXT_RE, _LEADING_NUM_RE, _strip_accents
 
 # How sure a match has to be, by tolerance. 0 takes the same version of the song only, 0.5 also takes
@@ -136,10 +138,36 @@ class SongPrograms:
         self._plain = [(grams(plain(s.title, s.artist)), grams(plain(s.title, s.artist)) | grams(_GUEST_RE.sub("", s.artist)))
                        for s in self.programs]
         self._seen = Counter(g for _, both in self._index for g in both)
+        self._worth = {}  # filled in as it's needed
+        # Which programs have each piece in their title, to rule nearly all of them out at once
+        self._where = [{}, {}]
+        self._whole = [np.zeros(len(self.programs)) for _ in range(2)]
+        for where, whole, index in zip(self._where, self._whole, (self._index, self._plain)):
+            for i, (title, _) in enumerate(index):
+                whole[i] = self._weight(title) or 1.0
+                for g in title:
+                    where.setdefault(g, []).append(i)
+            for g, found in where.items():
+                where[g] = np.array(found)
 
     def _weight(self, pieces) -> float:
-        n = len(self.programs) + 1
-        return sum(math.log(1 + n / (1 + self._seen[g])) for g in pieces)
+        n, worth = len(self.programs) + 1, self._worth
+        total = 0.0
+        for g in pieces:
+            if g not in worth:
+                worth[g] = math.log(1 + n / (1 + self._seen[g]))
+            total += worth[g]
+        return total
+
+    def _possible(self, title: str, artist: str) -> list[int]:
+        """The programs that could score anything: most of their title has to be there."""
+        asked, there = grams(title) | grams(artist), np.zeros(len(self.programs))
+        for where, whole in zip(self._where, self._whole):
+            found = np.zeros(len(self.programs))
+            for g in asked & where.keys():
+                found[where[g]] += self._weight((g,))
+            np.maximum(there, found / whole, out=there)
+        return np.flatnonzero(there > 0.299).tolist()
 
     def _alike(self, a: set, b: set) -> float:
         both = self._weight(a) + self._weight(b)
@@ -208,6 +236,6 @@ class SongPrograms:
         """``(program, score)`` for the closest song, or ``None`` if none is close."""
         if not title or not self.programs:
             return None
-        scores = [self.score(i, title, artist, bpm, duration_s) for i in range(len(self.programs))]
-        top = max(range(len(scores)), key=scores.__getitem__)
-        return (self.programs[top], scores[top]) if scores[top] >= self.enough else None
+        scores = {i: self.score(i, title, artist, bpm, duration_s) for i in self._possible(title, artist)}
+        top = max(scores, key=scores.__getitem__, default=None)
+        return (self.programs[top], scores[top]) if top is not None and scores[top] >= self.enough else None

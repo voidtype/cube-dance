@@ -421,7 +421,8 @@ def test_songs_with_a_look_are_found_in_the_library():
 
     lib = Library([entry("1", "Sandstorm", "Darude", 136, 445), entry("2", "Sandstorm Hit", "Darude", None, 2), entry("3", "Sandstorm", "Someone Else", 90, 200),
                    entry("4", "Nothing Like It", "Nobody", 120, 300)])
-    assert [s.id for s in songs_with_looks(lib, SongPrograms())] == ["1"]
+    looks, copies = songs_with_looks(lib, SongPrograms())
+    assert [s.id for s in looks] == ["1"] and "1" in copies
 
 
 def test_cube_dance_follows_the_app_only_on_this_computer(monkeypatch):
