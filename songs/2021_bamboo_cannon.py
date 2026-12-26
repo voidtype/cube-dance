@@ -11,6 +11,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, TAU, ball
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Angger_Dimas-Boom_Do_It_Like_That_Original_Mix_", "artist": "", "bpm": 128.0, "seconds": 261}
 SWATCHES = {"bamboo": "#4f8f1c", "joint": "#d9e8a0", "fire": "#ff4d00", "white hot": "#fff0c8", "gas": "#1457ff",
             "smoke": "#7c34ff", "ash": "#4a22a0"}
