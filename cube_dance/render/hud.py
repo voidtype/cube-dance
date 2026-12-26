@@ -43,6 +43,8 @@ def _load_font(size: int) -> ImageFont.ImageFont:
 
 
 class HudOverlay:
+    grow = False  # let a bottom panel fill a window wider than itself
+
     def __init__(self, ctx: mgl.Context, font_size: int = 15) -> None:
         self.ctx = ctx
         self.prog = ctx.program(vertex_shader=_HUD_VS, fragment_shader=_HUD_FS)
@@ -85,7 +87,7 @@ class HudOverlay:
         self._img_w, self._img_h = img_w, img_h
 
     def _placement(self, win_w, win_h, margin, bottom):
-        scale = min(1, max(1, win_w - 2 * margin) / self._img_w,
+        scale = min(float("inf") if self.grow else 1, max(1, win_w - 2 * margin) / self._img_w,
                     max(1, win_h - 2 * margin) / self._img_h) if bottom else 1
         x0 = margin
         y0 = win_h - margin - self._img_h * scale if bottom else margin
@@ -101,6 +103,11 @@ class HudOverlay:
         if 0 <= u < self._img_w and 0 <= v < self._img_h:
             return u, v
         return None
+
+    def image_x(self, x, window_size, buffer_size, margin=12):
+        """The same for x alone, and past the edges: a drag may leave the panel."""
+        x0, _, scale = self._placement(*buffer_size, margin, True)
+        return (x * buffer_size[0] / window_size[0] - x0) / scale
 
     def render(self, win_w: int, win_h: int, margin: int = 12, *, bottom: bool = False) -> None:
         if self._tex is None or win_w <= 0 or win_h <= 0:

@@ -29,6 +29,9 @@ def overview(track):
 
 
 class MixPanel:
+    every = .066  # seconds between redraws
+    hint = "K  Pause / resume"
+
     def __init__(self, ctx, mix):
         self.mix = mix
         self.hud = HudOverlay(ctx) if ctx is not None else None
@@ -51,7 +54,7 @@ class MixPanel:
                 h = int(peak * 29)
                 pen.line((x+i, 85-h, x+i, 85+h), fill=colour)
         pen.text((750, 42), "CROSSFADER", font=self.bold, fill=INK, anchor="mm")
-        pen.text((750, 195), "K  Pause / resume", font=self.font, fill=DIM, anchor="mm")
+        pen.text((750, 195), self.hint, font=self.font, fill=DIM, anchor="mm")
         return base
 
     def image(self):
@@ -96,7 +99,7 @@ class MixPanel:
     def render(self, now, w, h):
         if now >= self.next_draw:
             self.hud.set_image(self.image())
-            self.next_draw = now + .066
+            self.next_draw = now + self.every
         self.hud.render(w, h, bottom=True)
 
     def release(self):
@@ -153,6 +156,9 @@ CDJ_BUTTONS = ((0, 70, "Load", "load", 0), (78, 70, "Sync", "sync", 0), (156, 46
 
 class CdjPanel(MixPanel):
     """The mixer with a load button, sync, beat jumps and a close-up of each waveform."""
+
+    every = 1 / 60  # the close-ups scroll
+    hint = ""
 
     def __init__(self, ctx, mix):
         super().__init__(ctx, mix)

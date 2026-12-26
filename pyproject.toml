@@ -20,6 +20,7 @@ dependencies = [
 
 [project.scripts]
 cube-dance = "cube_dance.cli:main"
+simple-cdj = "cube_dance.cdj_app:main"
 
 [project.optional-dependencies]
 lineup = [

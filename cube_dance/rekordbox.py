@@ -52,11 +52,8 @@ class LibrarySong:
     cues: tuple[Cue, ...] = ()
     words: str = field(default="", repr=False, compare=False)
 
-    def bundle(self) -> TrackBundle:
-        """What a CDJ would send about this song. Missing or damaged analysis is left out."""
-        meta = TrackMeta(title=self.title, artist=self.artist, album=self.album, genre=self.genre, key=self.key,
-                         label=self.label, comment=self.comment, year=self.year,
-                         duration=round(self.seconds) if self.seconds else None, tempo=self.bpm)
+    def tags(self) -> dict[str, bytes]:
+        """The parts of its analysis files by name."""
         tags = {}
         if self.analysis is not None:
             for path in (self.analysis, self.analysis.with_suffix(".EXT")):
@@ -64,6 +61,14 @@ class LibrarySong:
                     tags |= read_tags(path.read_bytes())
                 except (OSError, ValueError):
                     continue
+        return tags
+
+    def bundle(self) -> TrackBundle:
+        """What a CDJ would send about this song. Missing or damaged analysis is left out."""
+        meta = TrackMeta(title=self.title, artist=self.artist, album=self.album, genre=self.genre, key=self.key,
+                         label=self.label, comment=self.comment, year=self.year,
+                         duration=round(self.seconds) if self.seconds else None, tempo=self.bpm)
+        tags = self.tags()
         wave = lambda tag, detail: WaveformData(tags[tag][24:], True, detail) if len(tags.get(tag, b"")) > 24 else None
         return TrackBundle(meta, wave("PWV4", False), wave("PWV5", True), _try(_grid, tags.get("PQTZ")), self.cues,
                            _try(lambda tag: parse_structure(bytes(4) + tag), tags.get("PSSI")))

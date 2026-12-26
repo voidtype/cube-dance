@@ -17,7 +17,6 @@ import moderngl_window as mglw
 
 from .audio import AudioSource
 from .audio.mix import DeckMix, MixSource
-from .cdj import CdjMix
 from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.f1_usb import F1Usb
@@ -137,7 +136,6 @@ class CubeWindow(mglw.WindowConfig):
         self.f1_usb.start()
 
         self.mix_panel = None
-        self._decks_hidden = False
         self._mix_pressed = False
         self.audio: AudioSource | None = None
         choice = type(self).visual_choice
@@ -150,9 +148,9 @@ class CubeWindow(mglw.WindowConfig):
         if type(self).audio_file is not None:
             feed = type(self).audio_file
             if isinstance(feed, DeckMix):
-                from .render.mixer import CdjPanel, MixPanel
+                from .render.mixer import MixPanel
 
-                self.mix_panel = (CdjPanel if isinstance(feed, CdjMix) else MixPanel)(self.ctx, feed)
+                self.mix_panel = MixPanel(self.ctx, feed)
                 self.audio = MixSource(feed, mute=type(self).mute)
             else:
                 self.audio = AudioSource(feed, mute=type(self).mute, loop=type(self).loop)
@@ -203,7 +201,7 @@ class CubeWindow(mglw.WindowConfig):
             min_distance=self.cfg.half, max_distance=self.cfg.side_m * 8.0
         )
         self.fly = FlyCamera(fovy_deg=fovy)
-        self._look_home()
+        self.fly.set_from_orbit(self.orbit)
         self.mode = "fly"  # WASD by default
         # Never grab the cursor on launch — drag-to-look is the default in fly
         # mode. Free-look (cursor capture) is opt-in via the M key.
@@ -221,13 +219,10 @@ class CubeWindow(mglw.WindowConfig):
         self._ctrl = False
         self._pattern_time = 0.0
         self.paused = False
-        self.show_help = not isinstance(type(self).audio_file, CdjMix)  # it has its own line of keys
+        self.show_help = True
         self._title_accum = 0.0
         self._hud_accum = 0.0
-        self.cdj = type(self).audio_file if isinstance(type(self).audio_file, CdjMix) else None
-        if self.cdj is not None:
-            self.link = self.cdj.link
-        elif self.dj_link_udp:
+        if self.dj_link_udp:
             self.link = DirectLinkMonitor(
                 bind_address=self.dj_link_bind, announce=self.dj_link_announce
             )
@@ -235,7 +230,7 @@ class CubeWindow(mglw.WindowConfig):
             self.link = LinkMonitor(self.dj_link_port)
         else:
             self.link = None
-        self.link_hud = HudOverlay(self.ctx) if self.link and self.cdj is None or self.dj_link_demo else None
+        self.link_hud = HudOverlay(self.ctx) if self.link or self.dj_link_demo else None
         self._link_refresh = 0.0
         self._link_snapshot = None
         self._zoomed = self.initial_zoom
@@ -260,7 +255,6 @@ class CubeWindow(mglw.WindowConfig):
         self._search = None  # what's been typed while the song search is open
         self._search_at = 0
         self._search_skip = False
-        self._load_to = None  # the deck a found track goes to, or None while finding a look
         self.search_hud = HudOverlay(self.ctx, font_size=24)
         self._notice = ("", 0.0)  # (text, when to take it down)
         self._browse_at = float("-inf")
@@ -279,12 +273,6 @@ class CubeWindow(mglw.WindowConfig):
         a = w / max(h, 1)
         self.orbit.aspect = a
         self.fly.aspect = a
-
-    def _look_home(self) -> None:
-        self.fly.set_from_orbit(self.orbit)
-        if isinstance(self.mix_panel and self.mix_panel.mix, CdjMix):  # further back, with the cube above the decks
-            self.fly.position -= self.fly.forward() * self.orbit.distance * .6
-            self.fly.pitch_deg -= 10
 
     def _cam(self):
         return self.orbit if self.mode == "orbit" else self.fly
@@ -345,10 +333,6 @@ class CubeWindow(mglw.WindowConfig):
             lines = _control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)
         else:
             lines = []  # help hidden, but still surface the REC indicator
-        if self.cdj is not None:
-            lines += ["L  load a track    1 / 2  play deck A / B    Left/Right  jump 4 beats (Shift 16)    Y  sync",
-                      f"X  hide the decks    look: {', '.join(n for n, up in zip(self.visual.preset_name, self.controls.faders) if up > 0.005)}"
-                      f"    H  {'hide' if self.show_help else 'more'} keys"]
         leds = f"● LEDS NOT SENDING   {self.leds.error[:60]}" if self.leds is not None and self.leds.error else None
         notice = self._notice[0] if time.monotonic() < self._notice[1] else None
         lines = [line for line in (leds, self._alert(), rec, notice) if line] + lines
@@ -583,15 +567,8 @@ class CubeWindow(mglw.WindowConfig):
                 if self.audio is not None and self.audio.accept_deck_updates:
                     self._maybe_recall_track_controls()
             self.link_hud.render(w, h, bottom=True)
-        elif self.cdj is not None:
-            self.link.current()
-            if self.audio.accept_deck_updates:
-                self._maybe_recall_track_controls()
-            if self.mix_panel.wants is not None:
-                self._open_search(load_to=self.mix_panel.wants)
-                self.mix_panel.wants = None
 
-        if self.mix_panel and not self.show_controls and not self._decks_hidden:
+        if self.mix_panel and not self.show_controls:
             self.mix_panel.render(render_time, w, h)
 
         self._title_accum += frame_time
@@ -676,7 +653,7 @@ class CubeWindow(mglw.WindowConfig):
                 self._refresh_hud()
             elif key == keys.R:
                 self.orbit.reset()
-                self._look_home()
+                self.fly.set_from_orbit(self.orbit)
             elif key == keys.V:
                 self._toggle_recording()
             elif key == keys.C:
@@ -685,18 +662,6 @@ class CubeWindow(mglw.WindowConfig):
                 self._bump_focus_preset()
             elif key == keys.F and isinstance(self.visual, DeckMixer):
                 self._open_search()
-            elif self.cdj is not None and key in (keys.L, keys.NUMBER_1, keys.NUMBER_2, keys.LEFT, keys.RIGHT, keys.Y, keys.X):
-                deck = self.cdj.selected
-                if key == keys.L:
-                    self._open_search(load_to=self.cdj.spare_deck())
-                elif key in (keys.NUMBER_1, keys.NUMBER_2):
-                    self.cdj.control(int(key == keys.NUMBER_2), "play")
-                elif key == keys.Y:
-                    self.cdj.control(deck, "sync")
-                elif key == keys.X:
-                    self._decks_hidden = not self._decks_hidden
-                else:
-                    self.cdj.control(deck, "jump", (4 if key == keys.RIGHT else -4) * (4 if self._shift else 1))
             elif key == keys.G and isinstance(self.visual, DeckMixer):
                 self._back_to_song()
             elif key == keys.B and self.link is not None:
@@ -713,7 +678,7 @@ class CubeWindow(mglw.WindowConfig):
                 self._refresh_hud()
         elif action == keys.ACTION_RELEASE:
             self._keys_down.discard(key)
-            if key in (keys.F, keys.L):
+            if key == keys.F:
                 self._search_skip = False
 
     def on_unicode_char_entered(self, char: str) -> None:
@@ -721,7 +686,7 @@ class CubeWindow(mglw.WindowConfig):
             return
         if self._search_skip:  # the key that opened the search
             self._search_skip = False
-            if char.lower() == ("f" if self._load_to is None else "l"):
+            if char.lower() == "f":
                 return
         if char.isprintable() and len(self._search) < 40:
             self._search += char
@@ -751,7 +716,7 @@ class CubeWindow(mglw.WindowConfig):
                 self._link_refresh = 0
                 self._wave_pressed = True
                 return
-        if (getattr(self, "mix_panel", None) and not self.show_controls and not self._decks_hidden and button == self._left
+        if (getattr(self, "mix_panel", None) and not self.show_controls and button == self._left
                 and not self.wnd.mouse_exclusivity):
             point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
             if point is not None:
@@ -856,27 +821,16 @@ class CubeWindow(mglw.WindowConfig):
         self._notice = (text, time.monotonic() + 4)
         self._refresh_hud()
 
-    def _open_search(self, load_to: int | None = None) -> None:
-        """Find a song's look, or a track to load on deck ``load_to``."""
-        self._load_to = load_to
+    def _open_search(self) -> None:
         self._keys_down.clear()  # or a held key would keep flying while you type
         self._search, self._search_at, self._search_skip = "", 0, True
         self._refresh_hud()
 
     def _found(self) -> list:
-        return (self._song_library() if self._load_to is None else self.cdj.library).search(self._search)
+        return self._song_library().search(self._search)
 
     def _search_lines(self) -> list[str]:
         found = self._found()
-        if self._load_to is not None:
-            lines = [f"LOAD ON DECK {'AB'[self._load_to]}: {self._search}_"]
-            for i, s in enumerate(found):
-                about = "  ".join(part for part in (f"{s.bpm:.0f} BPM" if s.bpm else "not analysed", s.key,
-                                                    _fmt_time(s.seconds) if s.seconds else "", s.path.suffix[1:]) if part)
-                lines.append(f"{'>' if i == self._search_at else ' '} {s.title[:40]}{'  ·  ' + s.artist[:24] if s.artist else ''}  ·  {about}")
-            if not found:
-                lines.append("  nothing like that" if self._search.strip() else "  type part of a title or artist")
-            return lines + ["Enter  load    Left/Right  deck    Up/Down  choose    Esc  close"]
         deck = int(self.controls.focus_deck) % self.visual.n_decks
         down = "  (its fader is down)" if self.controls.faders[deck] <= 0.005 else ""
         lines = [f"FIND A SONG: {self._search}_"]
@@ -890,17 +844,10 @@ class CubeWindow(mglw.WindowConfig):
             self._search = None
         elif key == keys.BACKSPACE:
             self._search, self._search_at = self._search[:-1], 0
-        elif key in (keys.LEFT, keys.RIGHT) and self._load_to is not None:
-            self._load_to = 1 - self._load_to
         elif key in (keys.UP, keys.DOWN):
             found = self._found()
             if found:
                 self._search_at = (self._search_at + (1 if key == keys.DOWN else -1)) % len(found)
-        elif key == keys.ENTER and self._load_to is not None:
-            found = self._found()
-            if found:
-                self.cdj.load(self._load_to, found[self._search_at])
-                self._search = None
         elif key == keys.ENTER:
             found = self._found()
             if found:

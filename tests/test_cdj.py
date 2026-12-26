@@ -1,13 +1,21 @@
 """The two practice CDJs: what they play and what they tell the lights."""
+import socket
 import struct
+import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from cube_dance import cli
 from cube_dance.audio.file import AudioFile
 from cube_dance.cdj import CdjMix
-from cube_dance.dj_link_db import TrackBundle
+from cube_dance.cdj_app import CdjWindow
+from cube_dance.cdj_link import HOST, CdjSender, CdjSound, position_packet, status_packet
+from cube_dance.dj_link import DirectLinkMonitor
+from cube_dance.dj_link_db import DbServerClient, query_dbserver_port
 from cube_dance.rekordbox import Library, LibrarySong, read_tags
 from cube_dance.render.mixer import CDJ_BUTTONS, ORIGINS, CdjPanel
 from cube_dance.song import BeatGrid, Cue
@@ -42,7 +50,7 @@ def tone(path):
 
 @pytest.fixture
 def mix(tmp_path):
-    songs = [song(tmp_path, "1", "Night Swim", 120, cues=(Cue(2.), Cue(8., hot="B"))), song(tmp_path, "2", "Harbour Lights", 126)]
+    songs = [song(tmp_path, "1", "Night Swim", 120, cues=(Cue(2.), Cue(8., "drop", "B", None, 9.))), song(tmp_path, "2", "Harbour Lights", 126)]
     return CdjMix(Library(songs), load=tone)
 
 
@@ -58,41 +66,91 @@ def play(mix, seconds):
     return np.concatenate(out)
 
 
-def test_tells_the_lights_what_a_cdj_would(mix):
-    link = mix.link
-    assert link.on_air_deck() is None and not link.current().decks and link.active_track() is None
+@pytest.fixture
+def wired(mix):
+    """The decks joined to Cube Dance's own CDJ and sound inputs, on spare ports."""
+    sound = CdjSound(port=0)
+    sound.start()
+    # The song finder's port is only known once it's listening, and Cube Dance's once it is
+    sender = CdjSender(mix, sound_port=sound.port, songs_port=0)
+    link = DirectLinkMonitor(bind_address=HOST, ports=(0, 0, 0), portmapper_port=sender.songs.port)
+    sender.ports = link._rx.bound_ports
+    yield SimpleNamespace(mix=mix, link=link, sound=sound, sender=sender)
+    sender.close()
+    link.close()
+    sound.close()
+
+
+def until(check, link=None, seconds=8):
+    end = time.monotonic() + seconds
+    while not (found := check()):
+        if link is not None:
+            link.current()  # as Cube Dance does each time it draws
+        assert time.monotonic() < end, "never happened"
+        time.sleep(.02)
+    return found
+
+
+def test_cube_dance_hears_and_sees_what_real_players_would_send(wired):
+    mix, link, sound = wired.mix, wired.link, wired.sound
+    assert sound.error and not sound.active
     load(mix, 0, 0)
+    until(lambda: link.current().decks)
     assert link.on_air_deck() is None  # loaded isn't playing
     mix.control(0, "play")
-    assert np.abs(play(mix, 1)).max() > .3
-    deck, bundle = link.on_air_deck()
-    assert (deck.title, deck.artist, deck.number, deck.info.genre) == ("Night Swim", "Luke", 1, "Techno")
-    assert deck.elapsed == pytest.approx(3, abs=.02)  # it starts at the memory cue
-    assert deck.elapsed + deck.remaining == pytest.approx(60)
-    assert bundle.detail.is_detail and bundle.preview.is_color
-    track = link.active_track()
-    assert track.phrase.name == "Intro 2" and track.next_phrase.name.startswith("Chorus")
-    assert track.next_phrase_in == pytest.approx(16 - track.elapsed, abs=.05) and track.mood == "high"
-    bpm, phase, own = link.active_tempo()
-    assert bpm == pytest.approx(120) == own and phase == pytest.approx(track.elapsed * 2 % 1, abs=.05)
-    mix.control(0, "tempo", 1.)
-    assert link.active_tempo()[0] == pytest.approx(134.4)
-    assert link.active_lookahead().is_quiet() in (True, False)
+    stop = threading.Event()
+
+    def clock():
+        begin = time.monotonic()
+        while not stop.wait(.005):
+            while mix.frames / mix.sr < time.monotonic() - begin:
+                mix.render(np.empty((512, 2), "f4"))
+
+    thread = threading.Thread(target=clock)
+    thread.start()
+    try:
+        until(lambda: (t := link.active_track()) and t.phrases and t.cues and t.grid, link)
+        deck, bundle = link.on_air_deck()
+        assert (deck.title, deck.artist, deck.number, deck.info.genre) == ("Night Swim", "Luke", 1, "Techno")
+        assert bundle.detail.is_detail and bundle.preview.is_color
+        track = link.active_track()
+        assert track.elapsed == pytest.approx(mix.decks[0].seconds, abs=.06)
+        assert [(c.time, c.hot, c.name) for c in track.cues] == [(2., "", ""), (8., "B", "drop")] and track.cues[1].loop_end == 9
+        assert track.phrases[0].name == "Intro 2" and track.phrases[1].time == pytest.approx(16) and track.mood == "high"
+        assert np.allclose(track.grid.times, mix.decks[0].bundle.grid.times)
+        assert until(lambda: link.active_tempo(), link)[0] == pytest.approx(120, abs=.1)
+        mix.control(0, "tempo", 1.)
+        until(lambda: abs(link.active_tempo()[0] - 134.4) < .1, link)
+        assert sound.active and not sound.error and np.abs(sound.window_at(0, 2048)).max() > .3
+        # B plays with its channel down, then the fader goes across
+        load(mix, 1, 1)
+        mix.control(1, "play")
+        time.sleep(.3)
+        assert link.on_air_deck()[0].title == "Night Swim"
+        mix.control(0, "crossfade", 1.)
+        until(lambda: (d := link.on_air_deck()) and d[0].title == "Harbour Lights", link)
+        until(lambda: link.active_track().title == "Harbour Lights", link)
+    finally:
+        stop.set()
+        thread.join()
+    until(lambda: sound.error and not sound.active)  # the app was closed
 
 
-def test_the_lights_follow_the_fader(mix):
-    load(mix, 0, 0)
-    load(mix, 1, 1)
-    mix.control(0, "play")
-    mix.control(1, "play")
-    assert mix.link.on_air_deck()[0].title == "Night Swim"  # B is playing but its channel is down
-    mix.control(0, "crossfade", .5)
-    assert mix.link.on_air_deck(prefer=1)[0].title == "Night Swim"
-    assert mix.spare_deck() in (0, 1)
-    mix.control(0, "crossfade", 1.)
-    assert mix.link.on_air_deck(prefer=1)[0].title == "Harbour Lights"
-    assert mix.link.active_track().title == "Harbour Lights"
-    assert mix.spare_deck() == 0
+def test_the_song_server_shrugs_off_strangers(wired):
+    with socket.create_connection((HOST, wired.sender.songs.port)) as stranger:
+        stranger.sendall(b"GET / HTTP/1.1\r\n\r\n" * 3)
+    assert query_dbserver_port(HOST, portmapper_port=wired.sender.songs.port)
+    with DbServerClient(HOST, query_dbserver_port(HOST, portmapper_port=wired.sender.songs.port)) as client:
+        assert client.fetch_metadata(3, 1, 999) is None and client.fetch_grid(3, 1, 999) is None
+
+
+def test_only_this_computer_is_ever_addressed(wired):
+    sent = []
+    wired.sender._sock = SimpleNamespace(sendto=lambda data, to: sent.append(to), close=lambda: None)
+    wired.sender._sound = SimpleNamespace(sendto=lambda data, to: sent.append(to), close=lambda: None)
+    play(wired.mix, .1)
+    until(lambda: len(sent) > 20)
+    assert {host for host, _ in sent} == {"127.0.0.1"}
 
 
 def test_cue_jump_hot_cue_and_the_end(mix):
@@ -160,8 +218,8 @@ def test_a_song_with_no_or_broken_analysis_still_plays(mix, tmp_path):
         mix.load(0, plain).join(10)
         mix.control(0, "jump", 4)
         mix.control(0, "sync")
-        assert mix.link.active_tempo() is None
-        mix.link.current()
+        assert mix.decks[0].bpm is None
+        assert len(status_packet(1, mix.decks[0], True, True)) == 204 and len(position_packet(1, mix.decks[0])) == 60
     with pytest.raises(ValueError):
         read_tags(b"nope")
 
@@ -201,3 +259,40 @@ def test_reads_the_library_rows():
     assert song.bpm == 132 and song.year is None and song.analysis == Path("/share/PIONEER/USBANLZ/1/ANLZ0000.DAT")
     assert [(c.time, c.hot, c.name, c.loop_end) for c in song.cues] == [(1.5, "", "", None), (9.0, "D", "drop", 13.0)]
     assert lib.search("loop")[0].title == "loop"
+
+
+def test_picking_a_song_in_the_window(mix, monkeypatch):
+    keys = SimpleNamespace(ACTION_PRESS=1, ACTION_RELEASE=0, **{k: k for k in (
+        "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "SPACE", "NUMBER_1", "NUMBER_2", "L", "Y")})
+    app = object.__new__(CdjWindow)
+    vars(app).update(mix=mix, search=None, pick=0, load_to=0, skip=False, shift=False, wnd=SimpleNamespace(keys=keys), mute=True)
+
+    def press(*names):
+        for name in names:
+            app.on_key_event(name, 1, None)
+            app.on_key_event(name, 0, None)
+
+    app.on_key_event("L", 1, None)
+    app.on_unicode_char_entered("l")  # the window sends the opening key as text too
+    for ch in "harb":
+        app.on_unicode_char_entered(ch)
+    assert app.search == "harb" and "Harbour Lights" in app.lines()[1]
+    press("RIGHT", "ENTER")
+    until(lambda: mix.decks[1].song)
+    assert mix.decks[1].song.title == "Harbour Lights" and app.search is None
+    press("NUMBER_2")
+    assert mix.decks[1].playing
+    press("RIGHT")
+    assert mix.decks[1].seconds == pytest.approx(4 * 60 / 126, abs=.01)
+    press("SPACE")
+    assert not mix.decks[1].playing
+
+
+def test_cube_dance_follows_the_app_only_on_this_computer(monkeypatch):
+    seen = {}
+    monkeypatch.setattr("cube_dance.app.run", lambda **kw: seen.update(kw))
+    assert cli.main(["--cdj"]) == 0
+    assert isinstance(seen["audio_file"], CdjSound) and seen["dj_link_udp"] and seen["dj_link_bind"] == HOST
+    assert not seen["dj_link_announce"] and seen["genre_looks"] and seen["song_programs"]
+    with pytest.raises(SystemExit):
+        cli.main(["--cdj", "--live"])

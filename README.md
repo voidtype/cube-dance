@@ -33,14 +33,21 @@ select a swatch in the top row and give it a new colour with the lower three row
 
 ## Practise without CDJs
 
-Run `uv run --extra rekordbox cube-dance --cdj` for two simple CDJs that play from the rekordbox library on
-this computer. The library is only read. Each song brings its own look, exactly as it does from real players:
-the decks report the title, position, beat grid, phrases, cues, waveform and which channel is up.
+Simple CDJ is a separate app with two decks that play from the rekordbox library on this computer. It sends
+Cube Dance the sound and the same Pro DJ Link messages as two CDJ-3000s, so the lights follow it exactly as they
+do real players. The library is only read, and nothing leaves this computer.
 
-Press **L** and type to load a song. **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
+Double-click `Simple CDJ.command` to open both, or start them yourself:
+
+```bash
+uv run cube-dance --cdj
+uv run --extra rekordbox simple-cdj
+```
+
+In Simple CDJ, press **L** and type to load a song. **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
 beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Click the
 overview to seek, or drag the close-up to scratch. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
-point, or sets it while paused. There is no key lock, so tempo changes the pitch. **X** hides the decks to show the whole cube.
+point, or sets it while paused. There is no key lock, so tempo changes the pitch.
 
 ## Two-track audio mixer
 

@@ -13,7 +13,7 @@ from cube_dance.visuals.engine.mixer import DeckMixer
 
 ALL = SongPrograms(Path(__file__).parents[1] / "songs")
 KEYS = SimpleNamespace(ACTION_PRESS=1, ACTION_RELEASE=0, **{k: k for k in (
-    "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "TAB", "NUMBER_0", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ")})
+    "ESCAPE", "BACKSPACE", "UP", "DOWN", "ENTER", "TAB", "NUMBER_0", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ")})
 CODE = 'SONG = {{"title": "{}", "artist": "Luke", "bpm": 124}}\nAPI = 1\ndef render(f, rgb):\n    rgb[:] = .5\n'
 
 
@@ -40,7 +40,7 @@ def app(tmp_path):
         _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, genre_looks=False, songs=None,
         _library=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
         link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None) if deck.title else None), deck=deck,
-        _search=None, _load_to=None, cdj=None, _search_at=0, _search_skip=False, _notice=("", 0.), _browse_at=float("-inf"), _last_focus=0,
+        _search=None, _search_at=0, _search_skip=False, _notice=("", 0.), _browse_at=float("-inf"), _last_focus=0,
         _knob_engaged=[False] * 4, _knob_ref=[.5] * 4, _keys_down=set(), leds=None, _esc_at=float("-inf"),
         _refresh_hud=lambda: None, closed=closed)
     app.wnd = SimpleNamespace(keys=KEYS, close=lambda: closed.append(1))

@@ -1,24 +1,18 @@
-"""Two simple CDJs that play from the rekordbox library, to practise with no players around.
+"""The two decks of the Simple CDJ app, which play from the rekordbox library.
 
-They tell Cube Dance what real ones do: the song, where it's up to, its beat grid, phrases, cues
-and waveform, and which deck can be heard. The lights then follow the same path as on the night.
-Nothing goes out on the network.
+``cdj_link`` tells Cube Dance about them and ``cdj_app`` is their window.
 """
 
 from __future__ import annotations
 
 import threading
-import time
 
 import numpy as np
 
 from .audio.file import AudioFile
 from .audio.mix import DeckMix, Player
-from .dj_link import Deck, Snapshot, TrackInfo
 from .dj_link_db import TrackBundle
-from .lookahead import TrackLookahead, WaveformEnvelope
 from .rekordbox import Library, load_audio
-from .song import Track
 
 HEARD = 0.02  # a channel this far up counts as on air
 
@@ -31,9 +25,6 @@ class CdjPlayer(Player):
         self.bundle = bundle or TrackBundle()
         super().__init__(audio or AudioFile(np.zeros((44100, 2), "f4"), 44100), song.title if song else "Press L to load a song")
         self.cue_at = 0.
-        structure, grid = self.bundle.structure, self.bundle.grid
-        self.phrases = structure.phrases(grid) if structure else ()
-        self.envelope = None
         for cue in self.bundle.cues:
             frame = min(cue.time * self.track.sr, len(self.track.samples) - 1)
             if cue.hot:
@@ -61,6 +52,12 @@ class CdjPlayer(Player):
     def bpm(self) -> float | None:
         own = self.track_bpm
         return own * self.rate if own else None
+
+    @property
+    def beat_number(self) -> int:
+        """The song's beats counted from 1, or 0 before the first or without a grid."""
+        grid = self.bundle.grid
+        return int(np.searchsorted(grid.times, self.seconds, "right")) if grid is not None else 0
 
     def beat(self) -> tuple[int, float] | None:
         """``(beat of the bar 1-4, place in the beat 0-1)``, or ``None`` outside the grid."""
@@ -92,12 +89,17 @@ class CdjMix(DeckMix):
     def __init__(self, library: Library, load=load_audio):
         super().__init__(CdjPlayer(), CdjPlayer())
         self.library = library
-        self.link = CdjLink(self)
+        self.on_sound = None  # gets every block that's played
         self.loading = [None, None]  # the song on its way to each deck
         self.problem = ""
         self.version = 0  # goes up when a deck gets a new song
         self.selected = 0
         self._load_audio = load
+
+    def render(self, out):
+        super().render(out)
+        if self.on_sound is not None:
+            self.on_sound(out)
 
     def spare_deck(self) -> int:
         """The deck to load next: an empty one, or the one nobody can hear."""
@@ -111,15 +113,12 @@ class CdjMix(DeckMix):
         return self.volume(i) > HEARD
 
     def load(self, i: int, song) -> threading.Thread:
-        """Fetch a song in the background, as a slow disk must not stop the lights."""
+        """Fetch a song in the background, as a slow disk must not freeze the window."""
         self.loading[i], self.problem, self.selected = song, "", i
 
         def work():
             try:
                 deck = CdjPlayer(song, self._load_audio(song.path), song.bundle())
-                wave = deck.bundle.detail or deck.bundle.preview
-                if wave:  # worked out here, as it would hold up the lights later
-                    deck.envelope = WaveformEnvelope.from_waveform(wave, duration_s=deck.track.duration)
             except Exception as exc:  # a missing drive or a broken file
                 if self.loading[i] is song:
                     self.loading[i], self.problem = None, f"Couldn't load {song.title}: {exc}"
@@ -182,69 +181,3 @@ class CdjMix(DeckMix):
                 shift = (sum(heard) - sum(mine) + 2) % 4 - 2  # the short way round the bar
                 d.move(d.seconds + shift * 60 / own)
 
-
-class CdjLink:
-    """What Cube Dance asks a CDJ network for, answered by the two decks."""
-
-    def __init__(self, mix):
-        self.mix = mix
-        self._following = None
-        self._seen = Snapshot()
-        self._until = 0.
-
-    def current(self, zoomed=frozenset()) -> Snapshot:
-        now = time.monotonic()
-        if now >= self._until:
-            self._until = now + 1 / 30
-            self._seen = Snapshot(tuple(self._deck(i) for i, d in enumerate(self.mix.decks) if d.song))
-        return self._seen
-
-    def _deck(self, i) -> Deck:
-        d, song = self.mix.decks[i], self.mix.decks[i].song
-        at = d.seconds
-        here = next((p for p in reversed(d.phrases) if p.time <= at), None)
-        after = next((p for p in d.phrases if p.time > at), None)
-        info = TrackInfo(song.genre, song.key, song.album, song.label, str(song.year or ""),
-                         d.bundle.structure.mood if d.bundle.structure else "", here.name if here else "",
-                         after.name if after else "", round(after.time * 1000) if after else None,
-                         round(here.time * 1000) if here else None)
-        beat = d.beat()
-        return Deck(i + 1, song.title, song.artist, "PLAYING" if d.playing else "CUED", self.mix.on_air(i), d.bpm, at,
-                    max(0., d.track.duration - at), beat=beat[0] if beat else None, source=("rekordbox", song.id), info=info)
-
-    def on_air_deck(self, prefer=None):
-        live = [i + 1 for i, d in enumerate(self.mix.decks) if d.song and d.playing and self.mix.on_air(i)]
-        if not live:
-            return None
-        n = prefer if prefer in live else live[0]
-        return self._deck(n - 1), self.mix.decks[n - 1].bundle
-
-    def _heard(self):
-        found = self.on_air_deck(self._following)
-        self._following = found[0].number if found else None
-        return self.mix.decks[self._following - 1] if found else None
-
-    def active_tempo(self):
-        d = self._heard()
-        if d is None or not d.bpm:
-            return None
-        beat = d.beat()
-        return d.bpm, beat[1] if beat else None, d.track_bpm
-
-    def active_track(self) -> Track | None:
-        d = self._heard()
-        if d is None:
-            return None
-        s, b = d.song, d.bundle
-        return Track(id=s.id, title=s.title, artist=s.artist, album=s.album, genre=s.genre, key=s.key, label=s.label,
-                     comment=s.comment, year=s.year, bpm=d.bpm, duration=d.track.duration, elapsed=d.seconds, rate=d.rate,
-                     grid=b.grid, cues=b.cues, phrases=d.phrases, mood=b.structure.mood if b.structure else "")
-
-    def active_lookahead(self):
-        d = self._heard()
-        if d is None or d.envelope is None:
-            return None
-        return TrackLookahead(lambda: d.envelope, playhead_s=d.seconds, bpm=d.bpm or 0., rate=d.rate)
-
-    def close(self) -> None:
-        pass
