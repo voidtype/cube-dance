@@ -20,7 +20,7 @@ FLOW = 4.2                                              # shells between the wai
 def setup(cube):
     at = Place(cube)
     x, y, z = (np.asarray(v, np.float32) for v in (at.x, at.y, at.z))
-    post = np.abs(x) > 0.74
+    post = np.abs(x) > 0.70
     # 0 at the waist, 0.5 in a corner, 1 in the middle of the top or bottom rail
     far = np.where(post, np.abs(y), 1 + (1 - np.abs(x))) / 2
     keep = np.flatnonzero(np.abs(z) > 0.7)              # only the front, and a faint copy behind
@@ -28,7 +28,7 @@ def setup(cube):
     top = y[keep] > 0
     spin = np.where((x[keep] > 0) == top, 1.0, -1.0).astype(np.float32)   # which way a twist moves the paint
     return {"hero": Hero("bass", 45, 240), "score": Score(), "keep": keep, "far": far, "top": top, "spin": spin,
-            "face": np.where(z[keep] > 0, 1.0, 0.22).astype(np.float32),
+            "face": np.where(z[keep] > 0, 1.0, 0.11).astype(np.float32),
             "waist": (np.where(post, y, 9.0)[keep] / 2).astype(np.float32),
             "ajar": np.zeros(4, np.float32), "gone": 0, "beat": 0, "turn": 0.0, "flow": 0.0, "slam": 1.0,
             "hop": 0.0, "hopto": 0.0, "count": 0, "hit": 9.0, "power": 1.0}
@@ -77,7 +77,7 @@ def render(f, rgb):
         lane = st["flow"] - far * FLOW
         which = np.floor(lane).astype(int) % 3
         part = lane % 1.0
-        body = np.clip((part - 0.12) * 14, 0, 1) * np.clip((0.80 - part) * 14, 0, 1) * (far > 0.15)
+        body = np.clip((part - 0.34) * 14, 0, 1) * np.clip((0.80 - part) * 14, 0, 1) * (far > 0.15)
         lip = np.clip((part - 0.62) * 14, 0, 1) * body
     else:
         body, lip = np.zeros(len(far), np.float32), np.zeros(len(far), np.float32)
@@ -87,18 +87,19 @@ def render(f, rgb):
             end = float(SIZE[k]) + rattle * (1 if k % 2 else -1)
             on = np.clip((far - start) * 60, 0, 1) * np.clip((end - far) * 60, 0, 1)
             hides = (far > start) & (far < end + 0.03)
-            body = np.where(hides, on, body)
-            lip = np.where(hides, np.clip(1 - (far - start) / 0.05, 0, 1) * on * float(ajar[k] > 0.03), lip)
+            edge = np.clip((start + 0.11 - far) * 60, 0, 1)
+            body = np.where(hides, on * (0.13 + 0.87 * edge), body)
+            lip = np.where(hides, np.clip(1 - (far - start) / 0.025, 0, 1) * on * float(ajar[k] > 0.03), lip)
             which = np.where(hides, k % 3, which)
     if late and raging:                                         # the tops are on the wrong bottoms
         which = np.where(top, which + 1 + s.scene, which) % 3
-    paint = np.abs((far * 9 + st["spin"] * st["turn"] * 9 + 0.5) % 1.0 - 0.5)
-    dots = np.clip((0.13 - paint) * 40, 0, 1) * body
+    paint = np.abs((far * 6 + st["spin"] * st["turn"] * 6 + 0.5) % 1.0 - 0.5)
+    dots = np.clip((0.09 - paint) * 40, 0, 1) * (body > 0.05) * (which == 0) * (far > 0.12) * (1 - storm)
     dim = 1 - 0.30 * h.shine
-    force = float((0.30 + 0.45 * storm + 0.20 * ear.thump * max(storm, 0.4)) * alive * dim)
+    force = float((0.55 + 0.35 * storm + 0.20 * ear.thump * max(storm, 0.4)) * alive * dim)
     out = look[which % 3] * (body * st["face"] * force)[:, None]
     out += np.outer(lip * st["face"] * float((0.30 + 0.55 * storm) * alive * dim), c["cream"])
-    out += np.outer(dots * st["face"] * float((0.40 + 0.15 * storm) * alive * dim), c["cream"])
+    out += np.outer(dots * st["face"] * float(0.45 * alive * dim), c["cream"])
     out *= s.light
 
     # --- the gold one: a line in the crack while the shells are shut, a doll of her own when they're not

@@ -4,8 +4,8 @@ then the rims go egg-shaped, then they start to breathe.
 
 At the drop the spokes swell and bend into spirals from one wheel to the other while the road, all dashes,
 peels off the floor and rolls up over the top. Scenes after it: spirals, the road going over and over,
-wheels with five and seven spokes cancelling where they meet, and spokes that melt and drip down the posts.
-Each drop turns the bicycle side on, sends it the other way and swaps the two colours.
+wheels with three and five spokes cancelling where they meet, and spokes that melt and drip down the posts.
+Each drop sends the bicycle the other way; the second turns it side on and the third swaps the two colours.
 """
 import numpy as np
 from cube_dance.program import Knob
@@ -92,19 +92,17 @@ def render(f, rgb):
         curl = st["bend"] * way
         if scene == 0:
             # Spirals: bent with distance from the hub, and wound across from wheel to wheel
-            on = spokes(5, 0.36 - 0.10 * st["bend"], curl * (1.4 * v["w"] + 2.2 * (v["r"] - 1.3)))
+            on = spokes(3, 0.40 - 0.10 * st["bend"], curl * (0.75 * v["w"] + 1.2 * (v["r"] - 1.3)))
             add(rgb, one, on * beat)
-            add(rgb, two, spokes(5, 0.07, curl * (1.4 * v["w"] + 2.2 * (v["r"] - 1.3)) - 0.42) * 0.9)
         elif scene == 1:
             # The road has come right over the top
-            dash = ((v["road"] * 14 - st["roll"] / 2) % 1 < 0.36) & (np.abs(v["w"]) < 1.1)
-            lane = (~v["rim"]) | (np.abs(v["w"]) > 0.93)
-            add(rgb, two, (dash & lane) * beat)
-            add(rgb, one, (spokes(3, 0.16, curl * 1.5 * v["w"]) & ~dash) * 0.9)
+            line = (v["road"] * 8 - st["roll"] / 2) % 1
+            add(rgb, two, (line < 0.34) * beat)
+            add(rgb, one, ((line > 0.60) & (line < 0.68)) * 0.9)
         elif scene == 2:
-            # Five spokes against seven, one wheel each way: only where they disagree
-            other = ((v["turn"] + st["spin"]) * 7 + 0.4 * v["w"]) % 1 < 0.30
-            mine = spokes(5, 0.30, -0.4 * v["w"])
+            # Three spokes against five, one wheel each way: only where they disagree
+            other = ((v["turn"] + st["spin"]) * 5 + 0.3 * v["w"]) % 1 < 0.26
+            mine = spokes(3, 0.26, -0.3 * v["w"])
             add(rgb, one, (mine & ~other) * beat)
             add(rgb, two, (other & ~mine) * beat)
         else:
@@ -116,18 +114,20 @@ def render(f, rgb):
             add(rgb, two, (g.post & (drip < 0.17)) * (0.35 + 0.65 * (1 - drip / 0.17)))
     if 0 <= s.since < 8:
         # The road peels off the floor and goes up both sides and over
-        reach = 0.12 + 0.40 * min(1.0, s.since / 4) ** 1.3
+        reach = 0.13 + 0.40 * min(1.0, s.since / 4) ** 1.3
         front = np.abs(np.abs(v["road"]) - reach) < 0.022
-        road = (np.abs(v["road"]) < reach) & ((v["road"] * 14 - st["roll"] / 2) % 1 < 0.34)
-        tint = two * float(np.clip((8 - s.since) / 2, 0, 1))
-        rgb[road] = tint
+        road = (np.abs(v["road"]) < reach) & ((v["road"] * 8 - st["roll"] / 2) % 1 < 0.42)
+        # Asphalt is black: under the road there are no wheels, only its dashes
+        away = float(np.clip((8 - s.since) / 2, 0, 1))
+        rgb[np.abs(v["road"]) < reach + 0.03] *= 1 - away
+        rgb[road] = np.maximum(rgb[road], two * away)
         if s.since < 4:
             rgb[front] = c["rose"]
 
     rgb *= s.light
     # The tune: the rims flare, and one spoke at a time goes white
-    add(rgb, two, rim * ((0.75 + 0.45 * h.shine) * alive * s.hero_light))
-    if hit > 0.05:
+    add(rgb, two, rim * ((0.75 + 0.45 * h.shine) * alive * s.hero_light * (scene != 1) * (s.since > 6)))
+    if hit > 0.05 and s.since > 6 and scene != 1:
         k = st["spoke"] % 6
         white = np.abs((turn * 6 - k + 3) % 6 - 3 + (0.5 if st["spoke"] % 2 else 0.0)) < 0.20
         white &= v["rim"] & (v["left"] if st["spoke"] % 2 == 0 else ~v["left"])

@@ -1,194 +1,173 @@
-"""A goldfish that knows your face. A fat orange fish with a trailing veil laps a round bowl of soft blue,
-slows at the front to look, and forgets, a shade paler each lap, while a warm white fingertip waits on
-the glass. Then it remembers: it flares to full copper and goes wherever the finger taps, up posts and
-over corners. Each sung word is a tap that sends a ring through the water. Later the bowl magnifies it
-into a huge scaled fish gliding past the frame, it spins on its tail with its veil flung out, and it
-forgets you all over again.
+"""A goldfish that knows your face. A great copper fish with a trailing red veil, longer than a post and an edge
+together, swims round the front of the cube over a little deep blue water, always after the warm white fingertip
+that taps on the glass. A sung word sends one wide pale ring through the whole frame. Every eight bars something
+happens: the bowl magnifies it into a huge scaled fish that crosses the whole front, then it spins on its tail and
+whips its veil round all four posts, and then it slowly pales, forgets, and is gone. For a bar there is only the
+fingertip. Then it remembers, and bursts back.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
-from cube_dance.songkit import TAU, Hero, Place, Score, turned
+from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "Remember Me - Sure Is Pure 7 Inch Edit", "artist": "Blue Boy", "bpm": 101.11, "seconds": 229}
-SWATCHES = {"copper": "#ff4a00", "gold": "#ffa018", "pale": "#8a6a66", "veil": "#ff1e08", "water": "#0a4cff",
-            "glass": "#58c8ff", "finger": "#ffe9c8"}
+SWATCHES = {"copper": "#ff5200", "gold": "#ffac20", "pale": "#b08078", "veil": "#ff1a10", "water": "#0a3cff",
+            "ring": "#bfe4ff", "finger": "#ffe9c8"}
 KNOBS = {"swim": Knob(1.0, 0.3, 1.6), "water": Knob(1.0, 0.0, 1.5)}
 PADS = {"tap": Pad("fire", "finger"), "remember": Pad("hold", "copper")}
-LAP = {1: 5, 5: 4, 4: 6, 6: 2, 2: 3, 3: 1, 7: 5, 0: 4}  # six edges round the bowl, past the front at 5
-SCENES = ("follow", "huge", "forget", "follow", "spin", "huge", "follow", "forget", "spin")
-# how far behind the nose, how big, and how much of it is veil
-BODY = ((0.00, 0.22, 0.0), (0.18, 0.31, 0.0), (0.42, 0.26, 0.1), (0.68, 0.20, 0.6), (0.94, 0.25, 0.8), (1.24, 0.30, 1.0), (1.56, 0.32, 1.0))
+LAP = {5: 7, 7: 3, 3: 1, 1: 5, 6: 7, 4: 5, 2: 3, 0: 1}  # round the front of the bowl
+NEXT = {7: (3, 5, 1), 5: (1, 7, 3), 3: (7, 1, 5), 1: (5, 3, 7), 6: (3, 1), 4: (1, 3)}  # where the finger goes
+# How far behind the nose, how big, and if it's veil
+BODY = [(0.42 * i, r, i > 5) for i, r in enumerate((0.27, 0.36, 0.40, 0.38, 0.34, 0.29, 0.30, 0.34, 0.37, 0.40, 0.42, 0.42, 0.40))]
 
 
 def setup(cube):
     at = Place(cube)
-    far = np.linalg.norm(cube.xyz, axis=1)
+    corner = np.asarray(cube.corner_xyz, np.float32)
     return {"hero": Hero("voice", 260, 1300), "score": Score(fade=False), "at": at,
-            "xyz": cube.xyz.astype(np.float32), "columns": cube.xyz.T.astype(np.float32).copy(), "corner": np.asarray(cube.corner_xyz, np.float32),
-            "rim": np.clip(1.6 - np.abs(far - 1.50) / 0.035, 0, 1), "inside": (far < 1.50).astype(np.float32),
-            "came": 1, "to": 5, "along": 0.0, "trail": [np.array(cube.corner_xyz[1], float)],
-            "memory": 1.0, "finger": 7, "was": 7, "slide": 1.0, "bit": 2, "tapped": 9.0, "rings": [],
-            "flare": 0.0, "orbit": 0.125, "spin": 0.0, "slosh": 0.0, "beat": 0.0, "look": 0.0}
+            "xyz": np.asarray(cube.xyz, np.float32), "corner": corner, "gaps": (at.gaps * 2.6).astype(np.float32),
+            "square": np.square(np.asarray(cube.xyz, np.float32)).sum(axis=1), "low": np.flatnonzero(cube.xyz[:, 1] < -0.2),
+            "came": 1, "to": 5, "along": 0.0, "trail": [np.array(corner[k], float) for k in (7, 3, 1)],
+            "memory": 1.0, "finger": 7, "was": 7, "slide": 1.0, "tapped": 9.0, "ring": None, "flare": 0.0,
+            "spin": 0.0, "slosh": 0.0, "beat": 0.0, "age": 0.0, "gone": False}
 
 
-def _swim(st, step, chasing):
-    """Along the frame, edge by edge. True as it gets to a corner."""
-    if st["to"] == st["came"]:  # waiting at the finger
-        gone = st["to"] ^ st["finger"]
-        if chasing and not gone:
-            return False
-        st["to"] = st["came"] ^ (gone & -gone) if chasing else LAP[st["came"]]
-        st["along"] = 0.0
+def _swim(st, step):
+    """Along the frame, corner by corner, towards the finger. At the finger, on round the front."""
     st["along"] += step
     if st["along"] < 1:
-        return False
-    st["came"], st["along"] = st["to"], 0.0
-    gone = st["came"] ^ st["finger"]
-    st["to"] = (st["came"] ^ (gone & -gone) if gone else st["came"]) if chasing else LAP[st["came"]]
-    return True
+        return
+    st["trail"] = st["trail"][-7:] + [st["corner"][st["to"]].astype(float)]
+    came, here = st["came"], st["to"]
+    ways = [here ^ b for b in (4, 2, 1) if (here ^ st["finger"]) & b and here ^ b != came]
+    there = ways[0] if ways else LAP[here]
+    if there == came:
+        there = here ^ 2 if here ^ 2 != came else here ^ 4
+    st["came"], st["to"], st["along"] = here, there, 0.0
 
 
-def _behind(trail, far):
+def _behind(points, far):
     """Points this many metres back along where it has been."""
-    way = np.array(trail[::-1])
-    gone = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))))
+    way = np.array(points[::-1])
+    gone = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1) + 1e-6)))
     return np.stack([np.interp(far, gone, way[:, j]) for j in range(3)], 1).astype(np.float32)
-
-
-def _within(st, low, high):
-    """The lights in a box, so that small things cost little."""
-    x, y, z = st["columns"]
-    return np.flatnonzero((x > low[0]) & (x < high[0]) & (y > low[1]) & (y < high[1]) & (z > low[2]) & (z < high[2]))
 
 
 def render(f, rgb):
     st, c, k = f.state, f.colour, f.knob
     h, at, xyz, corner = st["hero"], st["at"], st["xyz"], st["corner"]
     s = st["score"].follow(f, h)
-    ear, beats = s.ear, f.dt / s.span
-    still = 0 if f.freeze else 1
+    ear, beats = s.ear, 0.0 if f.freeze else min(f.dt / s.span, 0.5)
     if f.discontinuity:
-        st.update(rings=[], flare=0.0, memory=1.0, trail=st["trail"][-1:])
+        st.update(ring=None, flare=0.0, memory=1.0, age=0.0, gone=False)
     alive = min(1.0, 3 * f.energy)
-    knows = s.drops and s.storm > 0.3 or f.pad["remember"].held
-    scene = SCENES[s.scene % len(SCENES)] if knows else "forget"
-    if f.pad["remember"].held:
-        scene = "follow"
-    chasing = scene == "follow"
+    st["age"] += beats
     if s.drop:
-        st["flare"], st["memory"] = 1.0, 1.0
-    st["flare"] *= np.exp(-beats / 5)
+        st["age"], st["flare"] = 0.0, 1.0
+    turn, into = divmod(st["age"], 32)
+    act = int(turn) % 3
+    scene = "swim"
+    if act == 0 and into >= 24:
+        scene = "huge"
+    elif act == 1 and into >= 24:
+        scene = "spin"
+    elif act == 2 and into >= 28:
+        scene = "gone"
+    if f.pad["remember"].held:
+        scene = "swim"
+    if st["gone"] and scene != "gone":  # it knows you!
+        st["flare"] = 1.0
+    st["gone"] = scene == "gone"
+    fading = act == 2 and 14 < into < 28
+    st["memory"] += ((0.25 if fading else 1.0) - st["memory"]) * (1 - np.exp(-beats / (7 if fading else 0.3)))
+    st["flare"] *= np.exp(-beats / 4)
     st["beat"] = 1.0 if ear.beat or ear.kick else st["beat"] * np.exp(-beats / 0.35)
-    st["slosh"] += still * beats
+    st["slosh"] += beats
 
-    # --- the finger: a tap on every word, and it goes somewhere new ---
+    # --- the finger: a tap on a word, and it goes somewhere new ---
     st["tapped"] += beats
-    st["slide"] = min(1.0, st["slide"] + beats * 3.5)
-    if (h.note and st["tapped"] > 0.9) or f.pad["tap"].pressed or s.drop:
+    st["slide"] = min(1.0, st["slide"] + beats * 3)
+    tap = f.pad["tap"].pressed or s.drop
+    if h.note and st["tapped"] > 1.9 or tap:
         st["tapped"] = 0.0
-        if chasing:
-            st["was"], st["bit"] = st["finger"], st["bit"] * 2 % 7 if f.cube.rng.random() < 0.7 else st["bit"] * 4 % 7
-            st["finger"] ^= st["bit"]
-            st["slide"] = 0.0
-        st["rings"] = st["rings"][-2:] + [[0.0, st["finger"]]]
-    if not chasing and st["finger"] != 7 and st["slide"] >= 1:  # back to rest on the front, an edge at a time
-        gone = st["finger"] ^ 7
+        if st["ring"] is None or tap:
+            st["ring"] = [0.0, st["finger"]]
+        ways = NEXT[st["finger"]]
         st["was"], st["slide"] = st["finger"], 0.0
-        st["finger"] ^= gone & -gone
+        st["finger"] = ways[0] if f.cube.rng.random() < 0.6 else ways[-1] if len(ways) < 3 else ways[1]
     ease = st["slide"] ** 2 * (3 - 2 * st["slide"])
     finger = corner[st["was"]] + (corner[st["finger"]] - corner[st["was"]]) * ease
 
-    # --- the water: a round bowl, its surface tipping, rings running through it ---
-    top = 0.62 + 0.16 * np.sin(TAU * st["slosh"] / 8) * at.x + 0.16 * np.cos(TAU * st["slosh"] / 8) * at.z
-    under = at.y < top
-    fill = (st["inside"] * (0.09 + 0.12 * ear.rumble) + st["rim"] * (0.40 + 0.30 * st["beat"])) * under
-    wet = k["water"] * alive
-    on = np.flatnonzero(fill)
-    rgb[on] += c["water"] * (fill[on] * wet)[:, None]
-    rgb[np.abs(at.y - top) < 0.022] += c["glass"] * (0.45 * wet)
-    for ring in st["rings"]:
-        ring[0] += beats
-        wave = np.abs(at.gaps[:, ring[1]] * 2.6 - 1.7 * ring[0]) < 0.055
-        rgb[wave] += c["glass"] * (max(0.0, 1 - ring[0] / 2.0) * 0.9 * alive)
-    st["rings"] = [r for r in st["rings"] if r[0] < 2]
+    # --- a little deep water, tipping, and one wide ring through the frame ---
+    if scene != "gone":
+        i = st["low"]
+        tip = TAU * st["slosh"] / 8
+        wet = i[at.y[i] < -0.84 + 0.12 * np.sin(tip) * at.x[i] + 0.06 * np.cos(tip) * at.z[i]]
+        rgb[wet] = c["water"] * ((0.26 + 0.16 * ear.rumble) * k["water"] * alive)
+        if st["ring"]:
+            ring = st["ring"]
+            ring[0] += beats
+            i = np.flatnonzero(np.abs(st["gaps"][:, ring[1]] - 1.45 * ring[0]) < 0.24)
+            rgb[i] = c["ring"] * (float(np.clip(1.2 - ring[0] / 4, 0, 1)) * 0.75 * alive)
+            if ring[0] > 3.4:
+                st["ring"] = None
+    else:
+        st["ring"] = None
 
-    # --- where the fish goes ---
-    front = 5 in (st["came"], st["to"]) and not chasing
-    near = st["along"] if st["to"] == 5 else 1 - st["along"]
-    looking = max(0.0, near - 0.55) / 0.45 if front else float(st["came"] == st["to"])
-    st["look"] += (looking - st["look"]) * (1 - np.exp(-beats / 0.3))
-    pace = 1.9 if chasing else 0.75 * (1 - 0.7 * looking)
-    if _swim(st, still * beats * pace * k["swim"], chasing) and scene == "forget" and st["came"] == 4:
-        st["memory"] *= 0.62  # past the front, and it's gone
-    if scene != "forget":
-        st["memory"] += (1 - st["memory"]) * (1 - np.exp(-beats / 1.5))
-    here = corner[st["came"]] + (corner[st["to"]] - corner[st["came"]]) * st["along"]
-    if np.linalg.norm(here - st["trail"][-1]) > 0.04:
-        st["trail"] = st["trail"][-79:] + [here.astype(float)]
+    # --- the fish ---
+    far = int(st["to"] != st["finger"])
+    _swim(st, beats * (0.62 + 0.30 * far + 0.5 * st["flare"]) * k["swim"])
     m = st["memory"]
     skin = c["pale"] * (1 - m) + c["copper"] * m
     belly = c["pale"] * (1 - m) + c["gold"] * m
     fin = c["pale"] * 0.6 * (1 - m) + c["veil"] * m
-    glow = alive * (0.82 + 0.18 * st["beat"] + 0.25 * st["flare"])
-    rgb *= 1 - 0.3 * h.shine
+    glow = alive * min(1.0, 0.88 + 0.12 * st["beat"]) * (0.45 + 0.55 * m)
 
-    if scene in ("follow", "forget"):
-        grow = f.size * (1 + 0.5 * st["flare"] + 0.12 * st["beat"])
-        spots = _behind(st["trail"] + [here.astype(float)], np.array([b[0] for b in BODY]) * grow)
-        near = _within(st, spots.min(axis=0) - 0.6, spots.max(axis=0) + 0.6)
-        mine = xyz[near]
-        flesh, silk = np.zeros(len(near), np.float32), np.zeros(len(near), np.float32)
-        for i, ((_, size, veil), spot) in enumerate(zip(BODY, spots)):
-            off = mine - spot
-            gap = np.sqrt(np.square(off).sum(axis=1))
-            part = np.clip((size * grow - gap) / 0.02, 0, 1)
-            if veil < 0.5:
-                flesh = np.maximum(flesh, part)
-            else:  # the veil opens and shuts in folds
-                fold = 0.30 + 0.70 * (np.sin(26 * gap - TAU * st["slosh"] + i) > 0)
-                silk = np.maximum(silk, part * fold * (1.15 - 0.6 * veil))
-        silk *= 1 - flesh
-        light = rgb[near] * (1 - np.maximum(flesh, silk))[:, None]
-        light += (belly * st["look"] + skin * (1 - st["look"])) * (flesh * glow)[:, None] + fin * (silk * glow)[:, None]
-        eye = np.linalg.norm(mine - spots[0], axis=1)
-        light[(eye < 0.12) & (eye > 0.055)] *= 0.05
-        light[eye < 0.055] = c["finger"] * alive
-        rgb[near] = light
-    elif scene == "huge":  # the bowl magnifies it: a solid fish gliding round, lit where the frame cuts it
-        st["orbit"] -= still * beats / 12 * k["swim"]
-        a = TAU * st["orbit"]
-        middle = (1.12 * np.cos(a), 0.22 * np.sin(TAU * st["slosh"] / 6), 1.12 * np.sin(a))
-        p = turned(xyz, np.pi / 2 - a, 0.0, 0.10 * np.sin(TAU * st["slosh"] / 4), middle)
-        p[:, 2] *= 0.8
-        near = np.flatnonzero((np.abs(p[:, 1]) < 1.05) & (np.abs(p[:, 2]) < 0.9) & (p[:, 0] > -2.7) & (p[:, 0] < 1.5))
-        p = p[near]
-        bend = p[:, 0] + 0.35 * p[:, 2]
-        body = np.sqrt(np.square(bend / 1.15) + np.square(p[:, 1] / 0.78) + np.square(p[:, 2] / 0.62))
-        inside = body < 1
-        scale = 0.35 + 0.65 * ((np.sin(17 * bend) * np.sin(17 * p[:, 1]) + 0.25 * st["beat"]) > -0.15)
-        tail = ~inside & (bend < -0.9) & (bend > -2.3) & (np.abs(p[:, 1]) < 0.15 - 0.62 * (bend + 0.9)) & (np.abs(p[:, 2]) < 0.9)
-        rays = np.sin(14 * p[:, 1] / (0.6 - bend) * 3 + 2 * np.sin(TAU * st["slosh"] / 2)) > -0.2
-        light = rgb[near] * ~(inside | tail)[:, None]
-        light += np.where(p[:, 1:2] < -0.25, belly, skin) * (inside * scale * glow)[:, None]
-        light += fin * (tail * rays * 0.8 * glow)[:, None]
-        rgb[near] = light
-    else:  # on its tail, spinning, the veil flung out in three
-        st["spin"] += still * beats * (0.20 + 0.25 * st["beat"])
-        turn = (3 * (at.around - st["spin"] / 3 + 0.10 * at.y)) % 1.0
-        wide = 0.16 + 0.14 * (at.y + 1) / 2 + 0.10 * h.level
-        body = turn < wide * 0.45
-        veil = (turn >= wide * 0.45) & (turn < wide * 1.7) & (np.sin(70 * turn) > -0.1)
-        rgb[body | veil] = 0
-        rgb += skin * (body * glow)[:, None] + fin * (veil * 0.75 * glow * np.clip(1.3 - turn / wide / 1.7, 0, 1))[:, None]
-        rgb += c["gold"] * ((turn < 0.035) * glow)[:, None]
+    if scene == "swim":
+        here = corner[st["came"]] + (corner[st["to"]] - corner[st["came"]]) * st["along"]
+        grow = 1 + 0.25 * st["flare"] + 0.06 * st["beat"]
+        spots = _behind(st["trail"] + [here.astype(float)], np.array([b[0] for b in BODY]))
+        gaps = st["square"][:, None] - 2 * (xyz @ spots.T) + np.square(spots).sum(axis=1)
+        for j in range(len(BODY) - 1, -1, -1):  # the tail first, the nose on top
+            back, size, veil = BODY[j]
+            size *= grow
+            near = np.flatnonzero(gaps[:, j] < size * size)
+            off, gap = xyz[near] - spots[j], gaps[near, j]
+            if veil:  # it opens and shuts in folds
+                fold = np.sin(16 * off.sum(axis=1) + 9 * back - TAU * st["slosh"]) > -0.45
+                rgb[near] = fin * (np.where(fold, 1.0, 0.18) * glow * (1.08 - 0.09 * back))[:, None]
+            else:
+                rgb[near] = np.where((gap > 0.55 * size * size)[:, None], belly, skin) * glow
+        eye = gaps[:, 0] if m > 0.4 else None
+        if eye is not None:
+            rgb[(eye < 0.0196) & (eye > 0.0049)] = 0
+            rgb[eye <= 0.0049] = c["finger"] * alive
+    elif scene == "huge":  # the bowl magnifies it: scales as big as hands, right across the front
+        way = 1 if int(turn) % 6 < 3 else -1
+        x = (xyz[:, 0] * way) - (-2.3 + 5.2 * (into - 24) / 8)
+        i = np.flatnonzero((xyz[:, 2] > -0.9) & (x < 1.6) & (x > -3.6))
+        x, y = x[i], xyz[i, 1] - 0.10 * np.sin(TAU * st["slosh"] / 4)
+        body = np.square(x / 1.5) + np.square(y / 1.75) < 1
+        scale = (x * 2.6 + 0.5 * (np.floor(y * 2.6) % 2)) % 1 > 0.22
+        tail = ~body & (x < -1.0) & (np.abs(y) < 0.35 - 0.75 * (x + 1.0))
+        rays = np.sin(9 * y + 3 * np.sin(TAU * st["slosh"] / 2)) > -0.35
+        j = np.flatnonzero(body)
+        rgb[i[j]] = np.where((y[j] < -0.6)[:, None], belly, skin) * (np.where(scale[j], 1.0, 0.25) * glow)[:, None]
+        j = np.flatnonzero(tail & rays)
+        rgb[i[j]] = fin * glow
+    elif scene == "spin":  # on its tail, the veil flung right round the posts
+        st["spin"] += beats * (0.22 + 0.22 * st["beat"])
+        q = (2 * (at.around - st["spin"] / 2 + 0.16 * at.y)) % 1.0
+        i = np.flatnonzero(q < 0.62)
+        q = q[i]
+        fold = np.sin(40 * q) > -0.5
+        tone = np.where((q < 0.17)[:, None], skin, fin * np.where(fold, 1.0, 0.15)[:, None])
+        rgb[i] = np.where((q < 0.05)[:, None], belly, tone) * glow
 
     # --- the hero: a fingertip on the glass ---
-    press = np.exp(-st["tapped"] / 0.4)
-    near = _within(st, finger - 0.55, finger + 0.55)
-    gap = np.linalg.norm(xyz[near] - finger, axis=1)
-    tip = np.clip((0.15 + 0.14 * press - gap) / 0.02, 0, 1)
-    halo = (np.abs(gap - 0.30 - 0.16 * press) < 0.022) * 0.7 * h.shine
-    lit = alive * (0.50 + 0.5 * max(press, h.shine))
-    rgb[near] = rgb[near] * (1 - tip)[:, None] + c["finger"] * (np.maximum(tip, halo) * lit)[:, None]
+    press = float(np.exp(-st["tapped"] / 0.4))
+    gap = np.square(xyz - finger).sum(axis=1)
+    i = np.flatnonzero(gap < (0.21 + 0.13 * press) ** 2)
+    rgb[i] = c["finger"] * (alive * (0.60 + 0.4 * max(press, h.shine)))
     f.light("tap", c["finger"], 0.3 + 0.7 * press)
+    np.clip(rgb, 0, 1, out=rgb)

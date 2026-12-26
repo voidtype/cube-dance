@@ -16,7 +16,8 @@ SONG = {"title": "Snake Charmer", "artist": "Bag Raiders", "bpm": 123, "seconds"
 SWATCHES = {"jade": "#00d45c", "moss": "#04602c", "sand": "#d08a2a", "ruby": "#ff1450", "eye": "#fff3c8"}
 KNOBS = {"flute": Knob(1.0, 0.2, 1.4), "basket": Knob(1.0, 0, 1.5)}
 CELLS = 9  # blocks on an edge
-LOOP = (0, 1, 3, 2, 6, 7, 5, 4)  # once round every corner
+LOOP = (1, 5, 7, 3, 2, 6, 4, 0)  # once round every corner, along both front rails
+EDGES = tuple(zip(LOOP, LOOP[1:] + LOOP[:1])) + ((3, 1),)  # and the tail hangs down the last front post
 TURNS = (4, 2, 1)
 
 
@@ -43,7 +44,7 @@ class Snake:
                     want = food[1] if self.at == food[0] else food[0]
                     self.to = want if want in ways else ways[0]
                 else:
-                    far = [min(bin(w ^ food[0]).count("1"), bin(w ^ food[1]).count("1")) for w in ways]
+                    far = [min(bin(w ^ food[0]).count("1"), bin(w ^ food[1]).count("1")) + 0.6 * (1 - (w & 1)) for w in ways]
                     self.to = ways[int(np.argmin(np.array(far) + 0.5 * self.rng.random(2)))]
             self.body.insert(0, (self.at, self.to, self.step))
             ate = ate or same(self.body[0], food)
@@ -74,15 +75,17 @@ def setup(cube):
     rng = cube.rng
     return {
         "hero": Hero("lead", 400, 1050), "score": Score(), "at": g, "p": p, "blocks": blocks, "side": side,
-        "basket": (p[:, 1] < -1.02) & weave, "rng": rng, "food": (6, 7, 4), "one": Snake(rng, 0, 4, 11),
-        "two": Snake(rng, 7, 2, 11), "out": rng.random(8 * CELLS), "rise": 0.0, "pitch": 0.5, "sway": 0.0,
+        "basket": (p[:, 1] < -1.02) & weave, "rng": rng, "food": (5, 7, 4), "one": Snake(rng, 1, 4, 11),
+        "two": Snake(rng, 7, 2, 11), "out": rng.random(9 * CELLS), "rise": 0.0, "pitch": 0.5, "sway": 0.0,
         "wind": 0.0, "post": 0, "gulp": 9.0,
     }
 
 
 def feed(st):
-    a = int(st["rng"].integers(8))
-    st["food"] = (a, a ^ TURNS[int(st["rng"].integers(3))], int(st["rng"].integers(2, CELLS - 2)))
+    a, turn = int(st["rng"].integers(8)), TURNS[int(st["rng"].integers(3))]
+    if st["rng"].random() < 0.85:  # most pellets are on the four edges the crowd looks straight at
+        a, turn = a | 1, turn if turn != 1 else 2 * int(st["rng"].integers(1, 3))
+    st["food"] = (a, a ^ turn, int(st["rng"].integers(2, CELLS - 2)))
 
 
 def draw(rgb, st, snake, skin, dark, eye, light):
@@ -117,7 +120,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st["one"], st["two"] = Snake(st["rng"], 0, 4, 11), Snake(st["rng"], 7, 2, 11)
+        st["one"], st["two"] = Snake(st["rng"], 1, 4, 11), Snake(st["rng"], 7, 2, 11)
     one, two = st["one"], st["two"]
     alive = min(1.0, 3 * f.energy)
     resting = s.drive < 0.4 and s.calm > 3
@@ -133,7 +136,7 @@ def render(f, rgb):
     if ear.beat and ear.beats % 8 == 0:
         st["post"] = (st["post"] + 1) % 4
     if s.drop:
-        st["one"], st["two"] = one, two = Snake(st["rng"], 0, 4, 22), Snake(st["rng"], 7, 2, 22)
+        st["one"], st["two"] = one, two = Snake(st["rng"], 1, 4, 22), Snake(st["rng"], 7, 2, 22)
         feed(st)
 
     # The basket it lives in
@@ -143,13 +146,12 @@ def render(f, rgb):
         # It has filled the frame. Teeth meet tail, and it goes out in blocks.
         rgb *= 0.3
         bite = s.since * 26  # the shock runs back down the body
-        for i in range(8 * CELLS):
-            a = i // CELLS
-            idx = st["blocks"][LOOP[a], LOOP[(a + 1) % 8], i % CELLS]
+        for i in range(9 * CELLS):
+            idx = st["blocks"][(*EDGES[i // CELLS], i % CELLS)]
             left = 5.0 + 6.8 * st["out"][i] - s.since
             if left < 0 or 0.25 < left < 0.5:
                 continue
-            if s.since < 1 and min(i, 8 * CELLS - i) < 3:
+            if s.since < 1 and min(i, abs(8 * CELLS - i)) < 3:
                 rgb[idx] = c["ruby"]
             elif abs(i - bite) < 3:
                 rgb[idx] = c["eye"]
@@ -162,7 +164,7 @@ def render(f, rgb):
         # One cobra comes up with the tune
         st["rise"] += (0.30 + 0.62 * st["pitch"] * h.shine - st["rise"]) * (1 - np.exp(-beats / 1.2))
         rgb *= s.light
-        cobra(rgb, st, g, st["post"], st["rise"], s.hero_light * (0.55 + 0.45 * h.shine) * f.knob["flute"], c, h.shine)
+        cobra(rgb, st, g, st["post"] % 2, st["rise"], s.hero_light * (0.55 + 0.45 * h.shine) * f.knob["flute"], c, h.shine)
         return
 
     if scene == 1:

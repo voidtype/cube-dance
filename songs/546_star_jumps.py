@@ -1,5 +1,5 @@
-"""A home workout tape. Two stick figures in headbands, one turquoise and one hot peach, exercise on opposite faces of
-the cube: a headband that never moves and four limbs that snap round the frame from an I to an X on the beat. Every
+"""A home workout tape. Two stick figures in headbands, turquoise in front and hot peach behind, exercise on opposite
+faces of the cube: a headband that never moves and four limbs that snap round the frame from an I to an X on the beat. Every
 eight bars the instructor calls a new move: jacks, high knees, side bends, squats. The growling bass is the effort: it
 stretches and heats the limbs. The drop is the burn: star jumps at double speed, sweat flicked off the wrists along
 the rails between them. In the second drop they also reach across and slap hands in the middle. In a breakdown somebody
@@ -27,18 +27,18 @@ def setup(cube):
     at = Place(cube)
     faces = []
     for side in (1, -1):
-        i = np.flatnonzero(at.x * side > 0.7)
-        w, y = at.z[i] * -side, at.y[i]        # as seen from outside, so each has its own left and right
+        i = np.flatnonzero(at.z * side > 0.7)
+        w, y = at.x[i] * side, at.y[i]        # as seen from outside, so each has its own left and right
         flat = np.abs(y) >= np.abs(w)
         way = np.where(flat, np.where(y < 0, np.abs(w), 3 + (1 - np.abs(w))), 1 + (y + 1))
         faces.append({"i": i, "loop": (way * np.where(w < 0, -1, 1)).astype(np.float32), "y": y.astype(np.float32),
                       "head": flat & (y > 0) & (np.abs(w) < 0.17), "low": y < 0.84,
                       "limbs": MOVES[0, 0].copy()})
-    link = np.flatnonzero(np.abs(at.x) < 0.985)
+    link = np.flatnonzero(np.abs(at.z) < 0.985)
     link = link[(at.y[link] > 0.7)]
     return {"hero": Hero("bass", 60, 420), "score": Score(), "faces": faces, "link": link,
-            "lx": at.x[link].astype(np.float32), "lz": (at.z[link] > 0), "grain": at.grain,
-            "count": 0.0, "half": 0, "push": 0.0, "flick": 9.0, "line": 0.0, "jolt": 0.0, "slap": 9.0, "rng": cube.rng}
+            "lx": at.z[link].astype(np.float32), "lz": (at.x[link] > 0), "grain": at.grain,
+            "count": 0.0, "half": 0, "push": 0.0, "flick": 9.0, "line": 0.0, "jolt": 0.0, "now": 0.0, "slap": 9.0, "rng": cube.rng}
 
 
 def limbs(loop, places, long):
@@ -65,7 +65,7 @@ def render(f, rgb):
     if ear.beat:
         v["count"] = np.floor(v["count"] + 0.5) + 1
         v["now"] = 0.0
-    v["now"] = v.get("now", 0.0) + beats
+    v["now"] += beats
     if s.drop:
         v["count"] = 1.0
     pace = 2 if drop else 1
@@ -87,7 +87,7 @@ def render(f, rgb):
     v["slap"] += beats
     v["push"] = float(1.0 if h.note else v["push"] * np.exp(-beats / 0.4))
     effort = float(max(0.75 * h.level, v["push"]))
-    long = 0.30 + 0.16 * effort + (0.16 if drop else 0.0)
+    long = 0.25 + 0.16 * effort + (0.15 if drop else 0.0)
     if paused:
         v["line"] = (v["line"] + beats / 8) % 1
         if v["rng"].random() < beats * 1.5:

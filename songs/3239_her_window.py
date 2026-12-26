@@ -23,7 +23,7 @@ def setup(cube):
     ways = []
     for side in (-1, 1):                     # up this post (0-1), along the sill (1-2), down the other one (2-3)
         fx, fy = x[front] * side, y[front]
-        ways.append(np.where(fx > 0.74, (fy + 1) / 2, np.where(fx < -0.74, 2 + (1 - fy) / 2,
+        ways.append(np.where(fx > 0.70, (fy + 1) / 2, np.where(fx < -0.70, 2 + (1 - fy) / 2,
                     np.where(fy > 0.7, 1 + (1 - fx) / 2, 99.0))).astype(np.float32))
     floor = y < -0.7
     sill = (z > 0.7) & (y > 0.7)
@@ -32,8 +32,8 @@ def setup(cube):
     fall = np.where(floor, 1 + (1 - z) / 2, np.where(z > 0.7, (1 - y) / 2, 9.0)).astype(np.float32)
     return {"hero": Hero("voice", 330, 1200), "score": Score(), "x": x, "y": y, "z": z, "front": front, "ways": ways,
             "sill": sill.astype(np.float32), "fall": fall,
-            "pane": np.where(sill, 1.0, np.where(floor, 0.42, np.where(inner, 0.62, 0.0))).astype(np.float32),
-            "face": np.where(z > 0.7, 1.0, 0.55).astype(np.float32),
+            "pane": np.where(sill, 1.0, np.where(floor, np.where(z > 0.7, 0.60, 0.20), np.where(inner, 0.62, 0.0))).astype(np.float32),
+            "face": np.where(z > 0.7, 1.0, 0.26).astype(np.float32),
             "throws": [], "thrown": 0, "beat": 0, "ticks": [], "sway": 0.0, "crack": 0.0}
 
 
@@ -51,11 +51,11 @@ def render(f, rgb):
     sway = st["sway"]
 
     # --- the garden: a ragged hedge that breathes with the bass, almost no light above it
-    hedge = (-0.42 + 0.20 * float(ear.rumble) + 0.15 * np.sin(5.0 * x + 3.1 * st["z"] + 0.13 * sway)
+    hedge = (-0.50 + 0.20 * float(ear.rumble) + 0.15 * np.sin(5.0 * x + 3.1 * st["z"] + 0.13 * sway)
              + 0.10 * np.sin(11.0 * st["z"] - 7.0 * x))
     leaf = np.clip((hedge - y) * 12, 0, 1)
     blue = (0.07 + 0.36 * leaf) * st["face"] * (1 - 0.75 * st["sill"])
-    rgb += np.outer(blue * (alive * (1 - 0.72 * storm)), c["garden"])
+    rgb += np.outer(blue * (alive * (1 - 0.94 * storm)), c["garden"])
 
     # --- a warm crack under the sash when the music thins out
     warm = 1.0 if s.drive < 0.45 and s.calm > 4 else 0.0
@@ -80,7 +80,7 @@ def render(f, rgb):
         for spot in spots:
             gap = np.abs(x - float(spot))
             shade = np.minimum(shade, np.where(across, np.clip((gap - np.where(y > 0, 0.17, 0.26)) * 16, 0, 1), 1.0))
-        glow = float(storm * (0.82 + 0.35 * ear.thump) * (1 - 0.25 * h.shine))
+        glow = float(storm * (0.88 + 0.35 * ear.thump) * (1 - 0.25 * h.shine))
         rgb += np.outer(slab * shade * glow, c["peach"])
         if s.since < 2:                                         # the edge of the light as it comes down
             lip = np.clip(1.5 - np.abs(st["fall"] - came) / 0.05, 0, 1)
@@ -123,7 +123,7 @@ def render(f, rgb):
             else:                                               # everyone hops, neighbours on opposite beats
                 p = 0.50 + 0.14 * k + 0.13 * abs(np.sin(np.pi * (sway + k) / 2))
                 rose = 0
-            dot(side, p * rise[k], 1.15 * storm * (rise[k] > 0), 0.05, rose)
+            dot(side, p * rise[k], 1.15 * storm * (rise[k] > 0), 0.058, rose)
 
     # --- the hero: each note ticks the sill
     if h.note:

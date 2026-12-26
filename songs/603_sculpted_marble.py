@@ -50,14 +50,14 @@ def weight(f, st, ear):
     """Is the song heavy now? Heard from its loudness, as there may be no deck to ask. True when it lands."""
     wave, dt = f.audio.wave, f.dt
     loud = float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean())) if wave is not None and len(wave) >= 32 else 0.6 * f.audio.level
-    st["loud"] += (loud - st["loud"]) * (1 - np.exp(-dt / 0.4))
+    st["loud"] += (loud - st["loud"]) * (1 - np.exp(-dt / 0.3))
     st["slow"] += (loud - st["slow"]) * (1 - np.exp(-dt / 1.2))
     st["peak"] = max(0.5, st["slow"], st["peak"] * np.exp(-dt / 400))
     if st["heavy"]:
-        st["easy"] = st["easy"] + dt if st["slow"] < 0.78 * st["peak"] else 0.0
+        st["easy"] = st["easy"] + dt if st["slow"] < 0.74 * st["peak"] else 0.0
         if st["easy"] > 1.5:
             st["heavy"] = False
-    elif st["loud"] > 0.90 * st["peak"] and st["slow"] > 0.6 * st["peak"] and (ear.beat or ear.kick):
+    elif st["loud"] > max(0.46, 0.84 * st["peak"]) and st["slow"] > 0.6 * st["peak"] and (ear.beat or ear.kick):
         st["heavy"], st["easy"] = True, 0.0
         return True
     return False
@@ -97,7 +97,7 @@ def render(f, rgb):
             st["times"] += 1
         st["since"] = 0.0
         st["clock"] = 0.0
-        st["glow"][:] = 1.0
+        st["glow"][:] = np.where(st["tone"] == st["times"] % 3, 0.0, 1.0)      # one colour stays dark
         for k in np.flatnonzero(~st["cut"])[:5]:        # the rest of the block goes at once
             st["chips"].append([int(k), 0.0])
         st["cut"][:] = True
@@ -162,15 +162,15 @@ def render(f, rgb):
     st["yaw"] += (st["goal"] - st["yaw"]) * (1 - np.exp(-b / 0.10))
     if h.note and heavy:
         st["glow"][int(h.pitch * 12) % SIDES] = 1.25
-    st["glow"] *= np.exp(-b / (0.42 if scene != 1 else 0.8))
+    st["glow"] *= np.exp(-b / (0.8 if scene == 1 else 0.65 if second else 0.42))
     if not heavy and st["times"] == 0:
         return                                           # nobody knows yet what's inside the stone
     tilt = 0.38 * np.sin(st["clock"] * np.pi / 8)
     which, line = facets(st, st["yaw"], tilt, heavy and (second or scene == 2))
     if heavy:
         tones = np.stack((c["slate"], c["rose"], c["gold"]) if not second else (c["gold"], c["slate"], c["rose"]))
-        table = tones[st["tone"]] * (st["glow"] * (1.35 + 0.3 * s.ear.thump) * alive)[:, None].astype(np.float32)
-        rgb += table[which] * (line > 0.035)[:, None]      # a dark joint between facets
+        table = tones[st["tone"]] * (st["glow"] * ((1.6 if second else 1.35) + 0.3 * s.ear.thump) * alive)[:, None].astype(np.float32)
+        rgb += table[which] * (line > 0.05)[:, None]      # a dark joint between facets
         rgb[st["foot"]] += c["slate"] * np.float32(0.22 * alive)
         hit = np.exp(-st["since"] / 0.6)
         if hit > 0.03:                                   # the joints flare as it's uncovered

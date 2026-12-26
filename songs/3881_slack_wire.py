@@ -30,12 +30,13 @@ def setup(cube):
     lap = np.where(np.abs(x) > np.abs(y), np.where(x > 0, 2 + y, -2 - y), np.where(y < 0, x, np.where(x > 0, 4 - x, -4 - x)))
     walk = (np.arctan2(x, z) / np.pi * 4).astype(np.float32)  # round the ring, 0 at the front
     # the wire is one strip on each front edge, the one nearest the crowd
-    thread, front = (z > 0.72) & at.corner, (z > 0.72) & ~at.corner
+    thread, front = (z > 0.97) & at.corner & (y < 0), (z > 0.72) & ~at.corner
     for e in np.unique(at.edge[front]):
         on = np.flatnonzero(front & (at.edge == e))
         cut = np.stack((z, y if np.ptp(x[on]) > 1 else x), 1)[on]
         thread[on[np.abs(cut - cut[np.lexsort((cut[:, 1], -np.round(cut[:, 0], 2)))[0]]).max(axis=1) < 0.03]] = True
     return {"hero": Hero("bass", 45, 260), "score": Score(), "lap": lap.astype(np.float32), "front": z > 0.72, "thread": thread,
+            "spots": np.flatnonzero(z > 0.72), "near": lap[z > 0.72].astype(np.float32),
             "x": x, "y": y, "back": z < 0.72, "walk": walk, "faces": hard(np.abs(walk * 3 % 1 - 0.5) - 0.30, 0.1),
             "spoke": (np.arctan2(y, x) / (2 * np.pi)).astype(np.float32),
             "twang": 0.0, "phase": 0.0, "kick": 0.0, "snap": 0.0, "step": 0, "place": -1.0, "way": 1, "trip": 0.0,
@@ -94,33 +95,35 @@ def render(f, rgb):
     big = 1.0 if act >= 0 else 0.6  # the walk is smaller than what follows the drop
     tent = hard(0.84 - y) * work * big * (0.35 + 0.65 * k["snap"])
     out["cherry"] += tent * hard(np.abs(stripe - 0.25) - 0.20, 0.1)
-    out["chalk"] += tent * hard(np.abs(stripe - 0.75) - 0.13, 0.1) * 0.6
-    poles = k["back"] * hard(np.abs(y) - 0.84) * hard(((y * 1.5 - k["phase"] * 0.5) % 1.0) - 0.3, 0.1)
+    out["chalk"] += tent * hard(np.abs(stripe - 0.75) - 0.09, 0.1) * 0.6
+    poles = k["back"] * hard(np.abs(y) - 0.84) * hard(((y * 1.5 - k["phase"] * 0.5) % 1.0) - 0.24, 0.1)
     out["sky"] += poles * work * big * (0.25 + 0.75 * h.level)
 
     # --------------------------------------------------------------- the wire, slack from corner to corner
     on_wire = front * hard(np.abs(lap) - 3.0)
     waves = 2 + (k["hops"] + k["step"] // 8) % 3
     shape = np.sin(lap * math.pi * waves / 3 + 0.4 * math.sin(k["phase"] * 9)) * math.cos(k["phase"] * math.pi)
-    out["chalk"] += on_wire * k["thread"] * (0.30 + 0.25 * alive)
-    pluck = k["twang"] * (0.3 + 0.7 * work)
-    out["chalk"] += on_wire * hard(0.62 - shape, 0.1) * pluck * 0.8
-    out["sky"] += on_wire * hard(0.62 + shape, 0.1) * pluck * 0.8
+    out["chalk"] += on_wire * k["thread"] * (0.25 + 0.20 * alive)
+    pluck = k["twang"] * (0.3 + 0.7 * work) * (1.0 if act >= 0 else 0.65)
+    out["chalk"] += on_wire * hard(0.70 - shape, 0.1) * pluck * 0.8
+    out["sky"] += on_wire * hard(0.70 + shape, 0.1) * pluck * 0.8
 
     # --------------------------------------------------------------- the big scenes
     def clown(where, size=1.0, bright=1.0):
         """Red nose and body, and a big shoe each side that takes turns to lift."""
-        d = (lap - where + 4) % 8 - 4
+        far = (k["near"] - where + 4) % 8 - 4
+        here = np.flatnonzero(np.abs(far) < 0.7 * size)  # only the few lights he covers
+        d, spot = far[here], k["spots"][here]
         side = k["step"] % 2 * 2 - 1
-        body = front * hard(np.abs(d) - 0.24 * size)
-        shoes = front * hard(np.abs(np.abs(d) - (0.40 + 0.12 * k["kick"]) * size) - 0.11 * size)
+        body = hard(np.abs(d) - 0.24 * size)
+        shoes = hard(np.abs(np.abs(d) - (0.40 + 0.12 * k["kick"]) * size) - 0.11 * size)
         shoes = shoes * np.where(d * side > 0, 1.0, 0.35 + 0.65 * k["trip"])
-        gone = 1 - np.maximum(body, front * hard(np.abs(d) - 0.62 * size))
+        gone = 1 - np.maximum(body, hard(np.abs(d) - 0.62 * size))
         for ink in out.values():
-            ink *= gone
-        out["cherry"] += body * bright
-        out["mustard"] += shoes * bright
-        out["chalk"] += front * hard(np.abs(d) - 0.06 * size) * bright
+            ink[spot] *= gone
+        out["cherry"][spot] += body * bright
+        out["mustard"][spot] += shoes * bright
+        out["chalk"][spot] += hard(np.abs(d) - 0.06 * size) * bright
 
     if act == 1 or act == -2:  # juggling: balls run up one side, over the top and down the other
         many = 6 if act == 1 else 3

@@ -1,6 +1,6 @@
 """One stubborn little house that won't sell. A warm peach block with a red roof sits in a bottom front corner, and
 grey concrete closes in on it from both ways round the front, one more storey on every kick. On the snare the yellow
-diggers at the ends lunge at its walls and slide off again. Every sixteen beats the house has had enough: it stamps,
+diggers at the ends lunge at its walls and slide off again. Every sixteen beats, or eight at full power, the house has had enough: it stamps,
 a peach shock runs round the frame and all the towers jump back a step. The voice is the house shouting "I refuse".
 
 Between those the plan changes: it sits in the middle of the street, leaning slabs swing over it, or it hops round the
@@ -14,7 +14,7 @@ from cube_dance.songkit import Hero, Place, Score, inside, slab, turned
 
 API = 1
 SONG = {"title": "I Refuse", "artist": "Netsky", "bpm": 174.0, "seconds": 355}
-SWATCHES = {"peach": "#ff7a3c", "roof": "#ff1c10", "concrete": "#5878a0", "digger": "#ffc400", "lamp": "#fff0c8"}
+SWATCHES = {"peach": "#ff7a3c", "roof": "#ff1c10", "concrete": "#6a94d0", "digger": "#ffc400", "lamp": "#fff0c8"}
 INKS = tuple(SWATCHES)
 
 
@@ -53,18 +53,21 @@ def render(f, rgb):
         k["home"] = {0: 0.0, 1: 7.0, 2: 6.0, 3: 0.0}[act] + (3.0 if late and act == 3 else 0.0)
 
     # --------------------------------------------------------------- what the beat does
+    storm = s.drops > 0 and drive > 0.6
+    if s.drop:
+        k["grow"] = 1.0
     stamp = s.drop
     if ear.beat and drive > 0.15:
         k["count"] += 1
         k["kick"] = 1.0
-        k["gap"] = max(0.72, k["gap"] - (0.24 if drive > 0.6 else 0.12))
-        stamp = stamp or k["count"] % 16 == 0
+        k["gap"] = max(0.72, k["gap"] - (0.26 if drive > 0.6 else 0.12))
+        stamp = stamp or k["count"] % (8 if storm else 16) == 0
     if ear.snap and drive > 0.3:
         k["ram"] = 1.0
         if act == 3:
             k["home"] += 1.0
     if stamp:
-        k["count"], k["wave"], k["gap"] = 0, 0.0, 3.4
+        k["count"], k["wave"], k["gap"] = 0, 0.0, 2.5 if storm else 3.4
         k["won"] += late
     if h.note:
         k["shout"] = 0.0
@@ -85,14 +88,15 @@ def render(f, rgb):
     front, out = k["front"], {n: np.zeros(len(away), np.float32) for n in INKS}
 
     # --------------------------------------------------------------- the concrete closing in round the front
-    size = 0.50 + 0.10 * k["kick"] * work
-    near = max(size + 0.06, k["push"] - 0.55 * k["ram"])
+    size = (0.62 if storm else 0.50) + 0.10 * k["kick"] * work
+    near = max(size + 0.06, k["push"] - (0.75 if storm else 0.55) * k["ram"])
     past = away - near
     floors = past * 2.6
-    solid = hard((floors % 1.0) - 0.70, 0.10)
+    solid = hard((floors % 1.0) - (0.78 if storm else 0.70), 0.10)
     if act == 3:  # everybody runs after it, so the street ahead is only half built
         solid = solid * np.where(signed < 0, 1.0, hard((floors % 2.0) - 0.7, 0.1))
-    level = 0.12 + work * (0.34 + 0.46 * k["kick"] * hard((floors - k["count"]) % 4 - 1.05, 0.1))
+    lit = 1.0 if storm else hard((floors - k["count"]) % 4 - 1.05, 0.1)
+    level = 0.12 + work * ((0.48 if storm else 0.34) + 0.52 * k["kick"] * lit)
     concrete = front * (past > 0) * solid * level
     yours = floors.astype(int) % 6 < min(4, k["won"])
     out["peach"] += concrete * yours * 1.3
@@ -105,7 +109,7 @@ def render(f, rgb):
     top = -1.0 + 2.1 * k["tall"] * (0.35 + 0.45 * min(1.0, k["count"] / 14) + 0.30 * k["kick"]) * (0.3 + 0.7 * work)
     rise = hard(k["y"] - top) * hard(((k["y"] * 2.2 - k["roll"]) % 1.0) - 0.55, 0.1)
     side = k["back"] * rise * ~k["porch"]
-    out["concrete"] += side * (0.08 + 0.42 * work)
+    out["concrete"] += side * (0.08 + (0.75 if storm else 0.42) * work)
     out["digger"] += k["back"] * hard(np.abs(k["y"] - top) - 0.05) * work * (0.3 + 0.7 * k["kick"])
 
     # --------------------------------------------------------------- leaning slabs that swing over the roof
@@ -118,7 +122,7 @@ def render(f, rgb):
 
     # --------------------------------------------------------------- the stamp and the shouts, all the way round
     if k["wave"] < 4.6:
-        ring = hard(np.abs(away - k["wave"]) - 0.36) * (1 - k["wave"] / 6)
+        ring = hard(np.abs(away - k["wave"]) - (0.55 if storm else 0.36)) * (1 - k["wave"] / 8)
         for ink in out.values():
             ink *= 1 - ring
         out["peach"] += ring

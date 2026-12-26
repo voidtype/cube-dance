@@ -1,33 +1,41 @@
-"""A sundial. The frame is warm cream stone, mostly in darkness, with one patch of low sun on it and a soft-edged
-blade of shadow down the middle of that patch. Both creep round the dial, too slowly to catch moving. The voice and
-keys are the hour marks on the dark side of the dial: every note lights one gold tablet there, hour by hour.
+"""A sundial. One solid patch of gold sun lies on the near corner of the frame, the whole post and the rails either side,
+and a wide hard-edged blade of night-blue shadow stands in it. The shadow creeps along the near face, too slowly to
+catch moving. The voice and keys are the hour marks: every note strikes one short white tick on a clock face drawn round
+the front of the cube, hour by hour.
 
-In a drop the kick lights the hour either side of the shadow and the snare the hour beyond. When the drop lands the
-shadow skips a whole hour in one tick, trembles, and the hour it leaves behind burns apricot. Every drop the light has
-aged one more shade, and from the third the sun comes from both sides, two shadows pointing across the dial.
-The dial itself leans over a little more every eight bars, so the hours cut the frame at a new slant.
+At the drop the shadow skips: in one beat it jumps a whole side round the cube, and the face it was hiding is left
+blazing apricot for eight bars. Then it ticks back and starts to creep again, a third of a side at a time. Every drop the
+light has aged a shade, apricot, orange, then red, and from the third the sun has two shadows in it.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Score, turned
+from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "02. Lenzman - Ever so Slightly", "artist": "", "bpm": 172, "seconds": 362}
-SWATCHES = {"cream": "#ffc474", "apricot": "#ff7420", "rose": "#ff4a34", "ember": "#e0341c",
-            "gold": "#ffe9b8", "dusk": "#3a2a78"}
-HOUR = np.pi / 6
-MARKS = (3, -3, 4, -4, 5, -5, 6, 5, -4, 4, -5, 3)  # where the next note is written, in hours from the shadow
-LEANS = (0.55, 1.05, 0.25, 1.40)
+SWATCHES = {"sun": "#ffae2e", "apricot": "#ff6a16", "red": "#ff2410", "white": "#fff6e6", "night": "#1622b8"}
+HALF = 0.20  # half the shadow's width, in sides of the cube
+START, STEP = -0.80, 0.30  # where on the near face it starts from, counted from the near post, and how far it ticks
+MARKS = (0, 1, 2, 4, 5, 7, 8, 10, 11, 0, 9, 3)  # the order the hours are struck in
+HOLD = 32  # beats a blaze lasts
 
 
 def setup(cube):
-    return {"hero": Hero("voice", 280, 900), "score": Score(), "xyz": cube.xyz,
-            "stone": (0.72 + 0.28 * cube.rng.random(cube.n)).astype(np.float32),
-            "time": 0.55, "shown": 0.55, "shake": 0.0, "left": 0.0, "burn": 0.0, "lean": 0.55, "wide": 0.3,
-            "scene": 0, "kick": 0.0, "snap": 0.0, "marks": [], "n": 0, "calm": 0.0, "two": 0.0}
-
-
-def wrap(a):
-    return a - 2 * np.pi * np.rint(a / (2 * np.pi))
+    x, y, z = (cube.xyz / 1.35).T
+    # The way round the cube from the near front post: -1 to 0 is the near face, 0 to 1 the right side
+    way = np.select([(z >= np.abs(x)), (x >= np.abs(z)), (-z >= np.abs(x))],
+                    [(x - 1) / 2, (1 - z) / 2, 1 + (1 - x) / 2], -2 + (z + 1) / 2)
+    front = np.flatnonzero(z > 0.70)
+    hour = np.arctan2(x[front], y[front]) / (2 * np.pi) * 12 % 12
+    reach = np.hypot(x[front], y[front])
+    ticks = []
+    for k in range(12):
+        aside = np.abs((hour - k + 6) % 12 - 6) * reach * 0.52
+        ticks.append(front[aside < (0.10 if k % 3 else 0.14)])
+    return {"hero": Hero("voice", 280, 900), "score": Score(), "way": way.astype(np.float32), "y": y.astype(np.float32),
+            "near": np.where(z > 0.70, 1.0, 0.0).astype(np.float32), "ticks": ticks,
+            "stone": (0.80 + 0.20 * cube.rng.random(cube.n)).astype(np.float32),
+            "at": START, "shown": START, "blaze": 99.0, "side": 1, "shake": 0.0, "wide": 0.55, "lean": 0.10,
+            "scene": 0, "kick": 0.0, "marks": [], "n": 0}
 
 
 def render(f, rgb):
@@ -37,88 +45,77 @@ def render(f, rgb):
     ear, beats = q.ear, f.dt / q.span
     if f.discontinuity:
         s["marks"].clear()
-        s["burn"] = 0.0
+        s.update(at=START, shown=START, blaze=99.0, scene=0)
     alive = min(1.0, 3 * f.energy)
 
     def ease(name, to, length):
         s[name] += (to - s[name]) * (1 - np.exp(-beats / length))
 
-    # The shadow. It creeps, and once in a while it skips an hour.
-    s["time"] += 0.010 * beats
-    skip = q.drop or (q.drops and q.scene != s["scene"] and q.storm > 0.5)
+    # --- the shadow. It creeps, ticks on every eight bars, and at a drop it skips a whole side
+    s["blaze"] += beats
+    tick = q.scene != s["scene"]
     s["scene"] = q.scene
-    if skip:
-        s["left"] = s["time"]
-        s["time"] += HOUR
-        if q.drop:
-            s["calm"], s["wide"] = 0.0, 2 * HOUR + 0.12
-        s["burn"], s["shake"] = (1.0 if q.drop else 0.7), 1.0
-    ease("shown", s["time"], 0.10)
+    again = tick and q.storm > 0.85 and q.scene % 3 == 2  # a long chorus skips again
+    if q.drop or again:
+        s["side"] = 1 if q.drops % 2 else -1
+        s["at"], s["blaze"], s["shake"] = min(-0.35, max(-0.65, s["shown"])) + s["side"], 0.0, 1.0
+    elif s["blaze"] - beats < HOLD <= s["blaze"]:  # back on the near face
+        s["at"], s["shake"] = START, 0.6
+    elif s["blaze"] > HOLD:
+        s["at"] += 0.004 * beats
+        if tick:
+            s["at"], s["shake"] = s["at"] + STEP, 0.6
+        if s["at"] > -0.15:
+            s["at"] = START
+    ease("shown", s["at"], 0.32)
     s["shake"] *= np.exp(-beats / 0.9)
-    s["burn"] *= np.exp(-beats / (7 if q.storm > 0.5 else 3))
-    at = s["shown"] + 0.05 * s["shake"] * np.sin(4 * np.pi * min(q.since, 99.0))
-    ease("lean", LEANS[(q.scene + q.drops) % 4] if q.drops else 0.55, 10)
-    ease("calm", 1.0 - q.drive, 2.0)
-    ease("two", 1.0 if q.drops >= 3 else 0.0, 1.0)
     s["kick"] = 1.0 if ear.kick else s["kick"] * np.exp(-beats / 0.8)
-    s["snap"] = 1.0 if ear.snap else s["snap"] * np.exp(-beats / 0.8)
+    ease("lean", (0.10, -0.10, 0.16, -0.16)[(q.scene + q.drops) % 4], 6)
+    blazing = s["blaze"] < HOLD
+    calm = q.drive < 0.5
+    hush = 0.45 if q.togo < 4 else 1.0  # the light goes thin in the last bar
 
-    p = turned(s["xyz"], 0.35, s["lean"], 0.0)
-    r = np.hypot(p[:, 0], p[:, 2])
-    angle = np.arctan2(p[:, 2], p[:, 0])
-    off = wrap(angle - at)
-    side = np.abs(off)
+    way, near = s["way"], s["near"]
+    lean = np.float32(s["lean"] + 0.05 * s["shake"] * np.sin(4 * np.pi * min(q.since, 99.0)))
+    line = way + lean * s["y"]
+    gap = np.abs((line - np.float32(s["shown"]) + 2) % 4 - 2)
+    if q.drops >= 3 and not blazing:  # and the other one, round the corner
+        gap = np.minimum(gap, np.abs((line + np.float32(s["shown"]) + 2) % 4 - 2))
+    shade = gap < HALF
 
-    # Sunlight: a patch either side of the shadow, cut into hours by hairlines
-    storm = q.storm * (1 - s["calm"])
-    opened = min(1.0, q.opened / 64)
-    ease("wide", 0.30 + 0.75 * opened * (1 - 0.65 * s["calm"]) if storm < 0.5 else 2 * HOUR + 0.12, 1.5)
-    folded = np.where(side > np.pi / 2, np.pi - side, side) if s["two"] > 0.5 else side
-    wide = s["wide"] * (1 - 0.40 * s["two"])
-    sun = np.clip((wide - folded) / 0.05, 0, 1)
-    blade = np.clip((np.sin(np.minimum(folded, 1.57)) * r - 0.13) / 0.13, 0, 1)  # soft edges, and straight sides
-    near = folded < 0.12 + HOUR * (1 - 0.40 * s["two"])
-    line = np.abs(folded - 0.12 - HOUR * (1 - 0.40 * s["two"])) * r > 0.05
-    beat = np.where(near, s["kick"], s["snap"])
-    still = 0.55 * (1 - 0.35 * s["calm"]) * (0.75 + 0.4 * ear.voice)
-    level = still * (1 - storm) + storm * (0.10 + 0.80 * beat)
-    old = np.clip(q.drops / 4, 0, 1)
-    shade = c["cream"] * (1 - old) + c["apricot"] * old
-    far = c["apricot"] * (1 - old) + c["rose"] * old
-    lit = sun * blade * line * s["stone"] * (level * alive)
-    rgb += np.where(near[:, None], shade, far) * lit[:, None]
+    # --- the patch of sun: the near post and the rails either side, a little wider every eight bars
+    ease("wide", 0.60 if calm else 0.68 + 0.28 * min(1.0, q.opened / 96), 3)
+    off = np.abs(way)
+    sun = (off < s["wide"]) & ((way < 0) | (off < 0.24))
+    if blazing:  # the sun goes where the shadow went
+        sun = np.abs((way - 0.5 * (s["side"] * 2 - 1) + 2) % 4 - 2) < 0.5
+    level = (0.46 + 0.16 * s["kick"] * q.drive) * alive * hush
+    rgb += c["sun"] * (sun * ~shade * s["stone"] * np.float32(level))[:, None]
+    rgb += c["night"] * (sun * shade * (gap < HALF - 0.03) * np.float32(0.34 * alive * hush))[:, None]
 
-    # In a breakdown the other side of the dial has the faintest dusk on its shoulders
-    if s["calm"] > 0.05 and q.drops:
-        dusk = np.clip((side - 2.2) / 0.5, 0, 1) * (p[:, 1] > 0.6)
-        rgb += c["dusk"] * (dusk * 0.30 * s["calm"] * alive)[:, None]
+    # --- the face the shadow has just left
+    if blazing:
+        old = min(1.0, (q.drops - 1) / 3) if q.drops else 0.0
+        hot = c["apricot"] * (1 - old) + c["red"] * old
+        t = s["blaze"]
+        first = np.exp(-t / 1.2)
+        # It's uncovered as the shadow goes over it, and goes on breathing with the kick
+        bare = near * ~shade
+        breath = (0.86 + 0.14 * s["kick"]) * (1 - 0.25 * t / HOLD) * alive
+        rgb *= (1 - bare)[:, None]
+        rgb += (hot + c["sun"] * (0.22 * first)) * (bare * s["stone"] * np.float32(1.12 * breath))[:, None]
+        # and a paler hour goes slowly across it, where the blade used to creep
+        ghost = np.abs(line - np.float32(-1.1 + 1.2 * (t % 16) / 16)) < 0.07
+        rgb += c["sun"] * (ghost * bare * np.float32(0.40 * alive))[:, None]
+    rgb *= q.light
 
-    # The hour the shadow has just left
-    if s["burn"] > 0.02:
-        gone = wrap(angle - s["left"] - HOUR / 2 + 0.12)
-        slab = np.clip((HOUR / 2 - np.abs(gone)) / 0.04, 0, 1)
-        if s["two"] > 0.5:
-            slab = np.maximum(slab, np.clip((HOUR / 2 - np.abs(wrap(gone + np.pi))) / 0.04, 0, 1))
-        hot = c["apricot"] * (1 - 0.6 * old) + c["ember"] * (0.6 * old)
-        first = np.exp(-min(q.since, 99.0) / 0.8)
-        rgb *= (1 - 0.8 * slab * min(1.0, 2 * s["burn"]))[:, None]
-        rgb += (hot + c["gold"] * (0.35 * first)) * (slab * s["burn"] * (1.0 + 0.4 * first) * alive)[:, None]
-
-    rgb *= q.light * (1 - 0.35 * h.shine)
-
-    # --- the hours, one for every note ----------------------------------------------
+    # --- the hours, one short white tick for every note
     if h.note:
         s["n"] += 1
-        s["marks"] = s["marks"][-2:] + [[0.0, MARKS[s["n"] % len(MARKS)] * HOUR]]
+        s["marks"] = s["marks"][-2:] + [[0.0, MARKS[s["n"] % len(MARKS)]]]
     for i, one in enumerate(s["marks"]):
-        newest = i == len(s["marks"]) - 1
-        one[0] += beats * (0.25 if newest and h.on else 1.0)
-        glow = np.exp(-one[0] / 1.7)
-        if glow < 0.04:
-            continue
-        way = at + one[1]
-        ahead = p[:, 0] * np.float32(np.cos(way)) + p[:, 2] * np.float32(np.sin(way))
-        aside = p[:, 2] * np.float32(np.cos(way)) - p[:, 0] * np.float32(np.sin(way))
-        k = np.flatnonzero((np.abs(aside) < 0.17 * f.size) & (ahead > 0.3))
-        tone = c["gold"] * glow + c["apricot"] * (0.6 * (1 - glow))
-        rgb[k] += tone * (1.05 * glow * alive * q.hero_light)
+        one[0] += beats * (0.3 if i == len(s["marks"]) - 1 and h.on else 1.0)
+        glow = np.exp(-one[0] / 1.5)
+        if glow > 0.05:
+            k = s["ticks"][one[1]]
+            rgb[k] = rgb[k] * (1 - glow) + c["white"] * (1.1 * glow * alive * q.hero_light)

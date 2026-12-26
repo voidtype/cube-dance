@@ -125,11 +125,11 @@ def render(f, rgb):
 
     wires = [v["long"]] if scene == 2 else v["tight"]
     for idx, p in wires:
-        rgb[idx] += c["wire"] * ((0.50 + 0.55 * v["ring"]) * (0.45 if scene == 1 else 1.0) * power)
+        rgb[idx] += c["wire"] * ((0.50 + 0.55 * v["ring"]) * (1.0, 0.45, 0.2)[scene] * power)
         for age, start, way in v["pulses"]:
             place = (start + way * age * speed) % (2 * ends)  # there and back
             place = min(place, 2 * ends - place)
-            wide = (0.16 if scene == 2 else 0.07) * (1 - age / 4.5)
+            wide = (0.26 if scene == 2 else 0.07) * (1 - age / 4.5)
             rgb[idx] += c["call"] * (hard(wide - np.abs(p - place)) * (1 - age / 3.2) * 1.1 * power)[:, None]
     if scene != 2:
         # The twang shakes the four posts it hangs from: a wave of light runs down each

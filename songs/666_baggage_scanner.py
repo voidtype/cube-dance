@@ -3,7 +3,7 @@ until they pass the beam, then X-ray orange, green or blue. The belt jolts on ev
 turns one packed object white-hot. When the weight lands the belt stops dead and one huge solid orange case fills the
 whole near face, floor, both posts and lid, with something yellow running round inside it. Then the belt jerks it back
 and forward for another look. At the second drop they have got out: a whole pack of them tears up the front posts and
-along the top rail over cold X-ray blue. After that the cases are solid, and the two looks take turns.
+along the top rail over cold X-ray blue. After that the cases are solid, and the looks take turns: orange, loose, green, loose.
 """
 import numpy as np
 from collections import deque
@@ -116,7 +116,7 @@ def render(f, rgb):
     landed = weigh(st, f, s, beats)
     drop = landed or s.drop and f.track is not None and f.track.phrase is not None and st["stopped"] > 16
     if drop:
-        if st["acted"] > 100:  # a new act, not the same one coming back after a bar's rest
+        if st["acted"] > 40:  # every time the weight comes back somebody else has the next case
             st["act"] += 1
             st["acted"] = 0.0
         k = np.round((st["belt"] / APART - ALIVE) / len(CASES)) * len(CASES) + ALIVE
@@ -152,7 +152,7 @@ def render(f, rgb):
     escaped = st["act"] > 0 and st["act"] % 2 == 0
     alive = None
     if not held:
-        shell, rim = (0.42 + 0.25 * ear.thump, 1.0) if loud else (0.0, 0.26)
+        shell, rim = (0.42 + 0.25 * ear.thump, 1.0) if loud else (0.0, 0.34)
         jump = 0.13 * ear.crack * s.drive
         alive = draw(st, c, rgb, st["belt"], False, st["beam"], shell * awake, rim * awake, jump,
                      st["hot"] * s.hero_light * (1.0 if loud else 0.42))

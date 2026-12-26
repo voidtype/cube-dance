@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Place, Score, TAU
 API = 1
 SONG = {"title": "Flanjitsu", "artist": "Opiuo", "bpm": 111.0, "seconds": 300}
 SWATCHES = {"jade": "#0be08a", "deep": "#046b5c", "pale": "#bdffe0", "white": "#fff8ec", "red": "#ff2416"}
-TEETH = 6
+TEETH = 5
 
 
 def setup(cube):
@@ -44,11 +44,11 @@ def render(f, rgb):
         s.update(throw=99.0, close=0.2)
 
     def ease(name, to, time):
-        s[name] += (to - s[name]) * (1 - np.exp(-beats / time))
+        s[name] = float(s[name] + (to - s[name]) * (1 - np.exp(-beats / time)))
 
     # --- the bout ---------------------------------------------------------------------------------
     if m.drop or (m.scene != s["scene"] and storm > 0.6 and m.since > 8):
-        s["throw"] = 0.0
+        s["throw"], s["close"] = 0.0, 1.0
         s["bouts"] = 1 if m.drop and m.drops == 1 else s["bouts"] + 1
         s["way"] = (s["bouts"] - 1) % 4
     s["scene"] = m.scene
@@ -76,8 +76,8 @@ def render(f, rgb):
     # --- two combs, and the bands where they cross ----------------------------------------------------
     red = s["bouts"] % 2 == 0 and s["bouts"] > 0
     other = c["red"] if red else c["pale"]
-    pa, pb = s["one"] / 0.36 - s["a"], s["two"] / 0.42 - s["b"]
-    ta, tb = pa % 1.0 < 0.34, pb % 1.0 < 0.34
+    pa, pb = s["one"] / 0.60 - s["a"] % 1.0, s["two"] / 0.70 - s["b"] % 1.0
+    ta, tb = pa - np.floor(pa) < 0.34, pb - np.floor(pb) < 0.34
     ta &= s["x"] < -1.4 + 2.9 * s["close"]
     tb &= s["x"] > 1.4 - 2.9 * s["close"]
     if down:
@@ -86,32 +86,35 @@ def render(f, rgb):
         ta &= ~off
         tb &= ~off
     band = 0.5 + 0.5 * np.cos(TAU * (pa - pb))
-    sharp = np.clip((band - (0.80 - 0.42 * s["open"])) * 5, 0, 1)
-    push = 0.45 + 0.35 * storm + 0.35 * s["grip"]
-    alone = 1.0 if not down else 1 - rise  # the winner by himself has no bands: he just stands there
-    rgb += c["jade"] * (ta * (0.07 + push * np.maximum(sharp, 0.62 * alone * storm)) * alive)[:, None]
-    rgb += (other * 0.8) * (tb * (0.05 + push * sharp * 0.8) * alive)[:, None]
+    sharp = np.clip((band - (0.88 - 0.30 * s["open"])) * 7, 0, 1)
+    push = float(0.30 + 0.62 * storm + 0.30 * s["grip"])
+    alone = float(1 - rise) if down else 1.0  # the winner by himself has no bands: he just stands there
+    paint = np.zeros((len(ta), 3), np.float32)
+    paint[:, 0] = ta * (0.05 + push * np.maximum(sharp, 0.75 * alone * storm))
+    paint[:, 1] = tb * (0.04 + push * 0.75 * sharp)
 
     # --- notes above the bass pick out one long line ------------------------------------------------------
     if lead.note:
-        s["picks"] = s["picks"][-2:] + [[0.0, (lead.pitch - 0.5) * 2.6]]
+        s["picks"] = s["picks"][-1:] + [[0.0, float(lead.pitch - 0.5) * 2.6]]
     for pick in s["picks"]:
         pick[0] += beats
-        rgb += c["pale"] * ((np.abs(s["two"] - pick[1]) < 0.075) * np.exp(-pick[0] / 0.4) * 0.75 * (1 - 0.6 * storm) * alive)[:, None]
+        shine = float(np.exp(-pick[0] / 0.4) * 0.75 * (1 - 0.6 * storm))
+        paint[:, 2] += (np.abs(s["two"] - pick[1]) < 0.085) * np.float32(shine)
     s["picks"] = [p for p in s["picks"] if p[0] < 1.6]
+    rgb += paint @ (np.stack((c["jade"], other * 0.8, c["pale"])) * np.float32(alive))
     rgb *= m.light
 
     # --- the throw: over the top of the cube in one beat ----------------------------------------------------
     high, floor = s["high"], s["floor"]
     axis, back = s["way"] % 2, s["way"] // 2
     if t < 1.25:
-        rgb *= 0.25
+        rgb *= 0.30
         over = s["over"][axis]
         over = 1 - over if back else over
         head = 1.30 * min(t, 1.2) ** 1.6
-        fan = np.zeros(len(high), np.float32)
-        for k in range(TEETH):
-            fan = np.maximum(fan, (np.abs(over - (head - 0.065 * k)) < 0.021) * (1.25 - 0.13 * k))
+        behind = (head - over) / 0.085
+        k = np.round(behind)
+        fan = (np.abs(behind - k) < 0.32) * (k >= 0) * (k < TEETH) * (1.3 - 0.13 * k)
         rgb[high] += (other * 0.45 + c["white"] * 0.55) * fan[:, None]
     # --- flat on the mat ------------------------------------------------------------------------------------------
     if down and t > 0.92 and rise < 1:
@@ -122,7 +125,7 @@ def render(f, rgb):
         lying = (mat / 0.40 + 0.25) % 1.0 < 0.45
         fell = t - 0.92
         slap = np.exp(-fell / 0.7) * (np.abs(mat - 1.2) < 0.5 + 5 * fell)
-        still = (0.24 + 0.60 * s["tap"]) * (1 - rise)
+        still = (0.32 + 0.65 * s["tap"]) * (1 - rise)
         rgb[floor] += other * (lying * still * alive)[:, None]
         rgb[floor] += c["white"] * (1.2 * slap)[:, None]
         # the slap jumps a little way up the legs

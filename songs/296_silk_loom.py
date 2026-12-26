@@ -3,10 +3,12 @@ dark. Each lead note throws the shuttle, an ivory sliver that shoots round the f
 and each pass packs one more emerald row on to the cloth growing up from the floor. The kick is the beater,
 knocking the fresh edge down.
 
-At the drop every other thread is lifted, odd ones up and even ones down, and in the gap between them the finished cloth
-shows what was woven into it all along: a tall lozenge on each post, cut into threads that slide apart and close
-again as the sheds change over. Every eight bars the silk is handled another way: the shed, a bolt of cloth pulled loose and billowing
-through the cube, then wound round it as a ribbon. The second drop has two cloths, jade and gold, crossing. In the breakdown
+At the drop an ivory shuttle crosses the whole front in one hard pass, and behind it stands the finished cloth: solid
+emerald blocks with ivory hems on both front posts and both front rails, a lozenge woven into the frame. Every two
+beats the shed changes over, the posts' blocks grow long while the rails' draw in, and back. Finer lozenges slide on
+the threads behind. Every eight bars the silk is handled another way: the shed, a bolt of cloth pulled loose and
+billowing through the cube, then wound round it as a ribbon, and the beater knocks on the front throughout. At the
+second drop the shuttle comes the other way and leaves gold cloth, which runs round the front instead. In the breakdown
 one long fold of silk hangs in the air and the lead runs along its edge.
 """
 import numpy as np
@@ -16,7 +18,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Green Silk", "artist": "Mohican Sun", "bpm": 174.0, "seconds": 245}
-SWATCHES = {"jade": "#19c98a", "emerald": "#00a63a", "deep": "#00573d", "ivory": "#fff6d8", "gold": "#e8b830"}
+SWATCHES = {"jade": "#19c98a", "emerald": "#00a63a", "deep": "#00573d", "ivory": "#fff6d8", "gold": "#ffae10"}
 KNOBS = {"sheen": Knob(1.0, 0.3, 1.4), "flow": Knob(1.0, 0.2, 2.0)}
 ROWS = 24
 ROW = 2.7 / ROWS
@@ -44,10 +46,16 @@ def setup(cube):
     around = at.around.astype(np.float32)
     row = np.clip(np.floor((y + 1.35) / ROW), 0, ROWS - 1).astype(int)
     weave = ((y + 1.35) / ROW % 1 < 0.66).astype(np.float32)  # a gap between the rows
-    return {"hero": Hero("lead", 290, 900), "score": Score(fade=True), "at": at, "x": x, "y": y, "z": z,
+    # The front face laid out flat: how far along its own edge each light is, and how far round the frame
+    front = np.flatnonzero(z > 1.0)
+    fx, fy, fc, fp = x[front], y[front], at.corner[front], at.post[front]
+    side = np.where(fp, fy, fx) / 1.02
+    loop = np.where(fp, np.where(fx > 0, 1.5 - fy / 2.04, 3.5 + fy / 2.04), np.where(fy > 0, 0.5 + fx / 2.04, 2.5 - fx / 2.04)) % 4
+    return {"front": front, "fx": fx, "fy": fy, "fc": fc, "fp": fp, "flat": side.astype(np.float32), "loop": loop.astype(np.float32),
+            "hero": Hero("lead", 290, 900), "score": Score(fade=True), "at": at, "x": x, "y": y, "z": z,
             "odd": thread % 2 == 1, "first": at.post & (thread % 2 == 0), "around": around,
             "off_post": np.abs((around * 4) % 1 - 0.5) / 4, "row": row, "weave": weave,
-            "rows": 1.0, "packed": 1, "shuttles": [], "side": 1, "beater": 9.0, "shed": 0.0, "flow": 0.0, "rate": 0.2}
+            "rows": 1.0, "packed": 1, "shuttles": [], "side": 1, "beater": 9.0, "shed": 0.0, "flow": 0.0, "run": 0.0}
 
 
 def fold(st, w, lean):
@@ -55,6 +63,42 @@ def fold(st, w, lean):
     x, y, z = st["x"], st["y"], st["z"]
     across, along = x * np.float32(np.cos(lean)) + z * np.float32(np.sin(lean)), z * np.float32(np.cos(lean)) - x * np.float32(np.sin(lean))
     return y - 0.90 * np.sin(1.7 * across - float(w)) - 0.42 * np.sin(2.3 * along + float(1.37 * w))
+
+
+def finished(rgb, c, st, s, much, gold):
+    """The finished cloth on the front face: solid blocks with bright hems, one to an edge, and the corners."""
+    t, front, fc, fp = s.since, st["front"], st["fc"], st["fp"]
+    part = np.zeros((len(front), 3), np.float32)
+    knock = float(max(0.0, 1 - st["beater"] / 1.5))
+    if gold:      # the gold runs round the frame, a step to each beat
+        step = st["run"]
+        g = (st["loop"] - step + 0.5) % 1.0 - 0.5
+        half, away = 0.36, np.abs(g)
+        hem = 0.07
+    else:         # the emerald ones pump: posts long and rails short, then the other way
+        long = 0.66 + 0.20 * st["shed"]
+        half = np.where(fp, long, 1.32 - long)
+        away, hem = np.abs(st["flat"]), 0.13
+    body = away < half
+    edge = body & (away > half - hem)
+    if gold:
+        part += c["gold"] * ((body & ~edge) * (0.90 + 0.3 * knock))[:, None]
+        part += c["ivory"] * (edge * 0.9)[:, None]
+        part *= np.where(fc, 0.0, 1.0)[:, None].astype(np.float32)
+        part += c["gold"] * (fc * (0.65 + 0.5 * knock))[:, None]
+    else:
+        body, edge = body & ~fc, edge & ~fc
+        part += c["emerald"] * ((body & ~edge) * (0.95 + 0.35 * knock))[:, None] + c["ivory"] * (edge * 1.0)[:, None]
+        part += c["jade"] * (fc * (0.60 + 0.5 * knock))[:, None]
+    # The shuttle: one hard pass over the full width, with the cloth standing behind it
+    way = -1 if gold else 1
+    across = way * st["fx"]
+    head = -1.5 + 3.4 * t / 1.1
+    if t < 2:
+        part *= np.clip((head - across) * 12, 0, 1)[:, None]
+        streak = (across < head) * np.clip(1 - (head - across) / 1.3, 0, 1) ** 2
+        part += c["ivory"] * (np.maximum(streak * 0.9, np.abs(across - head) < 0.30) * 1.2)[:, None].astype(np.float32)
+    rgb[front] = rgb[front] * 0.15 + part * much
 
 
 def render(f, rgb):
@@ -86,10 +130,10 @@ def render(f, rgb):
     edge = -1.35 + ROW * st["rows"]
     if loom > 0.01:
         breath = 0.5 + 0.5 * np.sin(0.35 * st["flow"] * 6.28 + 9.0 * at.lane)
-        add(rgb, c["jade"], st["first"] * (y > edge) * loom * alive * (0.13 + 0.16 * breath + 0.18 * h.shine))
+        add(rgb, c["jade"], st["first"] * (y > edge) * loom * alive * (0.20 + 0.24 * breath + 0.27 * h.shine))
         cloth = hard(y - edge) * st["weave"]
         twill = 0.45 + 0.55 * ((st["row"] + (around * 48).astype(int)) % 4 < 2)
-        add(rgb, c["emerald"], cloth * twill * loom * alive * 0.42)
+        add(rgb, c["emerald"], cloth * twill * loom * alive * 0.60)
         # The beater comes down the threads and knocks the last row home
         drop = edge + 0.75 * max(0.0, 1 - st["beater"] / 0.5) ** 2
         add(rgb, c["gold"], at.post * hard(np.abs(y - float(drop)) - 0.03) * loom * alive * s.drive * max(0.0, 1 - st["beater"] / 1.6) * 0.8)
@@ -106,12 +150,15 @@ def render(f, rgb):
     # --- the drop ---
     if storm > 0.02:
         act = s.scene % 3 if s.since < 900 else 0
-        twice = s.drops > 1
+        # The gold cloth is the second drop's, also when the DJ starts the song past the middle
+        song = f.track
+        twice = s.drops > 1 or bool(song and (song.elapsed or 0) > 0.5 * (song.duration or 1e9))
         much = storm * alive * k["sheen"]
         # The shed opens on the drop and changes over every two beats
         goal = 1.0 if ear.beats // 2 % 2 == 0 else -1.0
         st["shed"] += (goal - st["shed"]) * (1 - np.exp(-beats / 0.22))
         opened = float(np.clip(s.since / 1.5, 0, 1))
+        st["run"] = 0.0 if s.drop else st["run"] + way * beats * k["flow"] * 0.25
         if act == 0:
             # One tall lozenge woven down each post, cut into eight threads that slide past each other
             lift = np.where(st["odd"], np.float32(0.34), np.float32(-0.34)) * float(st["shed"] * opened)
@@ -128,24 +175,28 @@ def render(f, rgb):
             heart = hard(shape - 0.42, 0.04)
             add(rgb, c["jade"], (body - heart) * much * sheen * (0.75 + 0.25 * ear.thump))
             add(rgb, c["gold"] if twice else c["emerald"], heart * much * 0.85)
+            firm = 1.0 if s.since < 20 else storm
+            finished(rgb, c, st, s, firm * alive * k["sheen"], twice)
         elif act == 1:
             for i in range(1 + twice):
                 d = fold(st, (3.2 if i == 0 else -2.6) * st["flow"], 0.4 + 1.5 * i)
                 width = 0.36 + 0.08 * ear.thump
                 slope = np.clip(0.5 + d / (2 * width), 0, 1)  # bright along the top, falling to shade
-                add(rgb, c["gold"] if i else c["jade"], hard(np.abs(d) - width) * (0.18 + 0.82 * slope**2) * much)
+                add(rgb, c["gold"] if i else c["jade"], hard(np.abs(d) - width) * (0.34 + 0.76 * slope**2) * much)
         else:
             for i in range(1 + twice):
                 turn = (around * (1 - 2 * i) + y * 0.42 - float(st["flow"]) * 0.42) % 1
-                body = hard(np.abs(turn - 0.5) - 0.15, 0.01)
+                body = hard(np.abs(turn - 0.5) - 0.17, 0.01)
                 hem = hard(np.abs(np.abs(turn - 0.5) - 0.13) - 0.02, 0.01)
                 stripe = 0.35 + 0.65 * (st["row"] % 3 == 0)
-                add(rgb, c["gold"] if i else c["emerald"], body * stripe * much * 0.75)
+                add(rgb, c["gold"] if i else c["emerald"], body * stripe * much * 1.0)
                 add(rgb, c["jade"], hem * much * 0.8)
-        if s.since < 2.5:  # the lifted threads snap taut
-            up = -1.35 + 2.8 * min(1.0, s.since / 1.2)
-            taut = at.post * np.where(st["odd"], y < up, -y < up) * np.exp(-s.since / 0.8)
-            add(rgb, c["ivory"], taut * alive * 0.6)
+        if act:  # the beater knocks the row home on the front, every other beat
+            knock = float(max(0.0, 1 - st["beater"] / 1.4))
+            fall = 1.35 - 2.7 * min(1.0, st["beater"] / 0.45)
+            fx = st["front"]
+            bar = (np.abs(st["fy"] - fall) < 0.16) | (st["fy"] < -1.0)
+            rgb[fx] += (c["gold"] if twice else c["emerald"]) * (bar * (0.9 * knock * much))[:, None].astype(np.float32)
 
     # --- the shuttle, over everything ---
     rgb *= (1 - 0.35 * float(h.shine)) * s.light

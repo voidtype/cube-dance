@@ -29,6 +29,7 @@ def setup(cube):
         "fizz": rng.random(cube.n * 2).astype(np.float32), "rng": rng,
         "tilt": np.zeros(2), "vel": np.zeros(2), "yaw": 0.0, "mix": 0.0, "stir": 0.0, "t": 0.0,
         "ripple": 0.0, "amount": 0.0, "scene": 0, "blob": 0.0, "side": 1.0, "hiss": 0.0,
+        "shakes": 0, "place": 0.0,
     }
 
 
@@ -37,6 +38,11 @@ def render(f, rgb):
     h, xyz = st["hero"], st["xyz"]
     s = st["score"].follow(f, h)
     ear, beats = s.ear, min(f.dt / s.span, 0.5)
+    # Which shake this is, kept when the deck skips forward and forgotten when it goes back
+    place = getattr(f.track, "elapsed", None) or 0.0
+    if f.discontinuity and place <= st["place"]:
+        st["shakes"], st["blob"] = 0, 0.0
+    st["place"] = place
     if f.discontinuity:
         st.update(mix=0.0, vel=np.zeros(2), tilt=np.zeros(2))
     alive = min(1.0, 3 * f.energy)
@@ -47,8 +53,9 @@ def render(f, rgb):
     # Shaking: a hard one at a drop, another every eight bars while the chorus lasts
     if s.drop:
         st["mix"], st["scene"], st["amount"] = 1.0, 0, 1.0
+        st["shakes"] += 1
         st["vel"] += np.array([2.6, -1.8])
-        st["blob"] = float(s.drops >= 2)
+        st["blob"] = float(st["shakes"] >= 2)
     elif storm and s.scene != st["scene"]:
         st["scene"], st["mix"] = s.scene, 1.0
         st["side"] = -st["side"]
@@ -67,29 +74,31 @@ def render(f, rgb):
     st["yaw"] += beats * (0.035 + 0.22 * mix)
     st["ripple"] *= np.exp(-beats / 1.2)
     st["hiss"] += (h.level - st["hiss"]) * (1 - np.exp(-beats / 0.12))
-    cy, sy = np.cos(st["yaw"]), np.sin(st["yaw"])
+    cy, sy = float(np.cos(st["yaw"])), float(np.sin(st["yaw"]))
     a, b = xyz[:, 0] * cy + xyz[:, 2] * sy, xyz[:, 2] * cy - xyz[:, 0] * sy
     lean = st["tilt"] * 0.75 + np.array([0.16 * np.sin(st["t"] * 0.11), 0.12])
     wob = 0.05 + 0.10 * st["ripple"]
-    flat = xyz[:, 1] - lean[0] * a - lean[1] * b
-    flat = flat / np.sqrt(1 + lean @ lean) + wob * np.sin(3.1 * a + 2.2 * st["t"]) + 0.6 * wob * np.sin(4.7 * b - 3.1 * st["t"])
+    la, lb, t = float(lean[0]), float(lean[1]), float(st["t"])
+    flat = (xyz[:, 1] - la * a - lb * b) / float(np.sqrt(1 + la * la + lb * lb))
+    wob = float(wob)
+    flat += wob * np.sin(3.1 * a + 2.2 * t) + 0.6 * wob * np.sin(4.7 * b - 3.1 * t)
 
     # Later on, the oil balls up into a blob
-    to = 1.0 if s.drops >= 2 and (storm or still) else 0.0
+    to = 1.0 if st["shakes"] >= 2 and (storm or still) else 0.0
     st["blob"] += (to - st["blob"]) * (1 - np.exp(-beats / 5))
     if st["blob"] > 0.01:
         q = st["t"] * 0.13
         mid = np.array([1.15 * np.cos(q), 0.65 * np.sin(q * 1.6) + 0.2 * st["tilt"][0], 1.15 * np.sin(q)], np.float32)
         p = xyz - mid
-        r = np.sqrt(np.square(p).sum(axis=1))
-        ball = 1.25 + 0.10 * ear.thump + wob * np.sin(3 * p[:, 1] + 2 * st["t"]) - r
-        d = flat * (1 - st["blob"]) + ball * st["blob"]
+        r = np.sqrt(np.einsum("ij,ij->i", p, p))
+        ball = float(1.25 + 0.10 * ear.thump) + wob * np.sin(3 * p[:, 1] + 2 * t) - r
+        d = flat * float(1 - st["blob"]) + ball * float(st["blob"])
     else:
         d = flat
     k = int(st["stir"])
-    w = np.clip((st["stir"] - k) * 2.5, 0, 1)
+    w = float(np.clip((st["stir"] - k) * 2.5, 0, 1))
     spray = st["drops"][k % SETS] * (1 - w) + st["drops"][(k + 1) % SETS] * w
-    e = d + (1.15 - 0.3 * st["blob"]) * mix * spray
+    e = d + float((1.15 - 0.65 * st["blob"]) * mix) * spray
 
     # The layers get thicker as the beat arrives. Oil has bands like petrol on water
     goal = 0.5 if still else 1.0 if storm else min(1.0, 0.12 + s.opened / 40) * 0.75
@@ -99,14 +108,15 @@ def render(f, rgb):
     bright = (0.40 + (0.40 + 0.15 * st["blob"]) * s.storm + 0.25 * ear.thump) * alive * min(1.0, 0.25 + amt)
     oil = (e > 0.03) & (e < thick)
     water = (e < -0.03) & (e > -thick * 0.85)
-    rgb += (oil * bright)[:, None] * c["oil"]
-    rgb += (water * bright)[:, None] * c["water"]
+    rgb[oil] = c["oil"] * float(bright)
+    rgb[water] = c["water"] * float(bright)
     calm = 1 - mix
     if calm > 0.1:
         for j, wide in ((1.28, 0.05), (1.6, 0.03)):
             band = np.abs(d - thick * j - 0.03) < wide
-            rgb += (band * bright * calm * 0.8)[:, None] * c["sheen"]
-        rgb += ((d < -thick * 0.85) * np.exp(np.minimum(0, d) * 1.6) * 0.16 * calm * alive * amt)[:, None] * c["deep"]
+            rgb[band] += c["sheen"] * float(bright * calm * 0.8)
+        far = np.flatnonzero(d < -thick * 0.85)
+        rgb[far] += (np.exp(d[far] * 1.6) * float(0.16 * calm * alive * amt))[:, None] * c["deep"]
     rgb *= s.light
 
     # The static, only where the two touch
@@ -117,6 +127,6 @@ def render(f, rgb):
     j = int(st["rng"].integers(0, len(xyz)))
     crackle = st["fizz"][j:j + len(xyz)] < 0.22 + 0.5 * st["hiss"]
     line = np.abs(d) < 0.028
-    rgb += ((seam & crackle) * (0.25 + 0.75 * st["hiss"]) * alive * dim * s.hero_light)[:, None] * c["static"]
-    rgb += (line * 0.55 * alive * dim * s.hero_light)[:, None] * c["static"]
+    rgb[seam & crackle] += c["static"] * float((0.25 + 0.75 * st["hiss"]) * alive * dim * s.hero_light)
+    rgb[line] += c["static"] * float(0.55 * alive * dim * s.hero_light)
     np.clip(rgb, 0, 1, out=rgb)

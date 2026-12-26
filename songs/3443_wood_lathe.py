@@ -32,9 +32,9 @@ def lathe(cube, axis):
             idx = np.flatnonzero((cube.xyz[:, axis] * one > 0.95) & (cube.xyz[:, other] * two > 0.95))
             turn = np.arctan2(cube.xyz[idx, axis] - 1.17 * one, cube.xyz[idx, other] - 1.17 * two) / TAU
             curls.append((idx, cube.xyz[idx, across], turn))
-    return {"beam": beam, "z": along[beam], "layer": layer, "turn": (np.arctan2(q, p) / TAU)[beam],
+    return {"beam": beam, "z": along[beam], "layer": layer,
             "cell": np.clip(((along[beam] / 2.7 + 0.5) * CELLS).astype(int), 0, CELLS - 1),
-            "ends": ends, "p": p[ends], "q": q[ends], "side": along[ends] > 0, "curls": curls}
+            "ends": ends, "round": (np.arctan2(q, p) / (np.pi / 2))[ends].astype(np.float32), "side": along[ends] > 0, "curls": curls}
 
 
 def setup(cube):
@@ -64,6 +64,8 @@ def render(f, rgb):
     elif m.scene != s["scene"] and storm > 0.6 and m.since > 8:
         s["burst"] = 0.0  # another beam, another break
         s["cut"][:] = 0
+        s["up"] ^= 1  # and it's clamped the other way round
+        s["shavings"].clear()
     s["scene"] = m.scene
     if s["up"] and m.calm > 12:
         s["up"] = 0
@@ -91,44 +93,42 @@ def render(f, rgb):
         s["stab"] = 0.0
         if not broken:
             middle = (s["tool"] / 2.7 + 0.5) * CELLS
-            near = np.abs(np.arange(CELLS) + 0.5 - middle) < 2.6
-            cut[near] = np.minimum(1.0, cut[near] + 0.55)
+            near = np.abs(np.arange(CELLS) + 0.5 - middle) < 2.3
+            cut[near] = np.minimum(1.0, cut[near] + 0.7)
             hot[near] = 1.0
         s["shavings"] = s["shavings"][-3:] + [[0.0, s["step"] % 4]]
-    if cut[6:-6].mean() > 0.52 and not broken:  # all but gone: feed a new beam in
+    if cut[6:-6].mean() > 0.55 and not broken:  # all but gone: feed a new beam in
         cut[:] = 0
         hot[:] = 0
         s["feed"] = 0.0
 
     # --- where there's wood ---------------------------------------------------------------------------------
     z, cell = way["z"], way["cell"]
-    wood = way["layer"] < 1.02 - 0.95 * cut[cell]
+    wood = (way["layer"] < 1.02 - 1.02 * cut[cell]) & (way["layer"] > 0.24)
     raw = np.zeros(len(z))
-    spin = 1.0
     if broken:
         t = s["burst"]
         bite = np.clip(t, 0, 1)
         if t < 1.0:
             gap = 0.02
-            raw = np.clip(1.25 - np.abs(z) / (0.10 + 0.75 * bite), 0, 1)
+            raw = np.clip(1.25 - np.abs(z) / (0.15 + 0.95 * bite), 0, 1)
         else:
             # The halves shoot apart, and each bass note kicks what's left wider
             ride = (t - 1.0) % 16
-            away = 0.18 + 1.0 * np.clip(ride / 14, 0, 1) ** 1.2
-            gap = away + 0.24 * s["bass"].level
-            raw = np.clip(1 - (np.abs(z) - gap) / 0.13, 0, 1)
-            if m.scene % 2:  # the next eight bars they're turned spindles: beads that run outward
-                wood = wood & ((np.abs(z) * 2.6 - 0.5 * s["whine"]) % 1.0 < 0.56)
+            gap = 0.14 + 0.50 * ride / 16 + 0.22 * s["bass"].level
+            raw = np.clip(1 - (np.abs(z) - gap) / 0.30, 0, 1)
+            if m.scene % 4 > 1:  # the next eight bars they're turned spindles: beads that run outward
+                wood = wood & ((np.abs(z) * 1.9 - 0.4 * s["whine"]) % 1.0 < 0.62)
         s["gap"] = gap
         wood = wood & (np.abs(z) > gap)
-        spin = np.where(z > 0, 1.0, -1.0)
     feed = -1.0 + 0.55 * s["feed"]
     wood = wood & (z < feed)
 
-    # --- the timber: long grain winding round as it spins ------------------------------------------------------
-    grain = (way["turn"] * 2 + 0.33 * z - spin * s["whine"] * 0.5) % 1.0
-    glow = np.where(grain < 0.42, 0.72, 0.13) * (0.55 + 0.45 * storm) * (1 - 0.35 * v.shine * (1 - storm))
-    beam = c["honey"] * (wood * glow * alive)[:, None]
+    # --- the timber: it shines each time the corners come round to the frame --------------------------------
+    face = 0.5 + 0.5 * np.cos(4 * s["angle"])
+    glow = (0.26 + 0.24 * face + storm * (0.34 + 0.16 * face)) * (1 - 0.4 * v.shine * (1 - storm))
+    red = np.maximum(raw, 0.8 * hot[cell])  # takes the place of the honey, so it stays red
+    beam = c["honey"] * (wood * glow * (1 - red) * alive)[:, None]
     beam += c["howl"] * (wood * raw * (0.9 + 0.3 * ear.thump) * alive)[:, None]
     # freshly cut wood glows at its edges and cools
     beam += c["ember"] * (0.75 * hot[cell] * wood * alive)[:, None]
@@ -137,17 +137,11 @@ def render(f, rgb):
     rgb[way["beam"]] += beam
 
     # --- the square ends, corners sweeping round the frame --------------------------------------------------------
-    turn = np.where(way["side"], s["angle"], -s["angle"] if broken else s["angle"])
-    cs, sn = np.cos(turn), np.sin(turn)
-    p, q = way["p"] * cs + way["q"] * sn, way["q"] * cs - way["p"] * sn
-    square = np.maximum(np.abs(p), np.abs(q))
-    size = 1.20
-    if broken and s["burst"] > 1:
-        size = 1.20 + 0.10 * s["bass"].level
-    line = np.abs(square - size) < 0.055
-    corner = line & (np.minimum(np.abs(p), np.abs(q)) > 0.62)
+    turn = np.where(way["side"], 1.0, -1.0 if broken else 1.0) * (s["angle"] / (np.pi / 2))
+    off = np.abs((way["round"] - turn) % 1.0 - 0.5)  # 0 on a corner of the beam, quarter turns
+    corner = off < 0.095 + 0.035 * storm
     there = np.where(way["side"], 1.0 if s["feed"] > 4 else 0.0, 1.0)
-    rgb[way["ends"]] += c["honey"] * ((0.34 * line + 0.65 * corner) * there * (0.45 + 0.55 * m.drive) * alive)[:, None]
+    rgb[way["ends"]] += c["honey"] * (corner * there * (0.30 + 0.25 * m.drive + 0.45 * storm) * alive)[:, None]
 
     # --- shavings --------------------------------------------------------------------------------------------------
     for one in s["shavings"]:
@@ -155,7 +149,7 @@ def render(f, rgb):
         idx, y, wind = way["curls"][one[1]]
         head = -1.2 + 1.9 * one[0]
         long = min(1.1, 0.25 + 0.8 * one[0])
-        on = (y < head) & (y > head - long) & ((y * 2.1 + wind - 1.3 * one[0]) % 1.0 < 0.46)
+        on = (y < head) & (y > head - long) & ((y * 1.15 + wind - 1.0 * one[0]) % 1.0 < 0.5)
         fade = np.clip(2.2 - one[0], 0, 1)
         rgb[idx] += c["pale"] * (1.0 * on * fade * alive)[:, None]
     s["shavings"] = [one for one in s["shavings"] if one[0] < 2.2]
