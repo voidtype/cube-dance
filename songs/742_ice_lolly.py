@@ -11,6 +11,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "3426606_Lick_It_Extended", "artist": "", "bpm": 128.0, "seconds": 271}
 SWATCHES = {"raspberry": "#ff0a48", "lime": "#6dff00", "cream": "#ffe6b8", "tongue": "#ff8fb0"}
 KNOBS = {"ice": Knob(1.0, 0.2, 1.5), "drips": Knob(1.0, 0, 1.5)}

@@ -8,6 +8,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Swerve", "artist": "Phace/Mefjus", "bpm": 172.0, "seconds": 300}
 SWATCHES = {"mustard": "#ffb000", "petrol": "#0090a8", "crimson": "#f00028", "spark": "#e8f4ff", "rubber": "#ff5a1e"}
 KNOBS = {"sparks": Knob(1.0, 0.0, 1.6), "car size": Knob(1.0, 0.6, 1.6)}

@@ -217,9 +217,9 @@ class Program:
         for name, spec in self.pads.items():
             if spec.swatch is not None and spec.swatch not in self.swatches:
                 raise ValueError(f"{name} refers to undeclared swatch {spec.swatch!r}")
-        quarters = ns.get("TURN", 0)
+        quarters = ns.get("CROWD_TURN", 0)
         if quarters not in (0, 1, 2, 3):
-            raise ValueError("TURN is 0, 1, 2 or 3 quarter turns")
+            raise ValueError("CROWD_TURN is 0, 1, 2 or 3 quarter turns")
         self.turn = turned(engine.model, quarters) if quarters else None
         self.cube = Cube(engine.model)
         self.state = ns.get("setup", lambda cube: {})(self.cube)

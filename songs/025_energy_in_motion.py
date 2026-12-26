@@ -22,7 +22,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, Walkers, ball, skin, slab, turned
 
 API = 1
-TURN = 3  # its best side faces the crowd
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "01 - Energy In Motion (A.M.C Remix)", "artist": "", "bpm": 174, "seconds": 183}
 SWATCHES = {"deep": "#003cff", "water": "#00c8e6", "foam": "#dcfaff", "lamp": "#ff8a14", "tail": "#ff2a08"}
 KNOBS = {"flow": Knob(1.0, 0.3, 2.0), "valley": Knob(1.0, 0.0, 1.4)}

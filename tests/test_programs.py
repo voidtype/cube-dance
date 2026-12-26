@@ -217,7 +217,7 @@ def test_a_program_can_turn_its_best_side_to_the_crowd(quarters, side):
     from cube_dance.visuals.engine.mixer import DeckMixer
 
     model = build_hardware_model()
-    code = f"API = 1\nTURN = {quarters}\ndef render(f, rgb):\n    rgb[(f.cube.normals[:, 2] < -.5) & (f.cube.xyz[:, 2] < -1.2)] = 1\n"
+    code = f"API = 1\nCROWD_TURN = {quarters}\ndef render(f, rgb):\n    rgb[(f.cube.normals[:, 2] < -.5) & (f.cube.xyz[:, 2] < -1.2)] = 1\n"
     mixer = DeckMixer(model)
     mixer.load_code(0, code, "back")
     mixer.volumes = [1, 0, 0, 0]

@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Sorry (with Madonna) (Original Mix)", "artist": "Darmon, Eran Hersh, BLOND:ISH, Madonna", "bpm": 124.0,
         "seconds": 295}
 SWATCHES = {"steel": "#7f9cc8", "glint": "#f2f7ff", "blush": "#ff6f8e", "cream": "#ffd896", "blue": "#58a8ff",

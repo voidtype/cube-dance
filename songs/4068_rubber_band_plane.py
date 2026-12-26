@@ -15,6 +15,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, TAU, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Victor Ruiz - ENERGY (Original Mix)", "artist": "", "bpm": 133, "seconds": 377}
 SWATCHES = {"rubber": "#c8823a", "paper": "#fff6e6", "red": "#ff1e0c", "hot": "#ffb45a"}
 KNOBS = {"torque": Knob(1.0, .3, 2), "bank": Knob(1.0, 0, 1.6)}

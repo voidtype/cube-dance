@@ -8,7 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
-TURN = 1  # its best side faces the crowd
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Firmament (Extended Mix)", "artist": "Funkin Matt", "bpm": 132.0, "seconds": 401}
 SWATCHES = {"ice": "#dcefff", "indigo": "#2410e0", "violet": "#7a1cf0", "deep": "#0560f0"}
 LANES = 11

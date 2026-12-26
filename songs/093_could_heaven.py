@@ -14,6 +14,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, Walkers, ball, inside, skin
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Could Heaven Ever Be Like This", "artist": "Idris Muhammad", "bpm": 123.04, "seconds": 518}
 SWATCHES = {"rose": "#ff2468", "bead": "#ffe2d0", "gold": "#ff9d14", "pearl": "#b9d2ff", "dusk": "#3a35e8"}
 KNOBS = {"ribbon": Knob(1.0, 0.0, 1.4), "mirrors": Knob(1.0, 0.2, 1.4), "turning": Knob(1.0, 0.0, 2.5)}

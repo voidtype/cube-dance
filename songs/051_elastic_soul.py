@@ -22,6 +22,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Score, ball, inside, skin, slab, turned
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Alix Perez - Entanglements - 03 - Elastic Soul", "artist": "", "bpm": 174, "seconds": 290}
 SWATCHES = {"latex": "#d6ff1f", "gum": "#ff2f4a", "taut": "#fff3c4", "ink": "#3a1cff"}
 KNOBS = {"stretch": Knob(1.0, 0.4, 1.5), "bounce": Knob(0.5, 0.1, 0.9)}

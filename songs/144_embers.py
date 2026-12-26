@@ -15,7 +15,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Score, box, slab, turned
 
 API = 1
-TURN = 3  # its best side faces the crowd
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Embers", "artist": "Comet, Curious Mind", "bpm": 174, "seconds": 194}
 SWATCHES = {"coal": "#6e0600", "ember": "#ff2a00", "gold": "#ff9a1c", "spark": "#fff0c0",
             "gas": "#1450ff", "ash": "#7a78b8"}

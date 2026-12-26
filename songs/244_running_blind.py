@@ -17,6 +17,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, box, inside, skin, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Running Blind - Vici Remix", "artist": "Noisia, Vici", "bpm": 171.91, "seconds": 262}
 SWATCHES = {"torch": "#ff9a1f", "blood": "#ff2408", "flare": "#62ffd0", "lip": "#7a1cff", "white": "#fff0d8"}
 KNOBS = {"stride": Knob(1.0, 0.3, 2.0), "growl": Knob(1.0, 0.0, 1.6)}

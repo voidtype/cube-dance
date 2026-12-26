@@ -19,6 +19,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, Walkers, ball, skin, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "High Noon", "artist": "Feed Me", "bpm": 114, "seconds": 256}
 SWATCHES = {"noon": "#fff4d8", "dust": "#e88a3a", "blood": "#e01020", "mirage": "#18c8c0"}
 ORDER = ((0, 1, 2, 3), (1, 3, 0, 2), (2, 0, 1, 3))  # what the bass does, eight bars each

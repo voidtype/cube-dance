@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "The Message", "artist": "Grandmaster Flash & the Furious Five", "bpm": 100.8, "seconds": 194}
 SWATCHES = {"sodium": "#ff9a12", "hot": "#ffe2a0", "glass": "#a8e6ff", "brick": "#7a1c08",
             "window": "#ff2f7c", "train": "#d8ffe0", "red": "#ff1010", "blue": "#1030ff"}

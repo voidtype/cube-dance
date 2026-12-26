@@ -18,6 +18,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, Walkers, donut, inside, skin, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Hysteria", "artist": "Muse", "bpm": 186.3, "seconds": 227}
 SWATCHES = {"bruise": "#4a12ff", "blood": "#ff0f2e", "bile": "#c4ff12", "bone": "#fff1da"}
 

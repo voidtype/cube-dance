@@ -8,7 +8,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
-TURN = 1  # its best side faces the crowd
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "SexyBack (feat. Timbaland)", "artist": "Justin Timberlake, Timbaland", "bpm": 117.01, "seconds": 242}
 SWATCHES = {"silver": "#dfe8ff", "slider": "#ffffff", "satin": "#a0001e", "sheen": "#ff2a5c"}
 KNOBS = {"zip": Knob(1.0, 0.3, 1.4), "satin": Knob(1.0, 0.2, 1.4)}

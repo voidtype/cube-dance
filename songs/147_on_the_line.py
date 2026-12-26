@@ -14,7 +14,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
-TURN = 2  # its best side faces the crowd
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "On The Line (Random Movement Remix)", "artist": "Bachelors of Science", "bpm": 172, "seconds": 268}
 SWATCHES = {"red": "#ff1c10", "mustard": "#ff9a00", "jade": "#00d880", "blue": "#1838ff", "lamp": "#fff0cc"}
 KNOBS = {"voice": Knob(1.0, 0, 1.5), "cord": Knob(0.45, 0, 1)}

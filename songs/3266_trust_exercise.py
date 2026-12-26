@@ -11,6 +11,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Untrust Us", "artist": "Crystal Castles", "bpm": 126.53, "seconds": 187}
 SWATCHES = {"ice": "#4fbcff", "white": "#f2fbff", "grey": "#a39aa4", "violet": "#7038ff", "mint": "#7dffb8"}
 H = 1.33  # half the cube, in metres

@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "80s Fitness", "artist": "KOAN Sound", "bpm": 110.0, "seconds": 271}
 SWATCHES = {"turquoise": "#00E0D0", "peach": "#FF6038", "band": "#FF1890", "sweat": "#D8FFFF", "tape": "#A8B0E0"}
 

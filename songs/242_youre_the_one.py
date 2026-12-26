@@ -17,7 +17,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Score, Walkers, inside, skin
 
 API = 1
-TURN = 2  # its best side faces the crowd
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "You're the One", "artist": "Zero T", "bpm": 174.0, "seconds": 291}
 SWATCHES = {"crowd": "#0f7f9c", "spot": "#ffc983", "one": "#ff1838", "other": "#2dffb0", "white": "#fff3e4"}
 KNOBS = {"crowd": Knob(1.0, 0, 1.6), "spot size": Knob(0.6, 0.3, 1.0)}

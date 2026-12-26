@@ -19,7 +19,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score, skin, slab, turned
 
 API = 1
-TURN = 2  # its best side faces the crowd
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Clockwise", "artist": "Technimatic", "bpm": 174, "seconds": 297}
 SWATCHES = {"brass": "#ff9a14", "steel": "#1450ff", "ruby": "#ff0630", "ivory": "#ffe9c4"}
 TEETH = 3  # to an edge

@@ -13,7 +13,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, box, inside, skin, turned
 
 API = 1
-TURN = 1  # its best side faces the crowd
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Bot", "artist": "deadmau5", "bpm": 128, "seconds": 393}
 SWATCHES = {"tin": "#d8f0e0", "lcd": "#38ff5a", "servo": "#ff8a00", "error": "#ff1208", "grace": "#ff2c9c"}
 KNOBS = {"arm": Knob(1.0, 0, 1.4), "grace": Knob(1.0, 0, 1.4)}
