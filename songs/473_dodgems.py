@@ -2,6 +2,8 @@
 each other by a hair, each with a pole spitting sparks on the roof mesh above it. The growling bass is their
 motor: it swells the bodies and feeds the sparks. At the drop nobody misses. Two cars slam together at the foot of
 a post and one is thrown up it, a different post each time. Later the arena tips on its side, then upside down.
+While the drums play the whole side facing the crowd is at it: on each kick four big cars ram head-on in the middle of the
+floor and the roof and bounce apart, each snare rains sparks down the posts, and the bass stacks up the tyre barriers.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -40,7 +42,18 @@ def setup(cube):
             idx, along = cube.route(ring[k], ring[k] ^ over)
             posts.append((idx, along.astype(np.float32)))
         arenas.append((_once(floor), _once(roof), posts))
-    return {"hero": Hero("bass", 60, 420), "score": Score(), "at": Place(cube), "arenas": arenas,
+    at, p = Place(cube), np.clip(cube.xyz / 1.3, -1, 1).astype(np.float32)
+    face = np.flatnonzero(p[:, 2] < -0.74)            # the side the crowd sees, after the turn
+    flat = np.abs(p[face, 1]) > np.abs(p[face, 0])
+    out = np.where(flat, np.abs(p[face, 0]), 2 - np.abs(p[face, 1]))  # 0 mid-rail, 1 in a corner, 2 halfway up a post
+    level = np.flatnonzero((p[:, 2] < -0.74) & (np.abs(p[:, 1]) > 0.74))
+    posts = np.flatnonzero(at.post)
+    near = at.gaps[:, [0, 2, 4, 6]].min(axis=1)
+    tyres = np.flatnonzero((near < 0.62) & ~((p[:, 2] < -0.74) & (np.abs(p[:, 1]) > 0.74)) & (near * 14 % 1 < 0.6))
+    return {"hero": Hero("bass", 60, 420), "score": Score(), "at": at, "arenas": arenas,
+            "face": face, "out": out.astype(np.float32), "level": level, "wide": np.abs(p[level, 0]),
+            "whose": (p[level, 0] > 0) * 1 + (p[level, 1] > 0) * 2, "poles": posts, "tall": p[posts, 1], "slot": at.lane[posts] * 3,
+            "tyres": tyres, "near": near[tyres], "ram": 9.0, "rams": 0, "rain": 9.0, "low": 0.0,
             "from": np.array([-0.3, 0.3, 2.0]), "to": np.array([-0.3, 0.3, 2.0]), "t": 1.0, "k": 0, "pair": 0,
             "flyer": -1, "corner": 0, "up_from": 0, "crash": 0.0, "crash_at": 0.0, "real": False, "arena": 0, "power": 1.0,
             "arc": np.zeros(3), "shape": cube.rng.random(cube.n).astype(np.float32), "tick": 0.0, "seed": 0, "beat": 0.0}
@@ -72,7 +85,7 @@ def render(f, rgb):
     ear = s.ear
     beats = 0.0 if f.freeze else dt / s.span
     if f.discontinuity:
-        st.update(flyer=-1, crash=0.0, t=1.0)
+        st.update(flyer=-1, crash=0.0, t=1.0, ram=9.0, rain=9.0)
     alive = min(1.0, 4 * f.energy)
     going = s.drive > 0.5
     chorus = s.drops > 0 and going
@@ -112,6 +125,36 @@ def render(f, rgb):
     growl = h.level * (0.5 + 0.5 * h.shine)
     size = CAR * f.knob["car size"]
     glow = alive * (0.35 + 0.35 * st["power"] + 0.30 * growl)
+
+    # --- the big ones, facing the crowd, whenever the drums play
+    lull = s.drive < 0.4  # no drums: the same four creep up to each other once a bar and roll back
+    go = max(s.drive, 0.8) * alive * (0.3 + 0.7 * st["power"]) * (1.0 if s.drops else 0.6)
+    st["low"] += (ear.rumble - st["low"]) * (1 - np.exp(-dt / (0.03 if ear.rumble > st["low"] else 0.14)))
+    st["ram"] += beats
+    st["rain"] += beats
+    if ear.kick or lull and st["ram"] > 3.5 and ear.beat:
+        st["ram"], st["rams"] = 0.0, st["rams"] + 1
+    if ear.snap:
+        st["rain"] = 0.0
+    if go > 0.05:
+        on = st["near"] < 0.06 + 0.52 * max(st["low"], 0.6 * growl)  # tyres, stacked out from the corners
+        rgb[st["tyres"][on]] += c["rubber"] * np.float32((0.35 + 0.45 * st["low"]) * go)
+        if st["rain"] < 1.5:  # sparks down the posts
+            y = st["tall"]
+            drops = ((y * 4 + 5 * st["rain"] + st["slot"]) % 1 < 0.42) & (y > 1 - 2.6 * st["rain"])
+            rgb[st["poles"][drops]] += c["spark"] * np.float32(go * 0.95 * min(1.0, 1.5 - st["rain"]))
+        apart = (0.30 if s.drops else 0.38) + 0.44 * (1 - np.exp(-st["ram"] / (1.6 if lull else 0.4)))
+        off = np.abs(st["wide"] - apart)
+        half = 0.27 * size / CAR
+        shine = go * (0.55 + 0.45 * np.exp(-st["ram"] / 0.6))
+        tones = np.stack(paint)[(st["whose"] + st["rams"]) % 3]
+        tones[(off > half - 0.07)] = c["spark"]
+        on = off < half
+        rgb[st["level"][on]] = tones[on] * np.float32(shine)
+        if st["ram"] < 1.2:  # the shock runs out from the middle and up the posts
+            wave = np.abs(st["out"] - 1.8 * st["ram"]) < 0.10
+            rgb[st["face"][wave]] = (0.6 * c["rubber"] + 0.4 * c["spark"]) * np.float32(go * (1.3 - st["ram"]))
+
     idx, u = floor
     roof_idx, roof_u = roof
     for k in range(3):
@@ -124,8 +167,8 @@ def render(f, rgb):
         d = np.abs(_gap(u, here[k]))
         body = d < size * (0.50 + 0.20 * growl)
         bumper = (d > size * 0.82) & (d < size)
-        rgb[idx] += (body * glow * dim)[:, None].astype(np.float32) * paint[k]
-        rgb[idx] += (bumper * alive * dim * (0.35 + 0.65 * st["power"]))[:, None].astype(np.float32) * (0.45 * paint[k] + 0.55 * c["spark"])
+        rgb[idx[body]] += paint[k] * np.float32(glow * dim)
+        rgb[idx[bumper]] += (0.45 * paint[k] + 0.55 * c["spark"]) * np.float32(alive * dim * (0.35 + 0.65 * st["power"]))
 
     # --- the pole's end on the mesh: a bright shoe, and arcs that jump sideways with the bass and the snare
     st["tick"] += dt / s.span * 4
@@ -142,7 +185,8 @@ def render(f, rgb):
         reach = 0.10 + 0.42 * st["arc"][k]
         teeth = np.sin(roof_u * 47.0 + 2.4 * step + k) > 0.15
         spit = (d < reach) & teeth & (d > 0.06)
-        rgb[roof_idx] += ((shoe * 0.8 + spit * st["arc"][k] * f.knob["sparks"]) * alive * (0.3 + 0.7 * st["power"]))[:, None].astype(np.float32) * c["spark"]
+        on = np.flatnonzero(shoe | spit)
+        rgb[roof_idx[on]] += ((shoe[on] * 0.8 + spit[on] * st["arc"][k] * f.knob["sparks"]) * alive * (0.3 + 0.7 * st["power"]))[:, None].astype(np.float32) * c["spark"]
 
     # --- the bump: rubber flares both ways from the corner, and one car goes up the post
     if st["crash"] > 0.03:

@@ -78,8 +78,16 @@ def check(path: Path, seconds: float = 12.0, fps: int = 30) -> dict:
     return out
 
 
-def check_folder(folder: Path, seconds: float = 12.0, workers: int | None = None) -> list[dict]:
-    files = sorted(p for p in Path(folder).glob("*.py") if not p.name.startswith("_"))
+def song_files(folder: Path, part: str = "1/1") -> list[Path]:
+    """The programs in a folder, or one share of them: "2/4" is the second of four."""
+    k, n = map(int, part.split("/"))
+    if not 1 <= k <= n:
+        raise ValueError(f"no part {part}")
+    return sorted(p for p in Path(folder).glob("*.py") if not p.name.startswith("_"))[k - 1::n]
+
+
+def check_folder(folder: Path, seconds: float = 12.0, workers: int | None = None, part: str = "1/1") -> list[dict]:
+    files = song_files(folder, part)
     workers = workers or max(1, (os.cpu_count() or 2) - 2)
     with ProcessPoolExecutor(min(workers, 60)) as pool:  # Windows allows no more than 61
         return list(pool.map(check, files, [seconds] * len(files)))

@@ -5,7 +5,9 @@ the lever back and sneaks home. It gets quicker and crosser with every go.
 
 Drop: all four levers go over at once and apricot runs down every post, only ever to halfway, where it stops
 dead. Then hand and lever fight on every skip of the beat, moving to other sides every eight bars, and in the
-second drop there are hands at both ends and the box is tipped over. Breakdown: the box sulks. Its lid lifts
+second drop there are hands at both ends. There's a second lever under the front floor edge: while the drums play the
+kick throws the upper levers and the snare the lower ones, and the light runs half way up to meet the light
+coming down. The bass is a plum glow shut inside the box, all along the floor. Breakdown: the box sulks. Its lid lifts
 a crack when the voice sings, and four fingertips drum on the floor edge, waiting.
 """
 import numpy as np
@@ -15,6 +17,9 @@ API = 1
 SONG = {"title": "04 Artful Dodger - Please Don't Turn Me On", "artist": "", "bpm": 130.01, "seconds": 223}
 SWATCHES = {"apricot": "#ff7a26", "hot": "#ffd2a0", "chrome": "#d4e6ff", "glove": "#00d49a", "plum": "#4a0c6e"}
 LEVER = 1.5  # how far the finger has to reach: along one side, then half the next
+# Which levers go over, two for each side: even numbers up on the roof, odd ones under the floor. The front is 0 and 1
+KICKS = ((0, 4), (0, 2), (0, 2, 6), (1, 5))
+SNAPS = ((1, 5), (1, 7), (1, 5), (0, 2, 6))
 HALF = 1.0   # how far the light may run: half an edge, then half a post
 
 
@@ -23,13 +28,15 @@ class Switch:
 
     def __init__(self):
         self.on, self.age, self.reach, self.glow, self.tip, self.lean = False, 99.0, 0.0, 0.0, 0.0, -1.0
-        self.pulses = []
+        self.pulses, self.stir = [], 0.0
 
     def flick(self):
         self.on, self.age, self.reach, self.glow, self.pulses = True, 0.0, 0.06, 1.0, []
+        self.stir = 1.0
 
-    def step(self, beats, stay, dash, pace, home):
+    def step(self, beats, stay, dash, pace, home, fade=0.10):
         self.age += beats
+        self.stir *= np.exp(-beats / 3)
         goal = home
         if self.on:
             self.reach = min(HALF, self.reach + pace * beats)
@@ -38,7 +45,7 @@ class Switch:
                 if self.tip >= LEVER - 0.01:
                     self.on, self.age, goal = False, 0.0, home
         else:
-            self.glow *= np.exp(-beats / 0.10)
+            self.glow *= np.exp(-beats / fade)
         rate = beats * (LEVER - home) / (dash if goal == LEVER else 2.0 * dash)
         self.tip += float(np.clip(goal - self.tip, -rate, rate))
         self.lean += ((1.0 if self.on else -1.0) - self.lean) * (1 - np.exp(-beats / 0.05))
@@ -59,19 +66,25 @@ def setup(cube):
                 p = np.full(cube.n, 9.0, np.float32)
                 along = line & (q > 0.86)
                 p[along] = b[along]
+                p[along & (z > 0.86) & (b is not z)] = 9  # hands of the side levers never lie over the front
                 front = line & (b > 0.86)
                 p[front] = 1 + (1 - q[front])
                 arms.append(p)
-            sides.append({"far": far.astype(np.float32), "arms": arms, "rail": line & (b > 0.86),
-                          "a": (a - 0.5).astype(np.float32)})
+            rail = line & (b > 0.86)
+            i = np.flatnonzero((far < 1.05) | (arms[0] < 1.55) | (arms[1] < 1.55) | rail)
+            sides.append({"i": i, "far": far[i].astype(np.float32), "arms": [q[i] for q in arms], "rail": rail[i],
+                          "a": (a - 0.5)[i].astype(np.float32)})
     floor = (y < 0.14) & (z > 0.86)
+    ground = np.flatnonzero(y < 0.14)
+    middle = np.minimum(np.abs(x - 0.5), np.abs(z - 0.5))[ground].astype(np.float32)
     return {"hero": Hero("voice", 260, 1300), "score": Score(), "at": Place(cube), "side": sides, "x": x, "y": y,
-            "box": [Switch() for _ in range(4)], "goes": 0, "hits": 0, "last": 9.0, "floor": floor, "drum": np.zeros(4),
+            "box": [Switch() for _ in range(8)], "goes": 0, "hits": 0, "last": 9.0, "ground": ground, "middle": middle, "bass": 0.0, "floor": floor, "drum": np.zeros(4),
             "rattle": 0.0, "lid": 0.0}
 
 
-def draw(f, rgb, side, box, voice, hands, rattle, light):
+def draw(f, out, side, box, voice, hands, rattle, light, show):
     c, far = f.colour, side["far"]
+    rgb = out[side["i"]]
     if box.glow > 0.02 and box.reach > 0:
         lit = np.clip((box.reach - far) / 0.02, 0, 1)
         front = lit * np.clip(1 - (box.reach - far) / 0.09, 0, 1)
@@ -79,7 +92,7 @@ def draw(f, rgb, side, box, voice, hands, rattle, light):
         for p in box.pulses:
             pulse += np.clip(1 - np.abs(far - p) / 0.10, 0, 1)
         pulse *= lit
-        rgb += c["apricot"] * (lit * box.glow * (0.42 + 0.5 * voice) * light)[:, None]
+        rgb += c["apricot"] * (lit * box.glow * (0.62 + 0.4 * voice) * light)[:, None]
         rgb += c["hot"] * ((0.5 * front + 0.75 * np.minimum(pulse, 1)) * box.glow * light)[:, None]
     for p in side["arms"][:hands]:
         if box.tip > 0.03:
@@ -92,9 +105,10 @@ def draw(f, rgb, side, box, voice, hands, rattle, light):
     # The lever, over to one side or the other, in its slot
     rail, a = side["rail"], side["a"]
     slot = rail & (np.abs(a) < 0.17)
-    rgb[slot] = c["plum"] * (0.35 * light)
+    rgb[slot] = c["plum"] * (0.35 * light * show)
     knob = rail & (np.abs(a - 0.095 * box.lean - 0.03 * rattle) < 0.075)
-    rgb[knob] = c["chrome"] * light
+    rgb[knob] = c["chrome"] * light * show
+    out[side["i"]] = rgb
 
 
 def render(f, rgb):
@@ -103,7 +117,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st["box"] = [Switch() for _ in range(4)]
+        st["box"] = [Switch() for _ in range(8)]
         st["goes"] = 0
     alive = min(1.0, 4 * f.energy)
     st["last"] += beats
@@ -113,26 +127,33 @@ def render(f, rgb):
     sulk = s.drops > 0 and s.drive < 0.45 and s.since > 8
     st["lid"] += (float(sulk) - st["lid"]) * (1 - np.exp(-beats / 0.8))
     heard = f.energy > 0.08
-    tipped, hands, act = 0, 1, 0
+    hands, act = 1, 0
+    busy = heard and s.drive > 0.4 and not s.since < 1.9  # the drums are playing, chorus or not
 
     if s.drop:
-        for b in boxes:
+        for b in boxes[::2]:
             b.flick()
         st["last"] = 0.0
     burst = s.since < 1.9  # the drop's own two beats: all four levers
 
-    if fight and not burst:
-        act = (s.scene + 2 * (s.drops > 1)) % 4
-        hands = 2 if s.drops > 1 else 1
-        tipped = int(act == 3)
-        if (ear.kick or ear.snap or ear.beat) and st["last"] > 0.42 and heard:
+    if busy and not burst:
+        if fight:
+            act = (s.scene + 2 * (s.drops > 1)) % 4
+            hands = 2 if s.drops > 1 else 1
+            kicks, snaps = KICKS[act], SNAPS[act]
+        else:  # before the chorus the lever on the front rail is left to the voice, and more join every eight bars
+            kicks, snaps = (((1,), ()), ((1,), (2, 6)), ((1, 5), (2, 6)))[min(2, s.opened // 32)]
+        late = ear.beat and st["last"] > 1.4  # nothing hit for a while, so go on with the beat
+        if ear.kick or ear.snap or late:
             st["hits"] += 1
             st["last"] = 0.0
-            n = st["hits"]
-            who = (0, n % 4, 2 * (n % 2), 1 + 2 * (n % 2) if n % 4 < 2 else 0)[act]
-            boxes[who].flick()
+            who = snaps if ear.snap and not ear.kick or late and st["hits"] % 2 else kicks
+            for k in who:
+                if boxes[k].age > 0.42 or not boxes[k].on and boxes[k].glow < 0.3:
+                    boxes[k].flick()
+    if fight and not burst:
         for b in boxes:
-            b.step(beats, 0.16, 0.16, 3.4, 1.16)
+            b.step(beats, 0.40, 0.18, 3.0, 1.16, 0.28)
     elif burst:
         for b in boxes:
             b.step(beats, 1.35, 0.3, 1.5, 0.9)
@@ -143,18 +164,19 @@ def render(f, rgb):
         if not b.on and b.age > rest and heard and not sulk and b.tip < 0.05 and (h.note or ear.beat and b.age > rest + 2):
             b.flick()
             st["goes"] += 1
-        for b in boxes:
-            b.step(beats, 3.0 - 2.3 * quick, 2.2 - 1.8 * quick, 0.4 + 0.9 * quick, 0.0)
+        b.step(beats, 3.0 - 2.3 * quick, 2.2 - 1.8 * quick, 0.4 + 0.9 * quick, 0.0)
+        for b in boxes[1:]:
+            b.step(beats, 0.45, 0.2, 2.4, 1.16, 0.28)
     if h.note:
         st["rattle"] = 1.0
         for b in boxes:
             if b.on:
                 b.pulses = b.pulses[-2:] + [0.0]
 
-    # The bass, shut inside: a plum bar on the floor edge that spreads from the middle
-    inside = st["floor"] & (np.abs(st["x"] - 0.5) < 0.06 + 0.40 * ear.rumble)
-    if not tipped:
-        rgb[inside] += c["plum"] * (0.45 * s.drive * alive * s.light * (1 - st["lid"]))
+    # The bass, shut inside: a plum bar on the floor edge that spreads from the middle, on every side
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-beats / (0.06 if ear.rumble > st["bass"] else 0.25)))
+    shut = st["ground"][st["middle"] < 0.05 + 0.42 * st["bass"]]
+    rgb[shut] += c["plum"] * ((0.55 + 0.75 * st["bass"]) * s.drive * alive * s.light * (1 - st["lid"]))
 
     if st["lid"] > 0.02:  # sulking: a crack under the lid, and drumming fingertips
         k, y = st["lid"], st["y"]
@@ -170,7 +192,8 @@ def render(f, rgb):
 
     light = max(0.25, alive) * s.hero_light
     for i, b in enumerate(boxes):
-        if i == 0 or b.glow > 0.02 or fight and (act == 1 or act == 2 and i == 2 or act == 3 and i % 2):
-            mine = side[2 * i + tipped]
-            draw(f, rgb, mine, b, h.level, hands, st["rattle"] if not b.on else 0.0, light)
+        show = 1.0 if i == 0 else min(1.0, 3 * b.stir)
+        if show > 0.15 or b.glow > 0.02:
+            much = light if fight or i == 0 else 0.75 * light
+            draw(f, rgb, side[i], b, h.level, hands, st["rattle"] if not b.on else 0.0, much, show)
     np.clip(rgb, 0, 1, out=rgb)

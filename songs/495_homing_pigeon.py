@@ -2,7 +2,10 @@
 time over slate-blue streets that only show beneath it, dithers, lost, and finds its way back. The
 notes beat its wings, and in a breakdown they are the loft calling: amber rings going out along the
 frame. At the drop that one corner lights amber and a whole flock pours home into it from every edge.
-Later the flock wheels as one tilted sheet, three birds race, and by the last drop every corner is a loft.
+While the drums
+play the city wakes: each kick is a great wingbeat, down the front from the middle of the roof and along the
+floor; each snare throws open two lofts and their amber spills along the beams; the bass is the skyline, blue
+towers jumping up the posts; and the lost bird gathers company. Later the flock wheels as one tilted sheet, three birds race, and by the last drop every corner is a loft.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score, slab, turned
@@ -29,7 +32,15 @@ def setup(cube):
     nearest = (np.abs(np.abs(p) - 1).sum(axis=1) / 2).astype(np.float32)
     along = p[:, 0] + p[:, 1] * 1.7 + p[:, 2]
     blocks = (np.sin(along * 14 + 40 * lane[run]) > -0.35) & (lane[run] > 0.35)
-    return {"hero": Hero("lead", 400, 1100), "score": Score(), "xyz": cube.xyz.astype(np.float32),
+    # A wingbeat's way over every side at once: out along the roof beams 0-1, down the posts to 3, in along the floor
+    ax, ay, az = np.abs(p[:, 0]), p[:, 1], np.abs(p[:, 2])
+    level = np.minimum(ax, az)
+    beat = np.where((ay > 0.72) & (level < 0.75), level, np.where((ay < -0.72) & (level < 0.75), 4 - level, 2 - ay))
+    tops = [(np.abs(p - np.sign(corner[k])).sum(axis=1) / 2).astype(np.float32) for k in (7, 2, 3, 6)]
+    tall = (0.30 + 0.70 * (lane[run] * 13 % 1)).astype(np.float32)  # each strip is a tower of its own height
+    return {"beat": (beat + 0.35 * (lane[run] * 7 % 1)).astype(np.float32), "tops": tops, "floor": (1 + ay).astype(np.float32) / 2,
+            "tall": tall, "gate": lane[run] * 11 % 1 < 0.72, "wings": [], "open": [], "side": 0, "bass": 0.0, "grown": 0.0,
+            "hero": Hero("lead", 400, 1100), "score": Score(), "xyz": cube.xyz.astype(np.float32),
             "axes": tuple(cube.xyz.T.astype(np.float32).copy()), "corner": corner, "far": far, "near": nearest,
             "lane": lane[run], "grain": cube.rng.random(cube.n).astype(np.float32), "lofts": lofts,
             "blocks": blocks.astype(np.float32), "trail": np.zeros(cube.n, np.float32), "clock": 0.0, "trips": 0,
@@ -63,6 +74,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["trail"][:] = 0
         st["calls"].clear(), st["race"].clear()
+        st["wings"], st["open"] = [], []
         st.update(clock=0.0, trips=0, path=[7, 5, 4])
     alive = min(1.0, 3 * f.energy)
     thump = float(ear.thump)
@@ -97,6 +109,32 @@ def render(f, rgb):
     if h.note or ear.beat and ear.beats % 2 == 0:
         st["hole"] += 1
 
+    # --- the city, as strong as the drums ------------------------------------------------
+    goal = float(s.drive) * (1.0 if storm else 0.45 + 0.25 * min(1.0, s.opened / 48))
+    st["grown"] += (goal - st["grown"]) * (1 - float(np.exp(-beats / (0.1 if s.drop else 1.0))))
+    go = st["grown"] * alive
+    st["bass"] += (float(ear.rumble) - st["bass"]) * (1 - float(np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.14))))
+    st["wings"] = [v + beats for v in st["wings"] if v < 2.0]
+    st["open"] = [[k, v + beats] for k, v in st["open"] if v < 1.3]
+    if go > 0.08:
+        if ear.kick and (not st["wings"] or st["wings"][-1] > 0.7):
+            st["wings"].append(0.0)
+        if ear.snap and (not st["open"] or st["open"][-1][1] > 0.7):
+            st["side"] ^= 1
+            st["open"] += [[2 * st["side"], 0.0], [2 * st["side"] + 1, 0.0]]
+        # the skyline: blue towers up the posts, as high as the bass is loud
+        high = (0.10 + 0.68 * st["bass"] * min(1.0, 0.4 + go)) * st["tall"]
+        add(c["street"], st["blocks"] * (st["floor"] < high) * (0.50 + 0.45 * st["bass"]) * min(1.0, 1.4 * go))
+        for v in st["wings"]:  # the wingbeat: a white edge with feathers behind it
+            behind = 4.6 * (1 - float(np.exp(-v / 0.75))) - st["beat"]
+            feather = np.clip(behind * 16, 0, 1) * np.clip(1 - behind / (0.32 + 0.40 * go), 0, 1) * min(1.0, 2.0 - v) * st["gate"]
+            add(c["wing"], feather * (0.8 * go))
+            add(c["bird"], feather * (behind < 0.30) * (0.7 * go))
+        for k, v in st["open"]:  # the lofts thrown open, and their light along the beams
+            behind = 0.30 + 1.1 * (1 - float(np.exp(-v / 0.5))) - st["tops"][k]
+            spill = np.clip(behind * 16, 0, 1) * ((behind < 0.36) | (st["tops"][k] < 0.27)) * st["gate"]
+            add(c["loft"], spill * (float(np.clip(1.3 - v, 0, 1)) * min(1.0, 1.2 * go)))
+
     # --- the notes of a breakdown are the loft calling --------------------------------
     if h.note and scene < 0 and (not st["calls"] or st["calls"][-1] > 0.35):
         st["calls"] = st["calls"][-4:] + [0.0]
@@ -125,9 +163,17 @@ def render(f, rgb):
         d = gap(bird)
         size = 0.13 + 0.17 * st["flap"]
         # The streets show under it and nowhere else
-        lamp = np.clip(1.35 - d / 1.15, 0, 1) * st["blocks"]
+        # Once it has been out and back, a second bird flies the same way on the other side
+        pair = st["trips"] >= 2 or s.opened >= 16
+        mate = place([k ^ 4 for k in st["path"]], out) if pair else bird
+        beside = gap(mate) if pair else d
+        lamp = np.clip(1.35 - np.minimum(d, beside) / 1.15, 0, 1) * st["blocks"]
         add(c["street"], lamp * (alive * (0.55 + 0.35 * thump * float(s.drive))))
-        body = d < size
+        body = (d < size) | (beside < size * 0.8)
+        with_it = min(3, int(s.opened) // 16) if go > 0.12 else 0  # company, once the drums are on
+        for turn in (1, 5)[:max(0, with_it - 1)]:
+            mate = place([k ^ turn for k in st["path"]], out)
+            body = body | (gap(mate) < size * 0.8)
         np.maximum(st["trail"], body * 0.55, out=st["trail"])
         add(c["wing"], st["trail"] * alive)
         # Its own corner glows low while it's away, and warms as it comes in
@@ -201,6 +247,8 @@ def render(f, rgb):
     white = 0.35 + 0.65 * st["flap"]
     if many:
         for k in range(8):
+            if k != HOME and bin(k).count("1") % 2 == ear.beats // 4 % 2:
+                continue  # half the lofts at a time, taking turns by the bar
             loft(k, glow * (1.0 if k == HOME else 0.7), white if k == HOME else 0.0)
     if scene == 3:
         for k in range(8):
