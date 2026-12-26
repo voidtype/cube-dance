@@ -45,8 +45,9 @@ def load_boards(stage: Stage, path=None) -> tuple[np.ndarray, dict[str, tuple[Bo
         for side in (-1, 1):
             x, y, z = side * spot["x"], spot.get("y"), spot["z"]
             if y is None:  # stands on the ground
-                around = z + np.array([-0.5, 0, 0.5]) * reach  # the ground slopes
-                y = float(stage.hill.height(x, around).max()) + reach / 2 * up[1] + 0.03
+                step = np.array([-0.5, 0, 0.5])  # the ground slopes both ways
+                wide = size[1] if spot.get("upright") else size[0]
+                y = float(stage.hill.height(x + step[:, None] * wide, z + step * reach).max()) + reach / 2 * up[1] + 0.03
             boards.append(Board(np.array([x, y, z]), np.stack([along, across, out], axis=1)))
         spots[name] = tuple(boards)
     return size, spots

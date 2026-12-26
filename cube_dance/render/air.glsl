@@ -7,7 +7,7 @@ uniform vec3 u_left;
 uniform vec3 u_right;
 uniform sampler2D u_noise;
 
-// The LED boards on the back of the cube light the trees: their colour, places and direction.
+// The LED boards behind the cube light the trees: their colour, places and direction.
 uniform vec3 u_wash;
 uniform vec3 u_wash_a;
 uniform vec3 u_wash_b;

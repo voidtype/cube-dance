@@ -80,12 +80,10 @@ facing = "crowd"
 # degrees looking up, upright = strips run up and down. The first spot is the usual one.
 [boards]
 size = [1.03, 0.64]
-[boards.spot.trees]      # on the back of the cube, inside its frame, facing the gums; a 64 cm gap to walk through
-x = 0.64
-y = 0.42
-z = -1.475
-upright = true
-tilt = 12
+[boards.spot.trees]      # on the ground 4 m behind the cube, past the log, leaning back and shining up into the gums
+x = 1.4
+z = -5.45
+tilt = 55
 facing = "trees"
 [boards.spot.truss]      # on the ends of the speaker arms, above the tops
 x = 1.15
