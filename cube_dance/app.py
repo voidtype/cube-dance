@@ -54,7 +54,7 @@ def _fmt_time(seconds: float) -> str:
 def _control_lines(mode: str, paused: bool, audio_line: str | None = None,
                    mouse_capture: bool = False) -> list[str]:
     common = [
-        "Tab  switch nav mode    M  free-look    H  hide help    C  controls",
+        "U  hide everything but the cube    H  hide help    Tab  switch nav mode    M  free-look    C  controls",
         "F  find a song's look    G  back to the look of the song that's playing    N  next look",
         "L  profiles, and which looks play for each genre    I  more or less about the decks",
         "R  reset view    V  record    T  move the tree panels    0  blackout    Esc twice  quit",
@@ -107,6 +107,7 @@ class CubeWindow(mglw.WindowConfig):
     led_watch = None
     led_sink = None  # set by the CLI (a DmxSink) to drive the real cube
     initial_zoom: frozenset[int] = frozenset()
+    clean = False  # nothing on screen but the cube, and anything that has gone wrong
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -350,7 +351,7 @@ class CubeWindow(mglw.WindowConfig):
 
     def _refresh_hud(self) -> None:
         rec = self._rec_line()
-        if self.show_help:
+        if self.show_help and not self.clean:
             lines = _control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)
         else:
             lines = []  # help hidden, but still surface the REC indicator
@@ -598,9 +599,10 @@ class CubeWindow(mglw.WindowConfig):
                 # latest on-air deck when the next audio block is analysed.
                 if self.audio is not None and self.audio.accept_deck_updates:
                     self._maybe_recall_track_controls()
-            self.link_hud.render(w, h, bottom=True)
+            if not self.clean:
+                self.link_hud.render(w, h, bottom=True)
 
-        if self.mix_panel and not self.show_controls:
+        if self.mix_panel and not self.show_controls and not self.clean:
             self.mix_panel.render(render_time, w, h)
 
         self._title_accum += frame_time
@@ -672,10 +674,12 @@ class CubeWindow(mglw.WindowConfig):
             self._keys_down.add(key)
             if key == keys.ESCAPE:
                 now = time.monotonic()
-                if self.leds is None or now - self._esc_at < 2:
+                if now - self._esc_at < 2:
                     self.wnd.close()
                 else:
-                    print("Press Esc again within 2 seconds to quit and turn the lights off")
+                    lights = " and turn the lights off" if self.leds is not None else ""
+                    self._notice = (f"Press Esc again to quit{lights}", now + 2)
+                    self._refresh_hud()
                 self._esc_at = now
             elif key == keys.NUMBER_0 and self.audio is not None:
                 self.controls.toggle("CAPTURE")
@@ -685,8 +689,13 @@ class CubeWindow(mglw.WindowConfig):
                 self._toggle_mode()
             elif key == keys.M:
                 self._toggle_mouse_capture()
+            elif key == keys.U:
+                self.clean = not self.clean
+                if self.clean and self.show_controls:
+                    self._toggle_controls()
+                self._refresh_hud()
             elif key == keys.H:
-                self.show_help = not self.show_help
+                self.clean, self.show_help = False, self.clean or not self.show_help
                 self._refresh_hud()
             elif key == keys.R:
                 self.orbit.reset()
@@ -758,7 +767,7 @@ class CubeWindow(mglw.WindowConfig):
         panel = getattr(self, "profile_panel", None)
         if panel and panel.open and panel.press(x, y, self.wnd.size, self.wnd.buffer_size):
             return
-        if button == self._left and self.link_hud and self._link_snapshot and not self.wnd.mouse_exclusivity:
+        if button == self._left and self.link_hud and not self.clean and self._link_snapshot and not self.wnd.mouse_exclusivity:
             point = self.link_hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
             if point and not self._link_drawn:
                 self.decks_big = self._wave_pressed = True
@@ -772,7 +781,7 @@ class CubeWindow(mglw.WindowConfig):
                 self._link_refresh = 0
                 self._wave_pressed = True
                 return
-        if (getattr(self, "mix_panel", None) and not self.show_controls and button == self._left
+        if (getattr(self, "mix_panel", None) and not self.show_controls and not self.clean and button == self._left
                 and not self.wnd.mouse_exclusivity):
             point = self.mix_panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
             if point is not None:

@@ -89,7 +89,21 @@ def test_letters_only_type_while_searching(app):
     press(app, "ESCAPE")
     assert app._search is None and not app.closed
     press(app, "ESCAPE")
+    assert not app.closed and "Esc again" in app._notice[0]  # one slip doesn't end the show
+    press(app, "ESCAPE")
     assert app.closed
+
+
+def test_hide_everything_but_the_cube(app):
+    app.show_help, app.show_controls = True, False
+    press(app, "U")
+    assert app.clean and app.show_help
+    press(app, "U")
+    assert not app.clean and app.show_help
+    press(app, "U", "H")  # asking for help brings it back
+    assert not app.clean and app.show_help
+    press(app, "H")
+    assert not app.show_help
 
 
 def test_go_back_to_the_song_that_is_playing(app):
