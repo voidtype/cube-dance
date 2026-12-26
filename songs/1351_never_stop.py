@@ -21,7 +21,7 @@ def setup(cube):
             "near": np.where(at.z[posts] > 0, 1.0, 0.6).astype(np.float32),
             "rx": at.x[rails], "rtop": at.y[rails] > 0, "dice": cube.rng.random((64, 60)).astype(np.float32),
             "slow": 0.0, "full": 0.2, "hits": 0.0, "low": 0.0, "since": 999.0, "launch": 0,
-            "turn": 0.0, "spin": 0.1, "gust": 0.0, "blow": 9.0, "blown": 0, "kicks": 0, "tilt": 0.7, "yaw": 0.0}
+            "turn": 0.0, "spin": 0.1, "gust": 0.0, "blow": 9.0, "blown": 0, "kicks": 0, "tilt": 0.7, "yaw": 0.0, "storm": 0.0}
 
 
 def weight(st, f):
@@ -61,7 +61,7 @@ def render(f, rgb):
     s = st["score"].follow(f, st["hero"])
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(since=999.0, low=0.0, hits=0.0, gust=0.0, blow=9.0, slow=0.0)
+        st.update(since=999.0, low=0.0, hits=0.0, gust=0.0, blow=9.0, slow=0.0, storm=0.0)
     w = weight(st, f)
     big = float(np.clip((w - 0.55) / 0.25, 0, 1))
     st["hits"] = st["hits"] * np.exp(-beats / 4) + ear.snap + 0.5 * ear.kick
@@ -73,7 +73,9 @@ def render(f, rgb):
         st["since"], st["low"], st["launch"] = 0.0, 0.0, st["launch"] + 1
     st["low"] = st["low"] + beats if w < 0.55 else st["low"] * np.exp(-beats / 6)
     since = st["since"]
-    storm = big if st["launch"] else 0.0
+    goal = big if st["launch"] else 0.0
+    st["storm"] += (goal - st["storm"]) * (1 - np.exp(-beats / (0.3 if goal > st["storm"] else 5.0)))
+    storm = st["storm"]
     scene = int(min(since, 998) // 32) + st["launch"]
 
     # Wind: a lull that nearly dies, then a gust

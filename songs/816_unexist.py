@@ -47,18 +47,22 @@ def render(f, rgb):
     # The song has no marked chorus, so weigh it: a sudden gain in weight is a drop
     wave = f.audio.wave
     loud = float(np.sqrt(np.square(np.asarray(wave)).mean())) if wave is not None and len(wave) else 0.3 * f.audio.bass
+    if st["slow"] == 0:  # the first sound isn't a drop
+        st["fast"] = st["slow"] = loud
     st["fast"] += (loud - st["fast"]) * (1 - np.exp(-dt / 0.35))
     st["slow"] += (loud - st["slow"]) * (1 - np.exp(-dt / 8))
     st["since"] += beats
     hit = ear.beat or ear.kick
-    st["quiet"] = st["quiet"] + beats if s.drive < 0.45 else 0.0
-    landed = s.drop or hit and st["since"] > 28 and st["fast"] > 1.42 * st["slow"] and s.drive > 0.6
+    st["quiet"] = st["quiet"] + beats if ear.drive < 0.45 else 0.0
+    landed = s.drop or hit and st["since"] > 28 and st["fast"] > 1.38 * st["slow"] and ear.drive > 0.6
     if landed:
         st["act"] = min(2, st["act"] + 1)
         st["since"], st["acted"] = 0.0, ear.beats
         st["slam"], st["tear"], st["pile"] = 1.0, 0.0, 0.0
     elif s.opened > 150:
         st["act"] = 2
+    elif s.opened > 48:
+        st["act"] = max(1, st["act"])
     calm = st["quiet"] > 3 or st["act"] == 0
     st["slam"] *= np.exp(-beats / 1.5)
     scene = (ear.beats - st["acted"]) // 32 % 4 if st["act"] == 2 else 0

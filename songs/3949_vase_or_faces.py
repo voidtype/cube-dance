@@ -13,7 +13,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Rorschach", "artist": "Ivy Lab", "bpm": 87.0, "seconds": 246}
-SWATCHES = {"bone": "#f2dcb4", "blood": "#b00414", "wet": "#ff3848", "word": "#fff6e6"}
+SWATCHES = {"bone": "#f2dcb4", "blood": "#cc0616", "wet": "#ff3848", "word": "#fff6e6"}
 
 
 def setup(cube):
@@ -39,7 +39,7 @@ def setup(cube):
     return {"hero": Hero("lead", 380, 1100), "low": Hero("bass"), "score": Score(), "y": y.astype(np.float32),
             "post": post, "rail": rail, "out": out.astype(np.float32), "skin": skin, "waves": waves,
             "roof": rail & (y > 0) & (axis == 0) & (z > 0.6), "x": x.astype(np.float32),
-            "eye": post & (np.abs(y - 0.33) < 0.075), "front": z > 0.6,
+            "eye": post & (np.abs(y - 0.33) < 0.075), "front": z > 0.6, "back": z < -0.6,
             "dim": np.where(z > 0.6, 1.0, np.where(z > -0.6, 0.65, 0.5)).astype(np.float32),
             "face": 0.0, "held": 9.0, "gap": 0.62, "mouth": 0.0, "ink": 0.0, "wet": 0.0, "words": [], "side": 1.0, "hit": 0.0}
 
@@ -104,10 +104,11 @@ def render(f, rgb):
         shape = q["rail"] & (q["out"] < gap * lip)
         edge = shape & (q["out"] > gap * lip - 0.05)
 
-    dull = c["blood"] * (0.45 + 0.55 * loud)
+    dull = c["blood"] * (0.40 + 0.60 * loud)
     hue = c["bone"] * 0.8 if face == negative else dull
-    level = (0.62 + 0.20 * loud + 0.18 * q["hit"]) * alive * (1 - 0.45 * wound)
+    level = (0.62 + 0.26 * loud + 0.12 * q["hit"]) * alive * (1 - 0.45 * wound)
     part = shape * q["dim"] * level
+    part = part * np.where(q["back"], loud * (q["hit"] > 0.35), 1.0)  # behind them only an echo of each flip
     rgb += hue * part[:, None]
     if face != negative:  # only the blood is wet: a gloss slides down it, the bone stays perfectly dull
         gloss = (0.35 * y + 0.4 * q["out"] * q["rail"] + q["wet"]) % 0.5 < 0.09

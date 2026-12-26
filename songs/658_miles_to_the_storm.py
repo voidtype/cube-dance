@@ -1,7 +1,8 @@
 """Counting the miles to a storm. A sheet of pale flash on the front of the cube, then amber dots tick off
 the beats round its frame until a slab of slate purple rolls over the roof from the back and down the front
-posts. Every round there are fewer dots, and the cloud hangs lower. When the weight lands, flash and slab
-arrive together, and now we're under it: slabs roll over one after another and lurch on every kick, or
+posts. Every round there are fewer dots, and the cloud hangs lower. Before the storm comes back the cloud thins to
+one line on the roof; then a thick white bolt goes down a front post and the slab slams down the front after
+it. When the weight lands, flash and slab arrive together, and now we're under it: slabs roll over one after another and lurch on every kick, or
 slide across, or clap together in the middle, while each snare throws a jagged bolt down the front."""
 import numpy as np
 
@@ -40,7 +41,8 @@ def setup(cube):
             "over": (np.arctan2(y, z) / TAU).astype(np.float32),  # 0 in front, a quarter on the roof, half behind
             "ring": ring, "bolts": bolts, "bolt": 0, "struck": 9.0,
             "low": 0.0, "all": 0.0, "full": 0.9, "calm": 0.0, "under": False, "hot": 0.0, "acts": 0,
-            "for": 0.0, "clock": 0.0, "round": 0, "at": 0.0, "flash": 0.0}
+            "for": 0.0, "clock": 0.0, "round": 0, "at": 0.0, "flash": 0.0, "hush": 0.0,
+            "roof": ((y > 0.74) & front).astype(np.float32)}
 
 
 def weather(f, st):
@@ -65,7 +67,7 @@ def render(f, rgb):
     s = st["score"].follow(f, st["hero"])
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(low=0.0, all=0.0, calm=0.0, under=False, hot=0.0, round=0, at=0.0)
+        st.update(low=0.0, all=0.0, calm=0.0, under=False, hot=0.0, round=0, at=0.0, hush=0.0)
     m = weather(f, st)
     alive = float(min(1.0, 4 * f.energy))
     st["calm"] = st["calm"] + beats if m < 0.54 else max(0.0, st["calm"] - 2 * beats)
@@ -77,13 +79,18 @@ def render(f, rgb):
         st.update(under=True, calm=0.0, flash=1.4, struck=0.0, clock=0.0)
         st["for"], st["acts"] = 0.0, st["acts"] + 1
     elif st["under"] and st["calm"] > 4:
-        st.update(under=False, round=0, at=0.0, flash=0.8)
+        st.update(under=False, round=0, at=0.0, flash=0.0)
+    # Beats without the sub. After sixteen the cloud thins out; after twenty-four it strikes.
+    struck = 24 <= st["hush"] < 40 and not st["under"]  # nothing but the landing ends a strike
+    st["hush"] = 0.0 if ear.drive > 0.5 and not struck or st["under"] and st["for"] < 4 else st["hush"] + f.dt * SONG["bpm"] / 60
+    blow = st["hush"] - 24 if 24 <= st["hush"] < 40 else -1.0
+    thin = float(np.clip((st["hush"] - 15) / 1.5, 0, 1)) if st["hush"] < 40 else 0.0
     st["hot"] += (st["under"] - st["hot"]) * (1 - np.exp(-beats / (0.1 if st["under"] else 1.0)))
     hot = float(st["hot"])
     fresh = float(np.exp(-st["for"] / 12)) * hot  # the first bars under it are the brightest
     st["flash"] *= np.exp(-beats / (0.45 + 1.1 * fresh))
     st["struck"] += beats
-    if (ear.snap and st["struck"] > 0.8 and (hot > 0.5 or m > 0.6)) or f.pad["strike"].pressed:
+    if (ear.snap and st["struck"] > 0.8 and (hot > 0.5 and blow < 0 and not thin or blow > 3)) or f.pad["strike"].pressed:
         st["struck"], st["bolt"] = 0.0, (st["bolt"] + 1 + int(f.cube.rng.integers(4))) % 6
     x, y, z, lump = st["x"], st["y"], st["z"], st["lump"]
     n = f.cube.n
@@ -92,7 +99,7 @@ def render(f, rgb):
 
     # --- counting ----------------------------------------------------------------
     if hot < 0.98:
-        cold = alive * (1 - hot)
+        cold = alive * (1 - hot) * (blow < 0)
         miles = MILES[min(st["round"], len(MILES) - 1)]
         st["at"] += beats
         rolling = 3.0
@@ -103,7 +110,8 @@ def render(f, rgb):
         close = min(st["round"], 5) / 5
         # the cloud hangs lower every round
         base = 0.62 - 0.75 * close + 0.10 * np.sin(TAU * st["clock"] / 8)
-        slate += np.clip((y - float(base) - 0.30 * lump) * 9, 0, 1) * st["face"] * float(cold * (0.20 + 0.12 * ear.thump))
+        slate += np.clip((y - float(base) - 0.30 * lump) * 9, 0, 1) * st["face"] * float(cold * (1 - thin) * (0.20 + 0.12 * ear.thump))
+        slate += (np.abs(y - 0.98) < 0.05) * st["front"] * float(0.45 * cold * thin)
         # one dot a beat round the front, left where it fell
         done = min(int(at), miles - 1)
         for k in range(done + 1):
@@ -111,11 +119,23 @@ def render(f, rgb):
             age = at - k
             size = 0.030 + 0.030 * float(np.exp(-age / 0.35))
             power = (0.34 + 0.50 * float(np.exp(-age / 0.6))) * (1 if at < miles else float(np.exp(-(at - miles) / 0.4)))
-            mile += np.clip((size - off) * 60, 0, 1) * st["front"] * float(cold * power)
+            mile += np.clip((size - off) * 60, 0, 1) * st["front"] * float(cold * power * (1 - 0.45 * thin))
         if at > miles - 0.5:  # and there it comes over the roof
             go = (at - miles + 0.5) / (rolling + 0.5)
             gap = np.abs(st["over"] - (0.52 - 0.78 * go)) - 0.02 * lump
-            slate += np.clip((0.105 * big - gap) * 40, 0, 1) * float(cold * (0.52 + 0.20 * ear.thump))
+            slate += np.clip((0.105 * big - gap) * 40, 0, 1) * float(cold * (1 - thin) * (0.52 + 0.20 * ear.thump))
+
+    # --- the strike: a bolt down one whole post, then the slab comes down after it ------
+    if blow >= 0 and hot < 0.98:
+        now = alive * (1 - hot) * float(np.clip((16 - blow) / 2, 0, 1))
+        side = 1 if st["acts"] % 2 else -1
+        tail = 1 - 2.3 * float(np.clip(blow / 0.35, 0, 1))
+        flash += st["front"] * (x * side > 0.70) * (y > tail) * float(now * np.exp(-max(0.0, blow - 1.2) / 1.0))
+        drop = float(np.clip((blow - 0.6) / 0.6, 0, 1)) ** 2
+        head = 2.3 - 2.05 * drop + 0.40 * ear.thump * (drop >= 1) + 0.10 * lump  # its top edge, thrown up by each kick
+        body = np.clip((head - y) * 14, 0, 1) * np.clip((y - head + 1.5) * 14, 0, 1) * st["front"]
+        slate = slate * (1 - body) + body * float(now * (0.85 + 0.35 * ear.thump)) * (drop > 0)
+        flash += np.clip(1 - np.abs(y - head) * 11, 0, 1) * st["front"] * float(0.9 * now * (drop > 0))
 
     # --- under it ------------------------------------------------------------------
     if hot > 0.02:
@@ -126,7 +146,7 @@ def render(f, rgb):
         c = float(whole + 1 - (1 - (c - whole)) ** 2.4)
         scene = (int(st["for"] // 32) + st["acts"] - 1) % 3
         beat = float(0.62 + 0.38 * ear.thump + 0.3 * fresh)
-        fat = big * float(1.1 + 0.30 * ear.thump + 0.25 * fresh)
+        fat = big * float(0.66 + 0.22 * ear.thump + 0.25 * fresh)
         if scene == 0:  # slabs rolling over the roof and down the front, one after another
             gap = np.abs((st["over"] + c / 8 + 0.25) % 0.5 - 0.25) - 0.025 * lump
             width = 0.085 * fat
@@ -145,12 +165,12 @@ def render(f, rgb):
             width = 0.30 * fat
             sheet = np.clip((width - gap) * 14, 0, 1)
             edge = np.clip(1 - np.abs(gap - width) * 16, 0, 1)
-        slate += sheet * st["face"] * float(hot * beat * 1.15)
+        slate += sheet * st["face"] * float(hot * beat * 1.4)
         flash += edge * st["face"] * float(hot * (0.25 + 0.55 * ear.thump))
-        slate += st["front"] * (1 - sheet) * 0.13 * hot
 
     # --- light ---------------------------------------------------------------------
-    sheet_of = st["front"] * np.clip(0.75 + 0.9 * lump, 0.25, 1)
+    # Out in the open it's far off, a flicker along the roof. Under it, it fills the front.
+    sheet_of = (st["front"] if hot > 0.5 else st["roof"]) * np.clip(0.75 + 0.9 * lump, 0.25, 1)
     flash += sheet_of * float(alive * min(1.0, st["flash"]))
     if st["struck"] < 1.5:
         path, far = st["bolts"][st["bolt"]]

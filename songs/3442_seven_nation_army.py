@@ -44,10 +44,11 @@ def render(f, rgb):
     def ease(name, to, up, down=None):
         st[name] += (to - st[name]) * (1 - np.exp(-beats / (up if to > st[name] else down or up)))
 
+    told = f.track.progress * 4.5 if f.track and f.track.progress is not None else 0.0
     chorus = s.storm > 0.6
     scene = s.scene % 4 if chorus else 0
     ease("blast", float(chorus), 0.12, 1.5)
-    ease("creep", 0.0 if chorus else min(1.0, s.opened / 80), 4.0)
+    ease("creep", 0.0 if chorus else min(1.0, max(s.opened / 80, told)), 4.0)
     ease("hold", 0.0 if chorus else float(np.clip((8 - s.togo) / 6, 0, 1)), 0.4)
     blast, hold = st["blast"], 1 - 0.75 * st["hold"]
     st["thud"] += beats
@@ -59,19 +60,19 @@ def render(f, rgb):
     st["knock"] *= np.exp(-beats / 0.30)
     st["slide"] += (st["shift"] - st["slide"]) * (1 - np.exp(-beats / 0.10))
     kick = np.exp(-st["thud"] / 0.45)
-    drive = 0.3 + 0.7 * s.drive
+    drive = 0.3 + 0.7 * max(s.drive, min(1.0, 1.8 * f.energy))
 
     # --- before: the skin, and something digging underneath ---
     calm = (1 - blast) * alive
     if calm > 0.02:
-        weave = ((st["across"] * 7.0 + 3.0 * g.lane) % 1.0) < 0.42
+        weave = ((st["across"] * 7.0 + 3.0 * g.lane) % 1.0) < 0.55
         dent = np.clip(1.4 - np.abs(st["middle"] - 1.9 * st["thud"]) / 0.24, 0, 1) * np.exp(-st["thud"] / 1.0)
-        rgb += c["skin"] * (st["floor"] * st["face"] * (weave * 0.24 + 0.55 * dent * drive) * calm * hold)[:, None]
+        rgb += c["skin"] * (st["floor"] * st["face"] * (weave * (0.34 + 0.2 * h.level) + 0.7 * dent * drive) * calm * hold)[:, None]
         # Red comes in at the foot of the wall and up it, further with every thud
-        top = -1.0 + (0.25 + 0.75 * st["creep"]) * (0.55 + 0.75 * kick * drive)
+        top = -1.0 + (0.40 + 0.85 * st["creep"]) * (0.62 + 0.65 * kick * drive)
         wall = g.post * np.clip((top - g.y) * 8, 0, 1)
-        foot = st["floor"] * (st["corner"] < 0.10 + 0.25 * st["creep"] + 0.25 * kick * drive)
-        rgb += c["iron"] * (np.maximum(wall, foot * 0.8) * st["face"] * (0.32 + 0.60 * kick) * drive * calm * hold)[:, None]
+        foot = st["floor"] * (st["corner"] < 0.10 + 0.25 * st["creep"] + 0.35 * kick * drive)
+        rgb += c["iron"] * (np.maximum(wall, foot * 0.8) * st["face"] * (0.45 + 0.55 * kick) * drive * calm * hold)[:, None]
         # The snare opens a hairline in the lintel, over the crowd's heads
         jag = 0.10 + 0.75 * st["knock"] * drive
         split = st["roof"] * (st["corner"] > 1 - jag) * (((st["across"] * 9 + 2 * g.lane) % 1.0) < 0.6)
@@ -98,9 +99,9 @@ def render(f, rgb):
         rgb += c["ember"] * (np.maximum(torn, rim) * (0.7 + 0.4 * kick) * blast * alive)[:, None]
         # Fissures in the block, opened by the bass
         if scene in (1, 3):
-            vein = np.abs((st["across"] * 1.5 + 0.6 * g.y + 0.25 * st["slide"]) % 1.0 - 0.5) < 0.05 + 0.13 * h.level
+            vein = np.abs((st["across"] * 1.5 + 0.6 * g.y + 0.25 * st["slide"]) % 1.0 - 0.5) < 0.09 + 0.15 * h.level
         else:
-            vein = np.abs((st["middle"] * 1.6 - 0.5 * st["thud"]) % 1.0 - 0.5) < 0.04 + 0.12 * h.level
+            vein = np.abs((st["middle"] * 1.6 - 0.5 * st["thud"]) % 1.0 - 0.5) < 0.09 + 0.14 * h.level
         rgb += c["ember"] * (vein * st["floor"] * (0.35 + 0.65 * h.level) * blast * alive)[:, None]
         # Snare: masonry dust, a white knock along the roof from the split
         dust = st["roof"] * (g.grain > 0.4) * np.clip(1.3 - np.abs(st["corner"] - st["knock"]) / 0.22, 0, 1)
@@ -128,8 +129,8 @@ def render(f, rgb):
     base = -0.92 + blast * max(0.0, st["heave"] + 1.0)
     at = np.minimum(base + tall, 0.97)
     hot = np.exp(-age / 0.8)
-    low = st["dots_low"] @ np.where(flying, 0.0, 0.55 + 0.45 * hot).astype(np.float32)
-    ball = np.clip(1.6 - np.abs(g.y[:, None] - at) / 0.085, 0, 1) * st["post"]
+    low = (1 - 0.95 * blast) * st["dots_low"] @ np.where(flying, 0.0, 0.55 + 0.45 * hot).astype(np.float32)
+    ball = np.clip(1.6 - np.abs(g.y[:, None] - at) / 0.115, 0, 1) * st["post"]
     thrown = (ball * np.where(flying, 1.0, 0.0)).max(axis=1)
     # Those that reach the roof strike it, and after the blast they live up there
     hit = np.maximum(np.clip((at - 0.55) * 4, 0, 1) * flying, blast * (0.45 + 0.55 * hot))

@@ -54,6 +54,9 @@ def render(f, rgb):
         st["clap"] = 1.0
     if s.drop:
         st["slam"] = 1.0
+        st["hands"][0, ::2] = 1.0  # both hands come down at once, then the run sets off
+        st["hands"][1, 1::2] = 1.0
+        st["chord"][::2] = 1.0
     st["thump"] *= np.exp(-beats / 0.5)
     st["clap"] *= np.exp(-beats / 0.5)
     st["slam"] *= np.exp(-beats / 2)
@@ -61,7 +64,7 @@ def render(f, rgb):
 
     # --- keys already played keep ringing ---------------------------------------------
     st["held"] *= np.exp(-beats / (1.2 if busy else 3.5))
-    st["hands"] *= np.exp(-beats / 0.85)
+    st["hands"] *= np.exp(-beats / 0.8)
     st["chord"] *= np.exp(-beats / 1.1)
 
     if storm:
@@ -76,7 +79,7 @@ def render(f, rgb):
             st["last"] = now
         right, left = st["hands"]
         if scene == 3:  # each post a beat behind the last
-            here = (key - 0) % 16
+            here = key
             glow = np.exp(-((4 * count - st["lag"] - here) % 16) / 4.0)
             other = np.exp(-((4 * count - st["lag"] + 8 - here) % 16) / 2.0)
         elif scene == 2:  # held chords, a new one on every kick
@@ -88,6 +91,9 @@ def render(f, rgb):
             root = (0, 2, 1, 3)[st["n"] // 4 % 4]
             st["chord"][[(root + j + 4 * (st["n"] % 2)) % 16 for j in (0, 4, 7, 11)]] = 1.0
             st["chord"][[(root + j + 1) % 16 for j in (2, 9)]] = 0.8
+        if s.since < 1.5:
+            glow = np.maximum(glow, right[key])
+        glow, other = glow * (glow > 0.22), other * (other > 0.22)  # hard ends, dark between
         head = np.clip((glow - 0.72) * 4, 0, 1)
         push = 0.70 + 0.35 * st["thump"] + 0.4 * st["slam"]
         show += c["blue"] * (glow * gap * push * 1.15)[:, None] + c["sky"] * (glow**2 * gap * 0.35)[:, None]

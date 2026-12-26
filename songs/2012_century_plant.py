@@ -1,8 +1,9 @@
-"""A century plant picks its moment. For ages there is only a low rosette of blue-grey blades in one floor corner; each
-note flexes a blade and dew runs down into its heart. Then a thick stalk goes up the post, faster every bar, and stops
-just under the ceiling. The drop is the one flowering of its life: yellow candles thrown out along the top rails.
-Violet bats come to drink, bulbils rain down the other posts and root as small new rosettes, and the leaves turn to
-straw. In the breakdown those three children send up stalks of their own, and the second drop is theirs."""
+"""Century plants pick their moment. For ages there are only low rosettes of blue-grey blades in the four floor corners;
+the beat rocks their leaves one plant at a time, each note flexes a blade, and dew runs down into their hearts. One
+sends up a short bud and stops. When the weight lands its stalk shoots up the whole post at once and the one flowering
+of its life bursts out of the top, yellow candles right round the roof. Violet bats come to drink, seeds rain down the
+other posts and the leaves turn to straw. Every landing it's another corner that flowers, and from the second on
+the seeds come down with the bloom."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -11,43 +12,64 @@ SONG = {"title": "8314040_Right_Here_Right_Now_Original_Mix", "artist": "", "bpm
 SWATCHES = {"blade": "#3C7CA8", "thorn": "#D8ECE0", "stalk": "#5FA020", "tip": "#E4FF60", "candle": "#FFB800",
             "hot": "#FFF2A8", "straw": "#A8641C", "bat": "#6A22FF"}
 
-MOTHER, CHILDREN = (5,), (0, 1, 4)      # floor corners. The one above each is two more.
+PLANTS = (5, 1, 4, 0)      # floor corners, in the order they flower. The one above each is two more.
 
 
-class Turn:
-    """Hears the track step up to full weight. This song has no map on the deck, so the ear has to do it."""
+class Land:
+    """Hears the weight of the track arrive. There's no map of this song on the deck, so the ear has to do it.
 
-    def __init__(self, step=1.4):
-        self.step = step
+    ``drop`` is True on the frame it lands, ``drops`` counts them, ``since`` is beats since, ``count`` whole beats
+    since, ``storm`` 0-1 while the weight lasts, ``cut`` the light left while the bottom has just fallen out, and
+    ``turn`` picks a new version of the drop each time. It carries on over jumps, so a cue never repeats itself.
+    """
+
+    def __init__(self, leap=1.35, rest=40, floor=0.62, hold=1.0, box=16, keep=0.45, least=0.02):
+        self.leap, self.rest, self.floor, self.hold, self.box = leap, rest, floor, hold, box
+        self.keep, self.least, self.turn = keep, least, -1
         self.clear()
 
     def clear(self):
-        self.fast = self.slow = self.wide = self.full = 1e-3
-        self.since, self.drops, self.heard = 999.0, 0, 0.0
-        self.drop = self.heavy = False
-        self.storm = 0.0
+        self.past, self.clock, self.top, self.now, self.wide, self.low, self.gap = [], 0.0, 1e-3, 0.0, 0.0, 0.0, 0.0
+        self.since, self.quiet, self.drops, self.count, self.storm, self.hush, self.cut = 999.0, 0.0, 0, 0, 0.0, 0.0, 1.0
+        self.hit, self.drop, self.heavy = 9.0, False, False
 
     def follow(self, f, s):
-        beats = f.dt / s.span
         if f.discontinuity:
             self.clear()
-        wave = f.audio.wave
-        loud = f.audio.bass * 0.3 if wave is None or len(wave) < 16 else \
-            float(np.sqrt(np.mean(np.square(np.asarray(wave).mean(axis=1)))))
-        self.fast += (loud - self.fast) * (1 - np.exp(-beats / 0.8))
-        self.wide += (loud - self.wide) * (1 - np.exp(-beats / 3))
-        self.slow += (loud - self.slow) * (1 - np.exp(-beats / np.clip(self.heard, 1, 13)))
-        self.full = max(self.wide, self.full * np.exp(-beats / 4000))
-        self.heard = self.heard + beats if loud > 0.004 else 0.0
+        beats, wave, self.drop = f.dt / s.span, f.audio.wave, False
+        x = f.audio.bass * 0.3
+        if wave is not None and len(wave) >= 64:  # only the bottom end
+            total = np.cumsum(np.asarray(wave, np.float32).mean(axis=1))
+            x = float(np.sqrt(np.square((total[self.box:] - total[:-self.box]) / self.box).mean()))
+        self.clock += beats
         self.since = min(999.0, self.since + beats)
-        up = self.heard > 24 and self.fast > self.step * self.slow and self.fast > 0.86 * self.full and s.ear.rumble > 0.45
-        self.drop = bool(self.since > 40 and f.audio.beat < 0.5 and up)
-        if self.drop:
-            self.since, self.heavy = 0.0, True
+        self.past.append((self.clock, x))
+        while self.past[0][0] < self.clock - 14:
+            self.past.pop(0)
+        self.now = max(v for at, v in self.past if at > self.clock - 1.1)  # the loudest hit of the last beat
+        before = max((v for at, v in self.past if at < self.clock - 0.6), default=9.0)
+        self.top = max(self.now, self.top * np.exp(-beats / 1500))
+        back = self.gap > 0 and x > 0.8 * self.top  # straight back in after a gap
+        leapt = x > self.leap * before and x > self.floor * self.top
+        due = self.since > self.rest or self.since > 8 and x > 2.5 * self.hit  # or far bigger than the last one
+        if self.clock > 24 and due and x > self.least and (back or leapt):
+            self.drop = self.heavy = True
+            self.since, self.count, self.low, self.hit = 0.0, 0, 0.0, x
             self.drops += 1
-        elif self.since > 12:
-            self.heavy = self.drops > 0 and self.wide > (0.60 if self.heavy else 0.78) * self.full
-        self.storm += (self.heavy - self.storm) * (1 - np.exp(-beats / (0.3 if self.heavy else 3)))
+            self.turn += 1
+        self.wide += (self.now - self.wide) * (1 - np.exp(-beats / 2))
+        if self.since > 10:
+            self.heavy = self.heavy and self.wide > self.keep * self.top
+        self.quiet = 0.0 if self.heavy else self.quiet + beats
+        self.count += s.ear.beat and self.since > 0.5
+        self.storm += (self.heavy - self.storm) * (1 - np.exp(-beats / (0.05 if self.heavy else 3)))
+        self.low = self.low + beats if self.since > 8 and self.now < 0.55 * before else 0.0
+        gone = self.low > self.hold and f.energy > 0.02
+        self.gap = 2.0 if gone else self.gap - beats
+        self.hush += (gone - self.hush) * (1 - np.exp(-beats / (0.15 if gone else 0.4)))
+        if self.drop:
+            self.hush = 0.0
+        self.cut = 1 - 0.94 * self.hush * float(np.clip(2 - self.low / 8, 0, 1))
         return self
 
 
@@ -57,27 +79,27 @@ def setup(cube):
     column = {k: np.flatnonzero(np.hypot(*(cube.xyz[:, (0, 2)] - corner[k][[0, 2]]).T) < 0.42) for k in range(8)}
     column = {k: v[(at.post | at.corner)[v]] for k, v in column.items()}
     blades = {}
-    for k in MOTHER + CHILDREN:
+    for k in PLANTS:
         idx = np.flatnonzero((at.gaps[:, k] < 0.62) & (at.up < 0.6))
         # every strip is one blade, with its own length. Those up the post are the short upright ones.
         size = (0.20 + 0.36 * at.lane[idx]) * np.where(at.up[idx] > 0.16, 0.72, 1.0)
         blades[k] = idx, at.gaps[idx, k], size, (at.lane[idx] * 5).astype(int)
     top = np.flatnonzero(at.up > 0.87)
-    reach = {name: np.min([np.abs(cube.xyz[top, 0] - corner[k + 2][0]) + np.abs(cube.xyz[top, 2] - corner[k + 2][2])
-                           for k in who], axis=0) / 2.6 for name, who in (("mother", MOTHER), ("children", CHILDREN))}
-    return {"hero": Hero("lead", 300, 1500), "score": Score(), "turn": Turn(1.25), "at": at, "column": column,
+    reach = {k: (np.abs(cube.xyz[top, 0] - corner[k + 2][0]) + np.abs(cube.xyz[top, 2] - corner[k + 2][2])) / 2.6
+             for k in PLANTS}
+    return {"hero": Hero("lead", 300, 1500), "score": Score(fade=False), "turn": Land(1.3, box=32, hold=3, least=0.05), "at": at, "column": column,
             "blades": blades, "top": top, "reach": reach, "flex": np.zeros(5), "next": 0, "dew": [], "grow": 0.0,
-            "height": 0.0, "bulbs": [], "pups": 0.0, "age": 0.0, "glow": 0.0, "sap": [], "bat": 0.0}
+            "height": 0.0, "bulbs": [], "rock": np.zeros(4), "loud": 0.0, "usual": 0.0, "age": 0.0, "glow": 0.0, "sap": [], "bat": 0.0}
 
 
-def rosette(rgb, st, c, k, size, straw, light):
+def rosette(rgb, st, c, k, size, straw, light, rock=0.0):
     """Blades from a floor corner: dark at the heart, a pale thorn at each point."""
     idx, d, long, which = st["blades"][k]
-    long = long * size * (1 + 0.22 * st["flex"][which])
+    long = long * size * (1 + 0.22 * st["flex"][which] + 0.35 * rock * np.where(which % 2, 1, -0.6))
     on = d < long
     at = d[on] / long[on]
     hue = c["blade"] + (c["straw"] - c["blade"]) * straw
-    w = (0.20 + 0.55 * at + 0.5 * st["flex"][which[on]]) * light
+    w = (0.28 + 0.55 * at + 0.35 * rock + 0.5 * st["flex"][which[on]]) * light
     out = hue * w[:, None]
     out[long[on] - d[on] < 0.022] = c["thorn"] * (light * (0.9 - 0.5 * straw))
     rgb[idx[on]] = out
@@ -109,19 +131,21 @@ def render(f, rgb):
     if f.discontinuity:
         st["grow"], st["bulbs"], st["dew"], st["sap"] = 0.0, [], [], []
     flowering = tn.storm > 0.3 and tn.drops > 0
-    turn = tn.drops if flowering else tn.drops + 1
-    who, others = (MOTHER, CHILDREN) if turn % 2 else (CHILDREN, MOTHER)
-    name = "mother" if turn % 2 else "children"
+    turn = tn.turn if flowering else tn.turn + 1
+    who = PLANTS[turn % 4]
+    others = [k for k in PLANTS if k != who]
     if tn.drop:
-        st["grow"], st["bulbs"], st["glow"], st["pups"], st["age"] = 0.0, [], 1.0, 0.0, 0.0
+        st["grow"], st["bulbs"], st["glow"], st["age"] = 0.0, [], 1.0, 0.0
 
     # --- slow things ------------------------------------------------------------------------------
     if h.note:
         st["next"] = (st["next"] + 2) % 5
         st["flex"][st["next"]] = 1.0
     st["flex"] *= np.exp(-beats / 0.9)
-    st["glow"] = max(st["glow"] * np.exp(-beats / 0.8), 0.8 if h.note else 0.0)
+    st["glow"] = max(st["glow"] * np.exp(-beats / 1.6), 0.8 if h.note else 0.0)
+    st["rock"] *= np.exp(-beats / 0.45)
     if ear.beat:
+        st["rock"][int(ear.beats) % 4] = 1.0               # the beat goes round the four plants
         st["dew"].append(0.0)
         st["sap"].append(0.0)
     st["dew"] = [v + beats * 0.8 for v in st["dew"] if v < 1][-2:]
@@ -132,24 +156,28 @@ def render(f, rgb):
     elif f.energy > 0.03:
         st["grow"] += beats
         st["age"] = max(0.0, st["age"] - beats / 40) if tn.drops < 1 else min(1.0, st["age"] + beats / 40)
-        rise = 0.93 * min(1.0, st["grow"] / 104) ** 2.2       # nothing, nothing, then all at once
-        st["height"] = rise + 0.012 * np.sin(st["grow"] * np.pi) * (rise > 0.9)
+        rise = 0.30 * min(1.0, st["grow"] / 104) ** 1.5       # a bud, and it waits
+        # and when the track swells towards a landing the stalk climbs with it
+        wave = f.audio.wave
+        loud = float(np.sqrt(np.square(wave).mean())) if wave is not None and len(wave) else 0.2 * f.audio.level
+        st["loud"] += (loud - st["loud"]) * (1 - np.exp(-beats / 1.5))
+        st["usual"] += (st["loud"] - st["usual"]) * (1 - np.exp(-beats / (2 if tn.clock < 12 else 24)))
+        swell = np.clip((st["loud"] / (st["usual"] + 1e-4) - 1.12) / 0.45, 0, 1) * (tn.clock > 16)
+        rise = max(rise, 0.93 * float(swell))
+        st["height"] += (rise - st["height"]) * (1 - np.exp(-beats / 1.0))
     scene = int(tn.since // 32) % 3 if flowering else -1
-    light = s.light * (0.85 + 0.25 * ear.thump)
+    light = tn.cut * (0.85 + 0.25 * ear.thump)
 
     if flowering:
         # --- the one flowering ----------------------------------------------------------------------
-        for k in others:                                       # last time's plants, or the seedlings
-            small = st["pups"] if tn.drops % 2 else 0.45
-            if small > 0.05:
-                rosette(rgb, st, c, k, small, 0.0 if tn.drops % 2 else 1.0, light * 0.8)
-        for k in who:
-            rosette(rgb, st, c, k, 1.0, st["age"], light)
-            stalk(rgb, st, c, k, 1.02, 0.7 * st["age"], light, 0.0)
-        top, d = st["top"], st["reach"][name]
-        far = 2.05 if name == "mother" else 1.05
-        thrown = far * min(1.0, tn.since / 3) ** 0.6
-        per = 4.5 if name == "mother" else 6.0
+        for n, k in enumerate(others):
+            rosette(rgb, st, c, k, 0.62, 0.0, light * 0.6, st["rock"][n])
+        rosette(rgb, st, c, who, 1.0, st["age"], light)
+        shot = min(1.02, 0.25 + 1.6 * tn.since)                 # up the whole post in half a beat
+        stalk(rgb, st, c, who, shot, 0.7 * st["age"], light * (1.6 + 0.5 * st["glow"]), 1.2 if shot < 1 else 0.0)
+        top, d = st["top"], st["reach"][who]
+        thrown = 2.05 * min(1.0, max(0.0, tn.since - 0.35) / 1.1) ** 0.7
+        per = 4.5 if tn.turn % 2 == 0 else 2.2                  # slim candles, or a few huge ones
         cell = (d * per + 0.2).astype(int)
         place = (d * per + 0.2) % 1.0
         open_ = np.clip((thrown - cell / per) * 4, 0, 1)       # each candle opens as the branch gets there
@@ -169,34 +197,28 @@ def render(f, rgb):
                 wing = 0.022 + 0.020 * abs(np.sin(tn.since * np.pi / 2 + n))
                 out[off < wing + 0.035] = 0
                 out[off < wing] = c["bat"] * 1.15
-        rgb[top] = out * s.light
-        if scene == 2 or tn.since > 64 and scene == 0:         # bulbils: a rain of new plants
+        rgb[top] = out
+        if scene == 2 or tn.since > 64 and scene == 0 or tn.turn % 2:         # a rain of new plants
             if ear.beat:
                 st["bulbs"].append([0.0, len(st["bulbs"]) + int(ear.beats)])
-            st["pups"] = min(0.62, st["pups"] + beats / 50)
         for bulb in st["bulbs"]:
-            bulb[0] += beats * 0.30
+            bulb[0] += beats * 0.40
             idx = st["column"][others[bulb[1] % len(others)]]
             y = 1 - bulb[0] ** 2 * 0.9
             strand = (g.lane[idx] * 3).astype(int) == bulb[1] % 3
-            for lag, much in ((0.0, 1.0), (0.10, 0.45)):
-                rgb[idx] += c["tip"] * (((np.abs(g.up[idx] - y - lag) < 0.035) & (strand | (lag == 0))) * much * light)[:, None]
+            for lag, much in ((0.0, 1.2), (0.17, 0.6)):
+                rgb[idx] += c["tip"] * (((np.abs(g.up[idx] - y - lag) < 0.065) & (strand | (lag == 0))) * much * light)[:, None]
         st["bulbs"] = [b for b in st["bulbs"] if b[0] < 1.05][-6:]
         return
 
     # --- waiting. The hero is all there is ------------------------------------------------------------
-    hush = s.hero_light * (0.45 + 0.65 * h.shine + 0.2 * ear.thump)
-    if tn.drops:                                               # the old plant, standing dead
-        fade = 0.55 * np.exp(-st["grow"] / 60)
-        for k in others:
-            rosette(rgb, st, c, k, 0.9, 1.0, 0.10 + 0.4 * fade)
-            stalk(rgb, st, c, k, 1.0 - 0.8 * min(1.0, st["grow"] / 90) ** 2, 1.0, 0.12 + 0.6 * fade, 0.0)
-        if st["grow"] < 40:                                    # dry candles going out one by one
-            top, d = st["top"], st["reach"]["children" if name == "mother" else "mother"]
-            dry = ((d * 4.5 + 0.2) % 1.0 > 0.3) & ((d * 4.5 + 0.2).astype(int) * 4 % 9 > st["grow"] / 40 * 9)
-            rgb[top[dry]] += c["straw"] * 0.5
-    size = min(1.0, 0.6 + st["grow"] / 60) if tn.drops else 1.0
-    for k in who:
-        rosette(rgb, st, c, k, size, 0.0, hush)
-        if st["height"] > 0.06:
-            stalk(rgb, st, c, k, st["height"], 0.0, 0.5 + 0.5 * hush, 0.8 + 0.4 * ear.thump)
+    hush = tn.cut * (0.45 + 0.35 * h.shine + 0.15 * ear.thump)
+    if tn.drops and st["grow"] < 40:                           # dry candles going out one by one
+        top, d = st["top"], st["reach"][PLANTS[tn.turn % 4]]
+        dry = ((d * 4.5 + 0.2) % 1.0 > 0.3) & ((d * 4.5 + 0.2).astype(int) * 4 % 9 > st["grow"] / 40 * 9)
+        rgb[top[dry]] += c["straw"] * 0.5 * tn.cut
+        stalk(rgb, st, c, PLANTS[tn.turn % 4], 1.0 - 0.9 * st["grow"] / 40, 1.0, 0.5 * tn.cut, 0.0)
+    for n, k in enumerate(PLANTS):
+        rosette(rgb, st, c, k, 0.78 if k == who else 0.62, 0.0, hush, st["rock"][n])
+    if st["height"] > 0.06:
+        stalk(rgb, st, c, who, st["height"], 0.0, 0.8 * hush, 0.6 + 0.4 * ear.thump)

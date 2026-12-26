@@ -99,7 +99,7 @@ def render(f, rgb):
         # A field of arms, feet planted, hands going side to side together
         lean = np.sin(ph * np.pi / 2) * .62
         arm = (x - lean * up + .12 * q["z"] + 2) * 2.4
-        lit = (arm % 1 < .4) * (.35 + .65 * up)
+        lit = (arm % 1 < .34) * (.35 + .65 * up)
         his = np.floor(arm) % 2 == 0
         put(rgb, man, lit * his * party * .85)
         put(rgb, crowd, lit * ~his * party)
@@ -127,15 +127,15 @@ def render(f, rgb):
         q["line"] += (push - q["line"]) * (1 - np.exp(-db / .35))
         gap = x - q["line"]
         blocks = q["rail"] * q["blockx"] * q["blockz"] * (.55 + .45 * q["stomp"]) * party
-        put(rgb, man, blocks * ((gap < 0) & (gap > -.6)) * .8)
-        put(rgb, crowd, blocks * ((gap > 0) & (gap < .6)) * .85)
+        put(rgb, man, blocks * ((gap < 0) & (gap > -.5)) * .8)
+        put(rgb, crowd, blocks * ((gap > 0) & (gap < .5)) * .85)
         put(rgb, teeth, q["rail"] * (np.abs(gap) < .07) * party)
     elif scene == "hands":
         # The ceiling they are all touching, in handprints that swap colours on the beat
         cell = (np.floor((x + 1) * 5) + np.floor((q["z"] + 1) * 5) + n) % 2 == 0
         prints = q["roof"] * q["blockx"] * q["blockz"]
-        put(rgb, man, prints * cell * .85)
-        put(rgb, crowd, prints * ~cell * .85)
+        put(rgb, man, prints * cell)
+        put(rgb, crowd, prints * ~cell)
         if s.drops > 1:
             wave = np.abs((q["far"] - ph / 2) % 2 - 1) < .22
             put(rgb, man, wave * upright * q["stack"] * .8)
@@ -159,7 +159,7 @@ def render(f, rgb):
         go = ring[0] * 1.5
         if go < 2.2:
             live.append(ring)
-            edge = np.abs(q["far"] - go) < .13
+            edge = np.abs(q["far"] - go) < .1
             put(rgb, man, q["rail"] * edge * ring[1] * (1 - go / 2.6) * alive * s.hero_light * (1 - .5 * hush))
     q["rings"] = live
     glow = upright * (who == 0) * (up < .25 + .7 * loud) * q["stack"] * loud

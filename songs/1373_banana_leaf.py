@@ -45,7 +45,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["crowns"], st["away"] = [], 99.0
     x, y, z, front = g.x, g.y, g.z, st["front"]
-    drive, storm = s.drive, s.storm
+    drive, storm = s.drive, float(np.clip((s.storm - 0.6) / 0.35, 0, 1))
     if s.drop:
         st["away"] = 0.0
     st["away"] += beats
@@ -66,7 +66,7 @@ def render(f, rgb):
         st["patter"] += 37
     st["pat"] = 1.0 if s.ear.snap else st["pat"] * np.exp(-beats / 0.5)
     st["lean"] += (0.62 * st["way"] - st["lean"]) * (1 - np.exp(-beats * 1.3))
-    st["body"] += (0.24 + 0.24 * h.level + 0.62 * open_ + 0.12 * s.ear.thump * drive - st["body"]) * (1 - np.exp(-beats * 5))
+    st["body"] += (0.24 + 0.24 * h.level + 0.46 * open_ + 0.12 * s.ear.thump * drive - st["body"]) * (1 - np.exp(-beats * 5))
 
     # --- the rain: beads that fall down every post, each gutter at its own pace
     lane = st["lane"]
@@ -77,7 +77,7 @@ def render(f, rgb):
     low = np.sign(tilt) * -1.0                          # the side the leaf pours off
     pour = (x * low > 0.8) & (z > 0)
     stream = pour & (((y * 1.3 + st["rain"] * 3.2 + 0.25 * st["shift"][lane]) % 1.0) < 0.55 + 0.25 * drive)
-    thin = st["shift"][(lane * 7 + 3) % 128] < 0.18 + 0.32 * drive + 0.5 * open_
+    thin = st["shift"][(lane * 7 + 3) % 128] < 0.18 + 0.32 * drive + 0.5 * open_ - 0.25 * (z < -0.3)
     dry = (x * -low > 0.8) & (z > 0) & (y < 0.8)        # sheltered
     rain = drip * thin * (0.32 + 0.12 * drive + 0.48 * open_)
     rain = np.where(dry & (not out), 0.0, rain)
@@ -85,7 +85,7 @@ def render(f, rgb):
         rain = np.maximum(rain, stream * (0.42 + 0.2 * drive))
     # beads landing on the rails, a new handful each time the hats and snare come
     land = st["shift"][(st["spots"] * 5 + st["patter"] + 13 * int(st["rain"] * 2)) % 128]
-    splash = (st["roof"] | st["floor"]) & (land < 0.12 + 0.25 * st["pat"] * drive + 0.16 * open_)
+    splash = (st["roof"] | st["floor"]) & (land < 0.08 + 0.2 * st["pat"] * drive + 0.16 * open_)
     rain = np.maximum(rain, splash * (0.3 + 0.3 * drive + 0.35 * open_))
     rgb += c["bead"] * (rain * front)[:, None]
     rgb *= s.light if out else max(s.light, 0.25)
@@ -108,6 +108,7 @@ def render(f, rgb):
         dx, dy = x - a, y - b + 0.10 * (1 - z)
         along, over = dx * co + dy * si, -dx * si + dy * co
         on, rib, vein = leaf(along, over, wide, thick)
+        on, rib = on & (z > -0.3), rib & (z > -0.3)
         shade = np.where(vein, 0.42, 1.0) * light * front * (0.8 + 0.2 * h.level)
         rgb[on] = (c["leaf"] * shade[:, None])[on]
         rgb[rib] = (c["rib"] * (0.75 * light * front)[:, None])[rib]
@@ -120,7 +121,7 @@ def render(f, rgb):
     # --- the diva: on the floor under the leaf, then filling the front of it
     who = 0.35 * st["lean"] * (1 + 0.75 * open_)
     r = st["body"]
-    gap = np.hypot((x - who) * 1.0, (y + 1.0) * (0.95 - 0.25 * open_)) + 0.42 * (1 - z)
+    gap = np.hypot((x - who) * 1.0, (y + 1.0) * (0.95 - 0.25 * open_)) + 0.58 * (1 - z)
     her = gap < r
     core = gap < r * 0.45
     voice = (0.5 + 0.5 * h.level) * max(s.hero_light, 0.12)
@@ -136,10 +137,11 @@ def render(f, rgb):
     # crowns: what bounces off her
     if (s.ear.kick or s.ear.beat and drive > 0.7) and drive > 0.35 and (not st["crowns"] or st["crowns"][-1][0] > 0.35):
         st["crowns"].append([0.0, who])
+    fan = (np.arctan2(x - who, y + 1.05) * 5) % 1 < 0.6 if st["crowns"] else None
     st["crowns"] = [[p + beats * 1.0, a] for p, a in st["crowns"] if p < 1.7]
     for p, a in st["crowns"]:
-        ring = np.hypot(x - a, y + 1.0) + 0.3 * (1 - z)
+        ring = np.hypot(x - a, y + 1.0) + 0.5 * (1 - z)
         near = np.abs(ring - r - 1.5 * p) < 0.10 + 0.08 * open_
-        beads = near & (((np.arctan2(x - a, y + 1.05) * 5) % 1 < 0.6) | (np.abs(x) > 0.84))
+        beads = near & (fan | (np.abs(x) > 0.84))
         rgb[beads] = np.maximum(rgb[beads], c["diva"] * ((1 - p / 1.75) * (0.55 + 0.45 * open_)))
     rgb *= min(1.0, 4 * f.energy)

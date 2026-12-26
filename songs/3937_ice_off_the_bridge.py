@@ -11,7 +11,7 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "Shake It Off", "artist": "Taylor Swift", "bpm": 160.0, "seconds": 219}
-SWATCHES = {"ice": "#8fc8ff", "cherry": "#ff1024", "coral": "#ff6a4a", "steel": "#fff4e6", "pink": "#ff4fa8"}
+SWATCHES = {"ice": "#3c94ff", "cherry": "#ff1024", "coral": "#ff6a4a", "steel": "#fff4e6", "pink": "#ff4fa8"}
 COLLARS, CHUNKS = 6, 24
 
 
@@ -80,16 +80,16 @@ def render(f, rgb):
         shine = np.maximum(shine, np.clip((0.09 - np.abs(path - p1)) / 0.02, 0, 1))
         if int(max(p0, 0) * 4) != int(max(p1, 0) * 4) and p1 < 2:
             throw(m, *spot(m["way"][i], max(p1, 0)), 2)
-    ice += (1 - 0.9 * s.storm - ice) * (1 - np.exp(-step / 7))
+    ice += (1 - 0.9 * s.storm - ice) * (1 - np.exp(-step / 5))
 
     # Fat, dull ice, and the bare bridge wiggling where it's gone
     fur = np.clip((ice * (0.35 + m["lump"]) - 0.62) / 0.08, 0, 1)
-    rgb += (fur * m["front"] * (0.24 + 0.16 * m["lump"]) * (0.3 + 0.7 * build))[:, None] * c["ice"]
+    rgb += (fur * m["front"] * (0.32 + 0.4 * m["lump"]) * (0.3 + 0.7 * build))[:, None] * c["ice"]
     m["wag"] = max(m["wag"] * np.exp(-step / 0.8), 0.9 * ear.thump * s.drive, 0.8 * fresh)
     wave = m["wag"] * 0.65 * np.sin(TAU * (1.5 * lap - m["beats"] / 2))
     off = np.abs(m["cross"] - wave)
     bare = (1 - ice) * (1 - fur) * m["front"]
-    strand = np.clip((0.55 + 0.3 * fresh + 0.2 * s.storm - off) / 0.12, 0, 1) * bare
+    strand = np.clip((0.32 + 0.3 * fresh + 0.24 * s.storm - off) / 0.12, 0, 1) * bare
     core = np.clip((0.3 - off) / 0.1, 0, 1) * bare
     rgb += (strand * (0.7 + 0.3 * ear.thump) * (0.4 + 0.6 * build))[:, None] * c["cherry"]
     rgb += (core * (0.35 * s.storm + 0.4 * fresh))[:, None] * c["coral"]
@@ -107,7 +107,7 @@ def render(f, rgb):
     if len(live):
         gap = np.hypot(m["nx"][:, None] - m["cx"][live].astype(np.float32), m["ny"][:, None] - m["cy"][live].astype(np.float32))
         bit = (np.clip((0.15 - gap) / 0.04, 0, 1) * np.clip(1 - m["age"][live] / 6, 0, 1).astype(np.float32)).max(axis=1)
-        rgb[m["near"]] += bit[:, None] * (0.5 * c["ice"] + 0.5 * c["steel"])
+        rgb[m["near"]] += bit[:, None] * (0.75 * c["ice"] + 0.25 * c["steel"])
     rgb *= s.light
 
     # The heroes: the voice along the deck, and the collars

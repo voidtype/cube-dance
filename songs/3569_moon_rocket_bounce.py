@@ -14,7 +14,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "Pogo (Shinichi Osawa Remix)", "artist": "Digitalism", "bpm": 130.14, "seconds": 280}
 SWATCHES = {"paint": "#f4f6ff", "flame": "#ff4a00", "core": "#ffc040", "amber": "#ff9a00", "fuel": "#0a50ff",
-            "space": "#3a10d0", "bolt": "#ff2010"}
+            "space": "#5028ff", "bolt": "#ff2010"}
 BANDS = 9
 LAMPS = 7
 
@@ -106,7 +106,7 @@ def render(f, rgb):
     if low.note:
         q["way"] = -q["way"]
     q["tilt"] += (q["way"] * low.level - q["tilt"]) * (1 - np.exp(-beats / 0.30))
-    wet = (1 - storm) * (1 - calm) + 0.0
+    wet = (1 - storm) * (1 - calm)
     if wet > 0.02:
         surface = np.clip(0.42 + 0.34 * q["tilt"] * np.where(q["left"], 1, -1), 0.05, 0.95) * side
         rgb += c["fuel"] * ((up < surface) * ~band * q["post"] * q["depth"] * 0.75 * wet * alive * held)[:, None]

@@ -13,7 +13,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Deep prog 3", "artist": "", "bpm": 124, "seconds": 216}
-SWATCHES = {"ash": "#8d9bb0", "slate": "#3f5fa0", "moth": "#9a5a2c", "pearl": "#fff4e2", "poison": "#4dff1a", "bile": "#0f6b22"}
+SWATCHES = {"ash": "#6e88b4", "slate": "#3f5fa0", "moth": "#9a5a2c", "pearl": "#fff4e2", "poison": "#4dff1a", "bile": "#0f6b22"}
 # front left, back left, back right, and the thief at front right
 POSTS = np.array([[-1, 1], [-1, -1], [1, -1], [1, 1]], np.float32)
 SLIT = 0.60  # how high the eyes are
@@ -32,7 +32,7 @@ def setup(cube):
         robe.append(out.astype(np.float32))
     return {
         "hero": Hero("bass"), "score": Score(), "xyz": xyz, "y": y.copy(), "low": low.astype(np.float32),
-        "deep": (0.30 + 0.70 * np.clip((z + 1) / 2, 0, 1)).astype(np.float32),
+        "deep": (0.48 + 0.52 * np.clip((z + 1) / 2, 0, 1)).astype(np.float32),
         "out": robe, "top": y > 0.72, "floor": y < -0.72, "slit": np.abs(y - SLIT) < 0.13,
         "right": x > 0, "front": z > 0.72,
         "fold": np.stack([(np.sin(17 * o) > -0.45) for o in robe]),
@@ -110,12 +110,12 @@ def render(f, rgb):
         st["sway"][i] = max(st["sway"][i] * np.exp(-step / 0.6), kick)
         out = st["out"][i]
         # a hood at the top, narrow shoulders, and a skirt that swells with the bass
-        wide = 0.34 + (0.36 + 0.30 * h.level * drive + 0.22 * st["sway"][i]) * st["low"]
+        wide = 0.40 + (0.50 + 0.30 * h.level * drive + 0.22 * st["sway"][i]) * st["low"]
         lean = 0.10 * np.sin(np.pi * 0.25 * st["turn"] + 2.1 * i + 2.0 * y) * (1 + stolen)
         body = (out < wide + lean) & st["fold"][i]
         holds = 1.0 if who == i else 0.0
-        glow = 0.24 + 0.22 * st["sway"][i] + 0.20 * holds + 0.12 * h.level * drive
-        lay[name] += body * ~(st["slit"] & (out < 0.5)) * deep * float(glow * alive * (0.45 + 0.55 * drive))
+        glow = 0.50 - 0.16 * stolen + 0.35 * st["sway"][i] + 0.25 * holds + 0.12 * h.level * drive
+        lay[name] += body * ~(st["slit"] & (out < 0.5)) * deep * float(glow * alive * (0.22 + 0.78 * drive))
 
     # --- groping: arms thrown along the rails, blind ---
     if stolen and ear.beat:
@@ -149,10 +149,10 @@ def render(f, rgb):
     lid = 1 - 0.85 * st["blink"] * drive
     shade = "poison" if stolen else "pearl"
     if stolen or who is not None:
-        ray = _beam(xyz, eye, st["aim"], (0.30 if stolen else 0.20) * (0.5 + 0.5 * lid))
+        ray = _beam(xyz, eye, st["aim"], (0.30 if stolen else 0.26) * (0.5 + 0.5 * lid))
         for one in lay.values():
             one *= 1 - 0.8 * ray
-        lay[shade] += ray * float(alive * (0.95 if stolen else 0.70))
+        lay[shade] += ray * float(alive * (0.95 if stolen else 0.35 + 0.40 * drive))
         if stolen and act in (1, 3):  # a second look the other way
             ray = _beam(xyz, eye, st["aim"] * np.array([1, -1, -1.0]), 0.22)
             lay["poison"] += ray * float(0.6 * alive)
@@ -170,7 +170,7 @@ def render(f, rgb):
         st["iris"] += step * (0.35 + 0.35 * h.level)
         reach = min(2.9, 1.2 * grab) * (0.62 + 0.38 * max(h.level, pulse))
         rings = ((1.7 * gap - st["iris"]) % 1.0 < 0.42) & (gap < reach)
-        lay["poison"] += rings * deep * float((0.42 + 0.38 * pulse) * lid * alive * (0.4 + 0.6 * drive))
+        lay["poison"] += rings * deep * float((0.42 + 0.38 * pulse + 0.25 * np.exp(-grab / 12)) * lid * alive * (0.4 + 0.6 * drive))
         lay["bile"] += (gap < reach) * ~rings * deep * float(0.25 * alive * drive)
 
     # --- the eye itself, always the brightest thing there ---

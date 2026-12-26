@@ -2,7 +2,8 @@
 right. Its two margins are the ways round the square, and orchid side veins climb both at once towards the tip. The
 bass presses on it and the two loose corners curl over, showing a silver underside; the kick pushes sap up from the
 stem and the snare lights every vein. It grows through the intro and stands half open in the breakdown. At the drop it
-lets go of its stem and falls, sideslipping post to post and flashing silver as it tips. Then it flaps along its
+lets go of its stem and falls, one thick leaf after another sideslipping across the front, a lime stem trailing above
+each and silver flashing beneath as it tips. Then it flaps along its
 midrib, spins like a sycamore key and breaks into scraps that every snare blows back up. The second drop starts with
 the spin, two leaves crossed.
 """
@@ -25,7 +26,7 @@ def setup(cube):
     along, out = (x + y) / 2, (x - y) / 2
     depth = np.where(z > 0.8, 1.0, np.where(z > -0.8, 0.10, 0.05)).astype(np.float32)
     return {"hero": Hero("bass"), "score": Score(), "x": x, "y": y, "z": z, "lane": lane, "along": along,
-            "out": out, "wide": np.abs(out), "depth": depth, "side": np.abs(z) <= 0.8, "rise": along + 0.5 * np.abs(out) - 0.10 * (1 - z),
+            "out": out, "wide": np.abs(out), "depth": depth, "deep": np.where(z > 0.8, 1.0, 0.24).astype(np.float32), "side": np.abs(z) <= 0.8, "rise": along + 0.5 * np.abs(out) - 0.10 * (1 - z),
             "clock": 0.0, "flow": 0.0, "sap": 9.0, "kick": 0.0, "snap": 0.0, "curl": 0.0, "grown": 0.35,
             "turn": 0.6, "goal": 0.6, "face": 1, "fall": 0.0,
             "usual": 0.5, "push": 0.0}
@@ -57,8 +58,11 @@ def falling(rgb, st, c, where, lean, power):
     height = st["y"] * k + (st["x"] - 0.5 * s) * s + 0.18 * st["z"] * s - where
     along = st["x"] * k - st["y"] * s
     vein = (np.abs(along) * 3.0 + height * 1.5) % 1.0 < 0.45
-    top = np.clip(height * 30, 0, 1) * np.clip((0.44 - height) * 30, 0, 1)
-    under = np.clip(-height * 30, 0, 1) * np.clip((0.12 + 0.24 * abs(s) + height) * 30, 0, 1)
+    power = power * st["deep"]
+    top = np.clip(height * 30, 0, 1) * np.clip((0.70 - height) * 30, 0, 1)
+    under = np.clip(-height * 30, 0, 1) * np.clip((0.20 + 0.26 * abs(s) + height) * 30, 0, 1)
+    rib = np.clip(1.5 - np.abs(height - 0.80) / 0.06, 0, 1)
+    paint(rgb, c["stem"], rib * 1.1 * power)
     paint(rgb, c["orchid"], top * vein * 1.1 * power)
     paint(rgb, c["flesh"], top * ~vein * 0.75 * power)
     paint(rgb, c["silver"], under * (0.35 + 0.9 * abs(s)) * power)
@@ -68,9 +72,12 @@ def spinning(rgb, st, c, angle, power):
     """A leaf turning about the middle of the front: one half its face, the other its underside."""
     s, k = np.sin(angle), np.cos(angle)
     along, out = st["x"] * k + st["y"] * s, np.abs(st["y"] * k - st["x"] * s)
-    blade = np.clip((0.50 - out) * 25, 0, 1) * st["depth"] * power
-    vein = (np.abs(along) * 2.5 + out * 2.5 - st["flow"]) % 1.0 < 0.5
-    paint(rgb, c["orchid"], blade * (along > 0) * np.where(vein, 1.15, 0.14))
+    blade = np.clip((0.75 - out) * 25, 0, 1) * st["deep"] * power
+    rib = np.clip((0.15 - out) * 25, 0, 1) * st["deep"] * power
+    paint(rgb, c["stem"], rib * 1.1)
+    blade = blade - rib
+    vein = (np.abs(along) * 2.5 + out * 2.5 - st["flow"]) % 1.0 < 0.6
+    paint(rgb, c["orchid"], blade * (along > 0) * np.where(vein, 1.15, 0.20))
     paint(rgb, c["silver"], blade * (along <= 0) * np.where(vein, 0.75 + 0.4 * st["curl"], 0.06))
 
 
@@ -123,21 +130,23 @@ def render(f, rgb):
         st["grown"] = 1.0
         left = np.clip(1 - s.since / 4, 0, 1)
         vein = (st["rise"] * 2.7 + s.since) % 1.0 < 0.5
-        paint(rgb, c["orchid"], vein * (st["along"] < 1.1 - 2.2 * (1 - left)) * np.maximum(st["depth"], 0.4) * 1.3 * alive)
+        paint(rgb, c["orchid"], vein * (st["along"] < 1.1 - 2.2 * (1 - left)) * st["depth"] * 1.3 * alive)
     if scene == 0:
-        st["fall"] += way * b / 8 * (0.8 + 0.6 * st["kick"])
-        count = 3 if again else 2
+        st["fall"] += way * b / (6 if again else 8) * (0.8 + 0.6 * st["kick"])
+        count = 2
         for i in range(count):
             part = (st["fall"] + i / count) % 1.0
             lean = 0.85 * np.sin(2 * np.pi * (st["clock"] / 4 + i / count))
-            falling(rgb, st, c, 1.45 - 2.9 * part, lean, power * (0.8 if again else 1))
+            falling(rgb, st, c, 1.45 - 2.9 * part, lean, power)
     elif scene == 1:                                   # it flaps along the midrib, over on every snare
-        reach = 0.42 + 0.58 * max(st["kick"], st["snap"])
-        lit = np.clip((reach - st["wide"]) * 20, 0, 1) * st["depth"] * alive
+        reach = 0.62 + 0.38 * max(st["kick"], st["snap"])
+        lit = np.clip((reach - st["wide"]) * 20, 0, 1) * st["deep"] * alive
+        paint(rgb, c["stem"], (st["wide"] < 0.16) * st["deep"] * (0.6 + 0.5 * st["kick"]) * alive)  # the midrib it hinges on
+        lit = lit * (st["wide"] >= 0.16)
         near = st["out"] * st["face"] > 0
-        vein = (st["rise"] * 2.7 - st["flow"] * 2) % 1.0 < 0.55
+        vein = (st["rise"] * 2.7 - st["flow"] * 2) % 1.0 < 0.62
         paint(rgb, c["orchid"], lit * near * np.where(vein, 1.2, 0.14))
-        paint(rgb, c["silver"], lit * ~near * np.where(vein, 0.40 + 0.7 * st["snap"], 0.06))
+        paint(rgb, c["silver"], lit * ~near * np.where(vein, 0.55 + 0.6 * st["snap"], 0.06))
         rim = (np.abs(st["wide"] - reach) < 0.07) * st["depth"]
         paint(rgb, c["silver"], rim * (0.4 + h.level) * alive)
     elif scene == 2:
@@ -148,11 +157,12 @@ def render(f, rgb):
         st["fall"] += way * b * (0.35 - 1.5 * st["snap"])
         lane = st["lane"]
         place = ((st["y"] + 0.35 * st["x"]) * (0.7 + 0.3 * lane) + st["fall"] + 7 * lane) % 1.0
-        scrap = (place < 0.42 + 0.15 * st["kick"]) * st["depth"] * power
+        scrap = (place < 0.52 + 0.15 * st["kick"]) * st["deep"] * power
         kind = (lane * 97) % 1.0
         paint(rgb, c["orchid"], scrap * (kind < 0.45) * 1.1)
         paint(rgb, c["flesh"], scrap * ((kind >= 0.45) & (kind < 0.75)) * 1.2)
-        paint(rgb, c["silver"], scrap * (kind >= 0.75) * (0.45 + 0.6 * st["curl"]))
+        paint(rgb, c["silver"], scrap * ((kind >= 0.75) & (kind < 0.88)) * (0.45 + 0.6 * st["curl"]))
+        paint(rgb, c["stem"], scrap * (kind >= 0.88) * 1.1)
     # The bass still presses on the two loose corners, whatever the leaf is doing
     fold = np.clip((st["wide"] - (1.02 - 0.34 * st["curl"])) * 16, 0, 1) * (st["z"] > 0.8)
     paint(rgb, c["silver"], fold * 0.9 * st["curl"] * alive)

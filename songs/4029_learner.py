@@ -20,9 +20,9 @@ ROUTE = (0, 1, 0, 3)  # front, right, front, left: each one has a front post
 def setup(cube):
     at = Place(cube)
     x, y, z = at.x, at.y, at.z
-    post = np.stack([(x * px > 0.8) & (z * pz > 0.8) for px, pz in POSTS], 1)
-    face = np.stack((z > 0.8, x > 0.8, z < -0.8, x < -0.8), 1)
-    low, high = y < -0.8, y > 0.8
+    post = np.stack([(x * px > 0.7) & (z * pz > 0.7) for px, pz in POSTS], 1)
+    face = np.stack((z > 0.7, x > 0.7, z < -0.7, x < -0.7), 1)
+    low, high = y < -0.7, y > 0.7
     # How far along each face, left to right as you look at it from outside
     along = np.stack((x, -z, -x, z), 1) * 0.5 + 0.5
     # One road round the cube that dips and climbs: down a post, along the floor, up, over the roof
@@ -34,7 +34,7 @@ def setup(cube):
         lap[post[:, k]] = 2 * k + (1 - up if k % 2 == 0 else up)
     angle = np.arctan2(x, y) / TAU  # round the front as you look at it, 0 at the top
     parity = np.where(post[:, 0] | post[:, 2], -1.0, 1.0).astype(np.float32)
-    return {"parity": parity, "foot": post.any(1), "up": at.up.astype(np.float32), "hero": Hero("voice"), "score": Score(), "at": at, "post": post, "face": face, "low": low,
+    return {"parity": parity, "foot": post[:, 0] | post[:, 1], "near": (z > -0.7).astype(np.float32), "up": at.up.astype(np.float32), "hero": Hero("voice"), "score": Score(), "at": at, "post": post, "face": face, "low": low,
             "high": high, "along": along.astype(np.float32), "lap": lap, "angle": angle.astype(np.float32),
             "hop": 9.0, "place": 0, "count": 0, "drive": 0.0, "push": 0.0, "spin": 0.0, "turn": 0.0,
             "wob": 0, "sing": 0.0, "clock": 0.0}
@@ -50,7 +50,9 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     st["clock"] += beats
     chorus = s.drops > 0 and s.storm > 0.6
-    star = chorus and s.drops >= 3
+    # The last chorus. Mixed in late, the deck says that this is it.
+    past = f.track.elapsed / max(f.track.duration, 1) if f.track and f.track.elapsed and f.track.duration else 0.0
+    star = chorus and (s.drops >= 3 or past > 0.7)
     stall = float(np.clip((8 - s.togo) / 5, 0, 1)) if s.since > 4 else 0.0
     if ear.kick or ear.beat:
         st["push"] += 0.35
@@ -81,19 +83,20 @@ def render(f, rgb):
         wide = 0.13 + 0.07 * ear.thump + 0.05 * sing
         shape = np.clip((wide - off) / 0.03 + 0.5, 0, 1)
         core = np.clip((wide * 0.4 - off) / 0.03 + 0.5, 0, 1)
-        shape *= float((0.75 + 0.25 * ear.thump) * alive)
+        shape *= st["near"] * float((0.75 + 0.25 * ear.thump) * alive)
         ink["red"] += shape * (1 - lock)
         ink["gold"] += shape * lock
         ink["plate"] += core * 0.5 * lock * (0.3 + 0.7 * sing) * alive
-        # The torn plate still flutters in the gaps
-        ink["red"] += (off > 0.45) * (0.25 + 0.5 * ear.crack) * alive
+        # Scraps of the torn plate flutter in the gaps until the star has locked
+        if lock < 1:
+            ink["red"] += (off > 0.45) * st["near"] * float((1 - lock) * (0.4 + 0.6 * ear.crack) * alive)
     elif chorus:
         # A clean lap: two red Ls, half a lap apart, with the white of the plate pushed ahead
         way = 1 if s.drops % 2 else -1
         st["spin"] = (st["spin"] + way * (0.22 * beats + 0.8 * go)) % 8.0
         on = st["lap"] >= 0
         tail = (way * (st["spin"] - st["lap"])) % 4.0
-        red = (on & (tail < 1.5 + 0.3 * sing)).astype(np.float32)
+        red = (on & (tail < 1.25 + 0.3 * sing)).astype(np.float32)
         nose = on & (tail > 3.6 - 0.25 * ear.thump)
         ink["red"] += red * (0.75 + 0.25 * ear.thump) * alive
         ink["plate"] += nose * (0.55 + 0.45 * sing) * alive
@@ -115,7 +118,7 @@ def render(f, rgb):
         land = 1 - min(1.0, max(0.0, st["hop"] - 0.5) / 0.3) if st["hop"] > 0.5 else 0.0
         red = (stem | foot).astype(np.float32)
         # The white square: always there, filled out by the bass and lit up by the singing
-        reach = 0.55 + 0.45 * max(ear.rumble * s.drive, sing)
+        reach = 0.42 + 0.50 * max(ear.rumble * s.drive, sing)
         square = face & (right | st["high"]) & ~left
         edge = np.where(st["high"], along, 1 - up)
         bright = (0.28 + 0.62 * sing + 0.15 * ear.thump * s.drive) * (1 - 0.85 * stall)
@@ -127,7 +130,7 @@ def render(f, rgb):
             line = (at.x * 2 - st["clock"] * 0.5 * (1 if k == 1 else -1)) % 1.0 < 0.5
             ink["plate"] += (st["face"][:, 0] & st["low"] & line & (red < 0.5)) * 0.55 * (1 - stall) * alive
 
-    # --- cones at the foot of every post, orange with a white band, wobbling from side to side
+    # --- cones at the foot of the front posts, orange with a white band, wobbling from side to side
     calm = (1 - 0.8 * stall) * alive
     lean = 1 if st["wob"] else -1
     tall = 0.34 + st["parity"] * float(0.14 * ear.crack * lean) + (0.22 * ear.crack if star else 0.0)

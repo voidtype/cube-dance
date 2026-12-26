@@ -18,9 +18,9 @@ def setup(cube):
     g = Place(cube)
     x, y, z = (np.asarray(v, np.float32) for v in (g.x, g.y, g.z))
     return {"hero": Hero("lead", 300, 900), "score": Score(), "x": x, "y": y, "z": z, "side": (x > 0).astype(int),
-            "front": z > 0.66, "depth": np.where(z > 0.66, 1.0, 0.6).astype(np.float32),
-            "twist": (0.9 * (1 - z)).astype(np.float32) * np.where(x > 0, 1, -1).astype(np.float32),
-            "at": np.array([[-0.5, 0.0], [0.5, 0.0]]), "goal": np.zeros(2), "glance": 0, "last": 9.0,
+            "front": z > 0.66, "depth": np.where(z > 0.66, 1.0, np.where(z < -0.66, 0.45, 0.6)).astype(np.float32),
+            "twist": np.where(z > 0.66, 0, np.where(z < -0.66, 1.5, 0.9 * (0.66 - z))).astype(np.float32) * np.where(x > 0, 1, -1).astype(np.float32),
+            "at": np.array([[-0.36, 0.0], [0.36, 0.0]]), "goal": np.zeros(2), "glance": 0, "last": 9.0,
             "rot": 0.0, "turn": 0.0, "lid": np.ones(2), "wink": 0, "winks": np.array([9.0, 9.0]), "rested": 99.0,
             "wide": 0.0, "roll": 0.0, "split": 0.0}
 
@@ -44,12 +44,12 @@ def render(f, rgb):
         q["last"], q["glance"] = 0.0, q["glance"] + 1
         q["goal"] = np.array([(0.30, -0.26, 0.05, 0.28, -0.30)[q["glance"] % 5], 0.95 * (h.pitch - 0.5)])
     q["roll"] += b / 8 * TAU
-    rest = np.array([[-0.5, 0.0], [0.5, 0.0]])
+    rest = np.array([[-0.36, 0.0], [0.36, 0.0]])
     if locked:
         goal, pace = rest, (0.25, 0.25)
     elif drive > 0.5 and scene == 1:  # cross, then wall-eyed: they roll against each other
         off = np.array([[np.cos(q["roll"]), np.sin(q["roll"])], [-np.cos(q["roll"]), np.sin(q["roll"])]])
-        goal, pace = rest + 0.38 * off, (0.3, 0.3)
+        goal, pace = rest + 0.3 * off, (0.3, 0.3)
     elif drive > 0.5 and scene == 2:  # one great star
         goal, pace = rest * 0.0 + 0.3 * q["goal"], (1.0, 1.0)
     else:
@@ -80,23 +80,23 @@ def render(f, rgb):
     dx, dy = q["x"] - at[side, 0], y - at[side, 1]
     seen = np.clip((1.15 * q["lid"].astype(np.float32)[side] - np.abs(y)) / 0.06, 0, 1)
     widen = float(np.clip(since / 2.5, 0, 1) * np.clip((9 - since) / 3, 0, 1)) if s.drops else 0.0
-    width = 0.24 + 0.14 * drive + 0.12 * ear.thump * drive + 0.05 * h.shine
+    width = 0.21 + 0.08 * drive + 0.12 * ear.thump * drive + 0.05 * h.shine
     wide = np.where(q["front"], width + (1.15 - width) * widen, width).astype(np.float32)
     angle = np.arctan2(dy, dx) * np.where(side == 1, 1, -1) + q["twist"]
     bright = alive * (0.62 + 0.38 * drive) * (0.7 + 0.35 * max(ear.crack * drive, h.shine))
 
-    # The dome: only a breath of blue inside, and a hard rim that swells with the bass
-    far = np.sqrt((q["x"] - 0.5 * np.where(side == 1, 1, -1)) ** 2 + y * y)
-    size = 0.70 + 0.32 * ear.rumble * (0.4 + 0.6 * drive)
-    dome = (0.10 + 0.05 * h.level) * (far < size) + np.clip(1.4 - np.abs(far - size) / 0.07, 0, 1) * (0.55 + 0.45 * ear.thump)
+    # The dome: nothing inside but the star, and a hard rim that swells with the bass
+    far = np.sqrt((q["x"] - 0.36 * np.where(side == 1, 1, -1)) ** 2 + y * y)
+    size = 0.66 + 0.30 * ear.rumble * (0.4 + 0.6 * drive)
+    dome = np.clip(1.4 - np.abs(far - size) / 0.045, 0, 1) * (0.55 + 0.45 * ear.thump)
     rgb += c["rim"] * (dome * q["front"] * alive * seen * (0.45 + 0.55 * drive))[:, None]
 
     def star(shift, slim=1.0):
         arm = np.abs((angle + q["rot"] + shift) * (6 / TAU) % 1.0 - 0.5) * 2
-        body = np.clip((wide * slim - arm) / 0.08, 0, 1) * seen * q["depth"]
-        return body, np.clip((0.62 * wide * slim - arm) / 0.10, 0, 1) * body
+        body = np.clip((wide * slim - arm) / 0.04, 0, 1) * seen * q["depth"]
+        return body, np.clip((0.62 * wide * slim - arm) / 0.05, 0, 1) * body
 
-    q["split"] += (float(s.drops >= 2 and drive > 0.5) - q["split"]) * ease(1.0)
+    q["split"] += (float((s.drops >= 2 or s.scene >= 4) and s.drops > 0 and drive > 0.5) - q["split"]) * ease(1.0)
     if q["split"] > 0.03:  # a flawed stone: two coloured stars that part on the beat and meet again
         gap = q["split"] * (0.12 + 0.12 * ear.thump) * (1 - widen)
         one, hot = star(gap, 0.8)

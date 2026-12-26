@@ -32,7 +32,7 @@ def setup(cube):
             "lace": lace, "lace_at": g.near[lace], "lace_hit": np.zeros(8),
             "floor": floor, "floor_out": np.minimum(np.abs(g.x), np.abs(g.z))[floor], "floor_front": g.z[floor] > 0.8,
             "posts": np.flatnonzero(g.post), "post_y": g.up[g.post],
-            "quick": 0.0, "slow": 0.0, "full": 1e-3, "since": 999.0, "kick": 9.0, "snares": 0, "buzz": 0.0,
+            "quick": 0.0, "slow": 0.0, "full": 1e-3, "since": 999.0, "kick": 9.0, "heard": 0.0, "buzz": 0.0,
             "rungs": np.zeros(9)}
 
 
@@ -52,15 +52,18 @@ def render(f, rgb):
     ear, dt = s.ear, f.dt
     beats = dt / s.span
     if f.discontinuity:
-        st.update(quick=0.0, slow=0.0, full=1e-3, since=999.0, kick=9.0)
+        st.update(quick=0.0, slow=0.0, full=1e-3, since=999.0, kick=9.0, heard=0.0)
         st["rungs"][:] = 0
+    st["kick"] = 0.0 if ear.kick else st["kick"] + beats
     wave = f.audio.wave
     loud = float(np.sqrt(np.mean(np.square(wave)))) if wave is not None and len(wave) else 0.3 * f.energy
-    st["quick"] += (loud - st["quick"]) * (1 - np.exp(-beats / 0.6))
+    st["quick"] += (loud - st["quick"]) * (1 - np.exp(-beats / 0.3))
+    st["heard"] = st["heard"] + beats if f.energy > 0.05 else 0.0
     # The weight lands when the last beat is much louder than the last few bars were
     st["since"] += beats
-    lands = st["slow"] > 1e-3 and st["quick"] > 1.7 * st["slow"] and (ear.kick or ear.beat) and st["since"] > 32
-    if lands and s.drive > 0.5 or s.drop:
+    lands = (st["heard"] > 32 and st["since"] > 32 and st["quick"] > 1.6 * st["slow"]
+             and st["quick"] > 0.6 * st["full"] and st["kick"] < 0.75)
+    if lands or s.drop:
         st["since"] = 0.0
     st["slow"] += (loud - st["slow"]) * (1 - np.exp(-beats / 10))
     st["full"] = max(st["slow"], st["full"] * np.exp(-dt / 200))
@@ -68,24 +71,23 @@ def render(f, rgb):
     power = min(1.0, st["quick"] / st["full"])
     # A song that has only just begun is a lone arc. It warms up as the drums play, or at once on a landing.
     warm = max(0.4 + 0.6 * min(1.0, s.opened / 48), 1.0 * (st["since"] < 900))
+    fresh = float(np.clip((12 - st["since"]) / 4, 0, 1))  # a landing is at full power straight away
     go = alive * max(s.drive, s.storm) * (0.45 + 0.55 * power) * warm
+    go = float(max(go, fresh * alive))
     flash = max(0.0, 1 - st["since"] / 4)
     busy = go > 0.5
     mode = s.scene % 4 if busy else 0
     st["buzz"] += dt * (14 + 16 * h.level)
 
-    if ear.kick:
-        st["kick"] = 0.0
-    st["kick"] += beats
     if ear.snap and s.drive > 0.4:
-        st["snares"] += 1
-        st["lace_hit"][:] = np.where((np.arange(8) + st["snares"]) % 2, 1.0, 0.25)
-        st["lace_hit"][[1, 3, 5, 7]] = 1.0  # always all four corners the crowd can see
+        st["lace_hit"][[0, 1, 4, 5]] = 0.2  # the kick has the floor, the snare has the roof
+        st["lace_hit"][[2, 3, 6, 7]] = 1.0
     st["lace_hit"] *= np.exp(-beats / 0.45)
 
     # --- the arcs
     pace = 1 / (2.0 if go > 0.75 else 4.0 if busy else 8.0)
     fat = (0.07 + 0.17 * h.level * go + 0.10 * flash) * (0.7 + 0.5 * h.on)
+    fat = float(fat)
     for k, face in enumerate(st["faces"]):
         share = 1.0 if k == 0 else np.clip((go - 0.35) * 2.5, 0, 1)
         jump = 0.10 if ear.kick and busy else 0.0
@@ -97,9 +99,9 @@ def render(f, rgb):
             face.gone, face.snap = 0.0, 0.0
         if share < 0.02:
             continue
-        climb = min(1.0, face.gone)
+        climb = float(min(1.0, face.gone))
         if mode == 3:
-            climb = np.floor(climb * 8) / 8
+            climb = float(np.floor(climb * 8) / 8)
             if k == 0:
                 st["rungs"][int(climb * 8)] = 1.0
         height = -0.95 + 1.95 * climb**1.25

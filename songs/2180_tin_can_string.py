@@ -33,7 +33,7 @@ class Weight:
         self.now += (loud - self.now) * (1 - float(np.exp(-beats / 0.7)))
         self.usual += (loud - self.usual) * (1 - float(np.exp(-beats / (20 if self.age > 12 else 2))))
         self.top = max(self.now, self.top * float(np.exp(-beats / 400)))
-        if ear.beat and self.age > 16 and self.since > 24 and self.now > 1.33 * self.usual and self.now > 0.4 * self.top:
+        if ear.beat and self.age > 16 and self.since > 24 and self.now > 1.42 * self.usual and self.now > 0.4 * self.top:
             hit, self.big, self.since = True, True, 0.0
             self.count += 1
         elif self.big and self.since > 16 and self.now < 0.55 * self.top:
@@ -139,10 +139,10 @@ def render(f, rgb):
         on = (order == 0) | (st["reach"] < 2.4 * since)  # they shoot out of the front cans
     parts = (2, 3, 4)[(st["pluck"] // 16) % 3]
     lobe = np.abs(np.sin(np.pi * parts * p)) * np.where((np.floor(p * parts) + st["pluck"]) % 2 == 0, 1.0, 0.0)
-    plucked = lobe > 1.02 - 0.75 * ear.thump
+    plucked = (order < 3) & (lobe > 1.02 - 0.75 * ear.thump)
     line = st["inner"] * (0.30 + 0.16 * ear.rumble)
     if big and act != 0:
-        line = line * (np.floor(p * 9 - st["clock"] / 2) % 3 > 0)
+        line = line * (np.floor(p * 9 - st["clock"] / 2) % 3 > np.where(order < 3, 0, 1))
     line = np.where(plucked & ~st["corner"] & (not calm), 0.95, line)
     rgb += c["string"] * (line * on * bright * alive)[:, None]
 

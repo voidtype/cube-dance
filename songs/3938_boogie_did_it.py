@@ -22,10 +22,12 @@ def setup(cube):
     # Round the floor from the front left: front 0-1, right 1-2, back 2-3, left 3-4
     lap = np.where(np.abs(z) >= np.abs(x), np.where(z > 0, a, 3 - a), np.where(x > 0, 2 - b, 3 + b)) % 4
     corner = np.where(z > 0, np.where(x > 0, 1, 0), np.where(x > 0, 2, 3))
+    tile = np.floor(lap * 3).astype(int) % 12
     pole = (np.abs(x) > 0.96) & (np.abs(z) > 0.96)
     return {"hero": Hero("voice"), "score": Score(), "at": Place(cube), "xyz": cube.xyz.astype(np.float32),
             "y": y, "lap": lap.astype(np.float32), "poles": [np.flatnonzero(pole & (corner == i)) for i in range(4)],
-            "tile": np.floor(lap * 3).astype(int) % 12, "floor": y < -0.96, "roof": y > 0.96,
+            "floor": [np.flatnonzero((y < -0.96) & (tile == k)) for k in range(12)],
+            "roof": [np.flatnonzero((y > 0.96) & (tile == k)) for k in range(12)],
             "down": np.zeros(4), "duck": np.zeros(4), "walk": 0.0, "point": 1.0, "beats": 0.0, "bounce": 0.0}
 
 
@@ -61,11 +63,13 @@ def render(f, rgb):
         m["duck"][i] += (near - m["duck"][i]) * (1 - np.exp(-step / 0.18))
 
     # Dance floor: tiles in the four colours, swapping on the beat
-    lit = 0.10 + 0.9 * s.storm
-    for i, name in enumerate(CAST):
-        on = (m["tile"] + tick) % 8 == 2 * i
-        rgb[on & m["floor"]] += c[name] * lit * (0.55 + 0.45 * ear.thump) * build
-        rgb[on & m["roof"]] += c[name] * 0.75 * s.storm * (0.45 + 0.55 * ear.crack) * build
+    full = s.storm if party else 0.0
+    for k in range(12):
+        i, on = (k + tick) % 8 // 2, (k + tick) % 2 == 0
+        if on and (party or k in (0, 1, 2)):  # in a verse only the crowd's side, and only on the kick
+            rgb[m["floor"][k]] += c[CAST[i]] * (full * (0.6 + 0.4 * ear.thump) + (1 - full) * 0.5 * ear.thump) * build
+        if on and party:
+            rgb[m["roof"][k]] += c[CAST[i]] * 0.75 * full * (0.5 + 0.5 * ear.crack) * build
 
     for i, name in enumerate(CAST):
         d = m["down"][i]
@@ -77,14 +81,14 @@ def render(f, rgb):
         # Its pole: striped below while it's up there, bright all the way once it has slid down
         p = m["poles"][i]
         py = y[p]
-        bars = (py * 1.6 + 0.5 * tick + 0.25 * i) % 1 < 0.5
+        bars = (py * 1.6 + 0.5 * tick + 0.25 * i) % 1 < 0.3 + 0.1 * d
         reach = np.where(py < cy, 1 - d, 0) + d * (py < -1.35 + 2.7 * (0.35 + 0.65 * ear.thump))
         rgb[p] += (bars * reach * (0.34 + 0.3 * ear.thump * s.drive + 0.4 * d) * (0.35 + 0.65 * build))[:, None] * c[name]
 
         # The character
         away = xyz - np.array([x, cy, z], np.float32)
         gap = np.sqrt(np.einsum("ij,ij->i", away, away))
-        r = 0.55 + 0.08 * ear.thump + 0.1 * fresh
+        r = 0.47 + 0.08 * ear.thump + 0.1 * fresh
         if name == "bubble":
             body = np.clip(1.6 - np.abs(gap - r) / 0.08, 0, 1)
         elif name == "moon":
@@ -99,8 +103,9 @@ def render(f, rgb):
                 foot = np.abs(away - np.array([fx - x, fy - cy, 0], np.float32)).max(axis=1)
                 body = np.maximum(body, np.clip((0.2 - foot) / 0.03, 0, 1))
         level = (0.75 + 0.25 * ear.thump) * (0.55 + 0.45 * build)
-        rgb *= (1 - 0.9 * body)[:, None]
-        rgb += (body * level)[:, None] * c[name]
+        on = np.flatnonzero(body > 0)
+        body = body[on, None]
+        rgb[on] = rgb[on] * (1 - 0.9 * body) + body * level * c[name]
     rgb *= s.light
 
     # The hero: the finger, as long as the voice is loud, with its tip hanging down

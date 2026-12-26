@@ -27,7 +27,7 @@ def setup(cube):
         "slant": (0.62 * x + 0.40 * y + 0.55 * z).astype(np.float32),
         "board": (np.floor((x + 1.5) / 0.75) + np.floor((y + 1.5) / 0.75) + np.floor((z + 1.5) / 0.75)).astype(int) % 2,
         "t": 0.0, "swim": 0.10, "drift": 0.0, "bump": 9.0, "at": 0, "turn": 0, "swap": 0,
-        "kick": 9.0, "snare": 9.0, "cracks": [], "frozen": 1.0,
+        "kick": 9.0, "snare": 9.0, "cracks": [], "up": 0.0,
     }
 
 
@@ -39,7 +39,7 @@ def whale(st, angle, size=1.0):
     body = np.sqrt((along / (1.25 * size)) ** 2 + (y / (1.0 * size)) ** 2 + (out / (0.75 * size)) ** 2)
     bulk = np.clip((1.12 - body) * 9, 0, 1)
     patch = np.clip((1.05 - np.sqrt(((along - 0.55) / 0.42) ** 2 + ((y - 0.25) / 0.30) ** 2 + (out / 0.8) ** 2)) * 7, 0, 1)
-    belly = np.clip((0.85 * size - np.abs(along)) * 9, 0, 1) * np.clip((0.7 - np.abs(out)) * 9, 0, 1) * st["floor"]
+    belly = np.clip((0.60 * size - np.abs(along)) * 9, 0, 1) * np.clip((0.7 - np.abs(out)) * 9, 0, 1) * st["floor"]
     return bulk, patch, belly
 
 
@@ -50,7 +50,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["cracks"].clear()
-        st.update(t=0.0, bump=9.0, kick=9.0, snare=9.0)
+        st.update(t=0.0, bump=9.0, kick=9.0, snare=9.0, up=0.0)
     if s.drop:
         st["cracks"].clear()
         st["t"] = 0.0
@@ -69,9 +69,11 @@ def render(f, rgb):
     alive = 0.25 + 0.75 * min(1.0, 4 * f.energy)
     punch, snare = float(np.exp(-st["kick"] / 0.4)) * drive, float(np.exp(-st["snare"] / 0.4)) * drive
     bump = float(np.exp(-st["bump"] / 0.45))
-    up = float(np.clip((s.storm - 0.6) * 6, 0, 1))
-    if s.since < 999 and s.since < 30:
-        up = 1.0
+    # once he's through he stays up while the deck says it's still the chorus, even if the drums thin out
+    deck = f.track.phrase.kind == "chorus" if f.track and f.track.phrase else False
+    out = s.since < 30 or s.storm > 0.7 or deck and s.drops > 0 and f.energy > 0.15
+    st["up"] = 1.0 if s.drop else st["up"] + (out - st["up"]) * (1 - np.exp(-beats / 0.8))
+    up = float(np.clip(st["up"] * 1.2 - 0.1, 0, 1))
     hold = float(np.clip((8 - s.togo) / 7, 0, 1))  # the bulk gathers under the hole before the chorus
     act = int(st["t"] // 32) + max(0, s.drops - 1)
 
@@ -89,13 +91,15 @@ def render(f, rgb):
         level = alive * (1 - up)
         lap = 6.283 * st["swim"]
         # quicker round the back, so the front is seldom without him
-        angle = lap - 0.55 * np.cos(lap) * (1 - hold) if hold < 0.01 else 1.571
+        angle = lap + 0.55 * np.cos(lap)
+        off = (angle - 1.571 + 3.1416) % 6.2832 - 3.1416
+        angle = 1.571 + off * (1 - hold)  # before the chorus he comes to the middle of the front
         bulk, patch, belly = whale(st, angle, 1.0 + 0.5 * hold)
         if drive > 0.5 and act % 2 == 1 and hold < 0.01:  # a second one, half a lap behind
             other = whale(st, angle + 3.1416, 0.85)
             bulk, patch, belly = (np.maximum(a, b) for a, b in zip((bulk, patch, belly), other))
         # light falling through the ice in slanting shafts
-        shaft = np.clip((0.23 + 0.10 * punch - np.abs((st["slant"] * 0.9 + st["drift"]) % 1.0 - 0.5)) * 12, 0, 1)
+        shaft = np.clip((0.17 + 0.09 * punch - np.abs((st["slant"] * 0.9 + st["drift"]) % 1.0 - 0.5)) * 12, 0, 1)
         water = shaft * (1 - st["roof"]) * st["near"] * (1 - bulk) * (1 - 0.9 * hold)
         rgb += c["sea"] * (water * (0.42 + 0.25 * snare + 0.33 * punch) * level)[:, None]
         # the bass rolls along the bottom from the middle
@@ -106,9 +110,9 @@ def render(f, rgb):
         hole = np.clip((np.hypot(x, z - 1.25) - 0.24) * 14, 0, 1)
         nose = np.abs(x - NOSE[st["at"]]) + 3 * (1 - st["front"])
         gap = 0.42 * bump
-        floe = st["roof"] * hole * solid * (0.35 + 0.65 * st["near"]) * np.clip((nose - gap) * 14, 0, 1)
+        floe = st["roof"] * hole * solid * (0.12 + 0.88 * st["near"]) * np.clip((1.75 + z) * 2, 0, 1) * np.clip((nose - gap) * 14, 0, 1)
         floe = floe * np.clip((1.8 - 1.35 * hold - np.abs(x)) * 10, 0, 1)
-        rgb += c["ice"] * (floe * (0.50 + 0.25 * snare) * level)[:, None]
+        rgb += c["ice"] * (floe * (0.42 + 0.25 * snare) * level)[:, None]
         shove = st["roof"] * np.clip((0.40 - np.abs(nose - gap - 0.40)) * 12, 0, 1) * solid * bump
         rgb += c["white"] * (shove * level * s.hero_light)[:, None]
         # breath: the rim of the hole, always just alight
@@ -128,7 +132,7 @@ def render(f, rgb):
             white = np.clip(side * 20, 0, 1)
             if kind == 3:  # quarters, tumbling
                 white = np.abs(white - np.clip(cross * 20, 0, 1))
-            rise = np.clip((-1.4 + 3.2 * st["t"] - y) * 10, 0, 1) if st["t"] < 2 else 1.0
+            rise = np.clip((-1.0 + 5.0 * st["t"] - y) * 10, 0, 1) if st["t"] < 2 else 1.0
             white = white * near * rise
             rgb += c["white"] * (white * solid * (0.80 + 0.20 * punch) * level)[:, None]
             # the black half shows only its wet edge, and the riff glints along it

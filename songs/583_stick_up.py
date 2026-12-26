@@ -1,7 +1,8 @@
 """A stick-up in a silent film. Everything is black but a pair of white eyes behind a mask on the
-top edge, glancing about. Valuables, hard gold dots, are thrown one by one along the frame into a
-sack in a bottom corner. They go reluctantly: a hop, a stop to think, another hop, and the sack
-swells with each. The drop splits the sack: the gold bursts out through the corner and pours back
+top edge, glancing about. Valuables, hard gold dots, are thrown one by one round the front into the
+sacks in its two bottom corners. They go reluctantly: a hop, a stop to think, another hop, and the sacks
+swell with each. Once the drums play everybody pays: fat gold bars shuffle down the posts and along the
+floor, one notch a beat, and the sacks jump on the snare. The drop splits the sack: the gold bursts out through the corner and pours back
 up the posts at double speed while silver title cards cut in, and the eyes go wide. The second
 time every side has a witness, and the loot rains down before it runs away up the frame again.
 """
@@ -14,7 +15,7 @@ SONG = {"title": "Give It Up", "artist": "Knife Party", "bpm": 174.0, "seconds":
 SWATCHES = {"gold": "#ffae00", "glint": "#fff2c0", "eyes": "#ffffff", "silver": "#c3cfe0", "sack": "#6b2a00"}
 KNOBS = {"loot": Knob(1.0, 0.3, 1.6), "cards": Knob(1.0, 0, 1)}
 PADS = {"split": Pad("fire", "gold"), "card": Pad("fire", "silver")}
-SACK, MANY = 5, 9
+SACKS, MANY = (5, 1), 9
 
 
 class Weight:
@@ -67,24 +68,27 @@ def setup(cube):
         brow = np.flatnonzero((d > 0.7) & (at.y > 0.8) & (np.abs(h) < 0.7))
         rim = np.flatnonzero((d > 0.93) & (np.maximum(np.abs(h), np.abs(at.y)) > 0.93))
         sides.append((brow, h[brow].astype(np.float32), rim))
-    far = np.abs(cube.xyz - cube.corner_xyz[SACK]).sum(axis=1) / 2.6   # edges to walk from the sack
+    far = np.min([np.abs(cube.xyz - cube.corner_xyz[k]).sum(axis=1) for k in SACKS], axis=0) / 2.6  # edges to walk from a sack
     post = (np.abs(at.x) > 0.7) & (np.abs(at.z) > 0.7)
     return {"hero": Hero("stab", 300, 2000), "score": Score(fade=False),
             "weight": Weight(ratio=1.25, still=1.0, hold=270, bass=0.68, loud=0.75, first=0.75), "at": at, "cube": cube,
-            "sides": sides, "far": far.astype(np.float32), "post": post, "rng": cube.rng, "tube": np.hypot(at.x, at.y),
+            "sides": sides, "far": far.astype(np.float32), "post": post, "sack": at.gaps[:, list(SACKS)].min(axis=1),
+            "face": at.z > 0.7, "street": at.z > -0.65, "march": 0.0, "notch": 0.0, "busy": 0.0, "rng": cube.rng, "tube": np.hypot(at.x, at.y),
             "path": np.tile(np.array([2, 3, 7, 5]), (MANY, 1)), "go": np.full(MANY, 9.0), "next": 0, "wait": 9.0,
             "full": 0.0, "split": 99.0, "flow": 0.0, "look": 0.0, "eye": 0.0, "blink": 9.0, "card": 9.0, "cards": 0,
             "step": 0, "wide": 0.0}
 
 
+def lit(rgb, tone, power):
+    on = np.flatnonzero(power > 0.004)
+    rgb[on] += np.outer(power[on], tone).astype(np.float32)
+
+
 def throw(st):
-    """A valuable starts at a far corner and has to walk three edges to the sack."""
+    """A valuable starts at a top corner and is walked right round the front, behind the mask, to a sack."""
     i = st["next"] = (st["next"] + 1) % MANY
-    order = st["rng"].permutation([4, 2, 1])
-    way = [SACK ^ 7]
-    for bit in order:
-        way.append(way[-1] ^ int(bit))
-    st["path"][i], st["go"][i], st["wait"] = way, 0.0, 0.0
+    st["path"][i] = (7, 3, 1, 5) if i % 2 else (3, 7, 5, 1)
+    st["go"][i], st["wait"] = 0.0, 0.0
 
 
 def render(f, rgb):
@@ -124,17 +128,28 @@ def render(f, rgb):
             st["full"] = min(1.0, st["full"] + 0.07 * done.sum())
             hop[done] = 9
         live = np.flatnonzero(hop < 3)
+        # With the drums in, everybody pays: bars shuffle to the sacks, a notch a beat, leaning back first
+        st["busy"] += (float(s.drive > 0.5) - st["busy"]) * (1 - np.exp(-beats / 0.5))
+        st["notch"] += 0.5 * ear.beat
+        st["march"] += (st["notch"] - st["march"]) * (1 - np.exp(-beats / 0.11))
+        pay = st["busy"] * float(np.clip(1.6 - 1.6 * w.gap, 0, 1))      # they freeze and go dark for a held breath
+        if pay > 0.02:
+            heavy = min(1.0, w.slow / (0.8 * w.full))             # the more bass, the more they pay
+            part = (st["far"] * 2.5 + st["march"] - 0.07 * f.audio.beat) % 1
+            bar = st["street"] & (part < 0.09 + 0.34 * heavy)
+            lit(rgb, c["gold"], (bar * pay * (0.24 + 0.2 * heavy + 0.26 * ear.thump)))
+            lit(rgb, c["glint"], (bar & (part < 0.07)) * 0.45 * pay)
         gold = np.zeros(len(rgb), np.float32)
         for i in live:
             k = min(2, int(along[i]))
             px, p = st["cube"].route(int(st["path"][i][k]), int(st["path"][i][k + 1]))
-            gold[px[np.abs(p - (along[i] - k)) < 0.065 + 0.02 * h.level]] = 1
-        rgb += (gold * f.knob["loot"] * (0.7 + 0.3 * h.level))[:, None] * c["gold"]
+            gold[px[np.abs(p - (along[i] - k)) < 0.11 + 0.03 * h.level]] = 1
+        lit(rgb, c["gold"], (gold * f.knob["loot"] * (0.7 + 0.3 * h.level)))
         # The sack swells, and jumps when something lands in it
-        size = 0.13 + 0.34 * st["full"] + 0.05 * float(done.any()) + 0.02 * ear.thump
-        far = g.gaps[:, SACK]
-        rgb += ((far < size) * (0.5 + 0.5 * (g.grain > 0.72)))[:, None] * c["sack"]
-        rgb += ((far < size) & (far > size - 0.035))[:, None] * c["gold"] * 0.8
+        size = 0.13 + 0.34 * st["full"] + 0.05 * float(done.any()) + 0.02 * ear.thump + 0.16 * ear.crack * st["busy"]
+        far = st["sack"]
+        lit(rgb, c["sack"], ((far < size) * (0.5 + 0.5 * (g.grain > 0.72))))
+        lit(rgb, c["gold"], ((far < size) & (far > size - 0.035)) * 0.8)
 
     # --- the sack splits
     else:
@@ -154,17 +169,20 @@ def render(f, rgb):
             way, road = st["far"], (g.y < -0.72) | st["post"] & (g.x * g.z > 0)
         else:
             way, road = up, st["post"]
+        road = road | st["face"]        # the crowd's side always has gold on it
         coin = (way * 3.0 - st["flow"] * 0.55 + g.lane * 1.0) % 1
-        gold = road & (coin < 0.17 + 0.26 * gush) & (st["far"] < reach)
-        rgb += (gold * (0.5 + 0.5 * gush) * f.knob["loot"])[:, None] * c["gold"]
-        rgb += (road & (coin < 0.07) & (st["far"] < reach))[:, None] * c["glint"] * 0.7
+        gold = road & (coin < 0.24 + 0.26 * gush) & (st["far"] < reach)
+        lit(rgb, c["gold"], (gold * (0.6 + 0.4 * gush) * f.knob["loot"]))
+        lit(rgb, c["glint"], (road & (coin < 0.07) & (st["far"] < reach)) * 0.7)
+        slap = st["face"] & (g.arm < 0.55)          # the snare slaps silver on the four front corners
+        lit(rgb, c["silver"], (slap * 0.9 * ear.crack))
         if t < 4:   # the burst itself: a hard front walking out from the torn corner
             front = np.abs(st["far"] - reach) < 0.13
-            rgb += (front * (1 - t / 4))[:, None] * c["glint"]
-            torn = g.gaps[:, SACK] < 0.34 * (1 - t / 4)
-            rgb += torn[:, None] * c["gold"]
+            lit(rgb, c["glint"], (front * (1 - t / 4)))
+            torn = st["sack"] < 0.34 * (1 - t / 4)
+            lit(rgb, c["gold"], torn * 1.0)
             iris = skin((st["tube"] - 0.75 - 0.4 * t) * 1.3, 0.07) * (g.z > 0.7)
-            rgb += (iris * max(0.0, 1 - t / 1.8))[:, None] * c["silver"]
+            lit(rgb, c["silver"], (iris * max(0.0, 1 - t / 1.8)))
 
     # --- title cards cut in: the picture goes, one bright frame hangs there, the picture's back
     if (storm and ear.beat and ear.beats % 8 == 0 and st["split"] > 6) or f.pad["card"].pressed:

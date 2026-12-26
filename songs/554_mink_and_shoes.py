@@ -2,7 +2,7 @@
 chocolate and glossy, in front of it it's ruffled into dull tufts, and it stands up again if it's left alone.
 Two patent red heels walk along the floor in front, a step to every kick. On the drop the coat is shrugged off
 down the posts and lies round the ankles, while the front posts turn into a pair of giant stilettos, stamping.
-Then it's a stole swung about, a coat stroked open with both hands, and a twirl. The second drop turns it
+Then it's a stole swung about, one broad band of fur swept round the wearer with black either side, and a twirl. The second drop turns it
 inside out, and shows the peacock silk lining.
 """
 import numpy as np
@@ -71,9 +71,11 @@ def render(f, rgb):
         a, b = 0.75 * np.sin(st["turn"]), 0.5 * np.cos(st["turn"] * 0.5)
         band = np.abs(y + a * x + b * z)
         coat, hem = band < 0.46, np.abs(band - 0.46) < 0.04
-    elif scene == 2:                     # worn open, and stroked with both hands
-        wide = 0.30 + 0.25 * np.sin(s.since / 8 * TAU)
-        coat, hem = np.abs(x) > wide, np.abs(np.abs(x) - wide) < 0.05
+    elif scene == 2:                     # one broad band, a quarter of the way round, swept past the front
+        go = (s.since / 12) % 1.0
+        spot = 0.25 + go - 0.09 * np.sin(TAU * go)              # it lingers in front
+        swept = (at.around - spot + 0.5) % 1.0 - 0.5
+        coat, hem = np.abs(swept) < 0.125, np.abs(np.abs(swept) - 0.118) < 0.007
     elif scene == 3:                     # a twirl: the skirt flies out in pleats
         st["turn"] += step / 8
         pleat = (at.around * 4 + 0.22 * y - st["turn"]) % 1.0
@@ -86,7 +88,7 @@ def render(f, rgb):
 
     # --- The hand, and what it leaves behind
     way = st["way"]
-    u = np.abs(x) * 2 - 1 if scene == 2 else st["u"][:, way]
+    u = swept * 8 if scene == 2 else st["u"][:, way]
     pace = 2.7 / (6.0 if storm else 8.0 if busy else 12.0)
     st["hand"] += step * pace * k["stroke"] * (1 + 0.5 * h.level)
     if st["hand"] > 1.35 or f.pad["stroke"].pressed or s.drop:
@@ -134,11 +136,12 @@ def render(f, rgb):
     if storm:                            # giant ones: heel up the post, sole along the floor
         for i, (_, age) in enumerate(st["feet"]):
             hit = float(np.exp(-age / 0.55))
-            level = (0.10 + 0.9 * hit) * light
-            for leg, much in ((st["legs"][i], 1.0), (st["back_legs"][i], 0.6)):
+            rest = 0.45 if scene == 2 else 0.10    # beside the band the heels stay bright, on the front alone
+            level = (rest + (1 - rest) * hit) * light
+            for leg, much in ((st["legs"][i], 1.0), (st["back_legs"][i], 0.6))[:1 if scene == 2 else 2]:
                 up = y[leg]
                 reach = up < -1 + 2.1 * min(1.0, 0.45 + 0.7 * hit)
-                rgb[leg] *= (1 - 0.8 * reach * min(1.0, 2 * hit))[:, None]
+                rgb[leg] *= (1 - (0.9 if scene == 2 else 0.8) * reach * (1.0 if scene == 2 else min(1.0, 2 * hit)))[:, None]
                 rgb[leg] += c["patent"] * (reach * level * much)[:, None]
                 if age < 0.6:            # light running down the heel as it lands
                     rgb[leg] += c["hand"] * ((np.abs(up - (1 - 3.4 * age)) < 0.13) * light * much)[:, None]

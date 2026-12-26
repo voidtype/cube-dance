@@ -78,10 +78,10 @@ def render(f, rgb):
     u = (np.arctan2(p[:, 2], p[:, 0]) / 6.2832 * 6 - st["yaw"] * 6 / 6.2832) % 6
     face = np.minimum(u.astype(int), 5)
     off = np.abs(u - np.round(u))  # from the nearest rib
-    st["faces"] *= np.exp(-beats / (0.9 if bared else 0.6))
+    st["faces"] *= np.exp(-beats / 0.6)
     if hit:
         st["faces"][[st["n"] * 2 % 6, (st["n"] * 2 + 3) % 6]] = 1.0
-    shade = st["faces"][face]
+    shade = st["faces"][face] ** 1.3
     rib = np.clip(1.5 - off / (0.055 + 0.03 * st["flash"]), 0, 1)
     black = (off > 0.13)  # a hard dark line between a face and its rib
     power = alive * k["berg"]

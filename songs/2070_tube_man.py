@@ -1,8 +1,8 @@
 """The tube man outside a used-car yard. One corner of the cube is a fan, and a floppy canary column stands
 in its wind: every kick flings him upright, then he folds at the waist, flops along the top of the frame and
 now and then slaps the ground at the next corner over. The chords throw his two turquoise sleeves. When the
-fan loses its puff in the breakdown he sags to his knees and only the sleeves twitch. The drop switches on
-three more men, all bowing the wrong way with their sleeves tangled. The second time half of them are red.
+fan loses its puff in the breakdown he sags to his knees and only the sleeves twitch. Once the beat is
+rolling a second man joins him across the front. The drop fills all four corners, all bowing the wrong way with their sleeves tangled. The second time half of them are red.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -52,6 +52,8 @@ def render(f, rgb):
         crowd = np.ones(4) if scene != 1 else np.array([1, 0.32, 1, 0.32])
     else:
         crowd = np.array([0, 0, 1.0, 0])  # one man, on the front corner
+        if s.drive > 0.5 and s.opened > 16:
+            crowd[1] = 1.0  # the beat is on, so the yard's other front fan is too
     st["on"] += (crowd - st["on"]) * (1 - np.exp(-beats / (0.12 if s.since < 2 else 0.8)))
     st["since"] += beats
     st["puff"] += (min(1.0, 0.25 + s.opened / 10) * (s.drive > 0.4) - st["puff"]) * (1 - np.exp(-beats / 0.8))
@@ -60,7 +62,7 @@ def render(f, rgb):
             if big and scene == 3 and n % 4 != p:
                 continue  # flung in turn, the others left hanging
             st["since"][p] = 0.0
-            step = n + (p if big and scene != 2 else 0)  # out of step with each other
+            step = n + (p if scene != 2 or not big else 0)  # out of step with each other
             st["reach"][p] = (-0.5, 0.85, -0.35, 1.95)[step % 4]  # to his knees, over the top, or flat on the ground
             turn = (n // 8) % 2
             if big and scene == 2:
@@ -68,7 +70,7 @@ def render(f, rgb):
             elif big:
                 side = 1 - turn
             else:
-                side = turn
+                side = turn if p == 2 else 1 - turn  # the two at the front bow to each other, then away
             st["side"][p] = side
     held = 3.2 if big and scene == 3 else 1.0
     fold = np.clip((st["since"] - 0.28) / (0.55 * held), 0, 1)
@@ -98,7 +100,7 @@ def render(f, rgb):
         i, u = st["paths"][p, st["side"][p]][:2]
         stop = np.searchsorted(u, head)
         i, u = i[:stop], u[:stop]
-        cloth = c["red"] if s.drops > 1 and s.drops % 2 and p % 2 else c["canary"]
+        cloth = c["red"] if s.drops > 0 and s.drops % 2 == 0 and p % 2 else c["canary"]
         # Wrinkles run up him with the wind, and there's a crease where he folds
         body = np.where((2.5 * u - st["air"]) % 1.0 < 0.6, 1.0, 0.05)
         if head > 1.15:

@@ -31,7 +31,7 @@ def setup(cube):
     far = np.minimum(np.arange(512), 512 - np.arange(512))
     grain = np.fft.irfft(np.fft.rfft(cube.rng.standard_normal((32, 512))) * np.fft.rfft(np.exp(-np.square(far / 5.0))), 512)
     order = np.argsort(np.argsort(grain, axis=1), axis=1) / 511.0
-    water = np.clip((order - 0.30) / 0.25, 0, 1).astype(np.float32)
+    water = np.clip((order - 0.46) / 0.22, 0, 1).astype(np.float32)
     lane = (g.run * 7) % 32
     front = z > 0.6
     turn = np.where(np.abs(z) >= np.abs(x), np.where(z > 0, x + 1, 5 - x), np.where(x > 0, 3 - z, 7 + z))  # 0-8, left to right in front

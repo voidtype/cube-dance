@@ -117,7 +117,7 @@ def render(f, rgb):
         for j in (0, 1):  # this cord, and the one before it which is being taken up
             q = p - np.floor(p) + j
             line = way if (int(np.floor(p)) - j) % 2 == 0 else 1 - way
-            on = (line < q) & (line > q - 0.62)
+            on = (line < q) & (line > q - 0.5)
             both = np.maximum(both, on * (1.0 - 0.35 * j))
             if j == 0:
                 needle = np.clip(1 - (q - line) / 0.07, 0, 1) * on
@@ -134,7 +134,7 @@ def render(f, rgb):
         flap = st["flap"][st["right"].astype(int)]
         gap = o * (0.12 + 0.42 * st["tall"])
         past = st["side"] - gap
-        wide = 0.70 + 0.25 * st["tall"] + 0.62 * flap
+        wide = 0.70 + 0.25 * st["tall"] + 0.42 * flap
         lapel = (past > 0) & (past < wide) & (st["z"] > 0.93)
         fold = np.clip(1 - past / wide, 0, 1)
         slide = np.clip(1 - np.abs(st["tall"] - 1.15 + st["glint"] * 0.9) / 0.16, 0, 1)

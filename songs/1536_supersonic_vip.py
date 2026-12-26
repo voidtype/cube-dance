@@ -42,13 +42,17 @@ def render(f, rgb):
     if s.scene % 4 == 3 or s.drops >= 2 and s.scene % 2 == 1:
         armed = 4
 
+    alone = not s.drops and s.opened < 48                      # one sheet, one corner, to begin with
+    if alone:
+        armed = 1
+
     # the blackboard at the back of the room, never more than a hint
-    rgb += c["board"] * ((~front) * alive * (0.25 + 0.25 * power))[:, None]
+    rgb += c["board"] * ((~front) * alive * (0.22 + 0.20 * power))[:, None]
 
     # --- raised slowly: a triangle, point up, rises through the front face
     calm = 1 - np.clip(power * 1.8 - 0.3, 0, 1)
     if power < 0.5:
-        st["raised"] = min(1.0, st["raised"] + beats / 40)
+        st["raised"] = min(1.0, st["raised"] + beats / 18)
     elif power > 0.8:
         st["raised"] = 0.0
     if calm > 0.01:
@@ -86,10 +90,10 @@ def render(f, rgb):
         if late > 0:
             edge = 3.3 * (1 - np.exp(-late / 0.42)) * (0.75 + 0.25 * big)
             behind = edge - st["far"][k]
-            fade = np.exp(-late / (0.62 * big))
-            np.maximum(pocket, ((behind > 0) & (behind < 1.35)) * fade, out=pocket)
+            fade = np.clip(1.25 - late / (0.95 * big), 0, 1)
+            np.maximum(pocket, ((behind > 0) & (behind < 0.85)) * fade, out=pocket)
             np.maximum(lip, ((behind > 0) & (behind < 0.22)) * fade, out=lip)
-    st["bangs"] = [b for b in st["bangs"] if b[0] < 1.9]
+    st["bangs"] = [b for b in st["bangs"] if b[0] < 1.8]
     if st["bangs"]:
         st_side = st["side"]
         rgb += c["tangerine"] * (pocket * st_side * alive * 0.95)[:, None]
@@ -103,11 +107,11 @@ def render(f, rgb):
     st["crease"] += beats * (0.6 + 2.2 * h.pitch)
     if power > 0.15:
         sheet = np.zeros(f.cube.n, np.float32)
-        reach = 0.45 + 1.75 * st["size"] * (0.75 + 0.25 * s.storm)
-        for k in ((0, 1), (2, 3))[st["hold"]]:
+        reach = 0.45 + (2.3 if alone else 1.45) * st["size"] * (0.75 + 0.25 * s.storm)
+        for k in ((0, 1), (2, 3))[st["hold"]][:1 if alone else 2]:
             fold = st["fold"][k]
             pleat = (fold * (1.7 + 1.3 * (s.scene % 3)) - st["crease"]) % 1.0 < 0.60
-            np.maximum(sheet, (fold < reach) * (0.16 + 0.84 * pleat), out=sheet)
+            np.maximum(sheet, (fold < reach) * (0.08 + 0.92 * pleat), out=sheet)
         sheet *= front * power * alive * s.hero_light * (0.35 + 0.55 * st["size"])
         rgb *= (1 - 0.7 * np.minimum(sheet * 1.4, 1))[:, None]
         rgb += c["paper"] * sheet[:, None]

@@ -32,10 +32,10 @@ def setup(cube):
         lane[part] = cube.rng.random()
     clod = [np.floor((v + 1.35) / 0.17).astype(int) for v in (x, y, z)]
     chance = cube.rng.random((17, 17, 17))[clod[0], clod[1], clod[2]]
-    front = z > 1.0
+    front = z > 0.95
     loops = []
-    for mask, u in ((front, ring(x, y)), (~front & (x < -1.0), ring(z, y)), (~front & (x > 1.0), ring(-z, y)),
-                    (~front & (y > 1.0), ring(x, z))):
+    for mask, u in ((front, ring(x, y)), (~front & (x < -0.95), ring(z, y)), (~front & (x > 0.95), ring(-z, y)),
+                    (~front & (y > 0.95), ring(x, z))):
         idx = np.flatnonzero(mask)
         loops.append((idx, u[idx], lane[idx]))
     return {"hero": Hero("bass"), "score": Score(fade=False), "loops": loops, "front": front, "y": y,

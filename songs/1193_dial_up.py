@@ -51,11 +51,14 @@ def setup(cube):
     depth = np.flatnonzero((np.abs(at.x) > 0.7) & (np.abs(at.y) > 0.7) & (np.abs(at.z) < 0.78))
     back = [np.flatnonzero(at.post & (at.z < -0.6) & (at.x * way > 0)) for way in (-1, 1)]
     zig = [8.0 * at.y[i] + 16 * np.abs((at.x[i] + 1.3 * at.z[i]) * 2.6 % 1 - 0.5) for i in back]
+    far = np.flatnonzero(at.z < -0.76)
+    far_c = np.clip((at.x[far] + 1) / 2 * N, 0, N - 1e-3).astype(int)
+    far_r = np.clip((1 - at.y[far]) / 2 * N, 0, N - 1e-3).astype(int)
     return {"hero": Hero("lead", 380, 1400), "score": Score(), "at": at, "img": img, "rough": rough,
             "screens": screens, "depth": depth, "back": back, "zig": zig, "zigs": [0.0, 0.0],
-            "far": np.flatnonzero(at.z < -0.76), "jit": rng.random(N).astype(np.float32),
+            "far": far, "far_r": far_r, "far_c": far_c, "jit": rng.random(N).astype(np.float32),
             "row": 0.0, "lost": np.zeros((N, N), np.float32), "slices": [], "shut": 0.0, "scan": 0.0,
-            "scan_row": 3.0, "talk": 0, "lift": 9.0, "beats": 0, "packets": 0.0, "fuzz": rng.random((64, N, N))}
+            "scan_row": 3.0, "talk": 0, "lift": 9.0, "slip": 0.0, "ghost": [], "beats": 0, "packets": 0.0, "fuzz": rng.random((64, N, N))}
 
 
 def render(f, rgb):
@@ -65,7 +68,7 @@ def render(f, rgb):
     ear, step = s.ear, f.dt / s.span
     if f.discontinuity:
         st["row"], st["slices"], st["scan"], st["lift"] = 0.0, [], 0.0, 9.0
-        st["lost"][:] = 0
+        st["lost"][:], st["slip"], st["ghost"] = 0, 0.0, []
     alive = min(1.0, 5 * f.energy)
     storm = s.storm > 0.4 and s.drops > 0
     second = s.drops > 0 and s.drops % 2 == 0
@@ -106,6 +109,10 @@ def render(f, rgb):
         pic[gone] = 0
         if st["lift"] < 1.5:
             pic[gone & (fuzz > 0.72)] = c["ink"] * 1.6
+        # below the scan line there's only line noise, a few dim blocks that change on the beat
+        hiss = st["fuzz"][st["beats"] % 64] > 0.80
+        hiss[:done + 1] = False
+        pic[hiss] = c["ink"]
         rgb[a["idx"]] += pic[a["r"], a["c"]] * (alive * k["picture"])
         if done < N:  # the scan line itself, white, thinner than a block
             on = (np.abs(a["row"] - done - 0.5) < 0.36) & (a["col"] < head) & (a["col"] > head - 5)
@@ -148,6 +155,15 @@ def render(f, rgb):
             if second:
                 pic = pic[:, :, [1, 0, 2]] * (1.0, 0.75, 1.0)  # the friend's colours: magenta and green
             pic = np.maximum(pic - st["lost"][:, :, None], 0)
+            # On the clap the line slips: every other band of rows jumps sideways and springs back
+            if ear.snap:
+                st["slip"] = 1.0
+            st["slip"] *= np.exp(-step / 0.3)
+            jump = int(round(4 * st["slip"]))
+            if jump:
+                bands = np.arange(N) // 3 % 2 == 0
+                pic[bands] = np.roll(pic[bands], jump, axis=1)
+                pic[~bands] = np.roll(pic[~bands], -jump, axis=1)
             # The wink: an eye shuts to one thin row
             if (ear.beat and ear.beats % 8 == 7) or f.pad["wink"].pressed:
                 st["shut"] = 1.0
@@ -158,6 +174,13 @@ def render(f, rgb):
             if scene == 3 and not second:  # one half here, the other half at the far end
                 pic[:, (N // 2 if turn or ear.beats % 2 else 0):][:, :N // 2] = 0
             rgb[speak["idx"]] += pic[speak["r"], speak["c"]] * (punch * k["picture"])
+            # The far end gets the same picture a beat late, dimmer, in every other pair of rows
+            if ear.beat:
+                st["ghost"] = st["ghost"][-1:] + [pic.copy()]
+            if st["ghost"]:
+                far = st["far"]
+                late = st["ghost"][0][st["far_r"], st["far_c"]]
+                rgb[far] += late * ((st["far_r"] // 2 + ear.beats) % 2 * 0.6)[:, None]
             if second:  # the one listening keeps just an eye open
                 rgb[listen["idx"]] += (pic * 0.9)[listen["r"], listen["c"]] * (
                     (listen["r"] >= 2) & (listen["r"] < 4))[:, None]
@@ -170,7 +193,7 @@ def render(f, rgb):
             gone = one[0] / (1.0 if scene == 2 else 1.6)
             if gone < 1.25:
                 place = 0.85 - 1.8 * gone
-                fill = (z > place) & (z < place + 0.42)
+                fill = (z > place) & (z < place + 0.55)
                 rgb[st["depth"]] += c["teal" if one[1] else "salmon"] * (fill * 0.95)[:, None]
                 if place < -0.72 and scene in (0, 3):  # and it lands on the back
                     far = st["far"]

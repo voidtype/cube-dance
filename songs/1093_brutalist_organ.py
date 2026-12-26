@@ -28,10 +28,11 @@ def setup(cube):
     pipe = np.where(upright, bit + 4 * (x * z < 0), (bit * 2 + 1) % 8 ^ (axis == 2))
     along = np.select([axis == 0, upright], [np.abs(x), (y + 1.35) / 2], np.abs(z)) / 1.35  # posts from the floor, beams from the middle
     boards = rng.uniform(0.45, 1.0, 40)
-    lie = ((y if True else x) + 1.35) / 0.135
-    plank = boards[lie.astype(int) % 40] * np.where(lie % 1 < 0.16, 0.15, 1.0)
+    lie = (y + np.where(upright, 0, x) + 2.7) / 0.18
+    plank = boards[lie.astype(int) % 40] * np.where(lie % 1 < 0.42, 0.0, 1.0)
+    still = [np.flatnonzero((np.abs(cube.xyz - np.array(mid)) < np.array(half)).all(axis=1)) for mid, half, _, _ in LUMPS]
     grit = 0.8 + 0.2 * rng.random(cube.n)
-    return {"hero": Hero("stab", 280, 1800), "score": Score(), "at": g, "xyz": cube.xyz.astype(np.float32), "pipe": pipe,
+    return {"still": still, "hero": Hero("stab", 280, 1800), "score": Score(), "at": g, "xyz": cube.xyz.astype(np.float32), "pipe": pipe,
             "along": np.clip(along, 0, 1), "plank": (plank * grit).astype(np.float32), "front": z > 0.9, "upright": upright,
             "rail": ~upright, "built": 1, "came": np.full(len(LUMPS), 9.0), "wait": 0.0, "play": np.zeros(8), "full": np.full(8, 0.2),
             "lamp": 0, "lamp_for": 9.0, "step": np.floor(np.clip((y + 1.35) / 2.7, 0, 0.999) * 9).astype(int), "thud": 0.0,
@@ -73,14 +74,16 @@ def render(f, rgb):
     for i in range(m["built"]):
         mid, half, way, sick = LUMPS[i]
         late = m["came"][i]
-        off = 0.9 * max(0.0, 1 - np.floor(late * 6) / 3)  # lurches in, in three jerks
-        q = np.abs(m["xyz"] - (np.array(mid) + np.array(way) * off).astype(np.float32)) - np.array(half, np.float32)
-        lump = q.max(axis=1) < 0
+        lump = m["still"][i]
+        if late < 0.5:  # lurches in, in three jerks
+            off = 0.9 * (1 - np.floor(late * 6) / 3)
+            q = np.abs(m["xyz"] - (np.array(mid) + np.array(way) * off).astype(np.float32)) - np.array(half, np.float32)
+            lump = np.flatnonzero(q.max(axis=1) < 0)
         new = np.exp(-late / 0.8)
         mass[lump] = np.maximum(mass[lump], 0.55 + 0.45 * new)
         bile[lump] = max(sick * 0.7, new)
     insides = float(np.clip(s.storm * 1.4 - 0.3, 0, 1)) * (1 if s.drops else 0.4)
-    grey = (0.62 - 0.44 * insides) * (0.55 + 0.45 * s.drive) + 0.15 * m["thud"] * s.drive * (1 - insides)
+    grey = (0.62 - 0.50 * insides) * (0.55 + 0.45 * s.drive) + 0.15 * m["thud"] * s.drive * (1 - insides)
     wall = c["concrete"] + (c["bile"] - c["concrete"]) * bile[:, None]
     rgb += wall * (mass * m["plank"] * grey * alive * hold)[:, None]
 
@@ -95,7 +98,7 @@ def render(f, rgb):
         rgb += c["aqua"] * (stair * side * g.post * m["front"] * calm * alive * 0.55)[:, None]
         rgb += c["glass"] * ((m["step"] == up) * side * g.post * m["front"] * calm * alive * 0.8)[:, None]
         # its light along the overhang
-        rgb += c["deep"] * ((g.y > 0.7) * m["front"] * g.x.__abs__().__lt__(0.25 + 0.7 * ear.voice) * calm * alive * 0.9)[:, None]
+        rgb += c["deep"] * ((g.y > 0.7) * m["front"] * (np.abs(g.x) < 0.25 + 0.7 * ear.voice) * calm * alive * 0.9)[:, None]
     rgb *= s.light
 
     # --- the organ ----------------------------------------------------------------------------------
@@ -109,15 +112,15 @@ def render(f, rgb):
     if insides > 0.01:
         part = s.scene % 4
         order = (np.arange(8) * (1, 3, 5, 7)[part] + s.scene) % 8  # the stops change every eight bars
-        tall = m["play"][order[m["pipe"]]] * 0.85 + 0.15
+        tall = m["play"][order[m["pipe"]]] ** 1.15 * 0.86 + 0.14
         along = 1 - m["along"] if part % 2 and s.drops > 1 else m["along"]
-        pipe = along < tall
-        lip = np.clip(1 - np.abs(along - tall) / 0.07, 0, 1)
+        pipe = (along < tall) & (m["front"] | (m["pipe"] % 2 == 1))
+        lip = np.clip(1 - np.abs(along - tall) / 0.07, 0, 1) * (m["front"] | pipe)
         blaze = pipe * (0.40 + 0.60 * tall) * np.where(m["front"], 1.0, 0.6)
         power = insides * alive * hold * s.hero_light
         rgb *= (1 - 0.8 * pipe * insides)[:, None]
         base = c["deep"] + (c["aqua"] - c["deep"]) * np.clip(1.25 - along, 0, 1)[:, None]
         rgb += base * (blaze * power)[:, None] + c["glass"] * (lip * power * 0.8)[:, None]
         # Kick: the foundation slot. Snare: the overhang, in bile.
-        rgb += c["glass"] * ((g.y < -0.7) * m["rail"] * m["thud"] * power * 0.75)[:, None]
-        rgb += c["bile"] * ((g.y > 0.7) * m["rail"] * m["crown"] * power * 0.9)[:, None]
+        rgb += c["glass"] * ((g.y < -0.7) * m["front"] * m["rail"] * m["thud"] * power * 0.75)[:, None]
+        rgb += c["bile"] * ((g.y > 0.7) * m["front"] * m["rail"] * m["crown"] * power * 0.9)[:, None]

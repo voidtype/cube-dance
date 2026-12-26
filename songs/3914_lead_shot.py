@@ -33,9 +33,9 @@ def setup(cube):
     # The tongue goes up the front left post, then along the top. Its twin does the same behind.
     lick = np.full(cube.n, 9.0)
     for sx, sz in ((-1, 1), (1, -1)):
-        side = at.z * sz > 0.86
-        post = side & (at.x * sx > 0.86)
-        rail = side & (up > 0.93) & ~post
+        side = at.z * sz > 0.90
+        post = side & (at.x * sx > 0.70)
+        rail = side & (up > 0.86) & ~post
         lick[post] = up[post]
         lick[rail] = 1 + (1 - at.x[rail] * sx) / 2
     floor = up < 0.07

@@ -55,7 +55,7 @@ def render(f, rgb):
     s["power"] += (np.clip((s["loud"] / s["most"] - 0.4) / 0.55, 0, 1) - s["power"]) * (1 - np.exp(-beats / 0.7))
     power = s["power"]
     s["settled"] += beats
-    surge = ear.beat and s["settled"] > 28 and s["loud"] > 1.22 * s["usual"] and ear.drive > 0.35
+    surge = ear.beat and s["settled"] > 16 and s["loud"] > max(1.28 * s["usual"], 0.45 * s["most"], 0.02)
     if surge or m.drop:
         s["settled"], s["landed"], s["power"] = 0.0, 0.0, 1.0
         s["echoes"].clear()
@@ -136,7 +136,7 @@ def render(f, rgb):
         off = np.abs(y) if j > 0.5 else np.abs(x)
         crushed = np.clip((reach - off) * 6, 0, 1) * (0.35 + 0.65 * line)
         rgb += c["crush"] * (crushed * np.clip(1.5 * slam, 0, 1) * 1.1)[:, None]
-    rgb *= m.light
+    rgb *= m.light * np.clip(1.5 * s["loud"] / max(s["usual"], 1e-3) - 0.35, 0.2, 1)  # a hole before a drop is a hole here too
 
     # --- the growl itself, along the valley floor ---------------------------------------
     # It snaps to one side or the other on each note, further out the more it opens.

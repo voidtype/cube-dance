@@ -10,7 +10,7 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "Ms. Fat Booty", "artist": "Mos Def", "bpm": 90.46, "seconds": 222}
-SWATCHES = {"walnut": "#7a2f0c", "grain": "#c8641e", "plum": "#8a0f5c", "gold": "#ffb52e", "tan": "#ffd9a0",
+SWATCHES = {"walnut": "#7a2f0c", "grain": "#c8641e", "plum": "#7a0c66", "gold": "#ffb52e", "tan": "#ffd9a0",
             "brass": "#ff7a1a"}
 
 
@@ -78,7 +78,7 @@ def render(f, rgb):
     bow = np.where(x < 0, q["bow"][0], q["bow"][1])
     # bent wood slides off the post at hip height and shows up along the rails beside it
     gone = np.clip((q["bulge"] - 1.02 + 0.8 * np.maximum(bow, 0)) * 8, 0, 1)
-    wood = q["post"] * (1 - gone) * (0.35 + 0.65 * q["lines"])
+    wood = q["post"] * (1 - gone) * np.clip(1.7 * q["lines"] - 0.62, 0, 1) * (0.8 + 0.2 * storm)
     rgb += c["walnut"] * (wood * alive * (0.85 + 0.35 * q["knock"]))[:, None]
     rgb += c["grain"] * (wood * (q["lines"] > 0.72) * alive * (0.45 + 0.55 * q["knock"] * drive))[:, None]
     lip = q["post"] * np.clip(1 - np.abs(q["bulge"] - 1.02 + 0.8 * np.maximum(bow, 0)) * 7, 0, 1) * (bow > 0.08)
@@ -108,6 +108,6 @@ def render(f, rgb):
     rgb *= 1 - 0.9 * np.clip(dot, 0, 1)[:, None]
     rgb += c["tan"] * (dot * alive * (0.8 + 0.35 * q["knock"]))[:, None]
     # the build narrows to a crack of light in the door before she turns up
-    if s.togo < 4 and storm < 0.6:
-        rgb *= 0.25 + 0.75 * s.togo / 4
+    if s.togo < 8 and storm < 0.6:
+        rgb *= 0.25 + 0.75 * s.togo / 8
     rgb *= s.light

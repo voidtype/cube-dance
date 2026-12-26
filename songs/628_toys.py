@@ -79,17 +79,17 @@ def render(f, rgb):
         lamp = 1.5 + 1.25 * np.sin(st["lamp"] * 1.6)
 
     if march:
-        every = 0.5 if scene == 1 else 1.0
+        every = (0.5 if scene == 1 else 1.0) * (2 if two else 1)
         gap = off(side, st["rank"], every)
-        wide = (0.09 if scene == 1 else 0.15) + 0.09 * loom + 0.12 * np.exp(-s.since / 3)
+        wide = (0.08 if scene == 1 else 0.11) + 0.07 * loom + 0.10 * np.exp(-s.since / 3)
         one = figure(up, gap, wide, 1.0, foot)
         if scene == 2:  # the shadows climb: whole posts of them go up the wall a step at a time
             climb = (up * 1.0 - st["rank"] * st["way"] * 0.5) % 1.0
-            one = figure(climb, off(side, 0.0, 1.0), 0.2, 1.0, foot) * (0.35 + 0.65 * loom)
+            one = figure(climb, off(side, 0.0, 1.0), 0.16, 1.0, foot) * (0.35 + 0.65 * loom)
         amount = storm * (0.8 + 0.5 * loom)
         rgb += (one * amount)[:, None] * c["violet"]
         if two:  # the other torch throws the other colour, and it goes the other way
-            back = figure(up, off(side, 0.5 - st["rank"], 1.0), wide, 1.0, -foot)
+            back = figure(up, off(side, 0.5 - st["rank"], every), wide, 1.0, -foot)
             rgb += (back * amount)[:, None] * c["rose"]
         # A sliver of torchlight behind each figure's heels
         if scene != 2:

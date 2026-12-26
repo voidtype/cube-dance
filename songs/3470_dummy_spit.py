@@ -125,7 +125,7 @@ def render(f, rgb):
         if abs(cx) > 2.6:
             continue
         w = 0.19 + 0.09 * st["bob"]
-        body = ring(st, cx, cy, r, w) * np.where(st["front"], 1.0, 0.5) * glow
+        body = ring(st, cx, cy, r, w) * np.where(st["front"], 1.0, 0.5 * (st["deep"] < 0.5)) * glow
         rgb *= (1 - 0.92 * body)[:, None]
         rgb += c["dummy"] * (body * (0.70 + 0.35 * st["bob"]) * alive * dim)[:, None]
         teat = np.clip((0.24 - np.abs(x - cx - 0.25)) / 0.04, 0, 1) * (st["high"] < 1.12) * st["front"]

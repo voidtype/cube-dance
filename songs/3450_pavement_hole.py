@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Mat Zo feat. GQ - Illusion of Depth - 03 The Next Chapter", "artist": "", "bpm": 128.0, "seconds": 314}
-SWATCHES = {"brick": "#e0421a", "rust": "#8c1c0c", "slate": "#2c56a8", "chalk": "#ffe8d0", "stair": "#d8e4e8"}
+SWATCHES = {"brick": "#e0421a", "slate": "#2c56a8", "chalk": "#ffe8d0", "stair": "#d8e4e8"}
 
 
 def setup(cube):
@@ -28,13 +28,14 @@ def setup(cube):
     deep = ((1 - at.z) / 2).astype(np.float32)
     # Bricks: sunk along the depth on the side rails, laid along the edge everywhere else
     along = np.where(flat == 2, 1.3 - z, np.where(post, y, x)).astype(np.float32)
-    # Rain runs in lanes: one for each strip on the posts, one for each hand's width on the rails
-    lane = np.where(post, at.run, 1000 + at.edge * 64 + ((along + 1.4) / 0.075).astype(int))
+    # Rain runs in lanes: one for each strip on the posts, broad runs of colour on the rails
+    lane = np.where(post, at.run, 1000 + at.edge * 64 + ((along + 1.4) / 0.34).astype(int))
     off = rng.random(4096)[lane % 4096].astype(np.float32)
     warm = (rng.random(4096)[(lane * 7 + 13) % 4096] < 0.62).astype(np.float32)
     order_of = {(-1, 1): 0, (1, 1): 1, (1, -1): 2, (-1, -1): 3}     # round the stair, from the front left
     side = np.array([order_of[(1 if a > 0 else -1, 1 if b > 0 else -1)] for a, b in zip(x, z)])
     tread = np.where(post | at.corner, y + 0.14 * side, np.where(flat == 0, x * np.sign(z), z * -np.sign(x)))
+    tread = np.where(post | at.corner, tread, tread * 0.42)   # flat on the rails a step is seen at its full width
     # Smudge: broad soft noise that doesn't follow the bricks
     smudge = 0.5 + 0.5 * np.sin(3.1 * x + 1.7 * y + 5) * np.sin(2.3 * z - 2.9 * y + 1) * np.sin(4.1 * y + 2.0 * x)
     return {"hero": Hero("voice", 250, 1400), "score": Score(fade=False), "at": at, "x": x, "y": y, "post": post,
@@ -52,12 +53,12 @@ def render(f, rgb):
     C = f.colour
     if f.discontinuity:
         st.update(drawn=0.0, goal=0.03, whole=0.0, rain=-1.0, firm=0.0, wait=0.0)
-    heavy = s.drive > 0.6 and ear.rumble > 0.25 and f.energy > 0.3
+    heavy = s.drive > 0.6 and ear.rumble > 0.25 and f.energy > 0.4
     st["wait"] = st["wait"] + step if heavy else max(0.0, st["wait"] - 2 * step)
     ease = 1 - np.exp(-step * 8)
 
     # When it starts and stops raining
-    if s.drop or st["rain"] < 0 and st["wait"] > 24 and ear.beat:
+    if s.drop or st["rain"] < 0 and st["wait"] > 32 and ear.beat:
         st["rain"], st["rush"], st["splash"] = 0.0, 1.0, 1.0
     elif st["rain"] >= 0:
         st["rain"] += step
@@ -126,7 +127,7 @@ def render(f, rgb):
     if raining:
         # Colour running down in long streaks, the head of each one brightest
         u = (st["y"] / 1.5 + st["poured"] * (0.75 + 0.5 * st["off"]) + st["off"] * 7) % 1.0
-        long = 0.30 + 0.16 * ear.rumble + 0.30 * st["rush"] - (0.12 if redraw else 0.0)
+        long = 0.22 + 0.12 * ear.rumble + 0.34 * st["rush"] - (0.12 if redraw else 0.0)
         streak = np.clip(1 - u / long, 0, 1) ** 0.8 * st["face"]
         streak *= np.float32(0.55 + 0.25 * ear.rumble + 0.35 * st["rush"])
         run = C["brick"] * st["warm"][:, None] + C["slate"] * (1.25 * (1 - st["warm"]))[:, None]

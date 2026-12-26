@@ -1,150 +1,192 @@
-"""A barrel of plastic monkeys. The first hangs by an arm from the top front corner. Every shouted
-word hooks on another, red, yellow, blue, green, down the post, along the floor and up the far side,
-the chain swinging harder as it gets heavier, while the heap left in the barrel at the back shrinks.
-
-Each one is a fat solid body with two thin arms, one along the outside of the truss and one along the
-inside, so neighbours really do hook past each other. A full chain is dropped in a clatter and begun
-again. When the song surges they all link up in a ring and go round the front hand over hand, a
-swing a beat, with another ring going the other way behind, and nobody is left in the barrel.
-"""
+"""A barrel of plastic monkeys. In the verses one red monkey hangs by an arm from a top front corner, hooks a yellow one,
+then a blue one, and the chain swings on one post over the heap still jumping in the barrel. When the bass falls out the
+whole chain is dropped on the floor and it goes dark. The bass comes back and they all slam into a ring round the front,
+nobody left in the barrel, going hand over hand. The second time there are two rings turning opposite ways, and then the
+chain is flung through the cube to the back and hauled in again."""
 import numpy as np
-
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "We Are Your Friends (Original)", "artist": "Justice vs. Simian", "bpm": 122.99, "seconds": 258}
-SWATCHES = {"red": "#ff1408", "yellow": "#ffc800", "blue": "#0a3cff", "green": "#00c83c", "white": "#fff4e0"}
+SWATCHES = {"red": "#ff1408", "yellow": "#ffc800", "blue": "#0a3cff", "green": "#00d040", "white": "#fff4e0"}
 TOYS = ("red", "yellow", "blue", "green")
-LONG = 0.5  # a monkey, in edges
-MOST = 6  # in a hanging chain
+LONG = 0.62  # a hanging monkey, in edges
+FIRST = ("ring", "leap", "ring")  # what the ring does, eight bars each
+LATER = ("against", "fling", "leap", "against", "ring")
 
 
 def setup(cube):
     g = Place(cube)
+    x, y, z = g.x, g.y, g.z
     # Round a face in edges: 0 top left, 1 bottom left, 2 bottom right, 3 top right
-    x, y = g.x, g.y
-    path = np.select([x <= -np.abs(y), y <= -np.abs(x), x >= np.abs(y)],
-                     [(1 - y) / 2, 1 + (x + 1) / 2, 2 + (y + 1) / 2], 3 + (1 - x) / 2)
-    front, back = np.flatnonzero(g.z > 0.70), np.flatnonzero(g.z < -0.70)
+    lap = np.select([x <= -np.abs(y), y <= -np.abs(x), x >= np.abs(y)],
+                    [(1 - y) / 2, 1 + (x + 1) / 2, 2 + (y + 1) / 2], 3 + (1 - x) / 2).astype(np.float32)
     outer = np.maximum(np.abs(x), np.abs(y)) > 0.88
-    # The barrel: the floor at the back and down both sides, in monkey-sized lumps
-    floor = np.flatnonzero((y < -0.72) & (g.z < 0.70))
-    round_ = np.select([x[floor] < -0.72, x[floor] > 0.72], [(0.70 - g.z[floor]) / 1.7, 2 + (g.z[floor] + 1) / 1.7],
-                       1 + (x[floor] + 1) / 2)
-    lump = np.clip(round_ * 2, 0, 5.99)
-    return {"hero": Hero("voice", 300, 1500), "score": Score(), "at": g,
-            "sides": [(i, path[i].astype(np.float32), outer[i], y[i]) for i in (front, back)],
-            "floor": floor, "lump": lump.astype(int), "gap": np.abs(lump % 1 - 0.5) < 0.36,
-            "links": np.zeros(8), "count": 2, "wait": 0.0, "full": 0.0, "fall": 9.0, "ring": False, "for": 0.0,
-            "turned": 0.0, "goal": 0.0, "lean": 0.0, "push": 0.0, "side": 1, "loud": 0.0, "slow": 0.0, "top": 1e-3,
-            "mix": 0.0, "face": 0, "grin": 0.0, "clap": 0.0, "kick": 0.0, "bang": 0.0}
+    faces = [{"at": k, "lap": lap[k], "outer": outer[k], "y": y[k].astype(np.float32)}
+             for k in (np.flatnonzero(z > 0.72), np.flatnonzero(z < -0.72))]
+    rails = np.flatnonzero(np.abs(z) <= 0.72)
+    # A chain hangs down either front post and on along the floor
+    both = np.concatenate([face["at"] for face in faces])  # with a fainter copy at the back
+    hang = [np.where(lap[both] < 2, lap[both], 9).astype(np.float32),
+            np.where((lap[both] >= 1) & (lap[both] < 3), 3 - lap[both], 9).astype(np.float32)]
+    floor = np.flatnonzero((y < -0.72) & (np.abs(x) < 0.72) | (y < -0.72) & (np.abs(z) < 0.72))
+    heap = np.where(np.abs(x[floor]) < 0.72, x[floor], z[floor]) / 1.44 + 0.5
+    return {"hero": Hero("voice", 300, 1500), "score": Score(fade=False), "faces": faces, "hang": hang, "both": both,
+            "near": np.where(z[both] > 0, 1.0, 0.42).astype(np.float32), "inout": outer[both],
+            "rails": rails, "deep": ((1 - z[rails]) / 2).astype(np.float32), "way": (y[rails] > 0) * 1 + (x[rails] > 0) * 2,
+            "floor": floor, "lump": np.clip(heap * 4, 0, 3.99).astype(np.float32), "where": (x[floor] > 0) * 1 + (z[floor] > 0) * 2,
+            "count": 1, "wait": 0.0, "fall": 9.0, "ring": False, "for": 0.0, "post": 0, "links": np.zeros(4),
+            "turned": 0.0, "goal": 0.0, "lean": 0.0, "push": 0.0, "side": 1, "n": 0, "began": 0, "lands": 0,
+            "quick": 0.0, "slow": 0.0, "bass": 0.0, "most": 1e-3, "gap": 0.0, "hole": 0.0, "heard": 0.0,
+            "kick": 0.0, "clap": 0.0, "grin": 0.0, "bang": 0.0, "dark": 0.0}
+
+
+def weigh(f, st, beats):
+    """Landed as the bass comes back after a hole, and whether we're in the hole now."""
+    wave, dt = f.audio.wave, f.dt
+    if wave is None or len(wave) < 64 or dt <= 0:
+        return st["score"].drop, False
+    mono = np.asarray(wave).mean(axis=1)
+    now = float(np.sqrt(np.square(mono).mean()))
+    spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono)), 192)) / len(mono)
+    low = float(np.sqrt(np.square(spec[1:6]).sum()))
+    st["quick"] += (now - st["quick"]) * (1 - np.exp(-dt / 0.35))
+    st["slow"] += (now - st["slow"]) * (1 - np.exp(-dt / 8))
+    st["most"] = max(st["most"] * np.exp(-dt / 120), low, 1e-3)
+    st["bass"] = max(low, st["bass"] * np.exp(-dt / 0.18))
+    st["heard"] += beats
+    st["hole"] = st["hole"] + beats if st["bass"] < 0.20 * st["most"] else 0.0
+    landed = False
+    if st["bass"] < 0.25 * st["most"]:
+        st["gap"] += beats
+    elif low > 0.45 * st["most"]:
+        landed = 3.5 < st["gap"] < 40 and st["heard"] > 20
+        st["gap"] = 0.0
+    hole = st["heard"] > 20 and (st["quick"] < 0.72 * st["slow"] or 1.7 < st["hole"] < 9)
+    return landed, hole and not landed
+
+
+def monkey(m, outer, wide):
+    """A fat body, and two thin arms: forward on the outside of the truss, back on the inside."""
+    body = np.abs(m - 0.5) < wide
+    arm = np.where(outer, m >= 0.5, m < 0.5) & (np.abs(m - 0.5) < 0.46) & ~body
+    return body + 0.42 * arm
 
 
 def render(f, rgb):
-    st, c, g, a = f.state, f.colour, f.state["at"], f.audio
+    st, c = f.state, f.colour
     h = st["hero"]
     s = st["score"].follow(f, h)
-    ear, beats = s.ear, f.dt / s.span
+    ear, beats = s.ear, min(0.3, f.dt / s.span)
     if f.discontinuity:
+        st.update(count=1, fall=9.0, ring=False, turned=0.0, goal=0.0, quick=0.0, slow=0.0, gap=0.0, hole=0.0,
+                  heard=0.0, lands=0, dark=0.0)
         st["links"][:] = 0
-        st.update(count=2, full=0.0, fall=9.0, ring=False, turned=0.0, goal=0.0, loud=0.0, slow=0.0, top=1e-3, mix=0.0)
+    landed, hole = weigh(f, st, beats)
+    alive = min(1.0, 3 * f.energy)
     st["for"] += beats
     st["wait"] += beats
-    way = 0 if f.freeze else -1 if f.reverse else 1
-
-    # --- how hard the song is going, against itself ---------------------------------
-    loud = 0.3 * a.level if a.wave is None else float(np.sqrt(np.mean(np.square(np.asarray(a.wave)))))
-    st["loud"] += (loud - st["loud"]) * (1 - np.exp(-beats / 1.2))
-    st["slow"] += (st["loud"] - st["slow"]) * (1 - np.exp(-beats / 12))
-    st["top"] = max(st["slow"], st["top"] * np.exp(-beats / 600), 1e-3)
-    force = float(np.clip((st["loud"] / st["top"] - 0.50) / 0.42, 0, 1))
-    surge = st["loud"] / max(st["slow"], 1e-3)
-    on_beat = ear.beat
-    if not st["ring"]:
-        if on_beat and st["for"] > 7 and force > 0.45 and (surge > 1.16 or s.drop or st["for"] > 31):
-            st.update({"ring": True, "for": 0.0, "bang": 1.0})
-            st["links"][:] = 1
-    elif on_beat and st["for"] > 7 and (surge < 0.86 or force < 0.25 or st["for"] > 47):
-        st.update({"ring": False, "for": 0.0, "fall": 0.0, "count": 1, "full": 0.0})
-    ring = st["ring"]
-    st["mix"] += (ring - st["mix"]) * (1 - np.exp(-beats / 0.25))
-    alive = min(1.0, 3 * f.energy)
-    power = (0.42 + 0.58 * force) * alive
-
-    # --- one more on the chain -------------------------------------------------------------
+    st["fall"] += beats
+    if ear.beat:
+        st["n"] += 1
+        st["side"] = -st["side"]
+        st["goal"] += 0.25  # hand over hand, half a monkey a beat
+    if landed:
+        st.update({"ring": True, "for": 0.0, "bang": 1.0, "began": st["n"], "dark": 0.0, "fall": 9.0})
+        st["lands"] += 1
+    elif hole and st["dark"] == 0.0 and st["fall"] > 16 and not (st["ring"] and st["for"] < 6):  # dropped
+        st.update({"ring": False, "fall": 0.0, "dark": 0.01, "count": 1, "wait": 0.0})
+    # it stays dark until the bass is really back
+    st["dark"] = st["dark"] + beats if 0 < st["dark"] < 7 and (hole or st["gap"] > 1) else 0.0
+    if st["ring"] and st["for"] > 160:
+        st.update({"ring": False, "fall": 0.0, "count": 1, "for": 0.0})
     st["kick"] = 1.0 if ear.kick else st["kick"] * np.exp(-beats / 0.45)
     st["clap"] = 1.0 if ear.snap else st["clap"] * np.exp(-beats / 0.35)
     st["bang"] *= np.exp(-beats / 1.5)
-    st["grin"] *= np.exp(-beats / 0.8)
-    if h.note:
+    if h.note and st["grin"] < 0.3:
         st["grin"] = 1.0
-        st["face"] += 1
-    st["fall"] += beats
-    if not ring and st["fall"] > 1:
-        if (h.note and st["wait"] > 1.8 or st["wait"] > 5 and on_beat) and st["count"] < MOST:
-            st["count"] += 1
-            st["wait"] = 0.0
-        if st["count"] >= MOST:
-            st["full"] += beats
-            if st["full"] > 6 and on_beat:  # too heavy: down they go
-                st.update(fall=0.0, count=1, full=0.0, wait=0.0)
-        there = np.arange(8) < st["count"]
-        st["links"] += (there - st["links"]) * (1 - np.exp(-beats / 0.12))
-    if ring:
-        st["links"][:] = 1
-
-    # --- swinging --------------------------------------------------------------------------
-    if on_beat:
-        st["side"] = -st["side"]
-        st["goal"] += 0.25 * way  # hand over hand, half a monkey a beat
-    st["turned"] += (st["goal"] - st["turned"]) * (1 - np.exp(-beats / 0.16))
+    st["grin"] *= np.exp(-beats / 0.8)
+    st["turned"] += (st["goal"] - st["turned"]) * (1 - np.exp(-beats / 0.14))
     if st["goal"] > 64:
         st["goal"] -= 4
         st["turned"] -= 4
-    heavy = 0.03 + 0.022 * st["count"]
-    st["push"] += (14 * (st["side"] * heavy - st["lean"]) - 3.0 * st["push"]) * min(beats, 0.3)
-    st["lean"] += st["push"] * min(beats, 0.3)
-
-    falling = st["fall"] < 1.0 and not ring
     paint = np.array([c[t] for t in TOYS], np.float32)
-    grin = st["face"] % 4
-    for which, (idx, path, outer, y) in enumerate(st["sides"]):
-        if ring:
-            u = (path - (st["turned"] if which == 0 else -st["turned"])) / LONG
-        else:
-            u = (path - st["lean"] * (0.3 + 0.7 * path)) / LONG
+    front = st["faces"][0]
+
+    # --- dropped: they clatter down the posts and lie there going out
+    if st["fall"] < 2.0 and not st["ring"]:
+        t = st["fall"]
+        y, lap = front["y"], front["lap"]
+        top = 1.05 - 1.5 * t * t
+        k = np.floor(lap / 0.5).astype(int)
+        on = (np.abs(y - max(top, -0.95)) < 0.34) & (np.abs(lap / 0.5 - k - 0.5) < 0.40)
+        rgb[front["at"]] += paint[k % 4] * (on * alive * 0.8 * np.clip(2.0 - t, 0, 1))[:, None]
+        return
+    if st["dark"] > 0 and st["dark"] < 9:  # nothing but one arm still holding on
+        on = (st["hang"][st["post"]] < 0.16)
+        rgb[st["both"]] += c["red"] * (0.25 * on * st["near"] * alive)[:, None]
+        return
+
+    if not st["ring"]:
+        # --- one, two, three on a post, swinging out along the floor
+        if st["wait"] > 5 and (ear.beat or h.note):
+            st["count"] += 1
+            st["wait"] = 0.0
+            if st["count"] > 3:  # too heavy: start again on the other post
+                st["count"], st["post"] = 2, 1 - st["post"]
+                st["links"][:] = 0
+        st["links"] += ((np.arange(4) < st["count"]) - st["links"]) * (1 - np.exp(-beats / 0.12))
+        heavy = 0.10 + 0.05 * st["count"]
+        st["push"] += (12 * (st["side"] * heavy - st["lean"]) - 3.0 * st["push"]) * beats
+        st["lean"] += st["push"] * beats
+        path = st["hang"][st["post"]]
+        u = (path - st["lean"] * path) / LONG
         n = np.floor(u).astype(int)
-        m = u - n
-        fat = 0.21 - 0.05 * st["mix"] + 0.06 * st["kick"] * (0.4 + 0.6 * force)
-        body = np.abs(m - 0.5) < fat
-        links = st["links"]
+        shape = monkey(u - n, st["inout"], 0.31 + 0.06 * st["kick"])
+        there = np.where((n >= 0) & (n < 4), st["links"][np.clip(n, 0, 3)], 0)
+        tone = paint[n % 4] * (shape * there * (0.62 + 0.15 * st["kick"]))[:, None]
+        word = (np.abs(u - n - 0.5) < 0.10) & (n == st["count"] - 1)
+        tone += c["white"] * (word * st["grin"] * 0.7)[:, None]
+        rgb[st["both"]] += tone * (alive * st["near"])[:, None]
+        # the heap in the barrel jumps on the kick
+        lump = st["lump"]
+        k = lump.astype(int)
+        hop = (k + st["n"] + st["where"]) % 2 == 0
+        heap = np.abs(lump - k - 0.5) < np.where(hop, 0.27 + 0.15 * st["kick"], 0.25)
+        rgb[st["floor"]] += paint[(k + st["where"]) % 4] * (heap * np.where(hop, 0.26 + 0.34 * st["kick"], 0.22) * alive)[:, None]
+        return
 
-        def there(k):
-            if ring:
-                return np.ones(len(k), np.float32) if which == 0 else (k % 2 == 0).astype(np.float32)
-            return np.where((k >= 0) & (k < 8), links[np.clip(k, 0, 7)], 0).astype(np.float32)
-
-        mine = there(n)
-        # Arms: forward along the outside, back along the inside, each reaching past the neighbour's
-        reach = 0.16 - 0.10 * st["mix"]  # in the ring they hold by the fingertips
-        arm = np.where(outer, m > 0.5, m < 0.5) & ~body & (np.abs(m - 0.5) < 0.5 - 0.07 * st["mix"])
-        light = mine * (body * 1.0 + arm * 0.42)
-        tone = paint[n % 4] * light[:, None]
-        next_ = np.where(outer, m < reach, m > 1 - reach) & ~body  # the neighbour's hand coming past
-        k = n + np.where(outer, -1, 1)
-        hand = next_ * there(k) * (0.5 + 0.9 * st["clap"])
-        tone += paint[k % 4] * hand[:, None]
-        if st["grin"] > 0.03:  # the word lights up one of each four from the inside
-            hot = (np.abs(m - 0.5) < 0.09) * mine * ((n % 4 == grin) | (not ring and n == st["count"] - 1))
-            tone += c["white"] * (hot * st["grin"] * 0.9 * s.hero_light)[:, None]
-        if falling:
-            tone = np.where((y < 1 - 2.2 * st["fall"] ** 2)[:, None], paint[(n + (outer * 1)) % 4] * (body | arm)[:, None] * 0.9, 0)
-        level = power * (1.0 if which == 0 else 0.62) * (1 + 0.35 * st["bang"])
-        rgb[idx] += (tone * (level * s.light)).astype(np.float32)
-
-    # --- the barrel --------------------------------------------------------------------------
-    if not ring:
-        left = MOST - st["count"]
-        rattle = 0.45 + 0.35 * st["kick"] + (0.8 * np.exp(-st["fall"] / 1.2))
-        heap = (st["lump"] < left) & st["gap"]
-        rgb[st["floor"]] += paint[(st["lump"] + st["count"]) % 4] * (heap * rattle * power * s.light)[:, None].astype(np.float32)
+    # --- everybody links up
+    acts = FIRST if st["lands"] < 2 else LATER
+    beat = st["n"] - st["began"]
+    act = acts[beat // 32 % len(acts)]
+    slam = min(1.0, st["for"] / 0.3)
+    fling = act == "fling"
+    p = f.audio.beat if f.audio.bpm else 0.5
+    for which, face in enumerate(st["faces"]):
+        if which and act in ("ring", "leap") and st["lands"] < 2:
+            continue
+        spin = st["turned"] if which == 0 else -st["turned"]
+        if act == "leap":
+            spin = 0.25 * (beat // 8)
+        u = (face["lap"] - spin) / 0.5
+        n = np.floor(u).astype(int)
+        shape = monkey(u - n, face["outer"], 0.34 + 0.06 * st["kick"])
+        much = np.ones(len(n), np.float32)
+        if act == "leap":  # every other one jumps, turn about
+            much = np.where((n + beat + which) % 2 == 0, 1.0, 0.30)
+        elif fling:  # four beats out to the back, four beats home; the front keeps half of them
+            out = np.clip(1.5 - abs((beat + p) % 8 - 4.5) / 2, 0, 1)
+            much = np.where(n % 2 == 0, 1.0, 1 - out if which == 0 else out)
+            much = much * (1.0 if which == 0 else (n % 2 == 1))
+        level = (0.72 + 0.28 * st["kick"] + 0.5 * st["bang"]) * (1.0 if which == 0 else 0.75)
+        tone = paint[n % 4] * (shape * much * level)[:, None]
+        word = (np.abs(u - n - 0.5) < 0.12) & (n % 4 == st["n"] // 2 % 4)
+        tone += c["white"] * (word * (0.7 * st["grin"] + 0.3 * st["clap"]))[:, None]
+        # the ring slams shut from the two posts to the middle of the top and the floor
+        gap = np.abs((face["lap"] - 0.5) % 2 - 1)  # 1 on the posts, 0 in the middles
+        rgb[face["at"]] += tone * (alive * (gap >= 1 - slam))[:, None]
+    if fling:  # monkeys in the air, one on each of the four rails through the cube
+        go = 1 - abs((beat + p) % 8 - 4.5) / 3.5
+        on = np.abs(st["deep"] - np.clip(go * 1.2, -0.2, 1.2)) < 0.24
+        rgb[st["rails"]] += paint[st["way"]] * (on * alive * (0.7 + 0.3 * st["kick"]))[:, None]

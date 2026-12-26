@@ -110,13 +110,13 @@ def render(f, rgb):
         act = 0 if since < 32 else (int(since // 32) + st["launch"] - 1) % 3
         st["phase"] += beats
         if act == 0:                   # the winged keel swings: a white fin, a gap, a wing each side
-            aim = (0.95 if since > 4 else 1.5) * np.cos(st["phase"] * TAU / 8)
+            aim = (0.82 + 0.6 * np.exp(-min(since, 20) / 0.8)) * np.cos(st["phase"] * TAU / 8)
             for way, back in ((1, False), (-1, True)):
                 a = np.abs(st["swing"] - way * aim)
                 a = np.where((st["front"] != back) & (at.y < 0.80), a, 9.0)
                 dim = 0.5 if back else 1.0
                 wing = np.clip((0.50 + 0.14 * thump - a) * 40, 0, 1) * np.clip((a - 0.13) * 40, 0, 1)
-                over(rgb, wing * dim * (0.6 + 0.4 * thump), keel)
+                over(rgb, wing * dim * (0.75 + 0.25 * thump), keel)
                 tip = np.clip((0.05 - np.abs(a - 0.47 - 0.14 * thump)) * 40, 0, 1)
                 over(rgb, np.maximum(np.clip((0.08 - a) * 40, 0, 1), tip) * dim, hull)
         elif act == 1:                 # heeling hard over, the sea up one side, thrown across each bar

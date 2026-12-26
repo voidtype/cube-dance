@@ -1,6 +1,7 @@
-"""An astronaut on a handrail, seen only as his two safety hooks: one scarlet, one white. In the intro they
-inch along the top front rail with nothing at all below. Unclip one, clip it ahead, unclip the other: one, two,
-one, two, a click of light every time and never both off.
+"""An astronaut on a handrail, seen only as his two safety hooks: one scarlet, one white. In the intro
+they hang from the top front rail with a long shank down each front post. Unclip one, clip it ahead, unclip the other:
+one, two, one, two, a click of light every time and never both off. Each hauls a rope behind it that gets longer and
+longer as they step round the front square in opposite directions and pass each other.
 
 The counting gets cocky, both let go, and for a moment there's only a speck falling through the dark. On the
 drop he grabs the bottom rail with both hands and the shock runs up the posts. Then he goes hand over hand
@@ -14,7 +15,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "i just 1 2", "artist": "Buunshin, Posij", "bpm": 170.08, "seconds": 135}
 SWATCHES = {"scarlet": "#ff1414", "white": "#f4f6ff", "space": "#1420a0"}
-RAIL_A, RAIL_B = 0.025, 0.225  # the top rail, as part of the way round the face
+START = (0.045, 0.205)  # near the two ends of the top rail, as part of the way round the face
 
 
 def setup(cube):
@@ -31,8 +32,8 @@ def setup(cube):
             "deep": ((1 - at.z[side]) / 2).astype(np.float32), "x": x.astype(np.float32), "y": y.astype(np.float32),
             "z": at.z.astype(np.float32), "lane": at.run[ring] % 2 == 0, "ink": np.zeros((cube.n, 3), np.float32),
             "star": np.flatnonzero(at.grain > 0.985), "grain": at.grain,
-            "goal": np.array([0.06, 0.10]), "at": np.array([0.06, 0.10]), "way": 1, "click": np.zeros(2),
-            "busy": False, "climb": False, "count": 0, "bite": np.zeros(2), "wob": 0.0, "wait": 9.0, "fall": 0.0}
+            "goal": np.array(START), "at": np.array(START), "click": np.zeros(2),
+            "busy": False, "climb": False, "count": 0, "bite": np.zeros(2), "wob": 0.0, "wait": 9.0, "fall": 0.0, "lull": 9.0}
 
 
 def far(u, place):
@@ -45,7 +46,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(goal=np.array([0.06, 0.10]), at=np.array([0.06, 0.10]), way=1, click=np.zeros(2), busy=False, climb=False,
+        st.update(goal=np.array(START), at=np.array(START), click=np.zeros(2), busy=False, climb=False,
                   count=0, bite=np.zeros(2), wait=9.0, fall=0.0)
     alive = min(1.0, 3 * f.energy)
     goal, click = st["goal"], st["click"]
@@ -55,8 +56,8 @@ def render(f, rgb):
     climbing, st["climb"] = st["climb"], busy or roam
     big = busy or roam
     if climbing and not big:  # back up to the rail
-        goal[:] = st["at"][:] = (0.06, 0.10)
-        st["way"] = 1
+        goal[:] = st["at"][:] = START
+        st["count"] = 0
     if s.drop or big and not climbing:  # both hands on the bottom rail
         goal[:] = (0.565, 0.685)
         st["at"][:] = goal
@@ -75,14 +76,10 @@ def render(f, rgb):
             back = int(goal[1] < goal[0])
             goal[back] = goal[1 - back] + (0.42 if busy and ear.kick else 0.35 if busy else 0.24)
         else:
-            if st["way"] > 0 and goal.max() > RAIL_B - 0.035:
-                st["way"] = -1
-            elif st["way"] < 0 and goal.min() < RAIL_A + 0.035:
-                st["way"] = 1
-            back = int(goal[1] * st["way"] < goal[0] * st["way"])
-            goal[back] = goal[1 - back] + st["way"] * 0.036
+            back = st["count"] % 2
+            goal[back] += (0.0625, -0.0625)[back]
         click[back] = 1.0
-    if goal.min() > 4:
+    if big and goal.min() > 4:
         goal -= 4
         st["at"] -= 4
     st["at"] += (goal - st["at"]) * (1 - np.exp(-beats / (0.13 if big else 0.08)))
@@ -91,14 +88,27 @@ def render(f, rgb):
 
     ink, ring, side, u, front = st["ink"], st["ring"], st["side"], st["u"], st["front"]
     ink.fill(0)
-    scene = s.scene % 2 if busy and s.drops else 0
+    st["lull"] = 0.0 if busy else st["lull"] + beats  # a gap in the drums doesn't open the jaws
+    scene = s.scene % 2 if big and st["lull"] < 6 and s.drops else 0
     twin = s.drops >= 2 or s.scene >= 2  # a second climber, going the other way
     marks = np.zeros((len(ring), 3), np.float32)
     now = st["at"]
 
     # --- hand over hand ---------------------------------------------------------------
     if scene == 0:
-        places = [(u, front, 1.0)]
+        places = []
+        if not big:  # one goes clockwise, one the other way, each with its rope; the far side does the same, dimly
+            face = np.where(front, 1.0, 0.34).astype(np.float32)
+            rope = min(0.30, 0.13 + 0.0045 * st["count"])
+            strand = np.where((u * 32) % 1 < 0.72, 0.42 + 0.38 * h.level, 0.0)
+            for k, way in ((0, 1), (1, -1)):
+                behind = ((np.float32(now[k]) - u) * way + 0.06) % 1.0 - 0.06
+                loose = np.clip(np.abs(goal[k] - now[k]) / 0.04, 0, 1)  # open in flight
+                size = 0.036 + 0.012 * click[k]
+                hook = (np.abs(behind) < size) * (np.abs(behind) > 0.45 * size * loose) * (0.72 + 0.45 * click[k])
+                shank = (behind >= size) * (behind < size + 0.07) * 0.72
+                marks[:, k] = np.maximum(np.maximum(hook, shank), (behind >= size + 0.07) * (behind < size + rope) * strand) * face
+            marks[:, 0] *= marks[:, 1] < 0.6  # where they pass, the white one is in front
         if big:  # the back face runs half a lap behind
             places = [(np.where(front, u, (u + 0.5) % 1), None, 1.0)]
             if twin:
@@ -118,7 +128,7 @@ def render(f, rgb):
             for k in (0, 1):
                 gap = far(road, now[k])
                 loose = np.clip(np.abs(goal[k] - now[k]) / 0.05, 0, 1)  # open in flight
-                size = (0.040 + 0.020 * click[k]) if big else 0.0135 + 0.006 * click[k]
+                size = 0.040 + 0.020 * click[k]
                 body = (gap < size) * (gap > 0.45 * size * loose)
                 sheet[:, k] = np.maximum(sheet[:, k] * (gap > size * 1.35), body * (0.62 + 0.45 * click[k] - 0.25 * loose))
             if only is not None:

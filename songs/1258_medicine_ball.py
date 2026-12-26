@@ -20,7 +20,7 @@ def setup(cube):
             "face": np.where(at.z > 0.8, 1.0, np.where(ends, 0.8, 0.6)).astype(np.float32),
             "sides": ~ends, "floor": ~at.post & (at.y < -0.8), "shoulder": at.corner & (at.y > 0.8),
             "right": at.x > 0, "clock": 0.0, "since": 999.0, "drops": 0, "low": 0.0, "slow": 0.05, "peak": 0.05,
-            "heavy": 0.0, "grunt": 0.0, "flex": 0.0, "kick": 0.0}
+            "heavy": 0.0, "worked": 0.0, "grunt": 0.0, "flex": 0.0, "kick": 0.0}
 
 
 def bass_weight(f, st):
@@ -69,7 +69,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, step = s.ear, dt / s.span
     if f.discontinuity:
-        st.update(since=999.0, drops=0, low=0.0, slow=0.05, heavy=0.0)
+        st.update(since=999.0, drops=0, low=0.0, slow=0.05, heavy=0.0, worked=0.0)
     lands = bass_weight(f, st)
     alive = min(1.0, 4 * f.energy)
     st["since"] = min(999.0, st["since"] + step)
@@ -78,17 +78,20 @@ def render(f, rgb):
         st["clock"] += 0.35 * (round(st["clock"]) - st["clock"])
     if lands and st["since"] > 24:
         st["since"], st["clock"] = 0.0, 0.0
-        st["drops"] += 1
+        if st["worked"] > 32 or not st["drops"]:  # one boom on its own is a slam, not a new round
+            st["drops"] += 1
+            st["worked"] = 0.0
     for name, hit, last in (("grunt", h.note, 0.5), ("flex", ear.snap, 0.45), ("kick", ear.kick, 0.5)):
         st[name] = 1.0 if hit else st[name] * np.exp(-step / last)
     heavy, kick = st["heavy"], st["kick"]
+    st["worked"] += step * (heavy > 0.45)
     beats, face, x, y = st["clock"], st["face"], g.x, g.y
     loud = heavy > 0.45
     act = -1
     if loud:
         part = int(st["since"] // 32) % 4 if st["since"] < 900 else int(beats // 32) % 4
         act = ((0, 1, 2, 3), (2, 3, 0, 1))[(st["drops"] + 1) % 2][part]
-    power = (0.5 + 0.2 * s.drive + 0.35 * heavy) * alive
+    power = (0.46 + 0.16 * s.drive + 0.55 * heavy) * alive
 
     # Each ball is x, y, width, thickness. ``hits`` are the knocks it gives: x, y, beats ago, strength
     balls, hits = [], []
@@ -133,7 +136,7 @@ def render(f, rgb):
             reach[j] = -0.05 - 0.28 * back * np.cos(5 * ago)
 
     # --- the mat, and the wave each landing sends through it ---
-    mat = st["floor"] * (0.05 + (0.10 + 0.40 * kick) * heavy + 0.10 * kick * s.drive)
+    mat = st["floor"] * (0.05 + (0.22 + 0.55 * kick) * heavy + 0.10 * kick * s.drive)
     for hx, hy, ago, strong in hits:
         if ago < 1.9:
             far = np.hypot(x - hx, y - hy)
@@ -147,6 +150,8 @@ def render(f, rgb):
         grip = 0.32 + 0.34 * held[j]
         gap = np.abs(np.abs(y - reach[j]) - grip)
         hand = np.clip((0.13 + 0.05 * st["flex"] - gap) * 18, 0, 1) * g.post
+        forearm = np.clip((grip - np.abs(y - reach[j])) * 18, 0, 1) * g.post
+        arms += mine * forearm * heavy * (0.22 + 0.35 * knock[j] + 0.25 * kick)
         arms += mine * hand * (0.55 + 0.45 * held[j] + 0.6 * knock[j])
         recoil = np.clip((knock[j] * 1.1 - np.abs(np.abs(g.z) - 1) * 0.9) * 6, 0, 1)
         arms += mine * st["sides"] * ~g.post * recoil * knock[j] * 0.8
@@ -162,7 +167,7 @@ def render(f, rgb):
         rim = np.clip(1 - np.abs(r - 0.86) / 0.14, 0, 1)
         seam = np.abs(u * np.cos(turn) + v * np.sin(turn)) < 0.075
         rgb *= (1 - inside)[:, None]
-        shade = c["blood"] * (0.75 + 0.35 * st["grunt"]) + c["rim"] * (rim * (0.35 + 0.65 * st["grunt"]))[:, None]
+        shade = c["blood"] * (0.75 + 0.25 * heavy + 0.35 * st["grunt"]) + c["rim"] * (0.30 * heavy + rim * (0.35 + 0.65 * st["grunt"]))[:, None]
         shade = np.where(seam[:, None], c["stitch"] * 0.95, shade)
         rgb += shade * (inside * face * min(1.0, power + 0.15) * alive)[:, None]
     # The first slam of a drop kicks up chalk where it lands

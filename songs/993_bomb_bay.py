@@ -1,6 +1,6 @@
 """A bomb bay seen from underneath. Two long doors of olive light split along the middle of the top and swing down,
-and one heavy black shape drops out: a hole that falls slowly through the lit posts, its tail fins blinking red
-above it, denting the ground where it lands, one after another, until the real one. The drop is the floor giving
+and one heavy black shape drops out: it falls slowly down the lit posts, putting them out as it goes, its tail
+fins blinking red, denting the ground where it lands, one after another, until the real one. The drop is the floor giving
 way into a crater: a white-hot rim rolls out from the middle, round the corners, up the posts and shuts overhead,
 with ember grit tumbling behind it and black where it's been, a new one for each kick. Later the bombs walk
 along the front from end to end, and then the crater itself stands burning with a ragged lip. In a breakdown
@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Drop The Bomb", "artist": "Far Too Loud", "bpm": 128, "seconds": 302}
-SWATCHES = {"olive": "#8c9a12", "fin": "#ff0818", "rim": "#ffdc90", "ember": "#ff4a08", "dust": "#a07840"}
+SWATCHES = {"olive": "#4c5814", "fin": "#ff0818", "rim": "#ffdc90", "ember": "#ff4a08", "dust": "#a07840"}
 KNOBS = {"blast": Knob(1.0, 0, 1.4), "bay": Knob(1.0, 0, 1.4)}
 PADS = {"bomb": Pad("fire", "ember")}
 SPOTS = (-0.7, -0.25, 0.0, 0.25, 0.7)  # where along the front they land
@@ -34,7 +34,7 @@ def setup(cube):
         w = np.where(low, np.where(long, np.abs(x - s), np.abs(z)), w)
         w = np.where(top, np.where(long, np.minimum(4 + s + x, 4 - s - x), 4 - np.abs(z)), w)
         travel.append(w.astype(np.float32))
-    return {"hero": Hero("stab", 300, 2000), "score": Score(), "up": up, "column": column, "low": low, "top": top, "side": np.abs(x),
+    return {"hero": Hero("stab", 300, 2000), "score": Score(), "up": up, "column": column, "low": low, "top": top, "side": np.abs(x), "near": np.where(z > 0, 1.0, 0.18).astype(np.float32),
             "travel": np.array(travel), "grain": g.grain, "clod": cube.rng.random(cube.n // 5 + 1)[np.arange(cube.n) // 5].astype(np.float32),
             "lip": (0.10 * np.sin(5 * g.around * 6.283) + 0.07 * np.sin(11 * g.around * 6.283 + 1)).astype(np.float32),
             "rims": [], "fall": 0.0, "n": 0, "doors": 0.0, "pump": 0.0, "crack": 0.0, "dust": 0.0, "heat": 0.0, "blink": 0.0}
@@ -80,21 +80,21 @@ def render(f, rgb):
             st["rims"].append([0.0, 2, 0.8])
         t = st["fall"]
         swing = np.clip(t / 0.22, 0, 1) * np.clip((1.0 - t) / 0.06, 0, 1)
-        gap = 0.03 + 0.80 * swing
+        gap = 0.03 + 0.52 * swing
         doors = st["top"] * np.clip((st["side"] - gap) / 0.03, 0, 1)
-        lit = doors * (0.75 + 0.25 * st["pump"])
-        # What comes down through the gap lights the posts, except where the bomb is in the way
+        lit = doors * st["near"] * (0.75 + 0.25 * st["pump"])
+        # What comes down through the gap lights the posts, until the bomb has passed
         high = 1.18 - 1.25 * np.clip((t - 0.10) / 0.90, 0, 1) ** 1.4
         shaft = column * np.clip((up - (1 - 1.05 * swing)) / 0.03, 0, 1)
         away = up - high
-        hole = np.clip((np.where(away > 0, away / 0.17, -away / 0.11) - 1) / 0.10, 0, 1)
-        lit += shaft * hole * (0.42 + 0.35 * st["pump"] + 0.25 * h.level)
+        hole = np.clip((-away - 0.11) / 0.02, 0, 1)
+        lit += shaft * hole * st["near"] * (0.50 + 0.35 * st["pump"] + 0.25 * h.level)
         rgb += c["olive"] * (lit * alive * k["bay"])[:, None]
         # Dust hanging in the light, always coming down
         if not busy:
             speck = (st["clod"] * 7 + up * 2.2 + st["dust"] / 9) % 1.0
-            rgb += c["dust"] * ((speck < 0.10) * (st["grain"] > 0.3) * ~st["low"] * 0.40 * alive)[:, None]
-            rgb += c["dust"] * (st["low"] * (st["clod"] > 0.55) * (0.22 + 0.5 * h.level) * alive)[:, None]
+            rgb += c["dust"] * ((speck < 0.10) * (st["grain"] > 0.3) * ~st["low"] * st["near"] * 0.40 * alive)[:, None]
+            rgb += c["dust"] * (st["low"] * (st["clod"] > 0.72) * (0.26 + 0.5 * h.level) * alive)[:, None]
 
     # The crater, standing: burning from the ground to a torn lip that jumps with the riff
     if st["heat"] > 0.02:
@@ -112,10 +112,10 @@ def render(f, rgb):
         rim[0] += beats
         behind = (0.12 + 1.75 * rim[0]) - st["travel"][rim[1]]
         weak = rim[2] * np.exp(-rim[0] / (3.2 if rim[2] > 0.7 else 0.55))
-        width = 0.26 + 0.16 * h.level * storm
+        width = 0.42 + 0.18 * h.level * storm if storm else 0.24
         hot = (behind > 0) * np.clip((width - behind) / 0.05, 0, 1)
         if rim[2] > 0.7:
-            grit = (behind > 0.2) * (st["clod"] > 0.42 + 0.42 * behind)
+            grit = (behind > 0.2) * (st["clod"] > 0.25 + 0.42 * behind)
             rgb += c["ember"] * (grit * weak * (0.6 + 0.4 * st["crack"]) * alive * k["blast"])[:, None]
         rgb += c["rim"] * (hot * min(1.2, weak) * alive * k["blast"])[:, None]
     st["rims"] = [r for r in st["rims"] if r[0] < (2.7 if r[2] > 0.7 else 1.0)][-4:]
@@ -124,7 +124,7 @@ def render(f, rgb):
     if not storm:
         # Two tail fins above the hole, blinking faster as it nears the ground. They go out last.
         st["blink"] = (st["blink"] + beats * (1 if t < 0.75 else 2)) % 1.0
-        fins = column * np.clip((0.055 - np.abs(up - high - 0.235)) / 0.015, 0, 1)
+        fins = column * np.clip((0.075 - np.abs(up - high - 0.10)) / 0.015, 0, 1)
         on = 1.0 if st["blink"] < 0.5 else 0.22
         rgb += c["fin"] * (fins * on * max(alive, 0.5 * (f.energy > 0.02)) * s.hero_light)[:, None]
         nose = st["low"] * np.clip((0.16 + 0.5 * t - st["side"]) / 0.03, 0, 1) * (t > 0.35)  # the target on the ground

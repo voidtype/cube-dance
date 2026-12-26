@@ -26,9 +26,13 @@ def setup(cube):
         ways.append(w)
         spots.append(cube.corner_xyz[list(way)])
     small = lambda v: np.asarray(v, np.float32)
-    return {"hero": Hero("voice", 200, 1100), "score": Score(), "at": at, "ways": ways, "spots": spots,
-            "xyz": small(cube.xyz), "up": small(at.up), "x": small(at.x), "z": small(at.z),
-            "front": small(np.clip((at.z + 0.15) * 4, 0, 1)), "lane": small(at.lane),
+    # Sines of fixed waves, so that moving them along costs nothing
+    waves = {"ridge": 2.6 * at.x + 1.9 * at.z, "swell": 5 * at.x + 3 * at.z,
+             "current": 2 * np.pi * (0.62 * (at.x + 0.6 * at.z) + 0.8 * at.up + 0.35 * at.lane)}
+    waves = {k: (small(np.sin(v)), small(np.cos(v))) for k, v in waves.items()}
+    return {"waves": waves, "bumps": small(0.36 + 0.09 * np.sin(5.3 * at.x - 3.1 * at.z)), "hero": Hero("voice", 200, 1100), "score": Score(), "at": at, "ways": ways, "spots": spots,
+            "xyz": small(cube.xyz), "up": small(at.up),
+            "front": small(np.clip((at.z + 0.15) * 4, 0, 1)),
             "step": 0, "way": 1, "pos": 0.0, "goal": 0.0, "wait": 0.0, "prints": [], "rings": [],
             "flow": 0.0, "level": 0.1, "flare": 0.0, "voice": 0.0, "wet": False, "bank": 0, "dawn": 0.0, "full": 0.0}
 
@@ -38,7 +42,7 @@ def render(f, rgb):
     h = st["hero"]
     s = st["score"].follow(f, h)
     ear, beats = s.ear, dt / s.span
-    up, x, z = st["up"], st["x"], st["z"]
+    up = st["up"]
     alive = min(1.0, 5 * f.energy)
     if f.discontinuity:
         st["prints"], st["rings"], st["dawn"], st["full"] = [], [], 0.0, 0.0
@@ -59,7 +63,7 @@ def render(f, rgb):
         if wet:  # to and fro along the front, on top of the water
             k = n % 16
             q, st["way"] = 1 + (k if k <= 8 else 16 - k) / 8, 1 if k <= 8 else -1
-            st["rings"] = st["rings"][-3:] + [[0.0, q]]
+            st["rings"] = st["rings"][-2:] + [[0.0, q, None]]
         else:
             k = n % 32
             q, st["way"] = min(k, 15) / 5 if k < 17 else (32 - k) / 5, 1 if k < 17 else -1
@@ -71,6 +75,10 @@ def render(f, rgb):
     pos, w, spots = st["pos"], st["ways"][st["bank"]], st["spots"][st["bank"]]
     near = float(np.clip((pos - 1.7) / 1.0, 0, 1)) if not wet else 0.0  # how close he is to the river
 
+    def sway(name, by):
+        a, b = st["waves"][name]
+        return a * np.float32(np.cos(by)) + b * np.float32(np.sin(by))
+
     def where(q):
         k = min(2, int(q))
         return spots[k] + (spots[k + 1] - spots[k]) * (q - k)
@@ -80,10 +88,10 @@ def render(f, rgb):
     st["dawn"] = ease(st["dawn"], float(s.drops > 0 and not wet), 6)
     hill = c["indigo"] + (c["rose"] - c["indigo"]) * st["dawn"]
     back = 1 - st["front"]
-    ridge = 0.36 + 0.16 * np.sin(2.6 * x + 1.9 * z + 0.12 * st["flow"]) + 0.09 * np.sin(5.3 * x - 3.1 * z) + 0.10 * ear.rumble
+    ridge = st["bumps"] + 0.16 * sway("ridge", 0.12 * st["flow"]) + 0.14 * ear.rumble
     under = ridge - up
     if not wet:
-        land = np.clip(under * 25, 0, 1) * (0.10 + 0.22 * ear.rumble) + 0.75 * np.clip((0.055 - np.abs(under)) * 40, 0, 1)
+        land = np.clip(under * 25, 0, 1) * (0.16 + 0.40 * ear.rumble) + 1.0 * np.clip((0.055 - np.abs(under)) * 40, 0, 1)
         rgb += (land * back * world)[:, None] * hill
 
     # --- the river: low along the front, rising to meet him, and up to the brim when he walks in
@@ -92,9 +100,9 @@ def render(f, rgb):
     goal = 0.10 + 0.34 * near + 0.10 * ear.thump * s.drive
     st["level"] = ease(st["level"], goal, 0.35)
     level = st["level"] + (1.02 - st["level"]) * st["full"]
-    wave = level + 0.035 * np.sin(5 * x + 3 * z - 2.2 * st["flow"]) - up
+    wave = level + 0.035 * sway("swell", -2.2 * st["flow"]) - up
     water = np.clip(wave * 16, 0, 1) * np.maximum(st["front"], st["full"])
-    current = np.sin(6.283 * (0.62 * (x + 0.6 * z) + 0.8 * up + 0.35 * st["lane"] - st["flow"] * (0.5 + 0.25 * st["lane"])))
+    current = sway("current", -2 * np.pi * 0.6 * st["flow"])
     streak = np.clip(current * 5, 0, 1)
     glow = world if not wet else alive
     lift = 0.55 + 0.45 * ear.thump
@@ -109,8 +117,9 @@ def render(f, rgb):
         ring[0] += beats
         if not wet:
             continue
-        far = np.sqrt(np.square(st["xyz"] - where(ring[1]).astype(np.float32)).sum(axis=1))
-        gold = np.clip((0.24 - np.abs(far - 0.95 * ring[0])) * 12, 0, 1) * np.clip(1.25 - ring[0] / 3.2, 0, 1) * alive
+        if ring[2] is None:
+            ring[2] = np.sqrt(np.square(st["xyz"] - where(ring[1]).astype(np.float32)).sum(axis=1))
+        gold = np.clip((0.24 - np.abs(ring[2] - 0.95 * ring[0])) * 12, 0, 1) * np.clip(1.25 - ring[0] / 3.2, 0, 1) * alive
         rgb *= (1 - 0.9 * gold)[:, None]
         rgb += (gold * 0.95)[:, None] * c["honey"]
     st["rings"] = [r for r in st["rings"] if r[0] < 4]
@@ -118,8 +127,9 @@ def render(f, rgb):
     # --- footprints, which all warm up again on the clap
     for mark in st["prints"]:
         mark[0] += beats
-        shown = np.clip((0.062 - np.abs(w - mark[1])) * 60, 0, 1) * np.exp(-mark[0] / 9) * alive
-        rgb += (shown * (0.42 + 0.55 * st["flare"]))[:, None] * c["honey"]
+        i = np.flatnonzero(np.abs(w - mark[1]) < 0.062)
+        shown = np.clip((0.062 - np.abs(w[i] - mark[1])) * 60, 0, 1) * np.exp(-mark[0] / 9) * alive
+        rgb[i] += (shown * (0.42 + 0.55 * st["flare"]))[:, None] * c["honey"]
     rgb *= s.light * (1 - 0.55 * ear.lift**2)
 
     # --- the sleepwalker and his candle, which is the voice

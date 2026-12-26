@@ -20,19 +20,19 @@ PADS = {"swing": Pad("fire", "gold")}
 def setup(cube):
     x, y, z = np.asarray(cube.xyz, np.float32).T
     cell = [np.clip(((v + 1.35) / 0.45).astype(int), 0, 5) for v in (x, y, z)]
-    front = z > 1.0
-    post = (np.abs(x) > 1.0) & (np.abs(z) > 1.0)
+    front = z > 0.95
+    post = (np.abs(x) > 0.95) & (np.abs(z) > 0.95)
     # Metres of chain from the middle of the top, over the corner and down the post
     twist = np.where(post, np.arctan2(z - np.sign(z) * 1.18, x - np.sign(x) * 1.18), np.arctan2(y - 1.18, z - 1.18))
     arc = np.where(post, 2.6 - y, np.abs(x)) + 0.16 * twist / np.pi
     rows = sum(cell)
     return {
         "hero": Hero("bass"), "score": Score(), "at": Place(cube), "x": x, "y": y, "front": front,
-        "face": np.where(front, 1.0, np.where(z < -1.0, 0.45, 0.0)).astype(np.float32),
+        "face": np.where(front, 1.0, np.where(z < -0.95, 0.45, 0.0)).astype(np.float32),
         "arc": arc.astype(np.float32), "post": post,
-        "hung": np.where(front, 1.0, np.where(post, 0.6, 0.0)).astype(np.float32),
-        "top": front & (y > 1.0) & ~post, "side": np.sign(x),
-        "red": [front & (rows % 2 == k) | ~front & (y < -1.0) & (rows % 2 == k) | ~front & (rows % 6 == 7)
+        "hung": np.where(front, 1.0, 0.0).astype(np.float32),
+        "top": front & (y > 0.95) & ~post, "side": np.sign(x),
+        "red": [front & (rows % 3 == k) | ~front & (y < -0.95) & (rows % 2 == k) | ~front & (rows % 6 == 7)
                 for k in (0, 1)],
         "low": np.clip(0.9 - (y + 1.35) / 2.7, 0, 1),
         "pos": 0.0, "pull": 0.0, "pulled": 0.0, "shine": 9.0, "swap": 0, "waited": 9.0, "lunge": 99.0, "last": 0, "hit": 0.0,

@@ -76,7 +76,7 @@ def render(f, rgb):
         near = np.abs(off) < wide * (0.35 + 0.65 * reach)
         out = age * 4.5 - m["fly"]  # it leaves the front first and runs back down the sides
         lit = near * (reach > 0) * (out > 0) * (m["fly"] < 0.45 + reach)
-        fade = np.exp(-max(0.0, age - 0.4) / 2.2) if playing else np.exp(-age / 4)
+        fade = np.exp(-max(0.0, age - 0.4) / 0.9) if playing else np.exp(-age / 4)
         wet = np.clip(1 - 1.4 * np.maximum(out, 0) / 1.5, 0, 1)
         power = lit * fade * alive * (0.6 + 0.5 * wet)
         rgb += (c["wet"] * 0.75 + (c["pulp"] - c["wet"] * 0.75) * np.clip(wet + 0.35, 0, 1)[:, None]) * power[:, None]

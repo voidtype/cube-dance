@@ -177,4 +177,4 @@ def render(f, rgb):
             move = 1 - abs(2 * st["take"] - 1)
             x, y = st["at"].x, st["at"].y
             path = np.abs(x - (1 - 2 * st["take"])) < 0.30
-            rgb += c["silver"] * (path * (y > 0.8) * move * near * s.light)[:, None]
+            rgb += c["silver"] * (path * (y > 0.7) * move * near * s.light)[:, None]

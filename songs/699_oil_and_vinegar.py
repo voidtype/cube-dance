@@ -84,12 +84,12 @@ def render(f, rgb):
     depth = up - wave
 
     # Two liquids: how much of each belongs here. Shaken, it's an even mix. Settled, it's two bands.
-    thick = (.42 + .22 * drive) * (1 - .7 * hush)
-    oil_deep = thick * (.8 + .75 * snap + .3 * h.level) + 3 * (1 - sort)
+    thick = (.32 + .10 * drive) * (1 - .7 * hush)
+    oil_deep = thick * (.8 + .7 * snap + .25 * h.level) + 3 * (1 - sort)
     vin_deep = thick * (.8 + .75 * kick) + 3 * (1 - sort)
     oil_own = np.clip(depth * 14, 0, 1) * (depth < oil_deep)
     vin_own = np.clip(-depth * 14, 0, 1) * (-depth < vin_deep)
-    mixed = .24 * (1 - sort)
+    mixed = .27 * (1 - sort)
     oil_fat = mixed + sort * oil_own * 1.05
     vin_fat = mixed + sort * vin_own * 1.05
     if sort > .97:
@@ -106,8 +106,8 @@ def render(f, rgb):
         vin = (np.abs(b - .5) * 2 < vin_fat) & ~oil
         mid = np.abs(a - .5) * 2 < oil_fat * .35  # a glint in each gold bead
         put(rgb, c["line"], mid * (1 - sort) * .5)
-    put(rgb, c["oil"], oil * (.55 + .3 * h.level + .2 * snap))
-    put(rgb, c["vinegar"], vin * (.6 + .5 * kick))
+    put(rgb, c["oil"], oil * (.5 + .25 * h.level + .2 * snap + .4 * (1 - sort)))
+    put(rgb, c["vinegar"], vin * (.6 + .4 * kick + .35 * (1 - sort)))
     # They never touch: a dark gap with the line inside it
     near = np.abs(depth)
     keep = 1 - sort * (near < .085)

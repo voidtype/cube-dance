@@ -10,7 +10,7 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "1387 - Primate - POWER", "artist": "", "bpm": 174.0, "seconds": 188}
-SWATCHES = {"copper": "#ff5a14", "ember": "#a01c04", "fist": "#b4e0ff", "lemon": "#f0ff20"}
+SWATCHES = {"copper": "#ff5a14", "ember": "#d82a06", "fist": "#b4e0ff", "lemon": "#f0ff20"}
 HOLDS = np.array([-1.2, 0.0, 1.2])
 
 
@@ -20,7 +20,7 @@ def setup(cube):
     pylon = ~wire & (np.abs(z) > 0.9) & (np.abs(y) < 0.97)
     line = np.sign(y) * (np.abs(y) - 1.16) / 0.19  # across a wire's own thickness
     return {"hero": Hero("bass"), "score": Score(), "at": Place(cube), "x": x, "y": y, "z": z,
-            "wire": wire.astype(np.float32), "pylon": pylon.astype(np.float32),
+            "wire": ((np.abs(y) > 0.96) & (np.abs(z) > 0.9)).astype(np.float32), "pylon": pylon.astype(np.float32),
             "line": np.clip(line, -1.2, 1.2).astype(np.float32),
             "front": (0.6 + 0.4 * np.clip(z + 0.5, 0, 1)).astype(np.float32),
             "hold": 0, "way": 1, "swing": 0.0, "flash": 0.0, "fist": -1.2, "arc": 0.0, "arc_x": 1.2,
@@ -60,17 +60,23 @@ def render(f, rgb):
     bx = float(m["body"])
     low = 0.95 - 0.5 * np.sin(np.pi * m["swing"])
 
+    # The lines glow where his weight is, so the light swings with him
+    load = 0.1 + 0.9 * np.exp(-np.square((x - bx) / 1.2))
+
     # Copper: thick with the hum of the bass, whipping behind him
     whip = (0.25 * h.level + 0.55 * shocked) * np.sin(TAU * (0.7 * (x - bx) - m["beats"]))
-    thick = 0.28 + 0.4 * h.level + 0.3 * fresh
+    thick = 0.3 + 0.35 * s.drive + 0.3 * h.level + 0.2 * fresh
     wire = np.clip((thick - np.abs(m["line"] - whip)) / 0.12, 0, 1) * m["wire"]
     side = 1.0 - 0.45 * (y < 0) * (1 - s.drive)
-    rgb += (wire * side * m["front"] * (0.45 + 0.45 * h.level) * (0.35 + 0.65 * build))[:, None] * c["copper"]
+    rgb += (wire * load * side * m["front"] * (0.3 + 0.25 * s.drive + 0.45 * h.level) * (0.35 + 0.65 * build))[:, None] * c["copper"]
+    # and each kick sends a hot pulse out along both wires from where he hangs
+    pulse = np.clip((0.3 - np.abs(np.abs(x - bx) - 2.2 * m["current"])) / 0.05, 0, 1) * m["wire"] * s.drive
+    rgb += (pulse * m["front"] * (0.35 + 0.65 * build) * np.exp(-0.5 * m["current"]))[:, None] * c["lemon"] * (0.45 + 0.4 * shocked)
 
     # Pylons: rungs of ember, and current shot up them by the kick
     m["current"] = 0.0 if ear.kick else m["current"] + step * 2.2
-    rungs = ((y * 2.2) % 1 < 0.42) * m["pylon"] * m["front"]
-    rgb += (rungs * (0.35 + 0.4 * h.level * s.drive) * (0.35 + 0.65 * build))[:, None] * c["ember"]
+    rungs = ((y * 2.2) % 1 < 0.42 + 0.08 * s.drive) * m["pylon"] * m["front"]
+    rgb += (rungs * (0.25 + 0.75 * load) * (0.35 + 0.35 * s.drive + 0.4 * h.level * s.drive) * (0.35 + 0.65 * build))[:, None] * c["ember"]
     head = -1.35 + 2.7 * m["current"]
     bolt = np.clip(1 - (head - y) / 1.1, 0, 1) * (y < head) * (np.abs(x) > 0.97) * s.drive
     rgb += (bolt * m["front"] * (0.35 + 0.65 * build) * 0.8)[:, None] * (c["copper"] + (c["lemon"] - c["copper"]) * shocked)
@@ -78,7 +84,7 @@ def render(f, rgb):
     # The gibbon: a hard black shape across everything, with a long arm to his fist
     arm = np.clip((x - bx) / (m["fist"] - bx + 1e-3), 0, 1) if abs(m["fist"] - bx) > 0.05 else 0.0
     ax, ay = bx + (m["fist"] - bx) * arm, low + (1.2 - low) * arm
-    torso = np.hypot(x - bx, 0.6 * (y - low)) - 0.42
+    torso = np.hypot(x - bx, 0.6 * (y - low)) - 0.46
     limb = np.hypot(x - ax, y - ay) - 0.13
     ape = np.clip(0.5 - np.minimum(torso, limb) / 0.05, 0, 1)
     rgb *= (1 - ape)[:, None]

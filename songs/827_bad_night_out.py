@@ -40,7 +40,7 @@ def render(f, rgb):
     st["last"] = p
     st["count"] += tick
     if s.drop:
-        st["count"] = 0
+        st["count"], st["calm"] = 0, 0.0
         st["rollv"] += 14 * st["way"]
     n, drive, storm = st["count"], s.drive, s.storm
     st["calm"] += (float(drive < .45) - st["calm"]) * (1 - np.exp(-beats / 2))
@@ -79,19 +79,19 @@ def render(f, rgb):
     # --- murky water, then the two ghosts
     alive = up * (.4 + .6 * fierce)
     water = (q < -.1) & ((q * 3.2 + st["flow"]) % 1 < .3)
-    wet = water * np.clip(1.15 + .6 * q, .15, 1) * st["front"] * (.42 + .4 * st["kick"]) * alive
+    wet = water * np.clip(1.15 + .6 * q, .15, 1) * st["front"] * (.3 + .35 * storm + .4 * st["kick"]) * alive
     if mirror:
         left = (g.x < 0).astype(np.float32)
         rgb += c["murk"] * (wet * left)[:, None] + c["gore"] * (wet * 1.5 * (1 - left))[:, None]
     else:
         rgb += c["murk"] * wet[:, None]
-    wide = .07 + .05 * storm
+    wide = .06 + .09 * storm ** 2
     for way, ink in ((1, "red"), (-1, "bruise")):
         gap = np.abs(q - way * (.1 + st["split"]))
         rgb += c[ink] * (np.clip((wide - gap) * 30, 0, 1) * st["front"] * .95 * alive * min(1, 5 * st["split"]))[:, None]
 
     # --- door frames, on the kicks
-    if ear.kick and drive > .5 and (not st["doors"] or st["doors"][-1][0] > .4):
+    if (ear.kick or tick and storm > .7) and drive > .5 and (not st["doors"] or st["doors"][-1][0] > .4):
         st["doors"] = st["doors"][-2:] + [[0.0, .45 * (1 if len(st["doors"]) % 2 else -1) * (.6 + .4 * f.cube.rng.random())]]
     for door in st["doors"]:
         door[0] += beats / (1.0 + .5 * (storm < .6))
@@ -99,12 +99,12 @@ def render(f, rgb):
     for age, tilt in st["doors"]:
         z = -1.5 + 3.0 * age ** 1.6
         gap = np.abs(g.z + tilt * g.x + .12 * g.y - z)
-        rgb += c["door"] * (np.clip((.2 - gap) * 14, 0, 1) * (.25 + .85 * min(1, age)) * fierce)[:, None]
+        rgb += c["door"] * (np.clip((.16 + .16 * storm ** 2 - gap) * 14, 0, 1) * (.25 + .85 * min(1, age)) * fierce * (.6 + .5 * storm))[:, None]
 
     # --- a corridor's strip lights flying overhead, and the sides streaking by
     st["rush"] += beats * 1.5
     if scene == 1 or storm < .45 and calm < .9:
-        bright = 1.0 if scene == 1 else .28
+        bright = 1.0 if scene == 1 else .2
         over = st["roof"] & (((g.z * .5 + .5 * g.x) * 1.4 - st["rush"]) % 1 < .34)
         rgb += c["tube"] * (over * bright * up * (.6 + .4 * ear.crack))[:, None]
 
@@ -127,7 +127,7 @@ def render(f, rgb):
     # --- eyelids: a blink every eight bars, and closing to a slit before a drop
     lid = 1.3
     if s.togo < 9 and up > .3:
-        lid = .1 + 1.1 * max(0, (s.togo - 1) / 8) ** .8
+        lid = .1 + 1.0 * max(0, (s.togo - 1) / 8)
     elif storm > .7 and n % 32 == 31:
         lid = 1.3 * abs(2 * p - 1)
     if lid < 1.2:
@@ -135,7 +135,7 @@ def render(f, rgb):
     rgb *= s.light
 
     # --- the horizon itself, always on top
-    line = np.clip((.085 + .04 * storm - np.abs(q)) * 30, 0, 1) * (.75 + .55 * h.level) * st["front"] * up * s.hero_light
+    line = np.clip((.075 + .1 * storm ** 2 - np.abs(q)) * 30, 0, 1) * (.75 + .55 * h.level) * st["front"] * up * s.hero_light
     if lid < 1.2:
         line = line * np.clip((lid - np.abs(g.y + .1)) * 12, .12, 1)
     rgb *= 1 - .8 * np.clip(line, 0, 1)[:, None]

@@ -1,19 +1,20 @@
 """A porcelain girl in a kiln, seen through a spyhole. She is one slim, cool white figure (a head, a neck, a
-long body) standing on one post, and she never flickers: everything else here is fire. Her voice is the hero: it
+long gown) standing on a front post, and she never flickers: everything else here is fire. Her voice is the hero: it
 brightens her glaze, and each sung note is a bright slip line at its own height on her body.
 
 Three clay cones stand at the feet of the other posts and are the clock. As the kiln goes from plum to cherry to
 apricot the first softens and bows its tip along the floor, then the second. The third folds flat on the drop and
 the firebox leaps to straw: hard-sided tongues of flame, dark only in the cool shadow round her. Every eight bars the
-draught changes: tongues from the floor, a stream up the back and over the roof, burning shelves that climb. In the
-second firing the flames hang from the roof and she turns from post to post on the potter's wheel.
+draught changes: tongues from the floor, a stream up the back, over the roof and down the front, burning shelves that
+climb. In the second firing the flames hang from the roof and the potter's wheel carries her from one front post to the
+other and back.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Girl In The Fire", "artist": "Pendulum", "bpm": 174.0, "seconds": 293}
-SWATCHES = {"plum": "#4a0638", "cherry": "#d00a12", "apricot": "#ff5a0c", "straw": "#ffc94a",
+SWATCHES = {"plum": "#8a0c62", "cherry": "#d00a12", "apricot": "#ff5a0c", "straw": "#ffc94a",
             "slip": "#dff0ff", "glaze": "#5fb4ff", "clay": "#ff9a6a"}
 POSTS = ((1, 1), (1, -1), (-1, -1), (-1, 1))  # hers first, then round the wheel
 
@@ -36,14 +37,11 @@ def setup(cube):
         out = 1.3 - a * x if along_x else 1.3 - b * z
         rail = (np.abs((z - 1.3 * b) if along_x else (x - 1.3 * a)) < 0.40) & (y < -1.0)
         cones.append((near, rail, out.astype(np.float32)))
-    # The draught: up the back post, over the roof, down at the front. Distance along that way in metres.
-    back = (x + z) / 2.6  # -1 at the back post, 1 at the front one
-    stream = np.where(y > 1.0, 2.6 + (back + 1) * 1.3, np.where(back < -0.8, y + 1.3, np.where(back > 0.8, 6.5 - y, 9.0 + y)))
-    side = np.abs(back) < 0.35
-    stream = np.where(side & (y < 1.0), 3.9 + (1.3 - y), stream)
+    # The draught: up the back posts, over the roof, down both front ones, home along the floor. Distance along that way in metres.
+    stream = np.where(y > 0.95, 3.9 + z, np.where(z > 0.9, 6.5 - y, np.where(z < -0.9, y + 1.3, 9.1 - z)))
     return {"hero": Hero("voice", 260, 1200), "score": Score(), "at": at, "y": y.astype(np.float32), "away": away,
             "cones": cones, "tex": _fire(cube.rng), "round": (at.around * 256).astype(int), "stream": stream.astype(np.float32),
-            "hole": np.sqrt(np.square((x - z) / 1.414) + y * y).astype(np.float32), "fired": 0.0, "heat": 0.1,
+            "hole": np.hypot(x, y).astype(np.float32), "fired": 0.0, "heat": 0.1,
             "blaze": 0.0, "rise": 0.0, "slip": [], "bend": np.zeros(3), "who": 0, "turn": 0.0, "kick": 0.0, "ring": 0.0, "step": 0.0, "ramp": None,
             "shelf": ((np.abs(y - 0.42) < 0.035) | (np.abs(y + 0.42) < 0.035)) & (away[0] > 0.3) & (at.post | at.corner)}
 
@@ -80,7 +78,7 @@ def render(f, rgb):
     done = min(1.0, st["fired"] / long)
     ease("blaze", 1.0 if storming else 0.0, 0.15 if storming else 5.0)
     blaze = st["blaze"]
-    ease("heat", 1.0 if storming else 0.22 + 0.50 * done, 0.08 if storming else 6.0)
+    ease("heat", 1.0 if storming else 0.34 + 0.38 * done, 0.08 if storming else 6.0)
     heat = st["heat"]
     st["kick"] = 1.0 if s.ear.beat and s.drive > 0.3 else st["kick"] * np.exp(-beats / 0.45)
     kick = st["kick"]
@@ -89,7 +87,7 @@ def render(f, rgb):
     # --- she turns on the wheel in the second firing ---
     if storming and s.drops >= 2:
         st["turn"] += beats
-        st["who"] = int(st["turn"] // 16) % 4
+        st["who"] = 3 * (int(st["turn"] // 16) % 2)
     elif not storming:
         st["who"] = 0
     away = st["away"][st["who"]]
@@ -102,7 +100,8 @@ def render(f, rgb):
     lick = st["tex"][((up * 90 - st["rise"] * 256).astype(int)) % 256, turn % 256]
     burst = np.exp(-s.since / 3.0) if s.since < 40 else 0.0
     if act == 0 or not storming:
-        tall = 0.10 + 0.36 * heat * (1 - blaze) + blaze * (0.62 + 0.16 * kick + 0.5 * burst)
+        draw = (0.25 + 0.85 * heat * (0.35 + 0.65 * s.drive) + 0.16 * kick * s.drive) * np.clip(s.togo / 8, 0.3, 1)
+        tall = draw * (1 - blaze) + blaze * (0.74 + 0.20 * kick + 0.5 * burst)
         body = lick * 1.25 - 0.42 - 0.75 * up / tall * (0.5 + 0.5 * up)
     elif act == 1:  # up the back, over the roof and down the front
         flow = (st["stream"] - 2.6 * st["ring"]) % 5.2
@@ -116,14 +115,14 @@ def render(f, rgb):
     st["ring"] += (st["step"] - st["ring"]) * (1 - np.exp(-beats / 0.16))
     lit = np.clip(body * 14, 0, 1)
     cool = np.clip((away - 0.42) * 6, 0, 1) if storming else np.clip((away - 0.16) * 9, 0, 1)
-    glow = (0.30 + 0.25 * kick) * (1 - blaze) + blaze * (0.72 + 0.38 * kick)
+    glow = (0.55 + 0.40 * kick) * (1 - blaze) + blaze * (0.72 + 0.38 * kick)
     on = np.flatnonzero(lit * cool > 0.004)
     hot = heat * 0.62 + 1.15 * np.clip(body[on], 0, 0.45) * (0.4 + 0.6 * heat)
     rgb[on] += st["ramp"][np.minimum(hot * 101.6, 127).astype(int)] * (lit[on] * cool[on] * glow * alive)[:, None]
 
     # The spyhole: at first there's only a small round view, and it opens as the kiln warms
     if s.drops == 0 and not storming:
-        rgb *= np.clip((0.62 + 1.9 * min(1.0, done * 2.2) - st["hole"]) * 14, 0, 1)[:, None]
+        rgb *= np.clip((1.12 + 0.9 * min(1.0, done * 3.0) - st["hole"]) * 14, 0, 1)[:, None]
 
     # --- before the drop: shelves, and three cones telling the time ---
     calm = 1 - blaze
@@ -152,7 +151,7 @@ def render(f, rgb):
         st["slip"] = st["slip"][-3:] + [[0.0, -0.75 + 1.25 * h.pitch]]
     head = (np.abs(y - 0.80) < 0.17)
     robe = (y < 0.53) & (y > -1.02)
-    her = away < 0.12
+    her = away < np.where(y < -0.25, 0.32, 0.12)  # slim above, a gown below
     form = her * (head * 1.0 + robe * (0.62 + 0.25 * np.clip(-y, 0, 1)))
     shine = 0.50 + 0.55 * h.level + 0.25 * blaze
     rgb += (c["slip"] * 0.85 + c["glaze"] * 0.15) * (form * shine * s.hero_light * (0.25 + 0.75 * alive))[:, None]

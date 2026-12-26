@@ -132,7 +132,7 @@ def render(f, rgb):
         level += 0.62 * wave - np.clip(1.4 - gap / 0.55, 0, 1) * float(0.75 * np.exp(-d[0] / 0.45))
         crest = np.maximum(crest, wave)
     s_["dents"] = [d for d in s_["dents"] if d[0] < 3.0]
-    water = np.clip((level - y[low]) * 18, 0, 1) * (s_["lane"][low] < 0.64 + crest)
+    water = np.clip((level - y[low]) * 18, 0, 1) * (s_["lane"][low] < 0.50 + crest)
     body = c["deep"] + (c["floor"] - c["deep"]) * np.clip(0.30 + crest, 0, 1)[:, None]
     rgb[low] += body * (water * (0.68 + 0.6 * crest) * near[low] * k["floor"] * alive)[:, None]
     # --- the roof rings where a head knocks it
@@ -159,7 +159,7 @@ def render(f, rgb):
     note = 0.45 * h.level * np.exp(-h.since / (0.5 * s.span))
     tone = c["coil"] + (c["hot"] - c["coil"]) * np.clip(1.0 - long / REST + note, 0, 1)[:, None]
     tip = (np.abs(here) < 0.07) | (v >= 1) & (here < long + 0.17)
-    trail = (v < 0) & (s_["lane"][on] < 0.45) & (b < 4)
+    trail = (v < 0) & (s_["lane"][on] < 0.45) & (b < 2)
     tone = np.where(tip[:, None], c["tip"], tone)
     amount = np.where(tip, 1.0, np.where(wound, 0.95 + 0.3 * s_["hit"], np.where(trail, 0.28, 0.0))) * g
     rgb[on] = rgb[on] * (1 - 0.9 * (inside | tip))[:, None] + tone * amount[:, None]   # black between the turns

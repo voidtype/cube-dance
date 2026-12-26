@@ -29,7 +29,7 @@ def setup(cube):
     return {"hero": Hero("stab", 320, 1800), "score": Score(), "flat": (x + .16 * zig).astype(np.float32), "fans": fans,
             "key": key, "crack": crack, "right": (x > .74) & (z > .74), "left": (x < -.74) & (z > .74), "x": x,
             "ph": 0.0, "wide": .5, "speed": 0.0, "side": 1, "lean": 0.0, "since": 9.0, "scroll": 0.0,
-            "keys": np.zeros(9), "kick": 0.0, "snap": 0.0, "hinge": 0}
+            "keys": np.zeros(9), "kick": 0.0, "snap": 0.0, "hinge": 0, "chord": 0}
 
 
 def put(rgb, colour, amount):
@@ -45,7 +45,7 @@ def render(f, rgb):
     if f.discontinuity:
         q["keys"][:] = 0
     if s.drop:
-        q.update(ph=0.0, wide=.1, speed=0.0, since=1.0)
+        q.update(ph=0.0, wide=.45, speed=0.0, since=1.0)
         q["hinge"] = (s.drops - 1) % len(HINGES)
     q["ph"] += db
     if ear.beat:
@@ -73,7 +73,7 @@ def render(f, rgb):
     if h.note and q["since"] > .4:
         q["since"] = 0.0
         q["side"] = -q["side"]
-        k = int(np.clip(h.pitch, 0, .999) * 5)
+        k = q["chord"] = (q["chord"] + 2 + int(h.pitch * 2.9)) % 5
         q["keys"][[k, k + 2, k + 4]] = 1.0
     q["keys"] *= np.exp(-db / .9)
     if scene == "breath":
@@ -97,20 +97,20 @@ def render(f, rgb):
     q["scroll"] += db * {"run": 1.0, "fan": .25}.get(scene, 0.0)
 
     # --- the pleats
-    fold = 6.0
+    fold = 4.4
     if scene == "fan":
         base = q["fans"][q["hinge"] if s.since < 32 else (q["hinge"] + n // 32 + 1) % len(HINGES)]
         middle = q["lean"] * .7
-        fold = 9.0
+        fold = 5.6
     else:
         base, middle = q["flat"], q["lean"]
         if scene == "run":
-            wide, middle, fold = max(wide, 1.0) * (1 - .88 * hush), 0.0, 5.0
+            wide, middle, fold = max(wide, 1.0) * (1 - .88 * hush), 0.0, 3.6
     p = (base - middle) / wide
     inside = np.abs(p) < 1.12 if wide > .9 else np.abs(p) < 1
     a = (p * fold / 2 + q["scroll"] + 8.25) % 1
-    ivory = a < .13 + .13 * snap
-    red = ~ivory & (a < .50 + .16 * kick)
+    ivory = a < .09 + .10 * snap
+    red = ~ivory & (a < .52 + .14 * kick)
     glow = (.45 + .35 * h.level if scene == "breath" else .72 + .28 * kick) * (1 - .35 * hush)
     ends = (q["right"] | q["left"]) & (scene != "fan")
     body = inside * (1 - .92 * ends)

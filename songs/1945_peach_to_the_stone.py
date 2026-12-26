@@ -41,7 +41,7 @@ def setup(cube):
     return {
         "hero": Hero("voice", 280, 1300), "score": Score(), "x": x, "y": y, "z": z,
         "angle": (np.arctan2(y, x) / TURN).astype(np.float32),
-        "front": front, "face": np.where(front, 1.0, np.where(rail, 0.35, 0.22)).astype(np.float32), "spin": np.where(front, 1.0, -1.0).astype(np.float32),
+        "front": front, "face": np.where(front, 1.0, np.where(rail, 0.25, 0.12)).astype(np.float32), "spin": np.where(front, 1.0, -1.0).astype(np.float32),
         "v": v.astype(np.float32), "right": x > 0, "fuzz": (0.6 + 0.4 * cube.rng.random(cube.n // 7 + 1)[chunk]).astype(np.float32),
         # Where the flowers sit: the front corners, the middle of the front, and the roof behind
         "flowers": [close(cube.xyz, p) for p in FLOWERS], "petals": np.zeros(len(FLOWERS)),
@@ -135,7 +135,7 @@ def fruit(f, rgb, st, c, s, ear, beats, ease, alive, ripe):
         rgb += c["pit"] * ((y < -0.7) * (np.abs(x) < 0.35 + 0.7 * thump) * np.maximum(face, 0.4) * alive * (0.6 + 0.6 * thump))[:, None]
     glow = skin * face * weight * alive
     if storm:  # off the stone it's all brighter, and the back joins in
-        glow = np.minimum(1.0, glow * 1.25 + 0.30 * skin * np.sqrt(face) * alive)
+        glow = np.minimum(1.0, glow * 1.25 + 0.30 * skin * st["front"] * alive)
     rgb += c["blush"] * (glow * ~right)[:, None] + c["apricot"] * (glow * right)[:, None]
 
     if scene in (0, 1):  # the stone
@@ -146,7 +146,7 @@ def fruit(f, rgb, st, c, s, ear, beats, ease, alive, ripe):
         else:
             stone = np.clip((off - span - 0.012) * 60, 0, 1)
         wet = np.abs((x * 0.8 + 0.11 * s.ear.beats + 0.25 * hip) % 0.8 - 0.4) < 0.05
-        rgb += c["pit"] * (stone * np.maximum(face, 0.7) * alive * (0.95 + 0.45 * thump))[:, None]
+        rgb += c["pit"] * (stone * np.maximum(face, 0.5) * alive * (0.95 + 0.45 * thump))[:, None]
         rgb += c["cream"] * (stone * wet * face * alive * 0.8)[:, None]
     rgb *= s.light * (1 - 0.3 * h.shine)
 

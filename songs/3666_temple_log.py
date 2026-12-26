@@ -26,17 +26,17 @@ def setup(cube):
         hits.append(np.linalg.norm(p - np.array([-0.28, half, half]), axis=1))
         # Metres back from the bell's shoulder, along the front of the roof and round the corner
         line = np.full(cube.n, 99.0)
-        roof = up > 0.90
-        side = roof & (p[:, 0] > 1.05)
+        roof = up > 0.86
+        side = roof & (p[:, 0] > 0.94)
         line[side] = 1.58 + (half - p[side, 2])
-        front = roof & (p[:, 2] > 1.05)
+        front = roof & (p[:, 2] > 0.94)
         line[front] = p[front, 0] + 0.28
         lines.append(line)
         # The rope comes over the corner, down the post and along the floor towards the crowd's middle
         rope = np.full(cube.n, 99.0)
-        floor = (up < 0.10) & (p[:, 2] > 1.05) & (p[:, 0] > 0.0)
+        floor = (up < 0.14) & (p[:, 2] > 0.94) & (p[:, 0] > 0.0)
         rope[floor] = 2.6 + (half - p[floor, 0])
-        post = (p[:, 0] > 1.05) & (p[:, 2] > 1.05) & (up <= 0.90) & (up > 0.06)
+        post = (p[:, 0] > 0.94) & (p[:, 2] > 0.94) & (up <= 0.86) & (up >= 0.14)
         rope[post] = half - xyz[post, 1]
         ropes.append(rope)
     small = lambda v: np.asarray(v, np.float32)
@@ -44,9 +44,9 @@ def setup(cube):
     studs = (np.sin(up * 2 * np.pi * 6) > 0.1) & (np.sin((at.x - at.z) * 11) > -0.75)
     return {"hero": Hero("lead", 300, 850), "score": Score(), "at": at, "up": small(up), "skin": skin,
             "body": small(np.clip(-skin * 25, 0, 1)), "lip": small(np.clip((0.07 - np.abs(skin)) * 30, 0, 1)),
-            "front": small(np.where(skins[0] < skins[1], 1.0, 0.6)), "studs": small(studs), "row": (up * 5.99).astype(int),
+            "front": small(np.where(skins[0] < skins[1], 1.0, 0.6)), "studs": small(studs), "bands": small(np.sin(up * 2 * np.pi * 6) < 0.35), "row": (up * 5.99).astype(int),
             "far": small(np.minimum(*hits)), "line": small(np.minimum(*lines)), "rope": small(np.minimum(*ropes)),
-            "post": at.post | at.corner, "lane": small(at.lane), "rows": np.zeros(6), "waves": [], "first": 0,
+            "post": (at.post | at.corner) & (skin > 0), "lane": small(at.lane), "rows": np.zeros(6), "waves": [], "first": 0,
             "since": 0.0, "last": 0, "beam": 0.5, "coals": 0.0, "fly": 0.0, "flung": 0.0, "tremble": 0.0, "hard": 0.0}
 
 
@@ -85,20 +85,21 @@ def render(f, rgb):
             st["flung"] = 1.0 if s.drops else 0.0
         else:
             st["tremble"] = 1.0  # a finger short, but the bell heard it coming
-    st["coals"] *= np.exp(-beats / 1.6)
+    st["coals"] *= np.exp(-beats / 1.1)
     st["tremble"] *= np.exp(-beats / 1.2)
     st["flung"] *= np.exp(-beats / 3.0)
 
     # --- the bell, dark and still
     body = st["body"] * st["front"] * alive
-    calm = 0.20 + 0.16 * ear.rumble
-    rgb += (body * calm)[:, None] * c["verdigris"]
+    calm = 0.13 + 0.13 * ear.rumble
+    rung = min(1.0, 1.25 * st["coals"])  # struck, the old green goes to hot bronze
+    rgb += (body * (calm * (1 - 0.6 * rung) + 0.55 * rung * st["bands"]))[:, None] * (c["verdigris"] + (c["bronze"] - c["verdigris"]) * rung)
     rgb += (st["lip"] * alive * (0.30 + 0.45 * ear.thump * s.drive + 0.5 * st["tremble"]))[:, None] * c["bronze"]
     # Studs: the melody finds its row, the kick warms the lowest, a strike heats the lot
     st["rows"] *= np.exp(-beats / 0.7)
     if h.note:
         st["rows"][1 + int(np.clip(h.pitch, 0, 0.99) * 5)] = 1.0
-    heat = np.maximum(st["rows"], 0.75 * st["coals"])
+    heat = np.maximum(st["rows"], 0.9 * st["coals"] ** 3)
     heat[0] = max(heat[0], 0.9 * ear.thump * s.drive)
     hot = st["studs"] * st["body"] * heat[st["row"]].astype(np.float32) * alive
 
@@ -107,11 +108,11 @@ def render(f, rgb):
         wave[0] += beats
         gone = 1.15 * wave[0] - st["far"]
         fade = float(np.clip(1.3 - wave[0] / 3.6, 0, 1)) * wave[1]
-        wall = np.clip((0.21 - np.abs(gone - 0.16)) * 16, 0, 1) * fade
-        after = (gone > 0.3) * np.clip(1 - (gone - 0.3) / 0.9, 0, 1) * fade
+        wall = np.clip((0.30 - np.abs(gone - 0.24)) * 16, 0, 1) * fade
+        after = (gone > 0.5) * np.square(np.clip(1 - (gone - 0.5) / 0.9, 0, 1)) * fade
         rgb *= (1 - 0.9 * wall)[:, None]
-        rgb += (wall * 1.0 + after * 0.30)[:, None] * c["bronze"]
-        rgb += (np.clip((0.05 - np.abs(gone - 0.34)) * 30, 0, 1) * fade * 0.8)[:, None] * c["gold"]
+        rgb += (wall * 1.0 + after * 0.18)[:, None] * c["bronze"]
+        rgb += (np.clip((0.05 - np.abs(gone - 0.06)) * 30, 0, 1) * fade * 0.8)[:, None] * c["gold"]
     st["waves"] = [w for w in st["waves"] if w[0] < 4.2]
     rgb *= (1 - 0.8 * hot)[:, None]
     rgb += hot[:, None] * c["coal"]

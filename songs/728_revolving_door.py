@@ -16,9 +16,10 @@ def setup(cube):
     at = Place(cube)
     x, y, z, up = (np.asarray(v, np.float32) for v in (at.x, at.y, at.z, at.up))
     post = (np.abs(x) > .74) & (np.abs(z) > .74)
-    return {"hero": Hero("stab", 450, 2000), "score": Score(), "x": x, "z": z, "up": up,
-            "angle": (np.arctan2(z, x) / (np.pi / 2)).astype(np.float32), "post": post,
-            "who": np.where(z > 0, 0, 2) + (x > 0), "grain": at.grain, "rail": ~post,
+    stand = np.flatnonzero(post)
+    who = (np.where(z > 0, 0, 2) + (x > 0)).astype(int)
+    return {"stand": stand, "stand_up": up[stand], "stand_who": who[stand], "hero": Hero("stab", 450, 2000), "score": Score(), "x": x, "z": z, "up": up,
+            "angle": (np.arctan2(z, x) / (np.pi / 2)).astype(np.float32), "grain": at.grain,
             "sill": (up < .13) & ~post, "lamps": (up > .87) & ~post,
             "along": np.where(np.abs(z) > np.abs(x), x, z).astype(np.float32),
             "ph": 0.0, "turn": 0.0, "tick": 0.0, "gold": [], "since": 9.0, "next": 0, "kick": 0.0, "snap": 0.0,
@@ -76,7 +77,7 @@ def render(f, rgb):
 
     # --- the guests. Every other compartment is taken, and all of them once it's a party
     q["full"] += (float(party) - q["full"]) * (1 - np.exp(-db / (.3 if party else 2)))
-    half = (.27 + .05 * kick) * (1 - .65 * hush) * (.55 + .45 * drive if way == "drift" else 1)
+    half = (.23 + .03 * kick) * (1 - .65 * hush) * (.55 + .45 * drive if way == "drift" else 1)
     guest = np.abs(room - .5) < half * np.where(spot.astype(int) % 2 == 0, 1.0, q["full"] * .8)
     smart = (x > 0) | (party & (z > 0))
     q["glint"] = (q["glint"] + db * (.22 + .25 * ear.air)) % 1
@@ -89,10 +90,10 @@ def render(f, rgb):
 
     # --- threshold and lamps
     if drive > .05:
-        plate = np.abs(q["along"]) < .25 + .5 * kick
+        plate = np.abs(q["along"]) < .2 + .4 * kick
         put(rgb, c["gold"], q["sill"] * (up < .07) * plate * kick * .8)
         lamp = ((q["along"] + 1) * 4 + .5 * (n % 2)) % 1 < .4
-        put(rgb, c["gold"], q["lamps"] * (up > .93) * lamp * snap)
+        put(rgb, c["gold"], q["lamps"] * (z > .8) * lamp * snap)
 
     # --- the glass
     width = .045 + .035 * ear.rumble * s.drive
@@ -109,17 +110,22 @@ def render(f, rgb):
         posts = (0, 1, 2, 3) if party else ((0,), (1,), (0, 3), (1, 2))[q["next"] % 4]
         q["gold"] = q["gold"][-5:] + [[0.0, .14 + .15 * (q["next"] % 6), posts]]
     live = []
+    stand, tall = q["stand"], q["stand_up"]
+    bars, hot = np.zeros(len(stand), np.float32), np.zeros(len(stand), np.float32)
     for g in q["gold"]:
         g[0] += db
         if g[0] < 3.2:
             live.append(g)
             y = g[1] * (1 - np.exp(-g[0] / .12))
-            tail = (up < y + .055) & (up > y - .055 - .5 * np.exp(-g[0] / .15))
-            here = q["post"] & tail & np.isin(q["who"], g[2])
+            tail = (tall < y + .055) & (tall > y - .055 - .5 * np.exp(-g[0] / .15))
+            which = np.zeros(4, bool)
+            which[list(g[2])] = True
+            here = tail & which[q["stand_who"]]
             fade = np.clip(1.25 - g[0] / 2.6, 0, 1) * (1 - .5 * hush) * s.hero_light
-            rgb[here] *= .15
-            put(rgb, c["gold"], here * fade)
-            put(rgb, c["glass"], here * .5 * np.exp(-g[0] / .3) * s.hero_light)
+            bars = np.maximum(bars, here * fade)
+            hot = np.maximum(hot, here * .5 * np.exp(-g[0] / .3) * s.hero_light)
     q["gold"] = live
+    if live:
+        rgb[stand] = (rgb[stand] * np.where(bars > 0, .15, 1)[:, None] + bars[:, None] * c["gold"] + hot[:, None] * c["glass"])
     rgb *= alive
     np.minimum(rgb, 1, out=rgb)

@@ -67,8 +67,8 @@ def render(f, rgb):
         st["loud"] = st["wide"] = 0.0
     alive = min(1.0, 3 * f.energy)
     drive = s.drive
-    # full power is what counts, whether or not anybody called it a drop
-    busy = drive if s.drops or s.opened > 24 else 0.0
+    # full power is what counts, but the curtain isn't thrown right open before the first drop
+    busy = drive if s.drops or s.opened > 400 else 0.35 * drive * (s.opened > 24)
     st["loud"] += (busy - st["loud"]) * (1 - np.exp(-beats / 4))
     if s.since < 2:
         st["loud"] = 1.0
@@ -142,7 +142,7 @@ def render(f, rgb):
     beads = np.clip((off - 0.27) * 12, 0, 1) * st["rail"] * ~inside
     glint = lively[st["string"]]
     lit = st["bright"][st["string"]]
-    base = 0.05 + 0.04 * drive + (0.22 + 0.14 * ear.thump) * storm
+    base = 0.05 + 0.04 * drive + (0.22 + 0.14 * ear.thump) * max(0.0, storm - 0.35) / 0.65
     level = (base + 0.9 * glint * glint + 0.6 * lit) * alive * dim
     odd = st["string"] % 2 == 0
     add(rgb, c["amber"], beads * odd * level)

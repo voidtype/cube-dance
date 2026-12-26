@@ -1,112 +1,159 @@
-"""Herringbone cloth, stared at until it moves. Broad cream and coral chevrons are nested on the front
-like a ladder of Vs, and every kick pulls the cloth on by a thread while the ink-blue side walls slip
-the other way. Her voice bends the stripes and warms them. In a breakdown one lonely V hangs there and
-breathes. The drop folds the Vs over into diamonds that burst open from the middle of the front."""
+"""Herringbone cloth, stared at until it moves. It starts as a narrow selvedge: big cream Vs on the two front posts and
+nothing else, marching a stripe on every kick. The drop bursts a huge diamond out of the middle of the top and bottom
+bars, through the corners and along the posts until they meet, and there's a new one every bar, cream, coral, ink and plum
+in turn. Between the bursts the whole front is woven in broad stripes, two or three to a bar, that zigzag with the kick.
+Later the cloth comes undone: one thread is pulled right round the front and the stripes unravel behind it, then are
+woven back from the other end. The second drop is dyed over: ink and plum have the front, the diamonds
+close inwards as well as open, and cream is only the thread between them."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Hypnotized", "artist": "Sebastien Leger Feat. Gia Mellish", "bpm": 126.55, "seconds": 235}
-SWATCHES = {"cream": "#ffe9c4", "coral": "#ff3b1f", "ink": "#1226ff", "plum": "#8a0f5c"}
+SWATCHES = {"cream": "#ffe4b4", "coral": "#ff3414", "ink": "#1830ff", "plum": "#c0109a"}
 TAU = 2 * np.pi
+FIRST = ("coral", "cream", "ink", "plum")
+SECOND = ("ink", "plum")
 
 
 def setup(cube):
     p = Place(cube)
-    front = p.z > 0.7
-    back = (p.z < -0.7) & ~front
-    side = ~front & ~back
+    x, y, z = (v.astype(np.float32) for v in (p.x, p.y, p.z))
+    front = z > 0.65
+    side = ~front & (np.abs(x) > 0.75)
+    post = (np.abs(x) > 0.75) & (np.abs(z) > 0.65)
+    ax, ay = np.abs(x), np.abs(y)
+    # Along the thread: from the middle of the top or bottom bar, out through the corner and to the middle of the post
+    bar = front & ~post
+    reach = np.where(bar, ax, np.where(front, 1.0 + (1.0 - ay), 1.0 + (1.0 - z)))
+    # Once round the front from the bottom left, 0 to 1, for the thread that's pulled out
+    lap = np.where(front & (y < 0) & ~post, (x + 1) / 8, np.where(post & (x > 0), 0.25 + (y + 1) / 8,
+                   np.where(front & (y > 0) & ~post, 0.5 + (1 - x) / 8, 0.75 + (1 - y) / 8)))
     return {
-        "hero": Hero("voice", 320, 1100), "score": Score(), "front": front, "side": side, "back": back,
-        "ax": np.abs(p.x).astype(np.float32), "ay": np.abs(p.y).astype(np.float32), "az": np.abs(p.z).astype(np.float32),
-        "x": p.x.astype(np.float32), "y": p.y.astype(np.float32),
-        "goal": 0.0, "pull": 0.0, "side_goal": 0.0, "side_pull": 0.0, "fold": 0.0, "zig": 0.0, "turn": 0.0,
-        "voice": 0.0, "wide": 0.3, "body": 0.0, "burst": 0.0, "still": 0.0, "clock": 0.0,
+        "hero": Hero("voice", 320, 1100), "score": Score(), "x": x, "y": y, "z": z, "ax": ax, "ay": ay,
+        "front": front, "side": side, "back": ~front & ~side, "post": front & post, "bar": bar,
+        "reach": reach.astype(np.float32), "lap": np.clip(lap, 0, 1).astype(np.float32),
+        "goal": 0.0, "pull": 0.0, "voice": 0.0, "body": 0.0, "clock": 0.0, "kicks": 0, "zig": 1.0, "zag": 0.0, "in": 0.0,
     }
 
 
-def stripes(phase, half, sharp=16.0):
+def stripes(phase, half, sharp=9.0):
     """Hard-sided stripes, one to each whole number of the phase."""
-    off = np.abs(phase - np.rint(phase))
-    return np.clip((half - off) * sharp + 0.5, 0, 1)
+    return np.clip((half - np.abs(phase - np.rint(phase))) * sharp + 0.5, 0, 1)
 
 
 def render(f, rgb):
     m, c, h = f.state, f.colour, f.state["hero"]
     s = m["score"].follow(f, h)
-    ear, dt = s.ear, f.dt
-    beats = 0.0 if f.freeze else dt / s.span
+    ear = s.ear
+    beats = 0.0 if f.freeze else f.dt / s.span
     way = -1 if f.reverse else 1
+    if f.discontinuity:
+        m.update(goal=0.0, pull=0.0, kicks=0)
 
     def ease(name, to, up, down=None):
         m[name] += (to - m[name]) * (1 - np.exp(-beats / (up if to > m[name] else down or up)))
 
     m["clock"] = (m["clock"] + way * beats) % 64
     ease("voice", h.level if h.on else 0.0, 0.15, 0.7)
-    ease("body", s.drive, 0.5, 1.0)
+    ease("body", s.drive, 0.4, 0.8)
     playing = m["body"]
-    if s.drop:
-        m["burst"] = 1.0
-    m["burst"] *= np.exp(-beats / 6)
+    dyed = s.drops > 1 or bool(s.drops and f.track and (f.track.progress or 0) > 0.55)
+    since = s.since
 
-    # Which way the cloth is folded now. The two drops open the diamonds, then the weave wanders on.
-    scene = s.scene + (2 if s.drops > 1 else 0)
-    fold, zig, down = [(1, 0, -1), (0, 0, 1), (0, 1, 1), (1, 0, 1), (0, 0, -1), (1, 1, -1)][scene % 6]
-    if s.since < 24:
-        fold, zig, down = 1, 0, -1
-    if s.drops == 0 or playing < 0.4 and s.since > 24:
-        fold, zig, down = 0, 0, 1
-    ease("fold", fold, 0.5 if s.since < 2 else 1.5)
-    ease("zig", zig, 1.5)
-
-    # A kick pulls it on by a quarter of a stripe, twice that just after a drop. A snare slips the walls.
+    # Every kick marches the cloth on by half a stripe, and flips which way the zigzag leans
     if ear.beat and playing > 0.3 and not f.freeze:
-        m["goal"] += way * down * (0.5 if s.since < 32 else 0.25)
-        m["side_goal"] += way * 0.25
-    if ear.snap and playing > 0.3 and not f.freeze:
-        m["side_goal"] += way * 0.25
-    m["goal"] += way * beats * 0.05 * (1 - playing)
+        m["goal"] += way * 0.5
+        m["kicks"] += 1
+        m["zig"] = -m["zig"]
     if abs(m["goal"]) > 64:
-        m["goal"] -= 64 * np.sign(m["goal"]); m["pull"] -= 64 * np.sign(m["pull"])
-    if m["side_goal"] > 64 or m["side_goal"] < -64:
-        k = 64 * np.sign(m["side_goal"]); m["side_goal"] -= k; m["side_pull"] -= k
-    quick = 1 - np.exp(-beats / 0.16)
-    m["pull"] += (m["goal"] - m["pull"]) * quick
-    m["side_pull"] += (m["side_goal"] - m["side_pull"]) * quick
+        k = 64 * np.sign(m["goal"])
+        m["goal"] -= k
+        m["pull"] -= k
+    m["pull"] += (m["goal"] - m["pull"]) * (1 - np.exp(-beats / 0.13))
+    ease("zag", m["zig"], 0.12)
 
-    ax, ay, az, y = m["ax"], m["ay"], m["az"], m["y"]
-    # One V across the face, or a W when the cloth is folded twice
-    across = ax * (1 - m["zig"]) + np.abs(ax - 0.5) * 2 * m["zig"]
-    bend = 0.30 * m["voice"] * np.sin(TAU * (0.7 * m["x"] - m["clock"] / 4))
-    shape = across + (1 - m["fold"]) * -y + m["fold"] * ay
-    deep = (1.0 if s.drops > 1 else 0.0) * m["fold"]
-    phase = 2.0 * shape + bend + m["pull"]
+    x, y, ax, ay, z = m["x"], m["y"], m["ax"], m["ay"], m["z"]
+    front, side, post = m["front"], m["side"], m["post"]
+    thump = ear.thump
+    fine = min(1.0, 4 * f.energy)
+    light = np.zeros((f.cube.n, 3), np.float32)
 
-    front, side, back = m["front"], m["side"], m["back"]
-    thump = ear.thump * playing
-    near = np.clip(1 - s.togo / 8, 0, 1) if s.togo < 90 else 0.0
-    half = (0.14 + 0.02 * playing + 0.03 * thump + 0.09 * m["burst"]) * (1 - 0.5 * near)
+    def paint(mask, colour, power=1.0):
+        """Cloth over cloth: what's painted last covers what was there."""
+        light[:] = light * (1 - mask[:, None]) + (mask * power)[:, None] * colour
 
-    # The front: cream stripes, each with a coral one woven close behind it
-    cream = stripes(phase, half)
-    coral = stripes(phase + 0.30, 0.055 * (0.6 + 0.4 * playing) * (1 - 0.6 * near))
-    # When the drums go, only every other V is left, breathing
-    third = np.rint(phase) % 2
-    lonely = np.where(third == 0, 1.0, 0.0)
-    keep = playing + (1 - playing) * lonely
-    glow = 0.50 + 0.35 * thump + 0.40 * m["burst"]
-    breathe = 0.75 + 0.25 * np.sin(TAU * m["clock"] / 8)
-    level = playing * glow + (1 - playing) * breathe
-    warm = np.clip(m["voice"] * 0.8 * (1 - m["burst"]), 0, 1) * (0.5 + 0.5 * np.sin(TAU * (0.25 * shape - m["clock"] / 2)))
-    pale = c["cream"][None] * (1 - warm[:, None]) + c["coral"][None] * warm[:, None]
-    rgb += (front * cream * keep * level)[:, None] * pale
-    rgb += (front * coral * keep * (0.25 + 0.65 * playing))[:, None] * c["coral"]
+    lean = 0.16 * m["zag"]
+    bend = 0.22 * m["voice"] * np.sin(TAU * (0.5 * x - m["clock"] / 4))
 
-    # The walls: ink blue Vs lying the other way, and a plum back. After the second drop they join the diamonds.
-    walls = 2.0 * (az * (1 - deep) + (ax + az) * 0.5 * deep + (1 - deep) * y + deep * ay) + m["side_pull"]
-    grown = np.clip(s.opened / 24, 0, 1) if s.drops == 0 else 1.0
-    wall = stripes(walls, (0.12 + 0.05 * playing + 0.10 * m["burst"]) * (1 - 0.7 * near))
-    rgb += (side * wall * playing * grown * (0.70 + 0.30 * ear.crack))[:, None] * c["ink"]
-    rear = stripes(2.0 * (across + y) - m["pull"], 0.17)
-    rgb += (back * rear * playing * grown * (0.45 + 0.5 * thump))[:, None] * c["plum"]
-    rgb *= s.light * min(1.0, 4 * f.energy)
+    if s.drops == 0 and since > 900:
+        # The selvedge. Only the two posts, and only cream: Vs pointing at each other across the gap.
+        quiet = playing < 0.45
+        phase = 1.15 * y - 0.35 * ax + m["pull"] * 0.5 + bend + lean * np.sign(x)
+        cream = stripes(phase, 0.25 + 0.05 * thump * playing) * post
+        if quiet:  # no drums: one V hangs there and breathes, and closes up before the drop
+            size = (0.36 + 0.10 * np.sin(TAU * m["clock"] / 8) + 0.16 * m["voice"]) * np.clip(s.togo / 10, 0.0, 1)
+            cream = np.clip((size - np.abs(y - 0.25 * np.sin(TAU * m["clock"] / 16))) * 12, 0, 1) * post
+        paint(cream, c["cream"], 0.80 + 0.20 * thump)
+    else:
+        names = SECOND if dyed else FIRST
+        beat = since if since < 900 else m["clock"]
+        turn, into = int(beat // 4), beat % 4
+        lost = playing < 0.45 and since > 8  # the drums have gone
+        act = int(since // 32) if since < 900 else 1  # eight bars each
+        unravel = not dyed and since > 95 and since < 900
+        if lost:
+            gap = np.clip(s.togo / 10, 0, 1)
+            size = (0.34 + 0.08 * np.sin(TAU * m["clock"] / 8) + 0.20 * m["voice"]) * gap
+            near = np.abs(m["reach"] - 0.0 if not dyed else m["reach"] - 1.0)
+            paint(np.clip((size - near) * 12, 0, 1) * front, c["ink"] if unravel else c["cream"], 0.9)
+        elif unravel:
+            # One thread is pulled right round the front and takes the weave with it; the next eight bars weave it back
+            where = (since - 95) % 64
+            back = where >= 32
+            head = (where % 32) / 32
+            head = (np.floor(head * 32) + min(1.0, 2.5 * (head * 32 % 1))) / 32  # a tug on every beat
+            cloth = m["lap"] > head if not back else m["lap"] < head
+            phase = 1.15 * (np.where(m["bar"], ax, 0) + np.where(post, y, 0)) + 0.5 * m["pull"] + lean
+            weave = stripes(phase, 0.29)
+            paint(weave * cloth * front, c["coral"] if not back else c["cream"], 0.75 + 0.25 * thump)
+            # the bare frame it leaves shows one stripe in three, slack and ink blue, swaying to her voice
+            slack = stripes(0.8 * (x + y) + 0.4 * np.sin(TAU * m["clock"] / 8) + 2 * bend, 0.13)
+            paint(slack * ~cloth * front, c["ink"], 0.85)
+            tip = np.abs((m["lap"] - head + 0.5) % 1.0 - 0.5)
+            paint(np.clip((0.055 - tip) * 60, 0, 1) * front, c["cream"] if not back else c["plum"], 1.0)
+            tail = np.clip((0.30 - np.abs(z - (1 - 2 * ((m["clock"] / 4) % 1.0)))) * 12, 0, 1) * side  # and runs off down the sides
+            paint(tail, c["coral"] if not back else c["plum"], 0.8)
+        else:
+            # The weave: broad Vs, two or three to a bar, that lean over on every kick
+            one, two = (c[names[turn % len(names)]], c[names[(turn - 1) % len(names)]])
+            fold = act % 2 if since > 32 else 0
+            shape = m["reach"] if fold == 0 else np.where(m["bar"], x, np.where(front, y * np.sign(x), z))
+            phase = 1.10 * shape - 0.5 * m["pull"] * (1 if fold == 0 else -1) + bend + lean * np.sign(y)
+            weave = stripes(phase, 0.24 + 0.03 * thump) * front
+            thin = 0.38 if since < 32 else 0.95
+            paint(weave, c["cream"] if not dyed and since > 32 else two, thin)
+            other = stripes(phase + 0.5, 0.09) * front
+            paint(other, c["cream"] if dyed else c["coral"] if since > 32 else c["ink"], 0.9 if dyed else thin)
+            # The diamond: out from the middle of the top and bottom, through the corners, till it shuts on the posts
+            if since < 32 or turn % 2 == 0:
+                run = 2.25 * (1 - np.exp(-into * 1.15))
+                thick = 0.62 if since < 32 else 0.42
+                if dyed and turn % 2:  # every other one closes in instead
+                    run = 2.25 - run
+                off = np.abs(m["reach"] - run + 0.30)
+                gem = np.clip((thick - off) * 12, 0, 1) * (front | side)
+                paint(np.clip((thick + 0.13 - off) * 12, 0, 1) * (front | side), 0 * c["ink"], 0.0)  # a dark hem
+                fade = 1.0 if into < 3 else 1.0 - 0.6 * (into - 3)
+                paint(gem, one, fade)
+                rim = np.clip((0.10 - np.abs(off - thick + 0.10)) * 20, 0, 1) * front
+                paint(rim, c["cream"], fade)
+            # The walls behind slip the other way, seen through the front
+            wall = stripes(0.9 * (z + ay) + 0.5 * m["pull"], 0.17) * side * (z > -0.55)
+            if since >= 32:
+                paint(wall, c["plum"] if fold else c["ink"], 0.75)
+        if since < 0.7:  # the flash of the shears
+            paint(np.clip((0.75 - m["reach"]) * 12, 0, 1) * front, c["plum"] if dyed else c["cream"], 1.0)
+    rgb += light
+    np.clip(rgb, 0, 1, out=rgb)
+    rgb *= max(s.light, 0.0) * fine

@@ -105,7 +105,7 @@ def render(f, rgb):
         else:
             behind = at - vein
             pick = 1.0
-        body = np.clip(behind * 14, 0, 1) * np.clip((0.44 - behind) * 6, 0, 1) * pick
+        body = np.clip(behind * 14, 0, 1) * np.clip((0.37 - behind) * 7, 0, 1) * pick
         mint = np.maximum(mint, body)
         head = np.maximum(head, np.clip(1.3 - np.abs(behind - 0.05) / 0.06, 0, 1) * pick)
     s["waves"] = [w for w in s["waves"] if w[0] < 3.0]
@@ -120,8 +120,8 @@ def render(f, rgb):
             s["line"] = min(2.6, s["line"] + 0.95 + (0.55 if ear.beats % 4 == 0 else 0.0))
         s["line"] = max(0.7, s["line"])
         gap = vein + 0.4 * s["ragged"] - s["line"]
-        good = np.clip(-gap * 12, 0, 1) * ((vein * 1.9 - 1.4 * s["stream"]) % 1.0 < 0.50)
-        bad = np.clip(gap * 12, 0, 1) * ((vein * 1.9 + 0.7 * s["stream"]) % 1.0 < 0.44)
+        good = np.clip(-gap * 12, 0, 1) * ((vein * 1.9 - 1.4 * s["stream"]) % 1.0 < 0.42)
+        bad = np.clip(gap * 12, 0, 1) * ((vein * 1.9 + 0.7 * s["stream"]) % 1.0 < 0.38)
         clash = np.clip(1.5 - np.abs(gap) / 0.07, 0, 1)
         tint = near * on * alive
         rgb += c["mint"] * (good * tint * (0.55 + 0.35 * s["plunge"]))[:, None]
@@ -143,7 +143,7 @@ def render(f, rgb):
         far = 1.5 * s["rush"]
         cured = np.clip((far - vein) * 9, 0, 1)
         burn = np.clip(1.4 - np.abs(vein - far) / 0.16, 0, 1)
-        flood = cured * np.clip(1.25 - 0.22 * s["rush"], 0, 1) * ((vein * 2.2 - 3 * s["rush"]) % 1.0 < 0.52)
+        flood = cured * np.clip(1.25 - 0.22 * s["rush"], 0, 1) * ((vein * 2.2 - 3 * s["rush"]) % 1.0 < 0.42)
         rgb *= (1 - 0.95 * cured * np.clip(1.6 - 0.4 * s["rush"], 0, 1))[:, None]
         rgb += c["mint"] * (flood * near * 0.95)[:, None]
         rgb += c["clear"] * (burn * near * 1.1)[:, None]
@@ -159,7 +159,7 @@ def render(f, rgb):
     marks = 0.35 + 0.65 * ((up * 9) % 1.0 < 0.76)  # the scale on the glass
     liquid = np.clip((top - up) * 26, 0, 1) * marks * barrel
     plug = np.clip(1.5 - np.abs(up - top - 0.05) / 0.035, 0, 1) * barrel
-    rod = ((up > top + 0.05) & barrel) * 0.10
+    rod = ((up > top + 0.05) & barrel) * 0.08
     glass = min(1.0, alive + 0.1) * m.hero_light * (1 - 0.25 * on)
     rgb *= (1 - barrel * (0.90 * sick + 0.45 * on))[:, None]
     rgb += c["mint"] * (liquid * glass * (0.62 + 0.30 * ear.voice + 0.25 * s["plunge"]))[:, None]

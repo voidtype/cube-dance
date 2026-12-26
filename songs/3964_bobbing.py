@@ -25,7 +25,7 @@ def spot(u):
 def fresh(st):
     st.update(old=np.array([0.0, 2, 4, 6]), new=np.array([0.0, 2, 4, 6]), age=np.full(4, 9.0), turn=0,
               rings=[], tilt=0.15, swing=0.0, push=1, level=-0.7, dunk=0.0, still=0.0, flow=0.0, quiet=0.0,
-              slept=0.0, calm=0.0, since=999.0, dives=0, swell=0.5)
+              slept=0.0, calm=0.0, awake=0.0, since=999.0, dives=0, swell=0.5)
 
 
 def setup(cube):
@@ -45,19 +45,20 @@ def render(f, rgb):
     x, y, z = st["x"], st["y"], st["z"]
     fast = 2.0 if s.span < 0.36 else 1.0     # the deck may count this one double
     db = min(f.dt / (s.span * fast), 0.2)    # real beats gone by
-    calm = st["calm"] = st["calm"] + db if s.ear.drive < 0.5 else 0.0
-    # The dive: the first real kick after a long quiet stretch
-    st["since"] += db
-    st["slept"] = max(st["slept"], calm)
-    if st["slept"] > 9 and s.ear.kick and s.ear.rumble > 0.5 and s.ear.drive > 0.4:
-        st["since"], st["slept"], st["dives"] = 0.0, 0.0, st["dives"] + 1
-    since, dives = st["since"], st["dives"]
+    ease = lambda b: 1 - np.exp(-db / b)
     wave = f.audio.wave
     loud = 0.5 if wave is None else float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean())) / h.loudest
-    ease = lambda b: 1 - np.exp(-db / b)
     st["swell"] += (min(1.0, loud) - st["swell"]) * ease(0.6)
     swell = min(1.3, (st["swell"] / 0.45) ** 1.6)  # how full the quiet part sounds
-    rest = calm > 5 and since > 4
+    calm = st["calm"] = st["calm"] + db if st["swell"] < 0.5 else 0.0
+    st["awake"] = 0.0 if calm else st["awake"] + db
+    st["slept"] = 0.0 if st["awake"] > 12 else max(st["slept"], calm)
+    # The dive: the moment the low end is back after a long quiet stretch
+    st["since"] += db
+    if st["slept"] > 9 and s.ear.rumble > 0.4 and s.ear.drive > 0.15:
+        st["since"], st["slept"], st["dives"] = 0.0, 0.0, st["dives"] + 1
+    since, dives = st["since"], st["dives"]
+    rest = since > 4 and (calm > 3 or st["slept"] > 9)
     st["still"] += (rest - st["still"]) * ease(1.5 if rest else 0.1)
     still = st["still"]
     under = since < 36

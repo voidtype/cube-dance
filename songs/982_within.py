@@ -1,11 +1,13 @@
 """A geode. At first it's only a dull brown ball, sitting heavy inside the frame, and violet light escapes through
 one pinhole in the side that faces the crowd: each note pokes out of a different spot.
 
-The drop saws it in half. The halves swing apart to the two front posts, and on both cut faces there is agate:
-brown crust, a white quartz rim, then rows of amethyst points round a hollow heart. A kick sends a ring from the
+The drop saws it in half in one hit: both front posts and the top rail are thick blocks of amethyst with white quartz
+rims. Then the halves swing apart, and on both cut faces there is agate: a few chunks of brown crust, a quartz rim, and
+rows of amethyst points round a hollow heart. Whenever the bass goes the stone shuts to a nearly black ball with one
+violet pinhole, and when it comes back it's cracked open again. A kick sends a ring from the
 heart out to the crust, a snare knocks the halves and makes the rows glint, the bass opens the heart, and a note
 lights one facet white. Every eight bars the stone is cut or held another way: apart, tumbling over each other, sawn
-in slabs that slide, and clapped shut and thrown open. Late in the song the hearts have been baked: the amethyst
+in slabs that slide, and clapped shut and thrown open. From the second crack on the hearts have been baked: the amethyst
 nearest the middle has turned to orange citrine, which is what happens to a real one.
 """
 import numpy as np
@@ -24,8 +26,13 @@ def setup(cube):
     face = np.flatnonzero(z > 1.0)  # the cut faces look at the crowd
     fx, fy = x[face], y[face]
     # Crystals stand in rows, a hand's width apart, and some are missing
-    u, v = (fx + 6) / 0.26, (fy + 6) / 0.26
+    u, v = (fx + 6) / 0.42, (fy + 6) / 0.42
     cell = np.floor(u).astype(int) * 73 + np.floor(v).astype(int) * 179
+    top = (fy > 1.0).astype(np.float32)
+    # The first sight of the inside: big blocks up both posts and along the top, each with a quartz rim
+    where = (np.where((np.abs(fx) > 1.0) & (fy < 1.05), fy, fx) + 1.36) / 0.68
+    rim = np.abs(where % 1 - 0.5)
+    chunk = np.floor((x + 3) / 0.45).astype(int) * 31 + np.floor((y + 3) / 0.45).astype(int) * 57 + np.floor((z + 3) / 0.45).astype(int) * 7
     along = np.where((np.abs(fx) > 1.15) & (np.abs(fy) < 1.15), v, u) % 1
     far = np.sqrt(x * x + y * y + z * z) + lump
     return {"hero": Hero("lead", 250, 1500), "score": Score(), "at": Place(cube), "face": face,
@@ -33,10 +40,28 @@ def setup(cube):
             "far": far.astype(np.float32), "grit": 0.5 + 0.5 * grit, "z": z,
             "front": np.clip((z + 1.3) / 2.6, 0, 1), "behind": (z <= 1.0).astype(np.float32), "angle": np.arctan2(y, x),
             "slabs": np.where(np.floor((fx + 1.4) / 0.47).astype(int) % 2, 1.0, -1.0),
-            "dice": cube.rng.random(997).astype(np.float32)[cell % 997], "point": (along < 0.70).astype(np.float32),
+            "dice": cube.rng.random(997).astype(np.float32)[cell % 997], "point": (along < 0.86).astype(np.float32),
             "cut": 0.0, "apart": 0.0, "tilt": 0.0, "slide": 0.0, "heart": 0.3, "flow": 0.0, "goal": 0.0, "flip": 1.0,
             "lean": 0.0, "waves": [], "notes": [], "way": 0.9, "count": 0, "glint": 0.0, "seed": 0.0, "baked": 0.0,
-            "loud": 0.0, "top": 1e-3, "sawn": False, "sawtime": 9.0, "beats": 0.0}
+            "loud": 0.0, "top": 1e-3, "sawtime": 99.0,
+            "blocks": ((rim < 0.46) * np.maximum(top, np.abs(fx) > 1.0)).astype(np.float32), "rim": (rim > 0.395).astype(np.float32),
+            "lumps": (cube.rng.random(997)[chunk % 997] > 0.72).astype(np.float32),
+            "spill": (np.clip((z + 0.4) / 1.4, 0, 1) * (z <= 1.0)).astype(np.float32),
+            "lo": 0.0, "mass": 0.0, "most": 0.28, "low": 0.0, "shut": True, "cracks": 0}
+
+
+def weigh(f, st, s):
+    """How heavy the low end is, against the heaviest heard."""
+    wave, dt = f.audio.wave, f.dt
+    if wave is None or len(wave) < 32:
+        return s.drive
+    total = np.cumsum(np.asarray(wave).mean(axis=1), dtype=np.float64)
+    n = len(total) // 16
+    now = float(np.sqrt(np.square((total[n:] - total[:-n]) / n).mean()))
+    st["lo"] += (now - st["lo"]) * (1 - np.exp(-dt / (0.05 if now > st["lo"] else 0.25)))
+    st["mass"] += (st["lo"] - st["mass"]) * (1 - np.exp(-dt))
+    st["most"] = max(0.28, st["mass"], st["most"] * np.exp(-dt / 300))
+    return st["lo"] / st["most"]
 
 
 def render(f, rgb):
@@ -46,7 +71,7 @@ def render(f, rgb):
     ear, beats = s.ear, dt / s.span
     if f.discontinuity:
         st["waves"].clear(), st["notes"].clear()
-        st.update(cut=0.0, baked=0.0, sawn=False, loud=0.0, beats=0.0)
+        st.update(cut=0.0, baked=0.0, loud=0.0, lo=0.0, mass=0.0, low=0.0, shut=True, cracks=0, sawtime=99.0)
 
     def ease(name, to, up, down=None):  # times in beats
         st[name] += (to - st[name]) * (1 - np.exp(-beats / (up if to > st[name] else down or up)))
@@ -58,16 +83,25 @@ def render(f, rgb):
     st["top"] = max(st["loud"], st["top"] * np.exp(-beats / 600), 1e-3)
     power = min(1.0, st["loud"] / (0.85 * st["top"]))
     alive = min(1.0, 3 * f.energy)
-    busy = max(s.drive, s.storm)
-    st["beats"] += beats * (busy > 0.6)
+    weight = weigh(f, st, s)
     st["sawtime"] += beats
-    if not st["sawn"] and busy > 0.6 and (ear.beat or ear.kick) and (st["loud"] > 0.07 or st["beats"] > 56):
-        st["sawn"], st["sawtime"] = True, 0.0
-    if s.drop and st["sawn"]:
-        st["sawtime"] = 0.0
-    if st["sawn"]:
-        ease("cut", 1.0, 0.25)
-    ease("baked", float(st["beats"] > 150), 4.0)
+    # Cracked open as the bass lands, shut soon after it goes
+    st["low"] = st["low"] + beats if weight < 0.22 else 0.0
+    crack = False
+    if st["shut"]:
+        crack = weight > 0.45
+    elif st["low"] > 1.2:
+        st["shut"] = True
+    if s.drop and weight > 0.3 and st["sawtime"] > 12:
+        crack = True
+    if crack:
+        st["shut"] = False
+        if st["sawtime"] > 12:
+            st["sawtime"], st["cracks"] = 0.0, st["cracks"] + 1
+    since = st["sawtime"]
+    busy = max(s.drive, s.storm, 0.9 * min(1.0, weight), 0.95 if since < 8 else 0.0)
+    ease("cut", float(not st["shut"]), 0.08, 0.35)
+    ease("baked", float(st["cracks"] > 1), 2.0)
     cut = st["cut"]
 
     # --- what the drums do to it -----------------------------------------------
@@ -104,13 +138,15 @@ def render(f, rgb):
     # --- the whole stone, and after the cut its rounded back ---------------------
     size = 1.90 + 0.14 * f.energy + 0.08 * ear.thump * busy
     stone = np.clip((size - st["far"]) * 14, 0, 1) * st["grit"]
-    whole = (0.5 + 0.5 * st["front"]) * (1 - cut) + 0.60 * st["behind"] * cut * (0.35 + 0.65 * power)
+    fresh = st["cracks"] == 0  # not cut yet: dull brown. After that it shuts nearly black
+    whole = (0.5 + 0.5 * st["front"]) * (1 - cut) * (0.9 if fresh else 0.22) + 0.75 * st["lumps"] * st["behind"] * cut * (0.35 + 0.65 * power)
     rgb += c["crust"] * (stone * whole * (0.55 + 0.3 * ear.rumble) * alive)[:, None]
     waves = st["waves"] = [w + beats for w in st["waves"] if w < 1.6]
-    if cut < 0.98:  # light seeping along the inside of the crust
+    rgb += c["amethyst"] * (st["spill"] * cut * alive * (0.14 + 0.36 * ear.rumble * power + 0.5 * np.exp(-since / 3)))[:, None]  # it lights the sides
+    if cut < 0.98 and fresh:  # light seeping along the inside of the crust
         seam = np.clip(1 - np.abs(st["far"] - size) / 0.05, 0, 1)
         rgb += c["amethyst"] * (seam * alive * (1 - cut) * (0.25 + 0.75 * h.level))[:, None]
-    elif waves:  # the knock goes back through the stone
+    elif waves and cut > 0.5:  # the knock goes back through the stone
         shock = np.clip(1.5 - np.abs(st["z"] - 1.2 + 2.4 * waves[-1]) / 0.22, 0, 1) * st["behind"]
         rgb += c["amethyst"] * (shock * busy * power * (1 - 0.5 * waves[-1]))[:, None]
 
@@ -129,22 +165,32 @@ def render(f, rgb):
         for w in waves:
             ring += np.clip(1.5 - np.abs(d - 1.5 * w) / 0.13, 0, 1) * (1 - w / 1.75)
         body = np.where((band < 0.30)[:, None], c["lilac"] * 0.62,
-                        np.where((band < 0.68)[:, None], c["amethyst"], c["deep"] * 0.10))
+                        np.where((band < 0.86)[:, None], c["amethyst"], c["deep"] * 0.25))
         if st["baked"] > 0.01:
-            near = np.clip((0.68 + 0.16 * ear.rumble - d) * 12, 0, 1) * st["baked"] * (band < 0.68)
+            near = np.clip((0.68 + 0.16 * ear.rumble - d) * 12, 0, 1) * st["baked"]
             body = body + (c["citrine"] - body) * near[:, None]
         have = (st["dice"] > 0.12) * st["point"]
-        half = 1 - 0.32 * busy * (1 - st["side"] * st["lean"])  # each kick is one half's, then the other's
-        level = (0.62 + 0.38 * busy) * (0.40 + 0.60 * power) * half * cut * alive
+        half = 1 - 0.28 * busy * (1 - st["side"] * st["lean"])  # each kick is one half's, then the other's
+        level = (0.62 + 0.38 * busy) * (0.55 + 0.45 * power) * half * cut * alive
         cutface = body * (inner * (0.10 + 0.90 * have) * level)[:, None]
-        cutface += c["crust"] * (crust * 0.8 * level * (0.5 + 0.5 * st["dice"]))[:, None]
+        cutface += c["crust"] * (crust * 0.9 * level * (st["dice"] > 0.70))[:, None]
         turn = (st["dice"] * 3 + 0.33 * st["count"]) % 1.0  # a different third of the crystals for each snare
         shiny = (turn < 0.30) * st["glint"] * busy + (turn > 0.93) * ear.air
-        cutface += c["quartz"] * ((0.65 * quartz + 0.8 * shiny * have * inner) * level)[:, None]
+        cutface += c["quartz"] * ((0.65 * quartz + 0.5 * shiny * have * inner) * level)[:, None]
         cutface += c["lilac"] * (ring * inner * busy * level)[:, None]
-        if st["sawtime"] < 2:  # the saw goes through: a bright kerf that parts
+        slam = 0.0
+        if since < 12:  # cracked open in one hit
+            hold = min(1.0, 1.7 * np.exp(-since / 3.5)) * cut * alive * (1 - since / 12)
+            hold *= 0.80 + 0.20 * np.exp(-st["seed"] / 0.4)
+            block = c["amethyst"] + (c["quartz"] - c["amethyst"]) * st["rim"][:, None]
+            if st["baked"] > 0.01:
+                block += (c["citrine"] - block) * (st["baked"] * (st["side"] * st["lean"] > 0) * (1 - st["rim"]) * (st["dice"] > 0.6))[:, None]
+            slam = float(hold)
+            cutface *= (1 - st["blocks"] * hold)[:, None]
+            cutface += block * (st["blocks"] * hold)[:, None]
+        if st["sawtime"] < 0.9:  # the saw goes through: a bright kerf that parts
             kerf = np.clip(1.5 - np.abs(np.abs(x) - 1.3 * min(1.0, st["sawtime"] * 1.2)) / 0.16, 0, 1)
-            cutface += c["quartz"] * (kerf * (1 - st["sawtime"] / 2))[:, None]
+            cutface += c["quartz"] * (kerf * (1 - st["sawtime"] / 0.9))[:, None]
         rgb[face] += cutface
 
     rgb *= (1 - 0.40 * h.shine) * s.light
@@ -159,12 +205,15 @@ def render(f, rgb):
         glow = np.exp(-one[0] / 0.4) * alive * s.hero_light
         if glow < 0.03:
             continue
-        if cut < 0.98:  # out of a pinhole
+        if cut < 0.98 and fresh:  # out of a pinhole
             off = np.abs((st["angle"] - one[1] + np.pi) % (2 * np.pi) - np.pi)
             ray = np.clip(1.5 - off / 0.12, 0, 1) * (st["z"] > 0.2)
             halo = np.clip(1 - off / 0.42, 0, 1) ** 2 * st["front"]
             rgb += (c["lilac"] * ray[:, None] + c["amethyst"] * (0.6 * halo)[:, None]) * (glow * (1 - cut) * (0.6 + 0.4 * h.level))
         if cut > 0.02:  # one facet, catching the light
             facet = np.clip(1.5 - np.abs(d - 0.25 - 0.8 * one[2]) / 0.11, 0, 1) * (st["side"] == one[3])
-            rgb[face] += c["quartz"] * (facet * glow * cut * (0.35 + 0.65 * power))[:, None]
+            rgb[face] += (0.5 * c["quartz"] + 0.5 * c["amethyst"]) * (facet * glow * cut * (1 - 0.85 * slam) * (0.35 + 0.65 * power))[:, None]
+    if not fresh and cut < 0.9:  # shut again: one violet pinhole, up the right-hand post
+        dot = np.clip((0.24 + 0.10 * h.level - np.hypot(x - 1.3, y - 0.35)) * 14, 0, 1)
+        rgb[face] += c["amethyst"] * (dot * (1 - cut) * alive * (0.55 + 0.45 * h.level))[:, None]
     np.clip(rgb, 0, 1.2, out=rgb)

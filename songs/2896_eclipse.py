@@ -29,7 +29,7 @@ def setup(cube):
             "boil": (0.5 + 0.5 * np.sin(11 * g.x + 2) * np.sin(13 * g.y + 1)).astype(np.float32),
             "sway": 0.0, "voice": 0.0, "low": 0.0, "all": 1e-3, "low2": 0.0, "all2": 1e-3, "hot": False, "cool": 9.0,
             "glare": 0.0, "warm": 0.0, "count": 0, "burst": 99.0, "hoops": [], "grit": 0.0, "salt": 0.0, "aim": 0.8,
-            "disc": np.zeros(2), "push": 0.0, "comet": 99.0, "path": 0, "heard": 0}
+            "disc": np.zeros(2), "push": 0.0, "comet": 99.0, "path": 0, "struck": 9.0}
 
 
 def paint(rgb, colour, mask):
@@ -46,7 +46,7 @@ def weigh(f, st, dt):
         loud = float(np.sqrt(np.mean(np.square(mono))))
     else:
         low, loud = 0.5 * float(f.audio.bass), float(f.audio.level)
-    for a, b, slow in (("low", "all", 0.12), ("low2", "all2", 0.9)):
+    for a, b, slow in (("low", "all", 0.08), ("low2", "all2", 0.9)):
         k = 1 - np.exp(-dt / slow)
         st[a] = float(st[a] + (low - st[a]) * k)
         st[b] = float(st[b] + (loud - st[b]) * k)
@@ -66,8 +66,9 @@ def render(f, rgb):
 
     # --- how much sun ----------------------------------------------------------------------
     blow = s.drop
+    st["struck"] = 0.0 if ear.kick else st["struck"] + dt
     st["cool"] = 0.0 if st["hot"] else st["cool"] + beats
-    if not st["hot"] and quick > 0.58 and st["low"] > 0.05 and (ear.kick or steady > 0.5):
+    if not st["hot"] and quick > 0.58 and st["low"] > 0.05 and (st["struck"] < 0.3 or steady > 0.5):
         blow = blow or st["cool"] > 3
         st["hot"] = True
     elif st["hot"] and steady < 0.36:

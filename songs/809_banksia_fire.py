@@ -53,7 +53,7 @@ def setup(cube):
             "bare": 1 - 0.86 * cone, "seam": seam[on].astype(np.float32), "around": around.astype(np.float32), "post": post,
             "slit": (cone * np.clip((0.24 - seam) * 9, 0, 1))[on].astype(np.float32), "low": 0.15 * (y[on] < 0).astype(np.float32),
             "bark": bark[on, None].astype(np.float32), "steps": (y * 11).astype(int),
-            "posts": np.flatnonzero(post), "which": which[post], "turn": turn[post], "tex": _patches(rng),
+            "posts": np.flatnonzero(post), "which": which[post], "cos": np.cos(turn[post])[:, None], "sin": np.sin(turn[post])[:, None], "tex": _patches(rng),
             "col": (around * 256).astype(int) % 256, "col2": ((around * 256).astype(int) * 2 + 40) % 256, "rng": rng,
             "high": cube.corner_xyz[:, 1], "open": np.zeros(8), "leap": 0.0, "rise": 0.0, "burn": -1.25, "lap": 0.0,
             "seeds": np.zeros((SEEDS, 5)), "next": 0, "mouth": 0, "grow": 0.0, "climb": 0.0, "bite": 0.0}
@@ -123,7 +123,7 @@ def render(f, rgb):
     rgb += paint * (fire * alive)[:, None]
     if ending or hot < 0.5:  # embers still crawl along the floor and the cones
         ember = np.clip((lick - 0.80) * 9, 0, 1) * np.clip((0.1 - y) * 3, 0, 1) * s["bare"]
-        rgb += c["crimson"] * (ember * 0.7 * alive)[:, None]
+        rgb += c["crimson"] * (ember * 0.7 * alive * (1 - s["grow"]))[:, None]
 
     # --- the cones ---
     if m.drop:
@@ -148,6 +148,7 @@ def render(f, rgb):
     part = rgb[on] + c["wood"] * (s["bark"] * (1.5 * alive))
     # Shut, a seam is a thin line that warms as the fire gets near
     warm = np.minimum(0.25 + 1.1 * s["climb"] + 0.4 * h.level + s["low"], 1.1) if not storm else 0.35
+    warm *= 1 - 0.8 * s["grow"]
     part += c["crimson"] * (s["slit"] * (warm * alive * (1 - gape)))[:, None]
     lips = 1.02 * gape
     mouth = s["cone"] * np.clip((lips - seam) * 7, 0, 1) * (gape > 0.06)
@@ -173,16 +174,15 @@ def render(f, rgb):
     live = seeds[seeds[:, 4] > 0]
     if len(live):
         off = y[idx][:, None] - live[None, :, 1]
-        blade = np.cos(s["turn"][:, None] - live[None, :, 3])
+        blade = s["cos"] * np.cos(live[None, :, 3]).astype(np.float32) + s["sin"] * np.sin(live[None, :, 3]).astype(np.float32)
         lit = (np.abs(off - 0.10 * blade) < 0.105) & (s["which"][:, None] == live[None, :, 0]) & (blade > -0.1)
         rgb[idx] += c["seed"] * (lit.any(axis=1) * 1.05 * alive * m.hero_light)[:, None]
 
     # --- after the fire: green shoots, a little more for every breath of bass ---
     s["grow"] = min(1.0, s["grow"] + beats / 26 * (0.5 + h.level)) if calm else max(0.0, s["grow"] - beats / 1.5)
     if s["grow"] > 0.01:
-        front = 1.0 * (s["z"] > 0)
-        tall = -1.4 + s["grow"] * (1.0 + 1.25 * front) + 0.12 * np.sin(s["around"] * 60)
-        leaf = np.abs((y * 3.2 + 0.25 * np.sign(s["x"])) % 1.0 - 0.5) < 0.30
-        stem = np.clip((tall - y) * 20, 0, 1) * leaf * s["post"]
-        blades = (np.abs((s["around"] * 44) % 1.0 - 0.5) < 0.16) * (y < -0.95) * ~s["post"] * min(1.0, 2 * s["grow"])
-        rgb += c["shoot"] * ((stem * (0.45 + 0.45 * h.level) + 0.5 * blades) * alive * m.hero_light)[:, None]
+        px, py, front = s["x"][idx], y[idx], s["z"][idx] > 0
+        tall = -1.4 + s["grow"] * (1.0 + 1.25 * front) + 0.10 * np.sign(px)
+        leaf = np.abs((py * 2.6 + 0.25 * np.sign(px)) % 1.0 - 0.5) < 0.36
+        stem = np.clip((tall - py) * 20, 0, 1) * leaf
+        rgb[idx] += c["shoot"] * (stem * (0.45 + 0.45 * h.level) * alive * m.hero_light)[:, None]
