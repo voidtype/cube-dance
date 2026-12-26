@@ -466,6 +466,19 @@ def render_waveform_preview(
     return img
 
 
+def _detail_height(height: int, half_h: int) -> int:
+    """Quiet parts are drawn taller than they are: half of most songs is under a fifth of full height."""
+    return max(1, round((height / 31.0) ** 0.55 * half_h))
+
+
+def _lift(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
+    """The same colour, bright enough to see on the dark background."""
+    top = max(rgb)
+    if top < 120:
+        return tuple(c + 120 - top for c in rgb)
+    return tuple(max(c, 60) for c in rgb)
+
+
 def render_waveform_detail(
     wf: WaveformData,
     size: tuple[int, int] = (408, 56),
@@ -501,18 +514,20 @@ def render_waveform_detail(
             b = ((word >> 10) & 0x07) * 255 // 7
             g = ((word >> 7) & 0x07) * 255 // 7
             height = (word >> 2) & 0x1F
-            if height <= 0:
+            if height <= 0:  # silence is still part of the song
+                draw.point((x, mid_y), fill=_scale_color((130, 150, 175), dim))
                 continue
-            amp = max(1, int(round((height / 31.0) * half_h)))
-            draw.line((x, mid_y - amp, x, mid_y + amp), fill=_scale_color((r, g, b), dim))
+            amp = _detail_height(height, half_h)
+            draw.line((x, mid_y - amp, x, mid_y + amp), fill=_scale_color(_lift((r, g, b)), dim))
         else:
             byte = raw[off]
             height = byte & 0x1F
             if height <= 0:
+                draw.point((x, mid_y), fill=_scale_color((130, 150, 175), dim))
                 continue
             whiteness = (byte >> 5) & 0x07
-            rgb = _BLUE_DETAIL_COLORS[whiteness]
-            amp = max(1, int(round((height / 31.0) * half_h)))
+            rgb = _lift(_BLUE_DETAIL_COLORS[whiteness])
+            amp = _detail_height(height, half_h)
             draw.line((x, mid_y - amp, x, mid_y + amp), fill=_scale_color(rgb, dim))
 
     draw.line((center_x, 0, center_x, h - 1), fill=(255, 255, 255, 255), width=2)

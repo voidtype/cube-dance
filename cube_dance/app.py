@@ -22,15 +22,17 @@ from .control import ControlMap, ControlState
 from .control.f1_usb import F1Usb
 from .control.midi import MidiInput
 from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
-from .songmatch import SongPrograms
-from .track_controls import TrackControlStore, built_in_look
+from .songmatch import SongProgram, SongPrograms
+from .profiles import Profiles
+from .track_controls import TrackControlStore
 from .hardware.live import LedOutput
 from .hardware.model import build_hardware_model
 from .led_topology import build_model
 from .recording import SessionRecorder
 from .render.camera import FlyCamera, OrbitCamera
 from .render.hud import HudOverlay
-from .render.now_playing import draw_panel, waveform_at
+from .render.now_playing import draw_panel, draw_strip, waveform_at
+from .render.profiles import ProfilePanel
 from .render.scene import CubeScene
 from .render.virtual_f1 import VirtualF1
 from .visuals import Features, PlaceholderVisual, VuMeter
@@ -53,6 +55,7 @@ def _control_lines(mode: str, paused: bool, audio_line: str | None = None,
     common = [
         "Tab  switch nav mode    M  free-look    H  hide help    C  controls",
         "F  find a song's look    G  back to the look of the song that's playing    N  next look",
+        "L  profiles, and which looks play for each genre    I  more or less about the decks",
         "R  reset view    V  record    0  blackout    Esc twice  quit",
     ]
     if mode == "orbit":
@@ -96,6 +99,8 @@ class CubeWindow(mglw.WindowConfig):
     genre_looks: bool = False
     song_programs: str | None = None
     match_tolerance: float = 0.5
+    profile: str | None = None
+    profiles_folder: str | None = None
     map_config: str | None = None
     led_watch = None
     led_sink = None  # set by the CLI (a DmxSink) to drive the real cube
@@ -234,10 +239,16 @@ class CubeWindow(mglw.WindowConfig):
         self._link_refresh = 0.0
         self._link_snapshot = None
         self._zoomed = self.initial_zoom
+        self.decks_big = bool(self.initial_zoom)  # waveforms and tags, or one line for each deck
+        self._link_drawn = None
         self._wave_pressed = False
-        self.track_controls = (
-            TrackControlStore(self.track_controls_path) if self.track_controls_path else TrackControlStore()
-        )
+        self.profiles = Profiles(self.profiles_folder, self.profile)
+        for problem in (self.profiles.problem, *self.profiles.current.problems):
+            if problem:
+                print(f"[profile] {problem}")
+        print(f"[profile] {self.profiles.current.name}")
+        self._controls_from = None
+        self._use_profile_controls()
         self.songs = None
         if self.song_programs or self.genre_looks:
             self.songs = SongPrograms(self.song_programs, tolerance=self.match_tolerance)
@@ -249,6 +260,9 @@ class CubeWindow(mglw.WindowConfig):
         self._auto_track = None  # the last track a program was picked for
         self._song_look = None  # (deck, program) picked for a song by name
         self._auto_look = None  # (deck, program) last picked for any song or genre
+        self._auto_pick = None  # (track, look) last taken from a profile's order
+        self._nameless_at = None  # when a song without any details came on
+        self._joined = None
         self._library = self.songs if self.song_programs else None  # what F searches
         if isinstance(self.visual, DeckMixer):
             self._song_library()  # now, as reading 300 files mid-show would freeze the lights
@@ -256,6 +270,7 @@ class CubeWindow(mglw.WindowConfig):
         self._search_at = 0
         self._search_skip = False
         self.search_hud = HudOverlay(self.ctx, font_size=24)
+        self.profile_panel = ProfilePanel(self.ctx, self.profiles, self._song_library, self._playing, self._try_look)
         self._notice = ("", 0.0)  # (text, when to take it down)
         self._browse_at = float("-inf")
 
@@ -530,8 +545,13 @@ class CubeWindow(mglw.WindowConfig):
         self.ctx.clear(0.02, 0.02, 0.03)
         cam = self._cam()
         w, h = self.wnd.buffer_size
-        ps = CubeScene.proj_scale(h, cam.fovy_deg)
+        size = 0.55 if self.profile_panel.open else 1.0  # small enough to see all of it beside the pop-up
+        ps = CubeScene.proj_scale(h * size, cam.fovy_deg)
+        if self.profile_panel.open:
+            left = self.profile_panel.width(w, h)
+            self.ctx.viewport = (round(left + (w - left - w * size) / 2), round(h * (1 - size) / 2), round(w * size), round(h * size))
         self.scene.render(cam.view_bytes(), cam.proj_bytes(), ps, seconds=t)
+        self.ctx.viewport = (0, 0, w, h)
 
         # The F1 panel is drawn BEFORE the recorder capture so it appears in the
         # video when shown; the HUD help/REC indicator is drawn AFTER (excluded).
@@ -548,7 +568,9 @@ class CubeWindow(mglw.WindowConfig):
                     print(f"[rec] stopped: {self.recorder.error}")
                     self._refresh_hud()
 
-        if self._search is not None:
+        if self.profile_panel.open:
+            self.profile_panel.render(w, h)
+        elif self._search is not None:
             self.search_hud.render(w, h)
         elif self._hud_on:
             self.hud.render(w, h)
@@ -559,9 +581,10 @@ class CubeWindow(mglw.WindowConfig):
                     snapshot = self.link.current(self._zoomed)
                 else:
                     snapshot = demo_snapshot(render_time, self._zoomed)
-                if snapshot is not self._link_snapshot:
-                    self.link_hud.set_image(draw_panel(snapshot))
-                    self._link_snapshot = snapshot
+                big = self.decks_big or any(d.hint for d in snapshot.decks)  # a deck that needs help says how
+                if snapshot is not self._link_snapshot or big != self._link_drawn:
+                    self.link_hud.set_image((draw_panel if big else draw_strip)(snapshot))
+                    self._link_snapshot, self._link_drawn = snapshot, big
                 # LINK can change between audio callbacks. Reconsider the
                 # latest on-air deck when the next audio block is analysed.
                 if self.audio is not None and self.audio.accept_deck_updates:
@@ -629,7 +652,12 @@ class CubeWindow(mglw.WindowConfig):
         keys = self.wnd.keys
         self._shift = bool(getattr(modifiers, "shift", False))
         self._ctrl = bool(getattr(modifiers, "ctrl", False))
-        if self._search is not None and action == keys.ACTION_PRESS:
+        if self.profile_panel.open:
+            if action != keys.ACTION_RELEASE:
+                self.profile_panel.key(key, keys)
+            elif key == keys.L:
+                self.profile_panel.skip = False
+        elif self._search is not None and action == keys.ACTION_PRESS:
             self._search_key(key)
         elif action == keys.ACTION_PRESS:
             self._keys_down.add(key)
@@ -662,6 +690,11 @@ class CubeWindow(mglw.WindowConfig):
                 self._bump_focus_preset()
             elif key == keys.F and isinstance(self.visual, DeckMixer):
                 self._open_search()
+            elif key == keys.L and isinstance(self.visual, DeckMixer):
+                self._keys_down.clear()
+                self.profile_panel.toggle()
+            elif key == keys.I:
+                self.decks_big = not self.decks_big
             elif key == keys.G and isinstance(self.visual, DeckMixer):
                 self._back_to_song()
             elif key == keys.B and self.link is not None:
@@ -682,6 +715,9 @@ class CubeWindow(mglw.WindowConfig):
                 self._search_skip = False
 
     def on_unicode_char_entered(self, char: str) -> None:
+        if self.profile_panel.open:
+            self.profile_panel.type(char)
+            return
         if self._search is None:
             return
         if self._search_skip:  # the key that opened the search
@@ -708,8 +744,17 @@ class CubeWindow(mglw.WindowConfig):
         self.f1_usb.close()
 
     def on_mouse_press_event(self, x: int, y: int, button: int) -> None:
+        panel = getattr(self, "profile_panel", None)
+        if panel and panel.open and panel.press(x, y, self.wnd.size, self.wnd.buffer_size):
+            return
         if button == self._left and self.link_hud and self._link_snapshot and not self.wnd.mouse_exclusivity:
             point = self.link_hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+            if point and not self._link_drawn:
+                self.decks_big = self._wave_pressed = True
+                return
+            if point and point[1] < 36 and self.decks_big:  # its heading makes it small again
+                self.decks_big, self._wave_pressed = False, True
+                return
             deck = waveform_at(self._link_snapshot, *point) if point else None
             if deck is not None:
                 self._zoomed = self._zoomed ^ {deck}
@@ -770,6 +815,8 @@ class CubeWindow(mglw.WindowConfig):
             self.orbit.rotate(dx, dy)
 
     def on_mouse_scroll_event(self, x_offset: float, y_offset: float) -> None:
+        if self.profile_panel.open and self.profile_panel.scroll(*self._mouse, self.wnd.size, self.wnd.buffer_size, y_offset):
+            return
         if self.show_controls:
             mx, my = self._mouse
             self.f1.on_scroll(mx, my, 1 if y_offset > 0 else -1, self.controls)
@@ -827,7 +874,12 @@ class CubeWindow(mglw.WindowConfig):
         self._refresh_hud()
 
     def _found(self) -> list:
-        return self._song_library().search(self._search)
+        own, everyone = self.profiles.current.programs, self._song_library()
+        if not own.programs:
+            return everyone.search(self._search)
+        if self._joined is None or self._joined[0] is not own:
+            self._joined = own, own.joined(everyone)
+        return self._joined[1].search(self._search)
 
     def _search_lines(self) -> list[str]:
         found = self._found()
@@ -870,10 +922,47 @@ class CubeWindow(mglw.WindowConfig):
         else:
             self._say(f"Back to the look for {track[1]['title'] or 'this song'}")
 
+    def _use_profile_controls(self) -> None:
+        """Save looks with B in the profile's folder, unless a file was asked for."""
+        folder = self.profiles.current.folder
+        path = self.track_controls_path or (folder / "saved.json" if folder else None)
+        if self._controls_from is None or self._controls_from[0] != path:
+            try:
+                store = TrackControlStore(path)
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                if self.track_controls_path:
+                    raise
+                print(f"[profile] couldn't read {path}: {exc}")
+                store = TrackControlStore()  # and don't write over it
+            self._controls_from = path, store
+        self.track_controls = self._controls_from[1]
+
+    def _playing(self) -> tuple[str, str, str]:
+        """The title, artist and genre on air, or blanks."""
+        track = self._on_air_track()
+        return (track[1]["title"], track[1]["artist"], track[1]["genre"]) if track else ("", "", "")
+
+    def _look_file(self, name: str) -> SongProgram | None:
+        """The program behind a look's name: the profile's own, a built-in one or a song's."""
+        own = self.profiles.current.files.get(name)
+        if own is not None:
+            return SongProgram(name, path=own)
+        if name in presets.PRESET_ORDER:
+            return SongProgram(name, preset=name)
+        return next((s for s in self._song_library().programs if s.path and s.name == name), None)
+
+    def _show_look(self, deck: int, name: str) -> bool:
+        program = self._look_file(name)
+        return program is not None and self._show_song_program(deck, program)
+
+    def _try_look(self, name: str) -> bool:
+        return self._show_look(int(self.controls.focus_deck) % self.visual.n_decks, name)
+
     def _load_song_program(self, deck: int, details, songs=None) -> bool:
         """Load the program made for this song, if there is one. True if it's now showing."""
         songs = songs or self.songs
-        match = songs.best(**details) if songs else None
+        own = self.profiles.current.programs
+        match = own.best(**details) or (songs.best(**details) if songs else None)
         if match is None:
             return False
         program, score = match
@@ -904,7 +993,10 @@ class CubeWindow(mglw.WindowConfig):
 
         True if this song has a look and it's now showing.
         """
-        if not again and (not (self.genre_looks or self.songs or self.track_controls.has_any())
+        self._use_profile_controls()
+        profile = self.profiles.current
+        auto = self.genre_looks or profile.editable
+        if not again and (not (auto or self.songs or self.track_controls.has_any())
                           or self.audio is None or not self.audio.sound_live):
             return False
         songs = self._song_library() if again else self.songs
@@ -913,9 +1005,13 @@ class CubeWindow(mglw.WindowConfig):
             self._last_recalled_track = None  # the same track may come back on air later
             return False
         track_id, details = track
-        if track_id == self._last_recalled_track and not again:
+        nameless = not details["title"] and not details["genre"]
+        late = nameless and self._nameless_at is not None and time.monotonic() - self._nameless_at > 6
+        if track_id == self._last_recalled_track and not again and not late:
             return False
         self._last_recalled_track = track_id
+        # Its details are usually on their way, so give them a moment before taking it as unknown
+        self._nameless_at = time.monotonic() if nameless and not late else None
         found = self.track_controls.match(**details)
         deck = int(self.controls.focus_deck) % self.visual.n_decks
         faders = list(self.controls.faders)[:self.visual.n_decks]
@@ -925,6 +1021,16 @@ class CubeWindow(mglw.WindowConfig):
             last, name = self._auto_look
             if self.visual.preset_name[last] == name and faders[last] > 0.005:
                 deck = last
+        known = lambda name: self._look_file(name) is not None
+        chosen = profile.for_song(details["title"], details["artist"], known, self.visual.preset_name[deck])
+        if chosen:
+            if track_id == self._auto_track and not again:
+                return False
+            self._auto_track = track_id
+            if self._show_look(deck, chosen):
+                self._song_look = (deck, chosen)
+                print(f"[profile] {chosen}, chosen for {details['title']!r}")
+                return True
         if found is None or found[0].kind == "genre":
             if track_id == self._auto_track and not again:
                 return False  # back on air after a gap: leave whatever's been picked since
@@ -933,8 +1039,21 @@ class CubeWindow(mglw.WindowConfig):
             if self._load_song_program(deck, details, songs):
                 return True
         if found is None:
-            look = built_in_look(genre=details["genre"]) if self.genre_looks else None
-            if look is None and details["title"] and self._song_look == (deck, self.visual.preset_name[deck]):
+            look, showing = None, self.visual.preset_name[deck]
+            if auto and (not nameless or late or again):
+                if again and self._auto_pick and self._auto_pick[0] == track_id:
+                    look = self._auto_pick[1]
+                else:
+                    look = profile.for_genre(details["genre"], showing, known)
+                for _ in range(8):  # past any that are broken
+                    if look is None or self._show_look(deck, look):
+                        break
+                    look = profile.for_genre(details["genre"], look, known)
+                if look:
+                    self._auto_pick = (track_id, look)
+                    print(f"[profile] {look} for {details['title'] or 'an unnamed song'} ({details['genre'] or 'no genre'})")
+                return look is not None
+            if details["title"] and self._song_look == (deck, self.visual.preset_name[deck]):
                 look = "deep"  # the last song's own show shouldn't run on through this one
             if look and look != self.visual.preset_name[deck]:
                 self.visual.set_deck_preset(deck, look)
@@ -1010,6 +1129,8 @@ def run(
     genre_looks: bool = False,
     song_programs: str | None = None,
     match_tolerance: float = 0.5,
+    profile: str | None = None,
+    profiles_folder: str | None = None,
     led_sink=None,
     led_watch=None,
     map_config: str | None = None,
@@ -1035,6 +1156,8 @@ def run(
     CubeWindow.genre_looks = genre_looks
     CubeWindow.song_programs = song_programs
     CubeWindow.match_tolerance = match_tolerance
+    CubeWindow.profile = profile
+    CubeWindow.profiles_folder = profiles_folder
     CubeWindow.led_sink = led_sink
     CubeWindow.led_watch = led_watch
     CubeWindow.map_config = map_config

@@ -44,6 +44,17 @@ GENRE_LOOKS = {
     "Psy Trance": "mandala", "Psychedelic": "mandala", "Goa": "mandala", "Trance": "mandala",
     "Techno": "piston", "Minimal": "piston", "Tech House": "piston",
 }
+# What plays in turn, so each new song looks different from the last. The first is the look made for
+# that genre. Each of these is bright enough for a dark paddock and none is a full strobe.
+ELSE = "Anything else"
+LOOK_ORDERS = {
+    "neuro": ("neuro", "punchy", "monolith", "vortex", "inferno", "tunnel", "cymatics"),
+    "mirrorball": ("mirrorball", "atlas", "deep", "spiral", "barberpole", "dipole", "plasma"),
+    "cabinet": ("cabinet", "monolith", "menger", "impulse", "atlas", "tunnel"),
+    "mandala": ("mandala", "vortex", "cymatics", "sphere", "spiral", "plasma", "atlas"),
+    "piston": ("piston", "tunnel", "barberpole", "deep", "arc", "monolith"),
+    ELSE: ("atlas", "vortex", "deep", "mirrorball", "spiral", "punchy", "monolith", "cymatics", "tunnel", "piston", "mandala", "inferno"),
+}
 # Songs with a look of their own: (title, artist)
 SONG_LOOKS = {("Sandstorm", "Darude"): "sandstorm"}
 BUILTINS = PRESET_ORDER

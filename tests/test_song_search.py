@@ -7,6 +7,8 @@ import pytest
 from cube_dance.app import CubeWindow
 from cube_dance.control.state import ControlState
 from cube_dance.hardware.model import build_hardware_model
+from cube_dance.profiles import Profiles
+from cube_dance.render.profiles import ProfilePanel
 from cube_dance.songmatch import SongPrograms
 from cube_dance.track_controls import TrackControlStore
 from cube_dance.visuals.engine.mixer import DeckMixer
@@ -38,12 +40,14 @@ def app(tmp_path):
     vars(app).update(
         visual=DeckMixer(build_hardware_model()), controls=ControlState(), track_controls=TrackControlStore(),
         _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, genre_looks=False, songs=None,
-        _library=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
+        _library=SongPrograms(tmp_path), profiles=Profiles(tmp_path / "people"), track_controls_path=None, _controls_from=None,
+        _nameless_at=None, _auto_pick=None, _joined=None, f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
         link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None) if deck.title else None), deck=deck,
         _search=None, _search_at=0, _search_skip=False, _notice=("", 0.), _browse_at=float("-inf"), _last_focus=0,
         _knob_engaged=[False] * 4, _knob_ref=[.5] * 4, _keys_down=set(), leds=None, _esc_at=float("-inf"),
         _refresh_hud=lambda: None, closed=closed)
-    app.wnd = SimpleNamespace(keys=KEYS, close=lambda: closed.append(1))
+    app.wnd = SimpleNamespace(keys=KEYS, close=lambda: closed.append(1), size=(1280, 800), buffer_size=(1280, 800), mouse_exclusivity=False)
+    app.profile_panel = ProfilePanel(None, app.profiles, app._song_library, app._playing, app._try_look)
     return app
 
 

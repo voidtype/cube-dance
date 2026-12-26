@@ -11,7 +11,7 @@ import time
 import numpy as np
 
 from .audio.file import AudioFile
-from .audio.mix import DeckMix, Player
+from .audio.mix import DeckMix, Player, fader
 from .dj_link_db import TrackBundle
 from .rekordbox import Library, load_audio
 
@@ -108,7 +108,7 @@ class CdjMix(DeckMix):
         return empty[0] if empty else min((0, 1), key=lambda i: (self.on_air(i), self.decks[i].playing, self.volume(i)))
 
     def volume(self, i: int) -> float:
-        return self.decks[i].level * (self.crossfade if i else 1 - self.crossfade)
+        return self.decks[i].level * fader(self.crossfade if i else 1 - self.crossfade)
 
     def on_air(self, i: int) -> bool:
         return self.volume(i) > HEARD

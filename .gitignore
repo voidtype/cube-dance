@@ -47,3 +47,6 @@ reference/local-photos/
 
 # Working notes next to the song programs
 /songs/BRIEF.md
+
+# Which profile this computer used last
+/profiles/.current

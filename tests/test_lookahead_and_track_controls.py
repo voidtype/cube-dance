@@ -343,10 +343,12 @@ def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
     from types import SimpleNamespace
 
     from cube_dance.app import CubeWindow
+    from cube_dance.profiles import Profiles
 
     show, PlayerState, fields = _monitor()
     model = build_hardware_model()
     app = SimpleNamespace(visual=DeckMixer(model), controls=ControlState(), track_controls=TrackControlStore(),
+                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None, _library=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, genre_looks=False, songs=None, _reset_pickup=lambda: None,
                           f1=SimpleNamespace(mark_dirty=lambda: None), link=show(),
                           audio=SimpleNamespace(sound_live=True))

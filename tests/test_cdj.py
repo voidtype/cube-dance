@@ -313,7 +313,7 @@ def window(mix):
 
 
 def row(n):
-    return 300, HEAD + NAMES + ROW * n + 10
+    return 400, HEAD + NAMES + ROW * n + 10
 
 
 def press(app, *names):
@@ -332,7 +332,7 @@ def test_click_selects_double_click_loads_and_drag_picks_the_deck(window, mix):
     assert mix.decks[0].song.title == "Harbour Lights"
     # Drag the other one to deck B
     window.on_mouse_press_event(*row(0), 1)
-    window.on_mouse_drag_event(302, row(0)[1], 2, 0)
+    window.on_mouse_drag_event(402, row(0)[1], 2, 0)
     assert window.held is None  # a shaky click isn't a drag
     window.on_mouse_drag_event(1100, 600, 800, 400)
     assert window.held.title == "Night Swim" and window.deck_at(1100, 600) == 1
@@ -377,14 +377,42 @@ def test_the_list_scrolls_and_keeps_the_selection_in_view():
     b = SongBrowser()
     draw = lambda: b.image(1500, 370, typed="", typing=False, songs=songs, picked=3, hover=4, stars={"1"}, decks=("2", None), hint="", note="")
     draw()
-    assert b.rows == 10 and b.hit(300, HEAD + NAMES + 5, 100) == 0 and b.hit(1300, 10, 100) is None
+    assert b.rows == 10 and b.hit(400, HEAD + NAMES + 5, 100) == 0 and b.hit(1300, 10, 100) is None
     b.scroll(500, 100)
     assert b.top == 90
     b.show(5, 100)
-    assert b.top == 5 and b.hit(300, HEAD + NAMES + 5, 100) == 5
+    assert b.top == 5 and b.hit(400, HEAD + NAMES + 5, 100) == 5
     assert b.image(750, 185, typed="", typing=False, songs=songs[:2], picked=None, hover=None, stars=(), decks=(), hint="", note="").size == (750, 185)
-    assert b.top == 0 and b.hit(150, (HEAD + NAMES + ROW * 1.5) / 2, 2) == 1  # half size
-    assert b.hit(150, (HEAD + NAMES + ROW * 2.5) / 2, 2) is None
+    assert b.top == 0 and b.hit(200, (HEAD + NAMES + ROW * 1.5) / 2, 2) == 1  # half size
+    assert b.hit(200, (HEAD + NAMES + ROW * 2.5) / 2, 2) is None
+
+
+def test_playlists_open_folders_scroll_and_can_be_searched(window, mix):
+    row_ = lambda id, name: (id, name, None, None, None, None, None, None, None, 12600, 300, f"/x/{name}.wav", None, "")
+    lib = Library.from_rows(Path("/x"), [row_(1, "One"), row_(2, "Two")], [],
+                            [("9", "Summer", "root", 1), ("8", " beach ", "9", 0), ("7", "warmup", "root", 0), ("5", "lost", "nowhere", 0)],
+                            [("8", 2), ("8", 1), ("7", "1"), ("7", "404")])
+    assert [(p.name, p.folders, [s.title for s in p.songs]) for p in lib.playlists] == [
+        ("Summer", (), []), ("beach", ("9",), ["Two", "One"]), ("warmup", (), ["One"])]
+    mix.library = lib
+    line = lambda n: (100, HEAD + ROW * n + 10)
+    names = lambda: [p and p.name for p in window.side()]
+    assert names() == [None, "Summer", "warmup"]
+    window.on_mouse_press_event(*line(1), 1)
+    assert names() == [None, "Summer", "beach", "warmup"] and window.playlist is None
+    window.on_mouse_press_event(*line(2), 1)
+    window.on_mouse_release_event(*line(2), 1)
+    assert [s.title for s in window.songs()] == ["Two", "One"]
+    window.on_mouse_press_event(*row(1), 1)
+    assert window.pressed[0].title == "One"
+    window.on_mouse_press_event(100, 25, 1)
+    for ch in "warm":
+        window.on_unicode_char_entered(ch)
+    assert names() == [None, "warmup"]  # typing finds playlists too
+    window.on_mouse_press_event(*line(1), 1)
+    assert window.search == "" and window.playlist.name == "warmup"
+    window.on_mouse_press_event(*line(0), 1)
+    assert window.playlist is None and window.songs() == window.looks
 
 
 def test_songs_with_a_look_are_found_in_the_library():

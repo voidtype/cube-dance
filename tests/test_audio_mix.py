@@ -26,7 +26,7 @@ def test_devices_and_visuals_get_same_post_fader_mix():
     mix.control(1, "play")
     mix.control(0, "crossfade", .5)
     both = render(mix)
-    np.testing.assert_allclose(both[-1], np.array([.5, .25]) / np.sqrt(2) / 1.35, rtol=1e-6)
+    np.testing.assert_allclose(both[-1], [.5, .25], rtol=1e-6)  # both full in the middle
     mix.control(0, "crossfade", 1.)
     mix.control(1, "level", .5)
     b = render(mix)
@@ -35,6 +35,22 @@ def test_devices_and_visuals_get_same_post_fader_mix():
     assert frame == 1536
     np.testing.assert_array_equal(window, np.vstack((a, both, b)))
     np.testing.assert_array_equal(mix.stop_record(), window)
+
+
+def test_two_loud_songs_fit_without_distortion_and_come_back_up():
+    sine = .9 * np.sin(np.arange(96000) * 2 * np.pi * 100 / 48000)[:, None]
+    mix = DeckMix(*(Player(AudioFile(np.repeat(sine, 2, 1), 48000), n, True) for n in "AB"))
+    alone = np.concatenate([render(mix) for _ in range(20)])
+    assert np.abs(alone).max() == pytest.approx(.9, abs=.001)  # one song is left alone
+    mix.control(0, "crossfade", .5)
+    both = np.concatenate([render(mix) for _ in range(40)])[5120:]
+    assert .85 < np.abs(both).max() <= 1.
+    assert (np.abs(both) > .9999).mean() < .02  # turned down, not cut off flat
+    assert np.sqrt((both ** 2).mean()) > .95 * np.sqrt((alone ** 2).mean())
+    mix.control(0, "crossfade", 1.)
+    for _ in range(100):
+        last = render(mix)
+    assert mix.limit == 1. and np.abs(last).max() == pytest.approx(.9, abs=.001)
 
 
 def test_transport_preserves_time_across_rates_loops_and_cue():

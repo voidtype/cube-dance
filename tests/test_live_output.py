@@ -11,6 +11,7 @@ from cube_dance.hardware.live import LedOutput
 from cube_dance.hardware.model import build_hardware_model
 from cube_dance.hardware.sacn import make_sacn_sink
 from cube_dance.songmatch import SongPrograms
+from cube_dance.profiles import Profiles
 from cube_dance.track_controls import TrackControlStore
 from cube_dance.visuals.engine.mixer import DeckMixer
 
@@ -67,10 +68,12 @@ def night(tmp_path):
         (tmp_path / f"{name.replace(' ', '_').lower()}.py").write_text(SHOW % (name, artist))
     now = SimpleNamespace(track=None)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
+                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _last_focus=0, genre_looks=True,
                           songs=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None),
                           audio=SimpleNamespace(sound_live=True), _on_air_track=lambda: now.track, _reset_pickup=lambda: None)
-    for name in ("_load_song_program", "_after_auto_load", "_maybe_recall_track_controls"):
+    app._library = app.songs
+    for name in ("_look_file", "_show_look", "_show_song_program", "_song_library", "_load_song_program", "_after_auto_load", "_maybe_recall_track_controls"):
         setattr(app, name, lambda *a, _n=name: getattr(CubeWindow, _n)(app, *a))
 
     def frame():
@@ -103,6 +106,9 @@ def test_a_look_picked_for_a_song_outlives_the_next_frame(night):
 def test_a_songs_show_does_not_run_on_through_an_unknown_song(night):
     night.play("Night Swim", "Luke")
     assert night.play("", "") == "night_swim"  # tags still on their way
+    assert night.play("Something Else", "Nobody") == "atlas"  # a new song always changes the look
+    night.genre_looks = False
+    night.play("Night Swim", "Luke")
     assert night.play("Something Else", "Nobody") == "deep"
     night.controls.p = presets.PRESET_ORDER.index("snake")
     assert night.play("Another One", "Nobody") == "snake"  # picked by hand, so it stays
@@ -129,7 +135,7 @@ def test_a_new_song_replaces_the_last_one_wherever_it_is_showing(night):
     night.play("Copper Wire", "Vera")
     assert night.visual.preset_name[0] == "copper_wire" and night.visual.preset_name[1] != "copper_wire"
     night.play("Something Else", "Nobody")
-    assert night.visual.preset_name[0] == "deep"
+    assert night.visual.preset_name[0] == "atlas"
 
 
 def test_a_saved_genre_look_does_not_undo_changes_after_a_gap(night):

@@ -114,6 +114,14 @@ class Player:
         return block
 
 
+def fader(x: float) -> float:
+    """How much of a song the crossfader lets through, from its own end (1) to the other (0).
+
+    Like a DJM, both are at full in the middle.
+    """
+    return math.sin(math.pi * min(.5, max(0., x)))
+
+
 class DeckMix:
     is_live = True  # continuous post-fader feed for the existing analysis and recorder
     sr = 48000
@@ -122,6 +130,7 @@ class DeckMix:
     def __init__(self, a: Player, b: Player):
         self.decks = [a, b]
         self.crossfade = 0.
+        self.limit = 1.  # turned down for a moment when two loud songs add up to too much
         self.frames = 0
         self.error = None
         self.active = False
@@ -211,11 +220,11 @@ class DeckMix:
         """The callback is the only clock when connected to a device."""
         with self._lock:
             x = self.crossfade
-            headroom = 1 + .35 * math.sin(math.pi * x)
             out.fill(0)
             for d, f in zip(self.decks, (1 - x, x)):
                 if d.playing or d.scratch_target is not None:
-                    out += d.read(len(out), self.sr, math.sin(math.pi * f / 2) / headroom)
+                    out += d.read(len(out), self.sr, fader(f))
+            self._keep_under(out)
             np.clip(out, -1., 1., out=out)
             n = min(len(out), len(self._recent))
             self._recent[:-n] = self._recent[n:]
@@ -223,6 +232,18 @@ class DeckMix:
             self.frames += len(out)
             if self._record is not None:
                 self._record.append(out.copy())
+
+    def _keep_under(self, out):
+        """Turn the whole mix down while its peaks are too high, then let it back up."""
+        peak = float(np.abs(out).max(initial=0.))
+        before = self.limit
+        self.limit = min(1 / max(1., peak), 1 - (1 - before) * math.exp(-len(out) / (.12 * self.sr)))
+        if self.limit > .9999:
+            self.limit = 1.
+        if self.limit != 1. or before != 1.:
+            n = min(len(out), 64 if self.limit < before else len(out))
+            out[:n] *= np.linspace(before, self.limit, n, dtype="f4")[:, None]
+            out[n:] *= self.limit
 
     def latest_window(self, win):
         with self._lock:

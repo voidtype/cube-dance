@@ -74,7 +74,7 @@ It also has `kick`, `snap`, `crack`, `rumble`, `voice`, `air`, `burst`, and `lif
 | [piston](../cube_dance/presets/piston.py) | Techno. One part of the frame per kick, in patterns, and a red scanner. |
 | [sandstorm](../cube_dance/presets/sandstorm.py) | One song, start to finish. The riff is heard note by note and is always the brightest thing. A bare intro, a fade to black before each drop, and two storms. The fade needs a deck. |
 
-Start the desktop app with `--dj-link-udp --genre-looks` and the F1 deck showing the last song's look changes program as each song goes on air. Before any song has, it's the focused deck. A look you saved for that song or genre with **B** wins. Genres it doesn't know, like "Electronic", leave the program alone, unless it's the last song's own show. Then a plain look takes over. If the focused deck's fader is down, the loudest deck changes instead.
+Start the desktop app with `--dj-link-udp --genre-looks` and the F1 deck showing the last song's look changes program as each song goes on air. Before any song has, it's the focused deck. A look you saved for that song or genre with **B** wins. Each genre has an order, starting with the program made for it, and every new song gets the next one that isn't already showing. Songs with no genre, or one that says little, like "Electronic", have an order of their own. A song without any details changes the program after a few seconds. Press **L** to make a [profile](../README.md#profiles-your-own-looks) with your own orders. If the focused deck's fader is down, the loudest deck changes instead.
 
 ## Programs for one song
 
@@ -90,7 +90,7 @@ Put these programs in a folder and start the desktop app with it:
 uv run cube-dance --live --dj-link-udp --song-programs songs --genre-looks
 ```
 
-When a song goes on air, the closest program replaces the last song's look wherever that is showing, or loads on the focused F1 deck. Titles and artists are compared by the three-letter pieces they share, so track numbers, "Extended Mix", swapped fields and small typos don't matter. A title without an artist also needs the right length. If nothing is close enough, the genre's program is used, or a plain look if the last song's own show is still up. A look you pick by hand stays until the next song, or until you press `G` to go back to the song's own. `F` finds any song's program by name. A look you saved for that song with **B** comes first.
+When a song goes on air, the closest program replaces the last song's look wherever that is showing, or loads on the focused F1 deck. Titles and artists are compared by the three-letter pieces they share, so track numbers, "Extended Mix", swapped fields and small typos don't matter. A title without an artist also needs the right length. If nothing is close enough, the next program for its genre is used with `--genre-looks` or a profile. Without either, a plain look takes over from the last song's own show. A look you pick by hand stays until the next song, or until you press `G` to go back to the song's own. `F` finds any song's program by name. A look you saved for that song with **B** comes first.
 
 `--match-tolerance` sets how close is close enough:
 

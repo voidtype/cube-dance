@@ -11,6 +11,8 @@ from cube_dance.control.state import ControlState
 from cube_dance.hardware.model import build_hardware_model
 from cube_dance.listen import Listener
 from cube_dance.song import Phrase, Track
+from cube_dance.profiles import Profiles
+from cube_dance.songmatch import SongPrograms
 from cube_dance.track_controls import TrackControlStore, built_in_look
 from cube_dance.visuals.base import Features
 from cube_dance.visuals.engine.mixer import DeckMixer
@@ -107,6 +109,7 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     info = SimpleNamespace(genre="Techno")
     deck = SimpleNamespace(number=3, source="USB", title="One", artist="A", bpm=128., elapsed=1., remaining=9., info=info)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
+                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _reset_pickup=lambda: None,
                           genre_looks=False, songs=None,
                           f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
@@ -114,6 +117,9 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
     app._load_song_program = lambda *a: CubeWindow._load_song_program(app, *a)
     app._after_auto_load = lambda deck: CubeWindow._after_auto_load(app, deck)
+    for name in ("_look_file", "_show_look", "_show_song_program", "_song_library"):
+        setattr(app, name, lambda *a, _n=name: getattr(CubeWindow, _n)(app, *a))
+    app._library = SongPrograms()
     before = app.visual.preset_name[0]
 
     def play(title, genre):
@@ -124,12 +130,14 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     assert play("One", "Techno") == before  # off unless asked for
     app.genre_looks = True
     assert play("Two", "Techno") == "piston"
-    assert play("Three", "Electronic") == "piston"  # says too little to change anything
+    assert play("Three", "Electronic") == "atlas"  # a new song always changes the look
+    assert play("Again", "Techno") == "tunnel"  # the next in techno's order
+    assert play("Again", "Techno") == "tunnel"  # but only once a song
     assert play("Four", "House") == "mirrorball"
     assert app.controls.p == app.visual.preset_index[0]  # so the next frame doesn't switch it back
     app.visual.set_deck_preset(0, "snake")
     CubeWindow._bind_active_track_controls(app, as_genre=True)
-    assert play("Five", "Techno") == "piston"
+    assert play("Five", "Techno") == "barberpole"
     assert play("Six", "House") == "snake"
 
 

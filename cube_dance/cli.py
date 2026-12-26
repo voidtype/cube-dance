@@ -73,9 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--track-controls", default=None, metavar="PATH",
                    help="JSON file storing per-track lighting controls (auto-recalled on LINK track change; press B to bind).")
     p.add_argument("--genre-looks", action="store_true",
-                   help="Pick a built-in program for each song's genre as it goes on air. Looks saved with B come first.")
+                   help="Change program with each song, by its genre. Looks saved with B come first.")
     p.add_argument("--song-programs", default=None, metavar="FOLDER",
                    help="Folder of programs made for one song each (they have a SONG). The best match on air is loaded.")
+    p.add_argument("--profile", default=None, metavar="NAME",
+                   help="Whose looks to play, made if it's new. Otherwise the last one used. L changes it while running.")
+    p.add_argument("--profiles", default=None, metavar="FOLDER", help="Where the profiles are (default: profiles in this project).")
     p.add_argument("--match-tolerance", type=float, default=0.5, metavar="0-1",
                    help="How loosely a song may match its program: 0 = that version only, 0.5 = remixes too, 1 = anything similar.")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
@@ -373,6 +376,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--program needs an existing file and cannot be combined with --visual vu or --set")
         ns.preset = str(Path(ns.program).resolve())
 
+    if ns.profile:
+        from .profiles import Profiles
+
+        try:
+            Profiles(ns.profiles, ns.profile)
+        except (OSError, ValueError) as exc:
+            parser.error(f"--profile {ns.profile}: {exc}")
+
     if ns.selftest:
         from .config import CubeConfig
         from .selftest import run_selftest
@@ -407,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
         track_controls_path=ns.track_controls, genre_looks=ns.genre_looks,
         song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
+        profile=ns.profile, profiles_folder=ns.profiles,
         led_sink=sink, led_watch=watch, map_config=ns.map_config,
     )
     return 0

@@ -66,10 +66,30 @@ class CdjWindow(mglw.WindowConfig):
         self.mouse = (0, 0)
         self.clicked = (None, 0.)  # for double-clicks
         self.rolled = 0.  # part of a row still to scroll
+        self.playlist = None  # the one being shown, or None for the songs with a look
+        self.opened = set()  # folders
 
     # --- The list ---
-    def songs(self) -> list:
-        return self.mix.library.search(self.search, 200) if self.search.strip() else list(self.looks)
+    def songs(self):
+        if self.search.strip():
+            return self.mix.library.search(self.search, 200)
+        return self.playlist.songs if self.playlist else self.looks
+
+    def side(self) -> list:
+        """The lines beside the songs: ``None`` for the songs with a look, then the playlists."""
+        every = self.mix.library.playlists
+        asked = self.search.lower().split()
+        named = [p for p in every if not p.is_folder and all(part in p.name.lower() for part in asked)] if asked else []
+        return [None, *(named or [p for p in every if self.opened.issuperset(p.folders)])]
+
+    def pick_side(self, line: int) -> None:
+        chosen = self.side()[line]
+        if chosen is not None and chosen.is_folder:
+            self.opened ^= {chosen.id}
+        else:
+            self.playlist = chosen
+            self.type("")
+            self.typing = False
 
     def type(self, text: str) -> None:
         self.search, self.pick, self.browser.top = text, None, 0
@@ -128,11 +148,17 @@ class CdjWindow(mglw.WindowConfig):
         hint = f"Loading on deck {'AB'[self.load_to]}: type, then Enter" if self.load_to is not None else KEYS if self.typing else HINT
         note = f"No sound: {self.mix.error}" if self.mix.error and not self.mute else ""
         decks = tuple(d.song.id if d.song else None for d in self.mix.decks)
-        showing = size, self.search, self.typing, self.pick, self.hover, self.browser.top, hint, note, decks
+        side = self.side()
+        showing = (size, self.search, self.typing, self.pick, self.hover, self.browser.top, hint, note, decks,
+                   self.browser.side_top, self.playlist and self.playlist.id, frozenset(self.opened))
         if showing != self.shown:
             self.list_hud.set_image(self.browser.image(
                 *size, typed=self.search, typing=self.typing, songs=songs, picked=self.pick, hover=self.hover, stars=self.stars,
-                decks=decks, hint=hint, note=note))
+                decks=decks, hint=hint, note=note,
+                side=[("Songs with their own look", 0, len(self.looks), None) if p is None else
+                      (p.name, len(p.folders), len(p.songs), p.id in self.opened if p.is_folder else None) for p in side],
+                source=None if self.search.strip() else next(
+                    (i for i, p in enumerate(side) if (p and p.id) == (self.playlist and self.playlist.id)), None)))
             self.shown = showing
         self.list_hud.render(w, h, margin=MARGIN)
 
@@ -186,9 +212,10 @@ class CdjWindow(mglw.WindowConfig):
 
     def row_at(self, x, y):
         point = self.list_hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, margin=MARGIN)
-        return self.browser.hit(*point, len(self.songs())) if point else None
+        return self.browser.hit(*point, len(self.songs()), len(self.side())) if point else None
 
     def on_mouse_position_event(self, x, y, dx, dy) -> None:
+        self.mouse = x, y
         row = self.row_at(x, y)
         self.hover = row if isinstance(row, int) else None
 
@@ -201,6 +228,8 @@ class CdjWindow(mglw.WindowConfig):
             self.typing = True
             if row == "clear":
                 self.type("")
+        elif isinstance(row, tuple):
+            self.pick_side(row[1])
         elif row is not None:
             song, now = self.songs()[row], monotonic()
             self.pick = row
@@ -237,7 +266,11 @@ class CdjWindow(mglw.WindowConfig):
         self.rolled -= y_offset * 2  # a trackpad sends many small moves
         rows = int(self.rolled)
         self.rolled -= rows
-        self.browser.scroll(rows, len(self.songs()))
+        point = self.list_hud.image_point(*self.mouse, self.wnd.size, self.wnd.buffer_size, margin=MARGIN)
+        if point and self.browser.on_side(*point):
+            self.browser.scroll_side(rows, len(self.side()))
+        else:
+            self.browser.scroll(rows, len(self.songs()))
         self.hover = None
 
     def on_close(self) -> None:

@@ -173,7 +173,7 @@ def test_waveform_clicks_are_independent_and_use_logical_coordinates():
     wnd = SimpleNamespace(size=(800, 500), buffer_size=(1600, 1000), mouse_exclusivity=False)
     state = SimpleNamespace(_left=1, wnd=wnd, link_hud=hud, show_controls=False,
                             _link_snapshot=dj_link.parse_params({"players": {"3": player(), "5": player()}}),
-                            _zoomed=frozenset(), _wave_pressed=False, _buttons=set())
+                            _zoomed=frozenset(), _wave_pressed=False, _buttons=set(), decks_big=True, _link_drawn=True)
 
     def click(x, y):
         CubeWindow.on_mouse_press_event(state, x, y, 1)
@@ -190,6 +190,19 @@ def test_waveform_clicks_are_independent_and_use_logical_coordinates():
     wnd.size = wnd.buffer_size = (244, 200)
     click(100, 170)
     assert not state._zoomed and not state._buttons
+    click(100, 40)  # the heading closes it, and a click on the strip opens it again
+    assert not state.decks_big
+    state._link_drawn = False
+    click(100, 170)
+    assert state.decks_big and not state._zoomed
+
+
+def test_the_strip_has_one_short_line_for_each_deck():
+    from cube_dance.render.now_playing import draw_strip
+
+    two = dj_link.parse_params({"players": {"3": player(), "5": player()}})
+    assert draw_strip(two).size == (440, 56) and draw_panel(two).height > 300
+    assert draw_strip(dj_link.parse_params({"players": {}})).size == (440, 32)
 
 
 def test_network_waveform_toggle_and_track_change(monkeypatch):

@@ -117,6 +117,21 @@ class SongPrograms:
                     continue
                 if song:
                     self.programs.append(song)
+        self._read()
+
+    def drop(self, names) -> None:
+        """Leave out the programs with these names."""
+        self.programs = [s for s in self.programs if s.name not in names]
+        self._read()
+
+    def joined(self, others: "SongPrograms") -> "SongPrograms":
+        """These programs and then the others', to search as one."""
+        both = SongPrograms(built_in=False, tolerance=self.tolerance)
+        both.programs = self.programs + others.programs
+        both._read()
+        return both
+
+    def _read(self) -> None:
         self._index = [(grams(s.title), grams(s.title) | grams(s.artist)) for s in self.programs]
         self._plain = [(grams(plain(s.title, s.artist)), grams(plain(s.title, s.artist)) | grams(_GUEST_RE.sub("", s.artist)))
                        for s in self.programs]

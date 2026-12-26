@@ -126,6 +126,26 @@ def _warning(draw, y, text):
     draw.multiline_text((74, top + 27), text, font=_FONT(14), fill=_INK, anchor="lm", spacing=5)
 
 
+def draw_strip(snapshot: Snapshot) -> Image.Image:
+    """One line for each deck: what's on, how fast and how long is left."""
+    decks = snapshot.decks
+    img = Image.new("RGBA", (_WIDTH, 8 + 24 * max(1, len(decks))))
+    draw = ImageDraw.Draw(img)
+    font = _FONT(13)
+    draw.rounded_rectangle((0, 0, _WIDTH - 1, img.height - 1), 8, "#090e19b0")
+    if not decks:
+        draw.text((12, 16), _fit(snapshot.status, font, _WIDTH - 24), font=font, fill=_MUTED, anchor="lm")
+    for i, deck in enumerate(decks):
+        y = 16 + 24 * i
+        colour = _MINT if deck.on_air else _MUTED
+        draw.text((12, y), str(deck.number), font=font, fill=colour, anchor="lm")
+        times = "  ".join(filter(None, (f"{deck.bpm:.1f}" if deck.bpm else "", "-" + _clock(deck.remaining) if deck.remaining is not None else "")))
+        draw.text((_WIDTH - 12, y), times, font=font, fill=_MUTED, anchor="rm")
+        name = f"{deck.title} - {deck.artist}" if deck.artist else deck.title
+        draw.text((30, y), _fit(name, font, _WIDTH - 60 - font.getlength(times)), font=font, fill=_WHITE if deck.on_air else _MUTED, anchor="lm")
+    return img
+
+
 def draw_panel(snapshot: Snapshot) -> Image.Image:
     row_height = _row_height(snapshot)
     img = _background(len(snapshot.decks), snapshot.simulated, row_height).copy()

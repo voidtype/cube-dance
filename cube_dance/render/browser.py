@@ -1,4 +1,4 @@
-"""The song list at the top of the Simple CDJ window."""
+"""The playlists and song list at the top of the Simple CDJ window."""
 
 from functools import lru_cache
 
@@ -10,8 +10,9 @@ from .mixer import COLOURS, DIM, INK
 ACCENT = "#ffda91"
 HEAD, NAMES, ROW = 46, 26, 28  # heights at the design width of 1500
 # Heading, left edge, width
-COLUMNS = (("", 14, 44), ("Title", 62, 560), ("Artist", 640, 340), ("Genre", 996, 180), ("BPM", 1192, 60), ("Key", 1266, 56),
-           ("Time", 1336, 60), ("", 1412, 70))
+COLUMNS = (("", 312, 44), ("Title", 360, 446), ("Artist", 822, 256), ("Genre", 1094, 128), ("BPM", 1236, 48), ("Key", 1296, 50),
+           ("Time", 1358, 56), ("", 1424, 60))
+SIDE = 290  # the playlists' width
 
 
 def clock(seconds) -> str:
@@ -23,20 +24,29 @@ class SongBrowser:
         self.scale = 1.
         self.rows = 0  # how many songs fit
         self.top = 0  # the first one shown
+        self.side_rows = 0
+        self.side_top = 0
         self._fit = None
 
     def scroll(self, by: int, count: int) -> None:
         self.top = max(0, min(self.top + by, count - self.rows))
+
+    def scroll_side(self, by: int, count: int) -> None:
+        self.side_top = max(0, min(self.side_top + by, count - self.side_rows))
 
     def show(self, i: int, count: int) -> None:
         """Bring song ``i`` into view."""
         self.top = min(max(self.top, i - self.rows + 1), i)
         self.scroll(0, count)
 
-    def image(self, width, height, *, typed, typing, songs, picked, hover, stars, decks, hint, note):
+    def image(self, width, height, *, typed, typing, songs, picked, hover, stars, decks, hint, note,
+              side=(), source=None):
+        """``side`` has ``(name, depth, count, open)`` for each line of playlists: open is None unless it's a folder."""
         k = self.scale = width / 1500
         self.rows = max(0, int((height / k - HEAD - NAMES - 8) // ROW))
+        self.side_rows = max(0, int((height / k - HEAD - 8) // ROW))
         self.scroll(0, len(songs))
+        self.scroll_side(0, len(side))
         if self._fit is None or self._fit[0] != k:
             font = _load_font(max(8, round(18 * k)))
 
@@ -62,31 +72,50 @@ class SongBrowser:
         for name, x, room in COLUMNS:
             text(x, HEAD + 12, name, DIM, room)
         if not songs:
-            text(62, HEAD + NAMES + 16, "Nothing like that", DIM)
+            text(360, HEAD + NAMES + 16, "Nothing like that" if typed else "No songs in here", DIM)
         for n, song in enumerate(songs[self.top:self.top + self.rows]):
             i, y = self.top + n, HEAD + NAMES + n * ROW
             if i in (picked, hover):
-                p.rectangle((8 * k, y * k, 1484 * k, (y + ROW - 1) * k), fill="#24405c" if i == picked else "#141d2c")
+                p.rectangle((306 * k, y * k, 1484 * k, (y + ROW - 1) * k), fill="#24405c" if i == picked else "#141d2c")
             on = [d for d, id in enumerate(decks) if id == song.id]
             cells = ("", song.title, song.artist, song.genre, f"{song.bpm:.0f}" if song.bpm else "-", song.key, clock(song.seconds),
                      song.path.suffix[1:])
             for (_, x, room), cell in zip(COLUMNS, cells):
-                text(x, y + ROW / 2, cell, INK if x == 62 else DIM, room)
+                text(x, y + ROW / 2, cell, INK if x == 360 else DIM, room)
             if on:
-                text(14, y + ROW / 2, "AB"[on[0]], COLOURS[on[0]])
+                text(312, y + ROW / 2, "AB"[on[0]], COLOURS[on[0]])
             if song.id in stars:
-                text(36, y + ROW / 2, "*", ACCENT)
-        if len(songs) > self.rows > 0:  # where we are in the list
-            top, tall = HEAD + NAMES, self.rows * ROW
-            size = max(24, tall * self.rows / len(songs))
-            at = top + (tall - size) * self.top / (len(songs) - self.rows)
-            p.rounded_rectangle((1489 * k, at * k, 1495 * k, (at + size) * k), 3 * k, fill="#4a5a6c")
+                text(336, y + ROW / 2, "*", ACCENT)
+        for n, (name, depth, count, is_open) in enumerate(side[self.side_top:self.side_top + self.side_rows]):
+            y, x = HEAD + n * ROW, 20 + 16 * min(depth, 5)
+            here = self.side_top + n == source
+            if here:
+                p.rectangle((8 * k, y * k, SIDE * k, (y + ROW - 1) * k), fill="#24405c")
+            if is_open is not None:
+                text(x, y + ROW / 2, "v" if is_open else ">", ACCENT)
+            text(x + 18, y + ROW / 2, name, INK if here or is_open is not None else "#c6d1dd", 226 - x)
+            if is_open is None:
+                text(SIDE - 10, y + ROW / 2, str(count), DIM, anchor="rm")
+        p.line((299 * k, HEAD * k, 299 * k, height), fill="#1d2938", width=max(1, round(k)))
+        for x, top, rows, first, count in ((1489, HEAD + NAMES, self.rows, self.top, len(songs)),
+                                           (291, HEAD, self.side_rows, self.side_top, len(side))):
+            if count > rows > 0:  # where we are in the list
+                tall = rows * ROW
+                size = max(24, tall * rows / count)
+                at = top + (tall - size) * first / (count - rows)
+                p.rounded_rectangle((x * k, at * k, (x + 6) * k, (at + size) * k), 3 * k, fill="#4a5a6c")
         return img
 
-    def hit(self, x, y, count: int):
-        """``"search"``, ``"clear"``, the number of the song there, or ``None``."""
+    def on_side(self, x, y) -> bool:
+        return x / self.scale < 299 and y / self.scale >= HEAD
+
+    def hit(self, x, y, count: int, side: int = 0):
+        """``"search"``, ``"clear"``, the number of the song there, ``("side", line)`` or ``None``."""
         x, y = x / self.scale, y / self.scale
         if y < HEAD:
             return "clear" if 588 <= x <= 620 else "search" if x < 588 else None
+        if x < 299:
+            i = self.side_top + int((y - HEAD) // ROW)
+            return ("side", i) if i < min(side, self.side_top + self.side_rows) else None
         i = self.top + int((y - HEAD - NAMES) // ROW)
         return i if y >= HEAD + NAMES and self.top <= i < min(count, self.top + self.rows) else None

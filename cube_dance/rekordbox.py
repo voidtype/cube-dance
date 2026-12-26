@@ -29,6 +29,9 @@ LEFT JOIN djmdKey k ON k.ID = c.KeyID
 LEFT JOIN djmdLabel l ON l.ID = c.LabelID
 WHERE c.rb_local_deleted = 0"""
 _CUES = "SELECT ContentID, InMsec, OutMsec, Kind, Comment FROM djmdCue WHERE rb_local_deleted = 0"
+# Attribute: 0 a playlist, 1 a folder. Smart ones (4) are a search with no songs of their own, so they're left out.
+_PLAYLISTS = "SELECT ID, Name, ParentID, Attribute FROM djmdPlaylist WHERE rb_local_deleted = 0 AND Attribute IN (0, 1) ORDER BY Seq"
+_ENTRIES = "SELECT PlaylistID, ContentID FROM djmdSongPlaylist WHERE rb_local_deleted = 0 ORDER BY TrackNo"
 # Hot cues are numbered 1 to 3, then on from 5: rekordbox once used 4 for loops.
 _HOT = {1: "A", 2: "B", 3: "C", **{5 + i: "DEFGH"[i] for i in range(5)}}
 _LOSSLESS = {".wav", ".aiff", ".aif", ".flac"}
@@ -72,6 +75,15 @@ class LibrarySong:
         wave = lambda tag, detail: WaveformData(tags[tag][24:], True, detail) if len(tags.get(tag, b"")) > 24 else None
         return TrackBundle(meta, wave("PWV4", False), wave("PWV5", True), _try(_grid, tags.get("PQTZ")), self.cues,
                            _try(lambda tag: parse_structure(bytes(4) + tag), tags.get("PSSI")))
+
+
+@dataclass(frozen=True)
+class Playlist:
+    id: str
+    name: str
+    folders: tuple[str, ...] = ()  # the ids of the folders it's in, outermost first
+    is_folder: bool = False
+    songs: tuple[LibrarySong, ...] = ()
 
 
 def _try(parse, tag):
@@ -122,8 +134,9 @@ def load_audio(path: Path) -> AudioFile:
 
 
 class Library:
-    def __init__(self, songs):
+    def __init__(self, songs, playlists=()):
         self.songs = list(songs)
+        self.playlists = list(playlists)  # as rekordbox shows them, each folder followed by what's in it
         self._ordered = sorted(self.songs, key=lambda s: (s.words, s.path.suffix.lower() not in _LOSSLESS))
         self._last = None
 
@@ -143,18 +156,31 @@ class Library:
         try:
             db.session.execute(text("PRAGMA query_only = 1"))
             return cls.from_rows(Path(db.db_directory) / "share", db.session.execute(text(_SONGS)).all(),
-                                 db.session.execute(text(_CUES)).all())
+                                 *(db.session.execute(text(q)).all() for q in (_CUES, _PLAYLISTS, _ENTRIES)))
         finally:
             db.close()
 
     @classmethod
-    def from_rows(cls, share: Path, songs, cues) -> "Library":
+    def from_rows(cls, share: Path, songs, cues, playlists=(), entries=()) -> "Library":
         found = {}
         for song, start, end, kind, name in cues:
             if start is not None and (not kind or kind in _HOT):
                 found.setdefault(str(song), []).append(
                     Cue(start / 1000, name or "", _HOT.get(kind, ""), None, end / 1000 if end and end > start else None))
-        return cls(cls._song(row, share, found) for row in songs if row[11])
+        songs = [cls._song(row, share, found) for row in songs if row[11]]
+        by_id, held, inside = {s.id: s for s in songs}, {}, {}
+        for playlist, song in entries:
+            if str(song) in by_id:
+                held.setdefault(str(playlist), []).append(by_id[str(song)])
+        for id, name, parent, kind in playlists:
+            inside.setdefault(str(parent), []).append((str(id), (name or "").strip() or "Untitled", kind == 1))
+
+        def walk(parent, folders):
+            for id, name, is_folder in inside.pop(parent, ()):  # pop, so a damaged tree can't go round for ever
+                yield Playlist(id, name, folders, is_folder, tuple(held.get(id, ())))
+                yield from walk(id, folders + (id,))
+
+        return cls(songs, walk("root", ()))
 
     @staticmethod
     def _song(row, share, cues) -> LibrarySong:

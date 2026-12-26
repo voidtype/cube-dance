@@ -7,6 +7,7 @@ from cube_dance.app import CubeWindow
 from cube_dance.control.state import ControlState
 from cube_dance.hardware.model import build_hardware_model
 from cube_dance.songkit import Hero, Place, Score
+from cube_dance.profiles import Profiles
 from cube_dance.songmatch import SongPrograms, plain, read_song
 from cube_dance.track_controls import TrackControlStore
 from cube_dance.visuals.base import Features
@@ -95,6 +96,7 @@ def test_app_loads_the_songs_own_program_and_survives_a_broken_one(folder):
     info = SimpleNamespace(genre="Techno")
     deck = SimpleNamespace(number=1, source="USB", title="", artist="Luke", bpm=124., elapsed=1., remaining=299., info=info)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
+                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _reset_pickup=lambda: None, genre_looks=True,
                           songs=SongPrograms(folder), f1=SimpleNamespace(mark_dirty=lambda: None),
                           audio=SimpleNamespace(sound_live=True),
@@ -102,6 +104,10 @@ def test_app_loads_the_songs_own_program_and_survives_a_broken_one(folder):
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
     app._after_auto_load = lambda deck: CubeWindow._after_auto_load(app, deck)
     app._load_song_program = lambda *a: CubeWindow._load_song_program(app, *a)
+
+    for name in ("_look_file", "_show_look", "_show_song_program", "_song_library"):
+        setattr(app, name, lambda *a, _n=name: getattr(CubeWindow, _n)(app, *a))
+    app._library = app.songs
 
     def play(title):
         deck.title = title
@@ -111,9 +117,9 @@ def test_app_loads_the_songs_own_program_and_survives_a_broken_one(folder):
     assert play("Night Swim") == "swim"
     assert play("Harbour Lights") == "harbour"
     assert play("Bad One") == "piston"  # falls back to its genre
-    assert play("Unknown Song") == "piston"
+    assert play("Unknown Song") == "tunnel"  # and the next song changes it
     app.audio.sound_live = False
-    assert play("Night Swim") == "piston"  # nothing until it's heard
+    assert play("Night Swim") == "tunnel"  # nothing until it's heard
 
 
 def test_score_lands_drops_on_the_beat_and_fades_before_them():

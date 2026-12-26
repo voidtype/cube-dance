@@ -45,7 +45,9 @@ uv run --extra rekordbox simple-cdj
 ```
 
 Drag a song from the list onto a deck, or double-click it to load the free one. The list starts with the songs that have
-a look of their own, marked `*`. Click the search box or press **L** and type to find any other; **Up**, **Down** and **Enter** work too. **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
+a look of their own, marked `*`. Click the search box or press **L** and type to find any other; **Up**, **Down** and **Enter** work too.
+Your playlists are down the left: click one to open it, and typing finds playlists by name as well. Smart playlists aren't listed.
+**1** and **2** play or pause deck A and B. **Left** and **Right** jump four
 beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Grab the
 top waveform to drag or scratch it, and click the lower one to seek. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
 point, or sets it while paused. There is no key lock, so tempo changes the pitch.
@@ -113,7 +115,7 @@ uv run cube-dance --live --dj-link-udp                       # listen only
 uv run cube-dance --live --dj-link-udp --dj-link-announce    # real CDJs
 ```
 
-Add `--genre-looks` to change program with each song's genre ([which programs](docs/programs.md#programs-for-genres)).
+Add `--genre-looks` to change program with every new song, by its genre ([which programs](docs/programs.md#programs-for-genres)).
 Add `--song-programs songs` to load a program made for the song itself (the [songs](songs) folder has nearly 300), and
 `--match-tolerance 0-1` to set how loosely a song may match ([how it works](docs/programs.md#programs-for-one-song)).
 Add `--track-controls looks.json` to save a look per track. Press `B` while a track plays on
@@ -124,6 +126,24 @@ another edit of it, next plays on air. This needs a mixer that reports which dec
 To pick a song's look by hand, press `F`, type part of its title or artist and press `Enter`. It loads on
 the selected deck and works without `--song-programs` or any decks. After trying another look, `G` or
 `BROWSE` twice on the F1 goes back to the one for the song that's playing.
+
+The decks take one line each at the bottom left. Click it, or press `I`, for waveforms and tags. It opens by itself when a
+deck needs something from you.
+
+### Profiles: your own looks
+
+Press `L` to choose whose looks play. **+ New** makes a profile, such as `evan`. Then pick a genre, or the song that's
+playing, and click looks to add them in the order you prefer. Each new song gets the next look in its list, never the one
+that's already showing. **Anything else** covers songs without a genre. Whatever you leave alone keeps the usual looks.
+
+A profile is a folder, `profiles/evan`. Copy it to another computer to have everything there:
+
+- `programs/` is for your own programs. They show up in the pop-up, and one with a [`SONG`](docs/programs.md#programs-for-one-song)
+  loads for that song before anyone else's.
+- `saved.json` keeps the looks you save with `B`, and `profile.json` your choices from the pop-up.
+
+The last profile used comes back next time. `--profile evan` picks one at the start. For each song Cube Dance goes by your choice for
+that song, a look saved with `B`, your own program for it, the program in `songs`, then the order for its genre.
 
 The live sound is always the master. LINK data can arrive late or not at all, so use lookahead
 only to get ready, and fire from the sound itself (`f.audio.bass`, `f.audio.events`). If the
