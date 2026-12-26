@@ -101,7 +101,7 @@ class MidiInput:
                             self._close(outgoing)
                             outgoing = None
                             self.output_active = False
-            except (OSError, RuntimeError, ImportError, ValueError):
+            except Exception:  # noqa: BLE001 - try again: a controller must come back after anything
                 pass
             finally:
                 self.active = self.output_active = False

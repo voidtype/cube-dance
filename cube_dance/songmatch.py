@@ -102,7 +102,22 @@ def read_song(path: Path) -> SongProgram | None:
 
 
 def _read_song(path: Path) -> SongProgram | None:
-    for node in ast.parse(path.read_text(encoding="utf-8"), str(path)).body:
+    text = path.read_text(encoding="utf-8")
+    compile_all = True
+    start = re.search(r"^SONG[ \t]*=", text, re.M)
+    if start and start.start() == text.find("SONG"):  # not some other mention of it first
+        end = start.start()
+        for _ in range(40):  # up to where the statement is complete
+            end = text.find("\n", end + 1)
+            if end < 0:
+                break
+            try:
+                found = ast.parse(text[start.start():end], str(path))
+            except SyntaxError:
+                continue
+            compile_all = False
+            break
+    for node in (ast.parse(text, str(path)) if compile_all else found).body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "SONG" for t in node.targets):
             song = ast.literal_eval(node.value)
             if not isinstance(song, dict) or not str(song.get("title") or "").strip():

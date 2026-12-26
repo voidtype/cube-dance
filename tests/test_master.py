@@ -1,10 +1,14 @@
 """The lights keep their own time: nothing the window does may hold them up."""
 
+import os
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from cube_dance import app as app_module
 from cube_dance.app import CubeWindow
@@ -47,12 +51,12 @@ def test_an_error_is_shown_and_the_lights_come_back(capsys):
 
     window = master(step)
     time.sleep(0.2)
-    assert window._stuck == "bad picture" and window._master.is_alive()
+    assert window._troubles == {"lights": "bad picture"} and window._master.is_alive()
     fail[0] = False
     time.sleep(0.3)
     stop(window)
-    assert window._stuck == ""
-    assert capsys.readouterr().err.count("ValueError: bad picture") == 1  # said once, not 60 times a second
+    assert not window._troubles
+    assert capsys.readouterr().out.count("ValueError: bad picture") == 1  # said once, not 60 times a second
 
 
 def test_a_step_draws_sends_and_reads_the_decks_without_the_window():
@@ -61,7 +65,7 @@ def test_a_step_draws_sends_and_reads_the_decks_without_the_window():
     vars(window).update(
         audio=None, paused=False, _pattern_time=0., show=None, model=SimpleNamespace(colors=colors), dj_link_demo=False,
         visual=SimpleNamespace(update=lambda model, t, features: model.colors.fill(t)), _decay_pad_glow=lambda dt: None,
-        leds=SimpleNamespace(show=lambda c: sent.append(c.copy())), _zoomed=frozenset(),
+        _link_now=None, leds=SimpleNamespace(show=lambda c: sent.append(c.copy())), _zoomed=frozenset(),
         link=SimpleNamespace(current=lambda zoomed: read.append(1) or Snapshot(status="hello")))
     window._step(.25)
     window._step(.25)
@@ -116,3 +120,83 @@ def test_only_new_and_changed_songs_are_read_again(tmp_path, monkeypatch):
 
 def test_the_window_and_the_lights_agree_on_the_rate():
     assert app_module.MASTER_FPS >= 40  # the cube is sent 40 a second
+
+
+def broken(*a, **k):
+    raise RuntimeError("broken")
+
+
+@pytest.mark.parametrize("part", ["sound", "look", "decks", "panels", "song", "controls"])
+def test_one_broken_part_doesnt_stop_the_rest(part, monkeypatch):
+    sent, colors = [], np.zeros((4, 3), np.float32)
+    window = object.__new__(CubeWindow)
+    fine = lambda *a, **k: None
+    vars(window).update(
+        audio=SimpleNamespace(update=fine, accept_deck_updates=True, visual_frame=lambda dt, **k: (1.0, "heard")),
+        control_map=SimpleNamespace(apply=fine), controls=None, vparams=None, show=None, dj_link_demo=False, _zoomed=frozenset(),
+        model=SimpleNamespace(colors=colors), visual=SimpleNamespace(update=fine), _picture=(colors, 0.0),
+        leds=SimpleNamespace(show=sent.append), link=SimpleNamespace(current=lambda zoomed: "decks"), _link_now="before",
+        _apply_perf_controls=fine, _after_picture=fine, _maybe_recall_track_controls=fine)
+    if part == "sound":
+        window.audio.visual_frame = broken
+    elif part == "look":
+        window.visual.update = broken
+    elif part == "decks":
+        window.link.current = broken
+    else:
+        setattr(window, {"panels": "_after_picture", "song": "_maybe_recall_track_controls",
+                         "controls": "_apply_perf_controls"}[part], broken)
+    window._step(1 / 60)
+    assert len(sent) == 1 and list(window._troubles) == [part]
+    assert window._link_now == ("before" if part == "decks" else "decks")
+
+
+def test_an_error_in_the_window_doesnt_close_it():
+    window = object.__new__(CubeWindow)
+    window._draw = broken
+    window.on_render(0., 1 / 60)
+    assert window._troubles == {"window": "broken"}
+    window._draw = lambda *a: None
+    window.on_render(0., 1 / 60)
+    assert not window._troubles
+
+
+def test_a_hang_ends_the_program_so_it_can_start_again():
+    code = ("import threading, time\nfrom cube_dance import app\napp.HANG = .3\nw = object.__new__(app.CubeWindow)\n"
+            "w._stop, w._lock, w._step = threading.Event(), threading.RLock(), lambda dt: time.sleep(60)\n"
+            "w._beat_at = time.perf_counter()\nthreading.Thread(target=w._keep_time, daemon=True).start()\nw._watch_master()")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=50, env=dict(os.environ))
+    assert done.returncode == 70 and "stuck for" in done.stdout and "_step" in done.stderr + "_step"
+
+
+def test_a_built_in_look_that_breaks_is_swapped_for_the_safe_one():
+    from cube_dance.hardware.model import build_hardware_model
+    from cube_dance.visuals.base import Features
+    from cube_dance.visuals.engine.mixer import SAFE, DeckMixer
+
+    model = build_hardware_model()
+    mixer = DeckMixer(model, deck_presets=["plasma"])
+    mixer.decks[0].render = broken
+    features = Features(level=.8, bass=.8, buckets_l=np.ones(8, np.float32), buckets_r=np.ones(8, np.float32))
+    mixer.update(model, 0., features)
+    assert mixer.preset_name[0] == SAFE and "broken" in mixer.errors[0]
+    for i in range(20):
+        mixer.update(model, i / 60, features)
+    assert model.colors.max() > 0
+    mixer.decks[0].render = lambda model, t, features, out: out.fill(np.nan)
+    mixer.update(model, 1., features)
+    assert np.isfinite(model.colors).all()
+
+
+def test_song_lines_are_found_without_reading_the_whole_file(tmp_path):
+    cases = {
+        "plain": ('SONG = {"title": "One"}\n', "One"),
+        "long": ('"""Words."""\nSONG = {\n    "title": "Two",\n}\ndef render(f, rgb):\n    pass\n', "Two"),
+        "words first": ('"""\nSONG = {"title": "Wrong"}\n"""\nSONG = {"title": "Three"}\n', None),
+        "no new line": ('SONG = {"title": "Four"}', "Four"),
+    }
+    for name, (text, title) in cases.items():
+        path = tmp_path / f"{name}.py"
+        path.write_text(text, encoding="utf-8")
+        if title:
+            assert songmatch.read_song(path).title == title

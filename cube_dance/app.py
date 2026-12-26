@@ -11,8 +11,12 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import faulthandler
 import functools
+import gc
 import math
+import os
+import sys
 import threading
 import time
 import traceback
@@ -49,6 +53,7 @@ from . import presets
 
 
 SONGS = Path(__file__).resolve().parents[1] / "songs"  # searched when no --song-programs folder is given
+HANG = 6.0  # seconds without a new picture before it's worth starting again
 MASTER_FPS = 60  # pictures a second for the lights, whatever the window manages
 
 
@@ -92,9 +97,9 @@ def leave_full_screen(wnd) -> bool:
 def _shared(event):
     """For what the window's events change while the master is reading it."""
     @functools.wraps(event)
-    def held(self, *args, **kwargs):
+    def held(self, *args):
         with getattr(self, "_lock", None) or contextlib.nullcontext():
-            return event(self, *args, **kwargs)
+            return self._safely("window", event, self, *args) if hasattr(self, "_safely") else event(self, *args)
     return held
 
 
@@ -138,7 +143,10 @@ class CubeWindow(mglw.WindowConfig):
     _lock = threading.RLock()
     _stop = threading.Event()
     _master = None
-    _stuck = ""  # why the master can't draw
+    _troubles: dict = {}  # what isn't working, and why
+    _told: dict = {}  # when each was last printed
+    _draw_at = 0.0  # when the window last started a picture
+    _beat_at = 0.0  # when the master last finished a picture
     _hud_stale = False
     _record_next = False
     clean = False  # nothing on screen but the cube, and anything that has gone wrong
@@ -328,7 +336,14 @@ class CubeWindow(mglw.WindowConfig):
         if type(self).record_auto:
             self._toggle_recording()
         self._master = threading.Thread(target=self._keep_time, name="cube-master", daemon=True)
+        self._beat_at = time.perf_counter()
         self._master.start()
+        if os.environ.get("CUBE_DANCE_RESTARTS"):  # only when something will start it again
+            threading.Thread(target=self._watch_master, name="cube-watch", daemon=True).start()
+        # The library is a million small things that never go away. Looking through them again
+        # and again to free memory stops everything for a moment, so leave them out of it.
+        gc.collect()
+        gc.freeze()
 
     # --- Helpers -------------------------------------------------------------
     def _set_aspect(self, w: int, h: int) -> None:
@@ -399,7 +414,8 @@ class CubeWindow(mglw.WindowConfig):
             lines = _control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)
         else:
             lines = []  # help hidden, but still surface the REC indicator
-        stuck = f"● LIGHTS STUCK   {self._stuck[:60]}" if self._stuck else None
+        troubles = self._troubles
+        stuck = f"● TROUBLE WITH THE {next(iter(troubles)).upper()}   {next(iter(troubles.values()))[:60]}" if troubles else None
         leds = f"● LEDS NOT SENDING   {self.leds.error[:60]}" if self.leds is not None and self.leds.error else None
         notice = self._notice[0] if time.monotonic() < self._notice[1] else None
         lines = [line for line in (stuck, leds, self._alert(), rec, notice) if line] + lines
@@ -537,36 +553,58 @@ class CubeWindow(mglw.WindowConfig):
         It keeps its own time. The window only shows the latest picture, so a slow, hidden or
         frozen window can't hold up the lights.
         """
+        sys.setswitchinterval(0.0005)  # Python makes threads wait 5 ms for each other, ten times for one picture
         last = time.perf_counter()
         due = last
-        said = float("-inf")
         while not self._stop.is_set():
             now = time.perf_counter()
             try:
                 with self._lock:
-                    self._step(now - last)
-                self._stuck = ""
-            except Exception as exc:  # the lights carry on, with their last picture if need be
-                self._stuck = str(exc) or type(exc).__name__
-                if now - said > 10:
-                    said = now
-                    traceback.print_exc()
-            last = now
+                    self._safely("lights", self._step, now - last)
+            except Exception:  # even saying so failed: a full disk, a closed terminal
+                pass
+            last = self._beat_at = now
             due = max(due + 1 / MASTER_FPS, time.perf_counter())
             self._stop.wait(max(0.0, due - time.perf_counter()))
+
+    def _safely(self, part: str, work, *args, otherwise=None):
+        """Do one part of the show. If it fails, say so (now and then) and carry on with the rest."""
+        try:
+            result = work(*args)
+        except Exception as exc:
+            now = time.monotonic()
+            self._troubles = {**self._troubles, part: str(exc) or type(exc).__name__}
+            if now - self._told.get(part, float("-inf")) > 10:
+                self._told = {**self._told, part: now}
+                print(f"[{part}] went wrong, carrying on:\n{traceback.format_exc()}")
+            return otherwise
+        if part in self._troubles:
+            self._troubles = {k: v for k, v in self._troubles.items() if k != part}
+        return result
+
+    def _watch_master(self) -> None:
+        """If the lights hang for good, end the program so ``start-the-night.command`` starts it afresh."""
+        while not self._stop.wait(0.5):
+            if time.perf_counter() - self._beat_at > HANG:
+                print(f"[lights] stuck for {HANG:g} seconds: starting again", flush=True)
+                faulthandler.dump_traceback()  # where it got stuck
+                os._exit(70)
+
+    def _hear(self, frame_time: float):
+        self.audio.update(frame_time)
+        return self.audio.visual_frame(
+            frame_time, forecast=getattr(self.link, "active_lookahead", None),
+            track=getattr(self.link, "active_track", None),
+            tempo=getattr(self.link, "active_tempo", None),
+        )
 
     def _step(self, frame_time: float) -> None:
         """One picture for the lights. Nothing here may touch the window or its graphics."""
         # Buttons -> global flags; then route faders/encoder/knobs/pads to the mixer.
         if self.audio is not None:
             self.control_map.apply(self.controls, self.vparams)
-            self.audio.update(frame_time)
-            t, features = self.audio.visual_frame(
-                frame_time, forecast=getattr(self.link, "active_lookahead", None),
-                track=getattr(self.link, "active_track", None),
-                tempo=getattr(self.link, "active_tempo", None),
-            )
-            self._apply_perf_controls(features, frame_time)
+            t, features = self._safely("sound", self._hear, frame_time) or (self._picture[1] + frame_time, Features())
+            self._safely("controls", self._apply_perf_controls, features, frame_time)
         else:
             if not self.paused:
                 self._pattern_time += frame_time
@@ -583,7 +621,22 @@ class CubeWindow(mglw.WindowConfig):
                 self._show_act = act.name
                 print(f"[show] {act.clock:>7}  {act.name} — {act.note}")
                 self._refresh_hud()
-        self.visual.update(self.model, t, features)
+        self._safely("look", self.visual.update, self.model, t, features)
+        if self.leds is not None:
+            self.leds.show(self.model.colors)
+        self._picture = self.model.colors.copy(), t  # the window shows this whenever it's ready
+        self._safely("panels", self._after_picture, frame_time)
+        if self.link or self.dj_link_demo:
+            if self.link:
+                # Reading the decks also fetches their songs, so it can't wait for the window
+                self._link_now = self._safely("decks", self.link.current, self._zoomed, otherwise=self._link_now)
+            # LINK can change between audio callbacks. Reconsider the
+            # latest on-air deck when the next audio block is analysed.
+            if self.audio is not None and self.audio.accept_deck_updates:
+                self._safely("song", self._maybe_recall_track_controls)
+
+    def _after_picture(self, frame_time: float) -> None:
+        """Light the controllers' pads, and note any look that broke."""
         if isinstance(self.visual, DeckMixer):
             now = time.monotonic()
             if now-self._last_feedback >= .05 and (self.show_controls or self.midi.active or self.f1_usb.active):
@@ -612,19 +665,18 @@ class CubeWindow(mglw.WindowConfig):
                         self._reset_pickup()
         else:
             self._decay_pad_glow(frame_time)
-        if self.leds is not None:
-            self.leds.show(self.model.colors)
-        self._picture = self.model.colors.copy(), t  # the window shows this whenever it's ready
-        if self.link or self.dj_link_demo:
-            if self.link:
-                # Reading the decks also fetches their songs, so it can't wait for the window
-                self._link_now = self.link.current(self._zoomed)
-            # LINK can change between audio callbacks. Reconsider the
-            # latest on-air deck when the next audio block is analysed.
-            if self.audio is not None and self.audio.accept_deck_updates:
-                self._maybe_recall_track_controls()
 
     def on_render(self, render_time: float, frame_time: float) -> None:
+        """Draw the window. An error here costs one picture on this screen, not the show."""
+        # Never faster than the lights: a hidden window isn't held to the screen's rate, and
+        # one that runs flat out takes the time the lights need.
+        spare = self._draw_at + 1 / (MASTER_FPS + 1) - time.perf_counter()
+        if 0 < spare < 0.1:
+            time.sleep(spare)
+        self._draw_at = time.perf_counter()
+        self._safely("window", self._draw, render_time, frame_time)
+
+    def _draw(self, render_time: float, frame_time: float) -> None:
         if self.mode == "fly" and not self.show_controls:  # frozen while controls are up
             self._fly_step(frame_time)
 
@@ -758,7 +810,7 @@ class CubeWindow(mglw.WindowConfig):
                 self._record_next = True
                 return
         with self._lock:
-            self._key(key, action, keys)
+            self._safely("window", self._key, key, action, keys)
 
     def _escape(self) -> None:
         now = time.monotonic()
@@ -1314,5 +1366,8 @@ def run(
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS
+    if not faulthandler.is_enabled():
+        with contextlib.suppress(Exception):  # no terminal to write to
+            faulthandler.enable()  # says where, if it ever crashes outright
     with screen_on():
         mglw.run_window_config(CubeWindow, args=args)

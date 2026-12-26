@@ -924,12 +924,19 @@ class MetadataCache:
             try:
                 job = self._queue.get(timeout=0.01 if self._extras and self._extras[0][0] <= time.monotonic() else 0.25)
             except queue.Empty:
-                self._fetch_extra()
+                try:
+                    self._fetch_extra()
+                except Exception as exc:  # this thread fetches every song, so it can't stop for one
+                    print(f"[link] couldn't read a song's extras: {exc!r}")
                 continue
             if job is None or self._stop.is_set():
                 break
             key, requesting_player = job
-            bundle = self._fetch_one(key, requesting_player)
+            try:
+                bundle = self._fetch_one(key, requesting_player)
+            except Exception as exc:
+                bundle = None  # it's asked for again in a while
+                print(f"[link] couldn't read a song's details: {exc!r}")
             now = time.monotonic()
             with self._lock:
                 self._pending.discard(key)

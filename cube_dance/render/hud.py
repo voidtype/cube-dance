@@ -50,12 +50,16 @@ class HudOverlay:
         self.prog = ctx.program(vertex_shader=_HUD_VS, fragment_shader=_HUD_FS)
         self.font = _load_font(font_size)
         self._tex: mgl.Texture | None = None
+        self._lines: list[str] | None = None  # the words it shows, if that's all it shows
         self._img_w = 0
         self._img_h = 0
         self._vbo = ctx.buffer(reserve=4 * 4 * 4)  # 4 verts * (2 pos + 2 uv) floats
         self.vao = ctx.vertex_array(self.prog, [(self._vbo, "2f 2f", "in_pos", "in_uv")])
 
     def set_text(self, lines: list[str]) -> None:
+        if self._lines == lines:
+            return  # drawing words is slow, and most of the time they haven't changed
+        self._lines = list(lines)
         pad = 10
         line_h = (self.font.size + 6) if hasattr(self.font, "size") else 18
         width = 4
@@ -71,10 +75,11 @@ class HudOverlay:
         draw = ImageDraw.Draw(img)
         for i, ln in enumerate(lines):
             draw.text((pad, pad + i * line_h), ln, font=self.font, fill=(230, 230, 240, 255))
-        self.set_image(img)
+        self.set_image(img, words=True)
 
-    def set_image(self, img: Image.Image) -> None:
+    def set_image(self, img: Image.Image, *, words: bool = False) -> None:
         """Upload an RGBA overlay drawn in top-left image coordinates."""
+        self._lines = self._lines if words else None
         img_w, img_h = img.size
         img = img.transpose(Image.FLIP_TOP_BOTTOM)  # GL texture origin bottom-left
 

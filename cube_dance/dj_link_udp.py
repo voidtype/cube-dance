@@ -1235,7 +1235,10 @@ class DirectLinkReceiver:
                         break
                     if not self._accept_source_ip(src_ip):
                         continue
-                    parsed = parse_packet(logical_port, data)
+                    try:
+                        parsed = parse_packet(logical_port, data)
+                    except Exception:  # whatever it was, the next packet may be fine
+                        continue
                     if parsed is None or self._is_self_packet(parsed):
                         continue
                     if src_ip and src_ip != "0.0.0.0":
@@ -1245,7 +1248,10 @@ class DirectLinkReceiver:
                         if src_ip not in self._peer_ips:
                             self._peer_ips.add(src_ip)
                             last_announce = 0.0
-                    state = self.store.apply(parsed, addr=src_ip, now=recv_time)
+                    try:
+                        state = self.store.apply(parsed, addr=src_ip, now=recv_time)
+                    except Exception:
+                        continue
                     if isinstance(parsed, BeatPacket) and self.on_beat is not None:
                         try:
                             self.on_beat(state, parsed)

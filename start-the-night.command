@@ -10,6 +10,7 @@ if [[ -z $INPUT ]]; then
   echo "Open $0 in a text editor and fill in INPUT first."
   exit 1
 fi
+export CUBE_DANCE_RESTARTS=1  # tells it to stop if it ever hangs, as this starts it again
 while true; do
   caffeinate -di uv run --no-sync cube-dance --live --input-device "$INPUT" --dj-link-udp --dj-link-announce \
     ${LAPTOP:+--dj-link-bind} $LAPTOP --song-programs songs --genre-looks --sacn "$CONTROLLER" "$@"

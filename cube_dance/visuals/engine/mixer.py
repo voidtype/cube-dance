@@ -8,11 +8,16 @@ weighted by its deck volume (the F1 fader). The mixer is a ``Visual``.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from ..params import VisualParams
 from .context import EnvFollower
 from .engine import VisualEngine
+
+
+SAFE = "deep"  # what comes on when a look breaks
 
 
 class DeckMixer:
@@ -30,6 +35,7 @@ class DeckMixer:
         self.surface = Surface(self)
         self.errors = [""] * 4
         self._fallback = {}
+        self.safe_at = {}  # when a broken look was last swapped for the safe one
         self._awaiting_frame = set()
         self.model = model
         self.n_buckets = n_buckets
@@ -175,7 +181,12 @@ class DeckMixer:
                 self._awaiting_frame.discard(i)
             except Exception as exc:
                 if i not in self._fallback:
-                    raise
+                    if self.preset_name[i] == SAFE and self.safe_at.get(i) == t:
+                        raise  # it has only just been put there
+                    self.set_deck_preset(i, SAFE)
+                    self.safe_at[i] = t
+                    self.errors[i] = f"Deck {i + 1} restored {SAFE}: {exc}"
+                    continue
                 name, previous = self._fallback[i]
                 previous_was_file = getattr(previous, "_user_file", False)
                 self._replace(i, name, previous)
@@ -203,4 +214,6 @@ class DeckMixer:
             acc.fill(0.0)
         if vp.master != 1.0:
             acc *= vp.master
+        if not math.isfinite(float(acc.sum())):
+            np.nan_to_num(acc, copy=False, nan=0.0, posinf=1.0, neginf=0.0)
         np.clip(acc, 0.0, 1.0, out=model.colors)

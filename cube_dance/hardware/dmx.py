@@ -90,6 +90,17 @@ class DmxLayout:
             )
             for uni in sorted(rows)
         )
+        # The same as one long list, to pick every channel of every universe at once: which byte of
+        # the (n_leds, 4) RGBW frame goes there. Channels nobody uses take the zero after its end.
+        self.spans: list[tuple[int, int, int]] = []  # universe, start, end
+        at, picks = 0, []
+        for p in self.plans:
+            pick = np.full(p.length, buf_index * 4, dtype=np.intp)
+            pick[p.channels] = p.rows.astype(np.intp) * 4 + p.comps
+            picks.append(pick)
+            self.spans.append((p.universe, at, at + p.length))
+            at += p.length
+        self.picks = np.concatenate(picks) if picks else np.zeros(0, np.intp)
 
     @property
     def universes(self) -> tuple[int, ...]:
@@ -159,12 +170,8 @@ class DmxSink:
         amps = rgbw8.sum(dtype=np.int64) / 255 * 0.02  # 20 mA per colour at full
         if self.max_amps and amps > self.max_amps:
             rgbw8 = (rgbw8 * (self.max_amps / amps)).astype(np.uint8)
-        out: dict[int, bytes] = {}
-        for p in self.layout.plans:
-            buf = np.zeros(p.length, dtype=np.uint8)
-            buf[p.channels] = rgbw8[p.rows, p.comps]
-            out[p.universe] = buf.tobytes()
-        return out
+        channels = np.append(rgbw8, np.uint8(0))[self.layout.picks].tobytes()
+        return {universe: channels[a:b] for universe, a, b in self.layout.spans}
 
     def _packet(self, universe: int, dmx_bytes: bytes, sequence: int) -> bytes:
         raise NotImplementedError

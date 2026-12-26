@@ -75,6 +75,8 @@ class F1Usb(MidiInput):
                     self._say("F1 unplugged")
                 else:
                     self._say(f"can't open the F1 ({exc}); close Traktor and Controller Editor")
+            except Exception as exc:  # noqa: BLE001 - it must come back after anything
+                self._say(f"lost the F1 ({exc!r}), trying again")
             finally:
                 self.active = self.output_active = False
                 self._last = None
