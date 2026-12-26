@@ -171,7 +171,7 @@ def test_waveform_clicks_are_independent_and_use_logical_coordinates():
     hud = HudOverlay.__new__(HudOverlay)
     hud._tex, hud._img_w, hud._img_h = True, 440, 316
     wnd = SimpleNamespace(size=(800, 500), buffer_size=(1600, 1000), mouse_exclusivity=False)
-    state = SimpleNamespace(_left=1, wnd=wnd, link_hud=hud, show_controls=False,
+    state = SimpleNamespace(_left=1, wnd=wnd, link_hud=hud, show_controls=False, clean=False,
                             _link_snapshot=dj_link.parse_params({"players": {"3": player(), "5": player()}}),
                             _zoomed=frozenset(), _wave_pressed=False, _buttons=set(), decks_big=True, _link_drawn=True)
 
