@@ -241,6 +241,8 @@ class CubeWindow(mglw.WindowConfig):
         self._zoomed = self.initial_zoom
         self.decks_big = bool(self.initial_zoom)  # waveforms and tags, or one line for each deck
         self._link_drawn = None
+        self._link_mapped = frozenset()  # decks whose song has a look of its own
+        self._mapped = {}
         self._wave_pressed = False
         self.profiles = Profiles(self.profiles_folder, self.profile)
         for problem in (self.profiles.problem, *self.profiles.current.problems):
@@ -582,9 +584,10 @@ class CubeWindow(mglw.WindowConfig):
                 else:
                     snapshot = demo_snapshot(render_time, self._zoomed)
                 big = self.decks_big or any(d.hint for d in snapshot.decks)  # a deck that needs help says how
-                if snapshot is not self._link_snapshot or big != self._link_drawn:
-                    self.link_hud.set_image((draw_panel if big else draw_strip)(snapshot))
-                    self._link_snapshot, self._link_drawn = snapshot, big
+                mapped = frozenset(d.number for d in snapshot.decks if self._is_mapped(d))
+                if snapshot is not self._link_snapshot or big != self._link_drawn or mapped != self._link_mapped:
+                    self.link_hud.set_image((draw_panel if big else draw_strip)(snapshot, mapped))
+                    self._link_snapshot, self._link_drawn, self._link_mapped = snapshot, big, mapped
                 # LINK can change between audio callbacks. Reconsider the
                 # latest on-air deck when the next audio block is analysed.
                 if self.audio is not None and self.audio.accept_deck_updates:
@@ -958,6 +961,24 @@ class CubeWindow(mglw.WindowConfig):
     def _try_look(self, name: str) -> bool:
         return self._show_look(int(self.controls.focus_deck) % self.visual.n_decks, name)
 
+    def _is_mapped(self, deck) -> bool:
+        """Whether this very song has a look that will come up by itself, not just one for its genre."""
+        if not isinstance(self.visual, DeckMixer) or deck.title in ("", "Unknown track"):
+            return False
+        profile, saved = self.profiles.current, self.track_controls
+        length = deck.elapsed + deck.remaining if deck.elapsed is not None and deck.remaining is not None else None
+        # Looking through 300 songs takes a few milliseconds, so only when something changed
+        choices = (id(profile), id(self.songs), [(s["title"], s["looks"]) for s in profile.songs], [b.key for b in saved.bindings])
+        key = (deck.title, deck.artist, round(deck.bpm or 0), length and round(length))
+        was = self._mapped.get(deck.number)
+        if was is None or was[:2] != (key, choices):
+            details = dict(title=deck.title, artist=deck.artist, bpm=deck.bpm, duration_s=length)
+            chosen = any(self._look_file(name) for name in profile.song_looks(deck.title, deck.artist))
+            yes = bool(chosen or saved.match(**details) or profile.programs.best(**details)
+                       or self.songs and self.songs.best(**details))
+            was = self._mapped[deck.number] = (key, choices, yes)
+        return was[2]
+
     def _load_song_program(self, deck: int, details, songs=None) -> bool:
         """Load the program made for this song, if there is one. True if it's now showing."""
         songs = songs or self.songs
@@ -968,7 +989,7 @@ class CubeWindow(mglw.WindowConfig):
         program, score = match
         if not CubeWindow._show_song_program(self, deck, program):
             return False
-        print(f"[songs] {program.name} for {details['title']!r} (match {score:.2f})")
+        self._say(f"MAPPED: {details['title']} has its own look, {program.name} (match {score:.2f})")
         return True
 
     def _show_song_program(self, deck: int, program) -> bool:
@@ -1029,7 +1050,7 @@ class CubeWindow(mglw.WindowConfig):
             self._auto_track = track_id
             if self._show_look(deck, chosen):
                 self._song_look = (deck, chosen)
-                print(f"[profile] {chosen}, chosen for {details['title']!r}")
+                self._say(f"MAPPED: {details['title']} has its own look, {chosen}")
                 return True
         if found is None or found[0].kind == "genre":
             if track_id == self._auto_track and not again:
@@ -1077,7 +1098,10 @@ class CubeWindow(mglw.WindowConfig):
         self._reset_pickup()
         self.f1.mark_dirty()
         label = binding.genre or binding.signature.title or binding.key
-        print(f"[track] recalled {binding.kind} controls for {label!r} (score={score:.2f})")
+        if binding.kind == "track":
+            self._say(f"MAPPED: {details['title'] or label} has a look you saved")
+        else:
+            print(f"[track] recalled {binding.kind} controls for {label!r} (score={score:.2f})")
         return True
 
     def _bind_active_track_controls(self, *, as_genre: bool = False) -> None:

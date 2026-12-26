@@ -112,7 +112,7 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     deck = SimpleNamespace(number=3, source="USB", title="One", artist="A", bpm=128., elapsed=1., remaining=9., info=info)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
                           profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
-                          _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _reset_pickup=lambda: None,
+                          _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _say=print, _reset_pickup=lambda: None,
                           genre_looks=False, songs=None,
                           f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
                           link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None)))

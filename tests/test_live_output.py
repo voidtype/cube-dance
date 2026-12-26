@@ -71,7 +71,7 @@ def night(tmp_path):
                           profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _last_focus=0, genre_looks=True,
                           songs=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None),
-                          audio=SimpleNamespace(sound_live=True), _on_air_track=lambda: now.track, _reset_pickup=lambda: None)
+                          audio=SimpleNamespace(sound_live=True), _on_air_track=lambda: now.track, _reset_pickup=lambda: None, _say=lambda text: said.append(text), said=(said := []))
     app._library = app.songs
     for name in ("_look_file", "_show_look", "_show_song_program", "_song_library", "_load_song_program", "_after_auto_load", "_maybe_recall_track_controls"):
         setattr(app, name, lambda *a, _n=name: getattr(CubeWindow, _n)(app, *a))
@@ -101,6 +101,7 @@ def test_a_look_picked_for_a_song_outlives_the_next_frame(night):
     assert night.play(None) == "punchy"
     assert night.play("Night Swim", "Luke") == "punchy"  # a gap in the same song leaves their pick alone
     assert night.play("Copper Wire", "Vera") == "copper_wire"  # but the next song gets its own
+    assert [text.split(" has")[0] for text in night.said] == ["MAPPED: Night Swim", "MAPPED: Copper Wire"]  # and says so
 
 
 def test_a_songs_show_does_not_run_on_through_an_unknown_song(night):

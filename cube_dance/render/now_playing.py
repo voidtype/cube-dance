@@ -63,8 +63,17 @@ def _background(count, simulated, row_height):
     return img
 
 
+def _tag(draw, x, y):
+    """Say that this song has a look mapped to it. Returns where the title can start."""
+    font = _FONT(11)
+    end = x + font.getlength("MAPPED") + 12
+    draw.rounded_rectangle((x, y - 8, end, y + 8), 5, _AMBER)
+    draw.text((x + 6, y), "MAPPED", font=font, fill=_INK, anchor="lm")
+    return end + 7
+
+
 @lru_cache(maxsize=32)
-def _labels(number, state, air, master, bpm, title, artist, has_beat, times):
+def _labels(number, state, air, master, bpm, title, artist, has_beat, times, mapped=False):
     """Keep text shaping out of the beat transition path."""
     small, medium, large = _FONT(13), _FONT(14), _FONT(18)
     img = Image.new("RGBA", (_WIDTH, 76))
@@ -80,8 +89,9 @@ def _labels(number, state, air, master, bpm, title, artist, has_beat, times):
         draw.text((_WIDTH - 16, 10), f"{bpm:.1f} BPM", font=small, fill=_WHITE, anchor="ra")
     if master:
         draw.text((248, 10), "MASTER", font=small, fill="#ffce73")
-    title_width = _WIDTH - (88 if has_beat else 32)
-    draw.text((16, 32), _fit(title, large, title_width), font=large, fill=_WHITE)
+    left = _tag(draw, 16, 43) if mapped else 16
+    title_width = _WIDTH - (72 if has_beat else 16) - left
+    draw.text((left, 32), _fit(title, large, title_width), font=large, fill=_WHITE)
     draw.text((_WIDTH - 16, 57), times, font=small, fill=_MUTED, anchor="ra")
     available = _WIDTH - 48 - small.getlength(times)
     draw.text((16, 56), _fit(artist, medium, available), font=medium, fill=_MUTED)
@@ -126,8 +136,8 @@ def _warning(draw, y, text):
     draw.multiline_text((74, top + 27), text, font=_FONT(14), fill=_INK, anchor="lm", spacing=5)
 
 
-def draw_strip(snapshot: Snapshot) -> Image.Image:
-    """One line for each deck: what's on, how fast and how long is left."""
+def draw_strip(snapshot: Snapshot, mapped=()) -> Image.Image:
+    """One line for each deck: what's on, how fast and how long is left. ``mapped`` decks are tagged."""
     decks = snapshot.decks
     img = Image.new("RGBA", (_WIDTH, 8 + 24 * max(1, len(decks))))
     draw = ImageDraw.Draw(img)
@@ -142,11 +152,12 @@ def draw_strip(snapshot: Snapshot) -> Image.Image:
         times = "  ".join(filter(None, (f"{deck.bpm:.1f}" if deck.bpm else "", "-" + _clock(deck.remaining) if deck.remaining is not None else "")))
         draw.text((_WIDTH - 12, y), times, font=font, fill=_MUTED, anchor="rm")
         name = f"{deck.title} - {deck.artist}" if deck.artist else deck.title
-        draw.text((30, y), _fit(name, font, _WIDTH - 60 - font.getlength(times)), font=font, fill=_WHITE if deck.on_air else _MUTED, anchor="lm")
+        left = _tag(draw, 30, y) if deck.number in mapped else 30
+        draw.text((left, y), _fit(name, font, _WIDTH - 30 - left - font.getlength(times)), font=font, fill=_WHITE if deck.on_air else _MUTED, anchor="lm")
     return img
 
 
-def draw_panel(snapshot: Snapshot) -> Image.Image:
+def draw_panel(snapshot: Snapshot, mapped=()) -> Image.Image:
     row_height = _row_height(snapshot)
     img = _background(len(snapshot.decks), snapshot.simulated, row_height).copy()
     draw = ImageDraw.Draw(img)
@@ -160,7 +171,7 @@ def draw_panel(snapshot: Snapshot) -> Image.Image:
         if deck.remaining is not None:
             timing.append("-" + _clock(deck.remaining))
         img.alpha_composite(_labels(deck.number, deck.state, deck.on_air, deck.master, deck.bpm,
-                                    "Not connected" if deck.hint else deck.title, deck.artist, bool(deck.beat), "   ".join(timing)), (0, y))
+                                    "Not connected" if deck.hint else deck.title, deck.artist, bool(deck.beat), "   ".join(timing), deck.number in mapped and not deck.hint), (0, y))
         if deck.beat:
             for j in range(4):
                 x = _WIDTH - 61 + j * 12

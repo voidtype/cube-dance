@@ -41,7 +41,7 @@ def app(tmp_path):
         visual=DeckMixer(build_hardware_model()), controls=ControlState(), track_controls=TrackControlStore(),
         _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, genre_looks=False, songs=None,
         _library=SongPrograms(tmp_path), profiles=Profiles(tmp_path / "people"), track_controls_path=None, _controls_from=None,
-        _nameless_at=None, _auto_pick=None, _joined=None, f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
+        _nameless_at=None, _auto_pick=None, _joined=None, _mapped={}, f1=SimpleNamespace(mark_dirty=lambda: None), audio=SimpleNamespace(sound_live=True),
         link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None) if deck.title else None), deck=deck,
         _search=None, _search_at=0, _search_skip=False, _notice=("", 0.), _browse_at=float("-inf"), _last_focus=0,
         _knob_engaged=[False] * 4, _knob_ref=[.5] * 4, _keys_down=set(), leds=None, _esc_at=float("-inf"),
@@ -127,3 +127,23 @@ def test_hand_pick_stays_until_the_next_song(app):
     app.deck.title = "Night Swim (Late Remix)"
     app._maybe_recall_track_controls()
     assert app.visual.preset_name[0] == "swim"
+
+
+def test_a_deck_says_when_its_song_has_its_own_look(app):
+    def loaded(title, artist="Luke"):
+        app.deck.title, app.deck.artist = title, artist
+        return app._is_mapped(app.deck)
+
+    assert not loaded("Night Swim")  # nothing would load it by itself without a songs folder
+    app.songs = app._library
+    assert loaded("Night Swim") and not loaded("Something Else") and not loaded("Unknown track") and not loaded("")
+    evan = app.profiles.create("evan")
+    assert not loaded("Something Else")
+    evan.set_song("Something Else", "Luke", ["removed"])
+    assert not loaded("Something Else")
+    evan.set_song("Something Else", "Luke", ["snake"])  # straight away, with the song already on the deck
+    assert loaded("Something Else")
+    evan.set_song("Something Else", "Luke", [])
+    evan.set_genre("House", ["snake"])
+    app.deck.info.genre = "House"
+    assert not loaded("Something Else")  # a genre's look isn't this song's own

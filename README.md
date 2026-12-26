@@ -136,6 +136,8 @@ Press `L` to choose whose looks play. **+ New** makes a profile, such as `evan`.
 playing, and click looks to add them in the order you prefer. Each new song gets the next look in its list, never the one
 that's already showing. **Anything else** covers songs without a genre, which otherwise go by their tempo. Whatever you leave alone keeps the usual looks.
 
+A song with a look of its own gets a **MAPPED** tag as soon as it's on a deck, and a message when its look comes up.
+
 A profile is a folder, `profiles/evan`. Copy it to another computer to have everything there:
 
 - `programs/` is for your own programs. They show up in the pop-up, and one with a [`SONG`](docs/programs.md#programs-for-one-song)

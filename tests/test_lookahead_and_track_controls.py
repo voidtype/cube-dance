@@ -349,7 +349,7 @@ def test_recall_stays_with_its_deck_and_repeats_after_leaving_the_air():
     model = build_hardware_model()
     app = SimpleNamespace(visual=DeckMixer(model), controls=ControlState(), track_controls=TrackControlStore(),
                           profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None, _library=None,
-                          _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, genre_looks=False, songs=None, _reset_pickup=lambda: None,
+                          _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, genre_looks=False, songs=None, _reset_pickup=lambda: None, _say=print,
                           f1=SimpleNamespace(mark_dirty=lambda: None), link=show(),
                           audio=SimpleNamespace(sound_live=True))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
@@ -427,7 +427,7 @@ def test_missing_genre_saves_nothing_and_a_song_beats_its_genre(capsys):
     deck = SimpleNamespace(number=3, source="USB", title="Night Swim", artist="Luke", bpm=174.,
                            elapsed=1., remaining=9., info=info)
     app = SimpleNamespace(visual=DeckMixer(build_hardware_model()), controls=ControlState(),
-                          track_controls=TrackControlStore(), _last_recalled_track=None,
+                          track_controls=TrackControlStore(), _last_recalled_track=None, _say=print,
                           link=SimpleNamespace(on_air_deck=lambda prefer=None: (deck, None)))
     app._on_air_track = lambda: CubeWindow._on_air_track(app)
     app._load_song_program = lambda *a: False

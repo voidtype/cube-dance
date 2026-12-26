@@ -203,6 +203,9 @@ def test_the_strip_has_one_short_line_for_each_deck():
     two = dj_link.parse_params({"players": {"3": player(), "5": player()}})
     assert draw_strip(two).size == (440, 56) and draw_panel(two).height > 300
     assert draw_strip(dj_link.parse_params({"players": {}})).size == (440, 32)
+    for draw in (draw_strip, draw_panel):  # a tag on just the deck whose song has its own look
+        amber = lambda img: sum(n for n, c in img.getcolors(1 << 20) if c[:3] == (255, 176, 32))
+        assert amber(draw(two)) == 0 < amber(draw(two, {5})) < amber(draw(two, {3, 5}))
 
 
 def test_network_waveform_toggle_and_track_change(monkeypatch):
