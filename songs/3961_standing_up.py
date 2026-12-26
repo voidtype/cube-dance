@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Right Here Right Now (CamelPhat Remix)", "artist": "Fatboy Slim", "bpm": 123.0, "seconds": 502}
 SWATCHES = {"sea": "#00D08A", "reef": "#00A8C0", "fern": "#4E9A12", "ochre": "#D07808", "fur": "#FF6A1C",
             "bone": "#FFF4E2"}

@@ -10,6 +10,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside, skin
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Sun Goes Down", "artist": "Nu:Logic", "bpm": 174, "seconds": 271}
 SWATCHES = {"sun": "#ff7408", "ember": "#ff2a04", "yolk": "#ffc040", "emerald": "#00ff70",
             "violet": "#6a14ff", "copper": "#ff5218", "moon": "#b48cff"}

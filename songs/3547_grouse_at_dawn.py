@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Barrump", "artist": "Claude VonStroke", "bpm": 124.0, "seconds": 362}
 SWATCHES = {"feather": "#a8400c", "tip": "#ffd3a0", "sac": "#8f9200", "shine": "#fff36b", "frost": "#e4f3ff", "dawn": "#ff4f6d"}
 FEATHERS = 11

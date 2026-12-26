@@ -10,6 +10,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Escape", "artist": "Eli Brown", "bpm": 127, "seconds": 190}
 SWATCHES = {"sheet": "#ffe6bd", "beam": "#5fa8ff", "orange": "#ff4a00", "cell": "#8a4a08", "night": "#0a1a4a"}
 KNOBS = {"beam": Knob(1.0, 0.2, 1.4), "sway": Knob(1.0, 0, 2)}

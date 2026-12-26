@@ -12,6 +12,7 @@ import numpy as np
 from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Bailalo VIP", "artist": "A-Cray & Zigi SC", "bpm": 174.96, "seconds": 207}
 SWATCHES = {"slash": "#00ffd0", "violet": "#6a10ff", "plum": "#c0108a", "leaf": "#c8560c"}
 FLOOR = (0, 1, 5, 4)  # the floor corners in the order they're walked

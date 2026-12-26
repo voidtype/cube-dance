@@ -13,6 +13,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Score
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Shrunken Heads", "artist": "Wolfgang Gartner", "bpm": 128.0, "seconds": 246}
 SWATCHES = {"bone": "#ffe3b8", "cord": "#c00010", "poison": "#5cff00", "bile": "#12c832"}
 KNOBS = {"squeeze": Knob(1.0, 0.4, 1.6), "stitches": Knob(1.0, 0, 1.6), "puff": Knob(1.0, 0.5, 1.4)}

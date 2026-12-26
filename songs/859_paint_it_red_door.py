@@ -10,6 +10,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU, slab, turned
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "The Rolling Stones - Paint It, Black", "artist": "", "bpm": 157.25, "seconds": 204}
 SWATCHES = {"door": "#d3001c", "wet": "#ff3a4c", "raw": "#ffc4ba", "old": "#4a0010"}
 BANDS = 7

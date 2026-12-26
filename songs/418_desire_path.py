@@ -7,6 +7,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Emerging Path", "artist": "KOAN Sound", "bpm": 166.0, "seconds": 284}
 SWATCHES = {"straw": "#e8c34a", "blade": "#6fd01a", "moss": "#1f4a10", "path": "#00e0c0", "print": "#b6fff0"}
 PITCH = 0.43  # metres from blade to blade

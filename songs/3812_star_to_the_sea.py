@@ -10,6 +10,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Starlight (Original Version)", "artist": "The Supermen Lovers, Mani Hoffman", "bpm": 127.5,
         "seconds": 364}
 SWATCHES = {"star": "#ffe9b8", "brass": "#e07a10", "sea": "#0c2cd0", "deep": "#1a1070"}

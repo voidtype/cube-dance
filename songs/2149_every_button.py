@@ -11,6 +11,7 @@ from cube_dance.songkit import Hero, Place, Score
 from cube_dance.program import Knob, Pad
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Richard Grey - Everybody (Original Mix)", "artist": "", "bpm": 126, "seconds": 226}
 SWATCHES = {"brass": "#ff9a26", "press": "#fff0c4", "butter": "#ffd23c", "mint": "#3cffae", "tangerine": "#ff5a0a",
             "cross": "#ff2418", "buzz": "#8affd0", "hall": "#ffb84a"}

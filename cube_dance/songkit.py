@@ -169,6 +169,30 @@ class Score:
         self._looped = False
         self._hop = 99.0  # beats since the deck last went back
         self._left = self._in = 0.0
+        self._weight = self._heaviest = 0.0  # of the low end: now, and the most before this phrase
+        self._start = self._name = None  # the phrase and the song being heard
+        self._early = False  # the drop came before the chorus the deck has marked
+
+    def _landed_early(self, a, song, chorus, here, span, dt) -> bool:
+        """Whether the drop just landed on a phrase the deck doesn't call a chorus.
+
+        That takes a breakdown, then a low end well above anything heard in the song so far,
+        right as a phrase starts.
+        """
+        wave = getattr(a, "wave", None)
+        if wave is None or len(wave) < 32 or not song or here is None:
+            return False
+        total = np.cumsum(np.mean(wave, axis=1, dtype=np.float64))
+        n = len(total) // 16  # average away all but the low end, which isn't auto-levelled
+        loud = float(np.sqrt(np.mean(np.square((total[n:] - total[:-n]) / n))))
+        self._weight += (loud - self._weight) * (1 - np.exp(-dt / 0.12))
+        if self._name != getattr(song, "id", None):
+            self._name, self._heaviest = getattr(song, "id", None), 0.0
+        gone = here - song.phrase.time  # seconds since the phrase began
+        if gone > 1.5 * span:
+            self._heaviest = max(self._heaviest, self._weight)
+        return bool(0 <= gone < 1.5 * span and not chorus and not self._looped and self._rested and self.since > 20
+                    and self.opened >= 16 and self._weight > 1.5 * self._heaviest > 0)
 
     def follow(self, f, hero=None):
         a, dt = f.audio, f.dt
@@ -206,8 +230,9 @@ class Score:
                     self._verse = True
             self._here = here
         self._in = self._in + beats if chorus else 0.0
+        early = self._landed_early(a, song, chorus, here, span, dt)
         nearly = song and not chorus and song.next_phrase and song.next_phrase.kind == "chorus"
-        self.togo = togo = song.next_phrase_in / span if nearly and song.next_phrase_in is not None else 99.0
+        self.togo = togo = song.next_phrase_in / span if nearly and not self._early and song.next_phrase_in is not None else 99.0
         self._left = togo if togo < 90 else self._left - beats  # counts on if the deck's data stops
         self._looped = self._looped and (chorus or togo < 17)
         soon = togo < (0.0 if self._looped else 0.15)
@@ -219,7 +244,11 @@ class Score:
         # The deck says a chorus just started, and there's a beat under it
         came = bool(chorus and self._verse and self.since > 20 and a.beat < (0.6 if self._looped else 0.4) and heard
                     and (not self._looped or self._in > 0.2))
-        came = came or bool(chorus and self._fresh and ear.beat and heard and (song.next_phrase_in or 0) > 16 * span and max(ear.drive, ear.rumble) > 0.5)
+        if self._early and (self._rested or self.since > 72 or not song):
+            self._early = False
+        if self._early:
+            came = False  # it's the same drop still going
+        came = came or early or bool(chorus and self._fresh and ear.beat and heard and (song.next_phrase_in or 0) > 16 * span and max(ear.drive, ear.rumble) > 0.5)
         if song and not chorus:
             self._fresh = False
         self.drop = bool(came or self._ready and ear.beat and (togo > 90 and (song or not 0.3 < self._left < 32) and not (chorus and self._looped and self._in < 0.2) or togo < 0.3 and not self._looped)
@@ -231,12 +260,13 @@ class Score:
             self._wait = 0.0
             self._raging, self.since, self._began, self.storm = True, 0.0, ear.beats, 1.0
             self.drops += 1
+            self._early = early
         if song and not chorus:
             self._verse, self._late = True, 0.0
         elif self._verse:
             self._late += beats
             self._verse = self._late < 2.5
-        full = (max(self.drive, self._even) if self._raging else self.drive) * (1.0 if chorus or not song else 0.55 if self.drops else 0.35)
+        full = (max(self.drive, self._even) if self._raging else self.drive) * (1.0 if chorus or self._early or not song else 0.55 if self.drops else 0.35)
         full = 1.0 if self.since < 20 else full
         self.storm += (full - self.storm) * (1 - np.exp(-dt / (1.0 if full > self.storm else 2.0)))
         self.scene = (ear.beats - self._began) // 32

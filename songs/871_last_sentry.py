@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "I'm Not Alone - Extended Mix", "artist": "Calvin Harris", "bpm": 131, "seconds": 268}
 SWATCHES = {"flame": "#ff5200", "core": "#ffc766", "coal": "#b80a00", "wall": "#a00020", "spear": "#f2f6ff"}
 POST = 6  # corners are numbered 0-7: 4 is right, 2 is up, 1 is front

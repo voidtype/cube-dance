@@ -13,6 +13,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "How You Gonna Feel", "artist": "Commix/Steve Spacek", "bpm": 174, "seconds": 378}
 SWATCHES = {"moss": "#4f9a10", "plum": "#7a1590", "rust": "#e04a08", "tongue": "#ff4f9a", "eye": "#ffe9a0"}
 KNOBS = {"skin": Knob(1.0, 0.3, 1.5), "nerves": Knob(1.0, 0.3, 2.0)}

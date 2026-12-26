@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Ginger Lizard", "artist": "Opiuo", "bpm": 118.0, "seconds": 327}
 SWATCHES = {"ginger": "#ff5a0a", "rust": "#8a1c02", "throat": "#ffc21f", "lime": "#7dff0a", "tin": "#ff1a04", "eye": "#fff2b0"}
 

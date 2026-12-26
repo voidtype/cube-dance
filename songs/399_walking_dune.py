@@ -12,6 +12,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "01. Abis - Grains Of Suna", "artist": "", "bpm": 172, "seconds": 216}
 SWATCHES = {"sand": "#ff9630", "rust": "#e04410", "glint": "#ffe9b4", "plum": "#6a1c78"}
 GRAINS = 14

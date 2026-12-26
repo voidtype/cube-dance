@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside, slab, turned
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Jak's Odyssey", "artist": "KOAN Sound", "bpm": 172.0, "seconds": 315}
 SWATCHES = {"copper": "#ff7a2a", "spark": "#ffe0b8", "causeway": "#7a2cff", "canyon": "#d8a400", "ice": "#3aa8ff",
             "stair": "#e8123c"}

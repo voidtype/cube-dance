@@ -15,6 +15,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Beat Goes On (DnB Flip)", "artist": "Spencer Ramsay", "bpm": 175, "seconds": 145}
 SWATCHES = {"blade": "#ffffff", "water": "#0038ff", "foam": "#58d8ff", "cox": "#ff1022", "rival": "#ff9a00"}
 KNOBS = {"water": Knob(1.0, 0, 1.5), "call": Knob(1.0, 0, 1.5)}

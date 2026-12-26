@@ -204,3 +204,27 @@ def test_a_loop_held_just_before_the_drop_keeps_the_lights_on(quiet, beats):
     assert after[-20 * 60 - 20][2] < 1  # the countdown is back for the last beat
     if quiet:
         assert min(x[0] for x in after[-20 * 60 - 30:-20 * 60]) < 0.2  # and out of a breakdown it goes dark first
+
+
+@pytest.mark.parametrize("bass, landed", [(0.5, [24.0, 80.0]), (0.13, [40.0, 80.0])])
+def test_a_drop_the_deck_has_marked_late_lands_when_the_bass_does(bass, landed):
+    """A breakdown, then the drop a phrase before the chorus in the analysis. A return that's no heavier waits for the chorus."""
+    phrases = [(0, "intro"), (16, "down"), (24, "up"), (40, "chorus"), (56, "down"), (80, "chorus"), (100, "end")]
+    score, seen = kit.Score(), []
+    ear = None
+    score.ear = SimpleNamespace(hear=lambda f: ear)
+    tone = np.sin(np.arange(96) / 96 * np.pi)[:, None]
+    for i in range(90 * 60):
+        now, beat = i / 60, i % 30 == 0
+        k = max(j for j, (s, _) in enumerate(phrases) if s <= now)
+        calm = phrases[k][1] == "down"
+        ear = SimpleNamespace(drive=0.1 if calm else 1.0, beat=beat and not calm, thump=0.0 if calm else 1.0,
+                              rumble=0.0 if calm else 1.0, beats=i // 30, drop=False)
+        loud = 0.01 if calm else 0.12 if now < 24 else bass if now < 40 else 0.5
+        track = SimpleNamespace(id="song", elapsed=now, phrase=SimpleNamespace(kind=phrases[k][1], time=phrases[k][0]),
+                                next_phrase=SimpleNamespace(kind=phrases[k + 1][1]), next_phrase_in=phrases[k + 1][0] - now)
+        score.follow(SimpleNamespace(audio=SimpleNamespace(bpm=120, beat=i % 30 / 30, wave=tone * loud), dt=1 / 60,
+                                     energy=0.5, discontinuity=False, track=track))
+        if score.drop:
+            seen.append(now)
+    assert seen == pytest.approx(landed, abs=0.3)

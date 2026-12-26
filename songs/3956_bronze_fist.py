@@ -11,6 +11,7 @@ from cube_dance.songkit import Hero, Place, Score
 from cube_dance.program import Knob, Pad
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Put Your Hands Up 4 Detroit (Club Mix)", "artist": "Fedde le Grand", "bpm": 128, "seconds": 399}
 SWATCHES = {"bronze": "#d86a12", "shade": "#5c1c04", "hot": "#ffdc9a", "ice": "#58c4ff", "deep": "#0c3a78"}
 KNOBS = {"cables": Knob(1.0, 0, 1.5), "metal": Knob(1.0, 0.3, 1.4)}

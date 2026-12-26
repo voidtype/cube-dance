@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "White Spirit - Original Mix", "artist": "Feed Me", "bpm": 128, "seconds": 396}
 SWATCHES = {"meths": "#0A2CFF", "clear": "#8FC4FF", "white": "#F4F8FF", "bone": "#7E93B8"}
 FACES = ((2, 1), (0, 1), (2, -1), (0, -1))  # axis and side, in order round the cube

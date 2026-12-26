@@ -13,6 +13,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Phonk Amoroso", "artist": "Calabasa", "bpm": 126.0, "seconds": 418}
 SWATCHES = {"bone": "#ffb04a", "horn": "#7452ff", "breath": "#ff1488", "hoof": "#ff1205", "spark": "#ffffff"}
 KNOBS = {"antlers": Knob(1.0, 0.3, 1.3), "breath": Knob(1.0, 0, 1.5)}

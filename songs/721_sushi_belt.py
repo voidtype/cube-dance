@@ -9,6 +9,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, TAU
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "The Evening Loop (Was A Be Remix)", "artist": "Technimatic", "bpm": 175.0, "seconds": 296}
 SWATCHES = {"salmon": "#ff5a2a", "jade": "#00c774", "plum": "#b01cd0", "egg": "#ffc21a", "tuna": "#ff1238",
             "wasabi": "#9be62a", "rice": "#fff0dc", "gold": "#ff9a1e", "dome": "#bfe6ff", "lamp": "#ff8a2c"}

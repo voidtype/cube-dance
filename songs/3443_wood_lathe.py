@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Benny Benassi, David Guetta - Satisfaction (Extended Mix)", "artist": "", "bpm": 126.0, "seconds": 293}
 SWATCHES = {"honey": "#ffab2e", "pale": "#ffe08a", "steel": "#cfe9ff", "howl": "#ff1a06", "ember": "#ff5a10"}
 CELLS = 54  # slices along the beam
