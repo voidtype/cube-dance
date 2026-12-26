@@ -51,7 +51,8 @@ beside each is how many of its songs have a look of their own, like `91/98`, and
 **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
 beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Grab the
 top waveform to drag or scratch it, and click the lower one to seek. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
-point, or sets it while paused. There is no key lock, so tempo changes the pitch.
+point, or sets it while paused. Key lock is on, like MASTER TEMPO on a CDJ, so a song keeps its pitch when its tempo changes:
+**K** or the **Key** button turns it off and on for a deck.
 
 ## Two-track audio mixer
 

@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, ball, box, inside, turned
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "Forsaken", "artist": "Alix Perez ft. Peven Everett & SpectraSoul, Alix Perez, Peven Everett, SpectraSoul",
         "bpm": 171.96, "seconds": 360}
 SWATCHES = {"ivory": "#ffe9c4", "walnut": "#7a3310", "shadow": "#5b6b8c", "amber": "#ff9a2e", "ox": "#e01822",

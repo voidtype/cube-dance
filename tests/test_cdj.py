@@ -245,6 +245,12 @@ def test_panel_buttons(mix):
     middle = {text: ORIGINS[1] + at + w / 2 for at, w, text, _, _ in CDJ_BUTTONS}
     panel.press(middle["Load"], 30)
     assert panel.wants == 1
+    assert mix.decks[1].key_lock  # on until it's turned off, and it stays off for the next song
+    panel.press(middle["Key"], 30)
+    load(mix, 1, 1)
+    assert not mix.decks[1].key_lock
+    panel.press(middle["Key"], 30)
+    assert mix.decks[1].key_lock
     panel.press(middle["4>"], 30)
     assert mix.decks[1].seconds == pytest.approx(4 * 60 / 126, abs=.01)
     d = mix.decks[1]
@@ -299,7 +305,7 @@ class Overlay:
 @pytest.fixture
 def window(mix):
     keys = SimpleNamespace(ACTION_PRESS=1, ACTION_RELEASE=0, **{k: k for k in (
-        "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "SPACE", "NUMBER_1", "NUMBER_2", "L", "Y")})
+        "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "SPACE", "NUMBER_1", "NUMBER_2", "L", "Y", "K")})
     app = object.__new__(CdjWindow)
     app.looks = tuple(mix.library.songs)
     app.begin()

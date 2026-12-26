@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Hold On A While (feat. Jono McCLeery) (Original)", "artist": "Technimatic", "bpm": 174, "seconds": 270}
 SWATCHES = {"skin": "#ff6a2a", "warm": "#ffd6a0", "amber": "#ff9410", "navy": "#0b2cb8"}
 FINGERS = np.array([-1.03, -0.82, -0.61, -0.40, -0.14, 0.14, 0.40, 0.61, 0.82, 1.03], np.float32)

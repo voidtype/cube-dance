@@ -151,11 +151,12 @@ class MixPanel:
 
 
 TOP = 128  # the rows CdjPanel adds above the mixer's own
-CDJ_BUTTONS = ((0, 70, "Load", "load", 0), (78, 70, "Sync", "sync", 0), (156, 46, "<4", "jump", -4), (208, 46, "4>", "jump", 4))
+CDJ_BUTTONS = ((0, 70, "Load", "load", 0), (78, 70, "Sync", "sync", 0), (156, 46, "<4", "jump", -4), (208, 46, "4>", "jump", 4),
+               (260, 48, "Key", "key", 0))
 
 
 class CdjPanel(MixPanel):
-    """The mixer with a load button, sync, beat jumps and a close-up of each waveform."""
+    """The mixer with a load button, sync, beat jumps, key lock and a close-up of each waveform."""
 
     every = 1 / 60  # the close-ups scroll
     hint = ""
@@ -169,7 +170,7 @@ class CdjPanel(MixPanel):
 
     def image(self):
         shown = (self.target, self.mix.version, self.mix.crossfade, self.mix.problem, *(
-            (d.playing, int(d.seconds), int(d.fraction * SPAN), d.level, d.rate, d.low_cut, d.scratch_target is not None,
+            (d.playing, int(d.seconds), int(d.fraction * SPAN), d.level, d.rate, d.low_cut, d.key_lock, d.scratch_target is not None,
              tuple(cue is not None for cue in d.cues), f"{d.bpm or 0:.1f}", self.mix.loading[i], self.mix.on_air(i))
             for i, d in enumerate(self.mix.decks)))
         if self._still is None or self._still[0] != shown:  # drawing the text takes most of the time
@@ -192,9 +193,11 @@ class CdjPanel(MixPanel):
         img.paste(super().image(), (0, TOP))
         p = ImageDraw.Draw(img)
         for i, (x, d, colour) in enumerate(zip(ORIGINS, self.mix.decks, COLOURS)):
-            for at, w, text, _, _ in CDJ_BUTTONS:
-                p.rounded_rectangle((x+at, 12, x+at+w, 46), 7, outline=colour if text == "Load" else INK)
-                p.text((x+at+w/2, 30), text, font=self.font, fill=colour if text == "Load" else INK, anchor="mm")
+            for at, w, text, action, _ in CDJ_BUTTONS:
+                on = action == "key" and d.key_lock
+                p.rounded_rectangle((x+at, 12, x+at+w, 46), 7, fill=colour if on else None,
+                                    outline=colour if on or text == "Load" else INK)
+                p.text((x+at+w/2, 30), text, font=self.font, fill="#080c17" if on else colour if text == "Load" else INK, anchor="mm")
             coming = self.mix.loading[i]
             if coming:
                 line = f"Loading {coming.title[:22]}"

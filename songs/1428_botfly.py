@@ -10,6 +10,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Botfly", "artist": "Audio", "bpm": 174.0, "seconds": 402}
 SWATCHES = {"eye": "#ff0418", "wing": "#8b93bd", "copper": "#ff6a1c", "hot": "#fff0c8", "steel": "#b8dcff"}
 E = 1.15

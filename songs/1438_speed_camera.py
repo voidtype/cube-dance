@@ -11,6 +11,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Slow Down", "artist": "Break, Die", "bpm": 174.0, "seconds": 398}
 SWATCHES = {"petrol": "#0085b8", "brake": "#ff1408", "flash": "#f4f8ff", "amber": "#ff9a14", "road": "#04404f"}
 KNOBS = {"traffic": Knob(1.0, 0.3, 1.4), "camera": Knob(1.0, 0.0, 1.3)}

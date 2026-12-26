@@ -27,6 +27,67 @@ def _scratch_bank():
     return (coeff / coeff.sum(axis=2, keepdims=True)).astype("f4")
 
 
+class KeyLock:
+    """Plays a song faster or slower at its own pitch, as MASTER TEMPO does on a CDJ.
+
+    It plays short runs at normal speed and hops along the song between them, landing where
+    the waves line up best so the joins aren't heard.
+    """
+
+    RUN, JOIN, SEEK = .050, .012, .010  # seconds
+
+    def __init__(self, samples, unit: float, sr: int):
+        self.samples, self.unit = samples, unit  # unit: song samples for each one played
+        self.run, self.join, self.seek = (int(t * sr) // 4 * 4 for t in (self.RUN, self.JOIN, self.SEEK))
+        self.fade = np.linspace(0, 1, self.join, dtype="f4")[:, None]
+        self.at = None  # where the song should be after the last block
+        self.spliced = np.zeros((0, 2), "f4")
+
+    def _take(self, start: float, n: int):
+        at = start + np.arange(n) * self.unit
+        i = np.floor(at).astype(np.int64)
+        a = self.samples[i % len(self.samples)]
+        if self.unit == 1 and start == int(start):
+            return a
+        return a + (self.samples[(i + 1) % len(self.samples)] - a) * (at - i).astype("f4")[:, None]
+
+    def _hop(self, wanted: float) -> None:
+        old = self._take(self.pos, self.join)
+        near = self._take(wanted - self.seek * self.unit, self.join + 2 * self.seek)
+        have, there = old.mean(axis=1), near.mean(axis=1)
+        # Coarse on every fourth sample, then exact around the best
+        a, b = have[::4], there[::4]
+        size = np.sqrt(np.convolve(b * b, np.ones(len(a), "f4"), "valid")) + 1e-3
+        best = 4 * int(np.argmax(np.correlate(b, a, "valid") / size))
+        tries = range(max(0, best - 3), min(2 * self.seek, best + 3) + 1)
+        best = max(tries, key=lambda k: float(have @ there[k:k + self.join])
+                   / (float(np.linalg.norm(there[k:k + self.join])) + 1e-3))
+        self.spliced = old + (near[best:best + self.join] - old) * self.fade
+        self.pos = wanted + (best - self.seek + self.join) * self.unit
+        self.left = self.run
+
+    def read(self, frame: float, frames: int, step: float):
+        """``frames`` samples from ``frame`` on, moving ``step`` song samples for each."""
+        if self.at is None or abs(frame - self.at) > 1:  # the start, or somebody moved the song
+            self.pos, self.left, self.spliced = frame, self.run, self.spliced[:0]
+        out, done = np.empty((frames, 2), "f4"), 0
+        while done < frames:
+            if len(self.spliced):
+                n = min(frames - done, len(self.spliced))
+                out[done:done + n], self.spliced = self.spliced[:n], self.spliced[n:]
+            elif self.left:
+                n = min(frames - done, self.left)
+                out[done:done + n] = self._take(self.pos, n)
+                self.pos += n * self.unit
+                self.left -= n
+            else:  # aim so that it's right in the middle of the run
+                self._hop(frame + done * step + (step - self.unit) * (self.join + self.run) / 2)
+                continue
+            done += n
+        self.at = (frame + frames * step) % len(self.samples)
+        return out
+
+
 @dataclass
 class Player:
     track: AudioFile
@@ -36,12 +97,14 @@ class Player:
     level: float = 1.
     rate: float = 1.
     low_cut: bool = False
+    key_lock: bool = False  # keep the pitch when the tempo changes
 
     def __post_init__(self):
         if not self.track.duration:
             raise ValueError(f"Empty track: {self.name}")
         from scipy.signal import lfilter
 
+        self.lock = None
         self.scratch_target = None
         self.strokes = deque()
         self.bank = _scratch_bank()
@@ -89,7 +152,15 @@ class Player:
         samples = self.track.samples[:, :2]
         if self.scratch_target is not None:
             block = self.stroke(frames, sr)
+            self.lock = None
+        elif self.key_lock and (self.rate != 1 or self.lock):
+            unit = self.track.sr / sr
+            if self.lock is None:
+                self.lock = KeyLock(samples if samples.shape[1] == 2 else np.repeat(samples, 2, axis=1), unit, sr)
+            block = self.lock.read(self.frame, frames, self.rate * unit)
+            self.frame = (self.frame + frames * self.rate * unit) % len(samples)
         else:
+            self.lock = None
             step = self.rate * self.track.sr / sr
             offsets = self.frame + np.arange(frames) * step
             indices = offsets.astype(np.int64)
@@ -209,6 +280,9 @@ class DeckMix:
             elif action == "cut":
                 d.low_cut = not d.low_cut
                 d.filter_state.fill(0.)
+            elif action == "key":
+                d.key_lock = not d.key_lock
+                d.gain = 0.
             elif action == "level":
                 d.level = value
             elif action == "tempo":

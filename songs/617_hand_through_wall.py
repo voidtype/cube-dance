@@ -11,6 +11,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "I Want You - 1991 Remix", "artist": "Chris Lake/1991", "bpm": 174, "seconds": 211}
 SWATCHES = {"rose": "#ff2a6d", "pale": "#ffd0dc", "violet": "#7a18ff", "bruise": "#3a0a90"}
 # how much further or shorter than the hand each finger is: little, ring, middle, index, thumb

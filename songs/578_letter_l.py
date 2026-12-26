@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Little L", "artist": "Jamiroquai", "bpm": 121.94, "seconds": 295}
 SWATCHES = {"violet": "#a012ff", "tangerine": "#ff6408", "cream": "#ffe2b8", "plum": "#3a0070"}
 ROUND = (5, 4, 0, 1)  # the floor corners in walking order

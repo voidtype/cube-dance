@@ -7,6 +7,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Mason, Princess Superstar - Perfect (Exceeder) - 1991 Remix", "artist": "", "bpm": 174.0, "seconds": 200}
 SWATCHES = {"pink": "#ff0a6e", "white": "#f4f6ff", "reject": "#4a12e0", "blush": "#ff5aa8"}
 

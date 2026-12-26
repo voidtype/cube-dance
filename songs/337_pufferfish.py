@@ -10,6 +10,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, Walkers
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "leavemealone (Nia Archives remix)", "artist": "Fred again.., Baby Keem & Nia Archives",
         "bpm": 174, "seconds": 179}
 SWATCHES = {"skin": "#ffc400", "fury": "#ff4a00", "belly": "#fff4d8", "finger": "#19b4ff", "sea": "#0a2cff"}

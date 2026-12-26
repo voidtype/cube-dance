@@ -10,6 +10,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, slab, skin, turned
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "They're Wrong - Calibre Alternate Remix", "artist": "Break", "bpm": 174, "seconds": 371}
 SWATCHES = {"ruby": "#e0002c", "teal": "#00b39a", "ochre": "#e88a00", "white": "#fff3e2", "violet": "#7a14ff",
             "slate": "#8fa0b8"}

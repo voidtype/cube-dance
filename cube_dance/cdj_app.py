@@ -21,7 +21,7 @@ from .render.hud import HudOverlay
 from .render.mixer import CdjPanel
 
 HINT = "Drag a song to a deck, or double-click it.   * has its own look"
-KEYS = "1 / 2 play    Space play or pause    Left/Right 4 beats (Shift 16)    Y sync    L search    Enter load"
+KEYS = "1 / 2 play    Space play or pause    Left/Right 4 beats (Shift 16)    Y sync    K key lock    L search    Enter load"
 MARGIN = 12
 
 
@@ -191,6 +191,8 @@ class CdjWindow(mglw.WindowConfig):
             mix.control(mix.selected, "play")
         elif key == keys.Y:
             mix.control(mix.selected, "sync")
+        elif key == keys.K:
+            mix.control(mix.selected, "key")
         elif key in (keys.LEFT, keys.RIGHT):
             mix.control(mix.selected, "jump", (4 if key == keys.RIGHT else -4) * (4 if self.shift else 1))
 

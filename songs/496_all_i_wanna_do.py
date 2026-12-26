@@ -7,6 +7,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "All I Wanna Do", "artist": "Sheryl Crow", "bpm": 120.11, "seconds": 274}
 SWATCHES = {"flame": "#ffb020", "heart": "#fff4d0", "gas": "#2038ff", "ember": "#ff2a00", "stick": "#c88850",
             "soap": "#0a84ff", "foam": "#c8f0ff", "sun": "#ff6a00", "haze": "#ff1e28"}

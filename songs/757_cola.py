@@ -11,6 +11,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Score
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Cola", "artist": "CAMELPHAT, Elderbrook", "bpm": 122, "seconds": 225}
 SWATCHES = {"caramel": "#c4480a", "foam": "#ffc777", "red": "#f00018", "pill": "#eef8ff", "double": "#7a18ff"}
 KNOBS = {"dose": Knob(1.0, 0.2, 1.6), "fizz": Knob(1.0, 0.0, 1.6)}

@@ -24,7 +24,7 @@ class CdjPlayer(Player):
     def __init__(self, song=None, audio=None, bundle=None):
         self.song = song
         self.bundle = bundle or TrackBundle()
-        super().__init__(audio or AudioFile(np.zeros((44100, 2), "f4"), 44100), song.title if song else "Drop a song here")
+        super().__init__(audio or AudioFile(np.zeros((44100, 2), "f4"), 44100), song.title if song else "Drop a song here", key_lock=True)
         self.cue_at = 0.
         for cue in self.bundle.cues:
             frame = min(cue.time * self.track.sr, len(self.track.samples) - 1)
@@ -128,7 +128,7 @@ class CdjMix(DeckMix):
                 if self.loading[i] is not song:
                     return  # another one was picked meanwhile
                 old, self.decks[i], self.loading[i] = self.decks[i], deck, None
-                deck.level, deck.rate, deck.low_cut = old.level, old.rate, old.low_cut  # the knobs stay put
+                deck.level, deck.rate, deck.low_cut, deck.key_lock = old.level, old.rate, old.low_cut, old.key_lock  # the knobs stay put
                 self.version += 1
 
         thread = threading.Thread(target=work, name="cdj-load", daemon=True)
@@ -139,7 +139,7 @@ class CdjMix(DeckMix):
         d = self.decks[index]
         if action != "crossfade":
             self.selected, self.problem = index, ""
-        if d.song is None and action not in ("level", "tempo", "cut", "crossfade"):
+        if d.song is None and action not in ("level", "tempo", "cut", "key", "crossfade"):
             return
         if action == "cue":
             with self._lock:

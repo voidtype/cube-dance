@@ -9,6 +9,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Fool Me Twice", "artist": "BAKEY", "bpm": 143, "seconds": 236}
 SWATCHES = {"ash": "#d98a3a", "rust": "#ff3a08", "boot": "#00d8b0", "smack": "#fff4e0", "nose": "#ff0a1e",
             "star": "#ffd000", "grass": "#0b8a1e", "moon": "#4a66ff"}

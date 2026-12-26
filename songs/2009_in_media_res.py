@@ -11,6 +11,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "01-01 (2 - 16 - 44kHz) In Media Res", "artist": "", "bpm": 124, "seconds": 251}
 SWATCHES = {"bark": "#a34a12", "wood": "#ffc878", "sky": "#9fdcff", "sun": "#ffe28a", "shoot": "#59d62c"}
 KNOBS = {"bark": Knob(1.0, 0.2, 1.6), "daylight": Knob(1.0, 0, 1.5)}

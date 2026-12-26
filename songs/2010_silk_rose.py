@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "3 He Doesn't Love You (Hook N Sling Vocal Mix)", "artist": "", "bpm": 130.0, "seconds": 452}
 SWATCHES = {"silk": "#FF1220", "blush": "#FF5C78", "crimson": "#C00028", "dusk": "#5A1048",
             "stem": "#1E8A2C", "sun": "#FFC040", "flame": "#FF6A08", "ember": "#FF2A00"}

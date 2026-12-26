@@ -9,6 +9,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
+CROWD_TURN = 2  # its best side faces the crowd
 SONG = {"title": "One Way (Original Mix)", "artist": "Technimatic", "bpm": 175, "seconds": 312}
 SWATCHES = {"rust": "#ff4208", "pearl": "#dfe6ff", "step": "#ffc46a", "cut": "#ffffff"}
 FIRST = (7, 6, 2, 0, 1, 5)   # one lap of the ribbon, corner to corner

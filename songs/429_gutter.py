@@ -8,6 +8,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import TAU, Hero, Place, Score, cone, inside, turned
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Gutter", "artist": "Zero T/L-Side", "bpm": 174.0, "seconds": 267}
 SWATCHES = {"sodium": "#ff6a00", "glare": "#ffb347", "rat": "#8fa3b0", "eyes": "#ff2a00", "murk": "#0a5a4c"}
 KNOBS = {"rats": Knob(1.0, 0.2, 1.5)}

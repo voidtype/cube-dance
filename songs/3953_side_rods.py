@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "thomas the skank engine", "artist": "", "bpm": 99, "seconds": 169}
 SWATCHES = {"cherry": "#f0102a", "blue": "#0a48ff", "steam": "#ffe9c0", "coal": "#ff5a10"}
 POSTS = np.array([[1, 1], [-1, 1], [1, -1], [-1, -1]], np.float32) * 1.3

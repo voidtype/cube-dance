@@ -157,3 +157,23 @@ def test_eight_hot_cues_match_the_panel_and_stay_on_their_own_deck():
     assert a.frame == a.cues[7]
     panel.press(560, 252, shift=True)
     assert a.cues[7] is None
+
+
+@pytest.mark.parametrize("song_rate", (44100, 48000))
+@pytest.mark.parametrize("tempo", (.9, 1.08))
+def test_key_lock_changes_the_tempo_and_not_the_pitch(song_rate, tempo):
+    from cube_dance.audio.mix import Player
+
+    t = np.arange(song_rate * 4) / song_rate
+    tone = np.column_stack((.4 * np.sin(2 * np.pi * 440 * t), .4 * np.sin(2 * np.pi * 55 * t))).astype("f4")
+
+    def pitch(key_lock):
+        deck = Player(AudioFile(tone, song_rate), "tone", True, rate=tempo, key_lock=key_lock)
+        heard = np.concatenate([deck.read(500, 48000, 1.) for _ in range(192)])[2400:]
+        assert deck.frame / song_rate == pytest.approx(2 * tempo, abs=1e-3)  # two seconds at that tempo
+        assert np.abs(np.diff(heard, axis=0)).max() < .03  # no clicks at the joins
+        wave = np.abs(np.fft.rfft(heard * np.hanning(len(heard))[:, None], axis=0))
+        return wave.argmax(axis=0) * 48000 / len(heard)
+
+    assert pitch(True) == pytest.approx([440, 55], abs=1)
+    assert pitch(False) == pytest.approx([440 * tempo, 55 * tempo], abs=1)

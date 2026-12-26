@@ -8,6 +8,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 3  # its best side faces the crowd
 SONG = {"title": "Bass Tracker", "artist": "Isaac Maya", "bpm": 175, "seconds": 207}
 SWATCHES = {"rust": "#c23a06", "hot": "#ff7a10", "nose": "#ffe6c0", "cold": "#16407a", "fox": "#ff0a1e"}
 WALK = (0, 1, 3, 2, 6, 7, 5, 4)  # corners in trail order, and round again
