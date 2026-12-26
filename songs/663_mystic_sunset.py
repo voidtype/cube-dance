@@ -1,29 +1,29 @@
-"""Sunset on Mars. A small, cold blue sun sinks down one post through butterscotch dust, with its
-halo slipping down around it, and every note sends another thin ring out from it, blue near the sun and dusty
-far away. When it touches the floor, the drop flings up two lumpy little moons: a rusty one that
-races round the frame and a pale one that takes its time, each dragging dust. In the second night they go
-opposite ways on the same track, and each time they cross there's an eclipse. In a breakdown a new
-day ends on another post.
+"""Sunset on Mars. A cold blue-white sun sinks down one front post, halo and all, while every kick rolls a bank of
+butterscotch dust along the floor and every snare blows a column of it up the far posts. When the bass goes, all the dust
+settles and there is only the sun, touching the ground. The drop is the splash: solid white and blue over the
+whole floor and up all four posts. Out of it come two big moons, a rusty one and a pale one, that circle the frame, and
+the drums knock shells of light off them. The next night they go opposite ways on one track and eclipse each other.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "9926677_Mystic_Sunset_Original_Mix", "artist": "", "bpm": 174, "seconds": 325}
-SWATCHES = {"sun": "#cfeaff", "blue": "#1f7dff", "dust": "#e58a2c", "phobos": "#ff6a2a", "deimos": "#ffe2b8"}
+SWATCHES = {"sun": "#d8eeff", "blue": "#1466ff", "dust": "#e0801c", "phobos": "#ff4a12", "deimos": "#ffdca8"}
 
-FEET = (5, 1, 4, 0)  # the post each day's sun goes down, by the corner at its foot
+FEET = (5, 1)  # the front posts take turns to have the sun, by the corner at the foot
+RUSTY, PALE = 0.80, 0.68  # metres from the middle of each moon to its edge
 
 
-class Surge:
-    """The weight coming in, even after an intro with a beat. There may be no deck to say so."""
+class Weight:
+    """Hears the bass leave and come back, on the very frame it does. ``gone`` is seconds without it."""
 
     def __init__(self):
         self.clear()
 
     def clear(self):
-        self.fast = self.slow = self.heard = self.due = 0.0
-        self.since, self.count, self.hit = 999.0, 0, False
+        self.peak = self.usual = self.heard = self.gone = self.away = 0.0
+        self.full, self.since, self.count, self.hit = 0.02, 999.0, 0, False
 
     def follow(self, f, s):
         dt, wave, loud = f.dt, f.audio.wave, 0.3 * f.audio.bass
@@ -33,29 +33,20 @@ class Surge:
             run = np.cumsum(np.mean(wave, axis=1, dtype=np.float64))
             n = len(run) // 16
             loud = float(np.sqrt(np.mean(np.square((run[n:] - run[:-n]) / n))))
-        beats = dt / s.span
         self.heard += dt if f.energy > 0.05 else 0.0
-        self.since = min(999.0, self.since + beats)
-        self.fast += (loud - self.fast) * (1 - np.exp(-dt / 0.2))
-        self.slow += (loud - self.slow) * (1 - np.exp(-dt / min(8.0, 0.5 + self.heard)))
-        self.due = max(0.0, self.due - beats)
-        if self.heard > 8 and self.fast > 1.45 * self.slow > 0.004:
-            self.due = 1.2
-        self.hit = bool(self.since > 40 and (s.drop or self.due and (s.ear.beat or s.ear.kick)))
+        self.since = min(999.0, self.since + dt / s.span)
+        self.away = max(self.gone, self.away - 3 * dt)  # remembered for a moment while the bass swells
+        self.peak = max(loud, self.peak * np.exp(-dt / 0.5))
+        self.full = max(loud, self.full * np.exp(-dt / 120), 0.02)
+        jump = loud > 0.5 * self.full and loud > 0.03 and loud > 2.5 * self.usual
+        back = self.heard > 4 and jump and (self.away > 1.2 or loud > 4.5 * self.usual)
+        self.hit = bool(self.since > 12 and (back or s.drop))
+        self.usual += (self.peak - self.usual) * (1 - np.exp(-dt / 1.3))
+        self.gone = self.gone + dt if self.peak < 0.42 * self.full and self.heard > 4 else 0.0
         if self.hit:
-            self.since, self.due = 0.0, 0.0
+            self.since, self.gone, self.away = 0.0, 0.0, 0.0
             self.count += 1
         return self
-
-
-def _loop(cube, corners):
-    """How far round four edges each light is, 0 to 4, and -9 off the track."""
-    at = np.full(cube.n, -9.0, np.float32)
-    for i, a in enumerate(corners):
-        idx, along = cube.route(a, corners[(i + 1) % 4])
-        new = at[idx] < 0
-        at[idx[new]] = (along + i)[new]
-    return at
 
 
 def _where(cube, corners, turn):
@@ -66,114 +57,157 @@ def _where(cube, corners, turn):
 
 def setup(cube):
     at = Place(cube)
-    front, side, roof, back = (5, 7, 3, 1), (5, 7, 6, 4), (7, 3, 2, 6), (4, 6, 2, 0)
-    return {"hero": Hero("voice", 280, 1500), "score": Score(fade=False), "surge": Surge(), "at": at,
-            "loops": {k: _loop(cube, k) for k in (front, side, roof, back)},
-            "tracks": ((front, side), (roof, front), (side, roof), (front, back)),
-            "xyz": np.asarray(cube.xyz, np.float32), "long": (at.x + at.y + at.z).astype(np.float32),
-            "ground": (at.y < -0.93) & (np.maximum(np.abs(at.x), np.abs(at.z)) > 0.93),
-            "age": 0.0, "day": 0, "night": False, "rings": [], "drift": 0.0,
-            "moon": [0.0, 0.0], "spin": 0.0, "touch": False, "flare": 0.0}
+    x, y, z = np.array(cube.xyz.T, np.float32)
+    pillar = (np.abs(at.x) > 0.70) & (np.abs(at.z) > 0.70)
+    low = at.y < -0.70
+    front, side, roof = (5, 7, 3, 1), (5, 7, 6, 4), (7, 3, 2, 6)
+    feet = []
+    for k in FEET:
+        fx, _, fz = cube.corner_xyz[k]
+        other = pillar & (x * fx < 0)  # the posts on the far side from the sun, one of them in front
+        feet.append({"at": cube.corner_xyz[k], "far": np.where(low, np.abs(x - fx) + np.abs(z - fz), 99.0).astype(np.float32),
+                     "other": other, "sky": (at.y > 0.70) & (at.z > 0.70), "along": np.abs(x - fx)})
+    return {"hero": Hero("voice", 280, 1500), "score": Score(fade=False), "weight": Weight(), "feet": feet,
+            "tracks": ((front, side), (front, roof), (side, front), (roof, front)),
+            "xyz": (x, y, z), "y": y, "pillar": pillar, "low": low, "shore": low & (at.z > 0.70),
+            "age": 0.0, "day": 0, "night": False, "rings": [], "shells": [], "banks": [], "puff": 9.0,
+            "moon": [0.0, 2.0], "spin": 0.0, "touch": False, "splash": 9.0, "bass": 0.0, "still": 0.0}
 
 
-def _moon(xyz, there, size, spin, seed):
-    """A lump of rock: a ball with dents, tumbling, and a dark bite out of one side."""
-    p = xyz - there.astype(np.float32)
-    far = np.sqrt(np.einsum("ij,ij->i", p, p))
-    lumps = 1 + 0.20 * np.sin(9 * p[:, 0] + spin + seed) + 0.20 * np.sin(11 * p[:, 1] - 1.3 * spin) \
-        + 0.14 * np.sin(8 * p[:, 2] + 0.7 * spin)
-    body = far < size * lumps
-    crater = np.abs(far - 0.55 * size) < 0.14 * size
-    return body * (1 - 0.8 * crater)
+def _gap(st, there):
+    """Metres from every light to a point."""
+    x, y, z = st["xyz"]
+    dx, dy, dz = x - np.float32(there[0]), y - np.float32(there[1]), z - np.float32(there[2])
+    return np.sqrt(dx * dx + dy * dy + dz * dz)
+
+
+def _add(rgb, tone, power):
+    """Add light only where there is some."""
+    i = np.flatnonzero(power)
+    if len(i):
+        rgb[i] += np.multiply.outer(power[i].astype(np.float32), tone)
 
 
 def render(f, rgb):
-    st, c, dt, at, xyz = f.state, f.colour, f.dt, f.state["at"], f.state["xyz"]
+    st, c, dt, y = f.state, f.colour, f.dt, f.state["y"]
     hero = st["hero"]
     s = st["score"].follow(f, hero)
-    ear, beats, up = s.ear, dt / s.span, st["surge"].follow(f, s)
+    ear, beats, up = s.ear, dt / s.span, st["weight"].follow(f, s)
     if f.discontinuity:
-        st["rings"].clear()
-        st.update(age=0.0, night=False, flare=0.0)
+        for name in ("rings", "shells", "banks"):
+            st[name].clear()
+        st.update(age=0.0, night=False, splash=9.0, puff=9.0, still=0.0)
     alive = min(1.0, 3 * f.energy)
     if up.hit:
-        st["night"], st["moon"], st["touch"] = True, [0.0, 0.0], True
-        st["rings"] = [[0.0, None, 1.0]]
-        st["flare"] = 0.0
+        st.update(night=True, splash=0.0, moon=[0.0, 2.0], touch=True)
+        for name in ("rings", "shells", "banks"):
+            st[name].clear()
     elif st["night"] and up.since > 20 and s.calm > 6:
-        st["night"], st["age"] = False, 0.0  # another day, another post
+        st["night"], st["age"] = False, 0.0  # another day, on the other front post
         st["day"] += 1
-    foot = f.cube.corner_xyz[FEET[st["day"] % 4]]
-
-    # --- the dust: thin, slow, everywhere a little --------------------------------------------------
-    st["drift"] += beats * (0.03 + 0.05 * ear.rumble)
-    wisps = ((st["long"] * 0.55 + 3 * at.lane + st["drift"] * (0.5 + at.lane)) % 1.0) < 0.13
-    rgb += c["dust"] * (wisps * (0.22 if st["night"] else 0.38 + 0.15 * ear.thump) * (0.3 + 0.7 * alive))[:, None]
+        st["shells"].clear()
+    foot = st["feet"][st["day"] % 2]
+    # Without the bass the dust settles, quickly, until there's only the sun
+    # (in a long breakdown the wind gets up again, and drops for the last bar of every four)
+    beat = s.span if s.span < 0.6 else s.span * 2 / 3
+    phrases = up.gone / (16 * beat)
+    calm = up.gone > 0.7 and (phrases < 1 or phrases % 1 > 0.72)
+    st["still"] += (calm - st["still"]) * (1 - np.exp(-dt / 0.12))
+    stir = (1 - st["still"]) * alive
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-dt / (0.03 if ear.rumble > st["bass"] else 0.18)))
+    drums = (1.0 if up.since < 12 else min(1.0, 1.4 * s.drive)) * stir
 
     if not st["night"]:
-        # --- the sun going down ---------------------------------------------------------------------------
-        st["age"] += beats * alive
-        height = -1.02 + 2.12 * np.exp(-st["age"] / 95)  # it only touches the floor on the drop
-        sun = np.array([foot[0], height, foot[2]], np.float32)
-        gap = np.sqrt(np.square(xyz - sun).sum(axis=1))
-        disc = np.clip((0.27 - gap) * 40, 0, 1)
-        rgb += c["sun"] * (disc * (0.85 + 0.3 * hero.level))[:, None]
-        for r, power in ((0.50, 0.75), (0.78, 0.42)):  # the halo
-            rgb += c["blue"] * ((np.abs(gap - r - 0.05 * hero.level) < 0.05) * power * (0.7 + 0.5 * hero.level))[:, None]
-        # Its light on the dusty ground, nearer as it sinks
-        shine = st["ground"] * np.clip(1.25 - np.hypot(gap, 0) / 1.9, 0, 1)
-        rgb += c["dust"] * (shine * 0.8)[:, None]
+        # --- the sun going down, all the way from the roof to the ground ----------------------------------
+        st["age"] += beats * alive * (1.0 if s.drive > 0.5 else 1.9)
+        height = 1.05 - 2.0 * min(1.0, st["age"] / 122)
+        sun = np.array([foot["at"][0], height, foot["at"][2]], np.float32)
+        gap = _gap(st, sun)
+        _add(rgb, c["sun"], (gap < 0.44) * (0.85 + 0.3 * hero.level))
+        breath = 0.06 * hero.level
+        _add(rgb, c["blue"], (np.abs(gap - 0.68 - breath) < 0.10) * (0.85 + 0.4 * hero.level))
+        _add(rgb, c["blue"], (np.abs(gap - 1.02 - 2 * breath) < 0.06) * (0.45 + 0.5 * hero.level))
+        # Its light on the ground in front, a longer road the lower it gets
+        road = 0.7 + 1.9 * (1.05 - height) / 2
+        _add(rgb, c["dust"], (st["shore"] & (foot["along"] < road)) * 0.55 * stir)
+        if s.opened >= 16:  # and the cold sky over it, as wide as the bass
+            _add(rgb, c["blue"], (foot["sky"] & (foot["along"] < 0.4 + 1.9 * st["bass"])) * 0.6 * drums)
+        # The kick rolls a bank of dust round the floor, both ways from the foot of the post
+        if ear.kick and drums > 0.3:
+            st["banks"] = st["banks"][-2:] + [0.0]
+        for i, old in enumerate(st["banks"]):
+            head = 0.4 + 4.6 * old
+            _add(rgb, c["dust"], ((foot["far"] < head) & (foot["far"] > head - 1.15)) * (1.1 - 0.5 * old) * drums)
+            st["banks"][i] = old + beats
+        st["banks"] = [a for a in st["banks"] if a < 1.3]
+        # The snare blows it up the posts across from the sun
+        st["puff"] += beats
+        if ear.snap and drums > 0.3 and s.opened >= 8:
+            st["puff"] = 0.0
+        if st["puff"] < 2:
+            top = -1.3 + 1.8 * (1 - np.exp(-(st["puff"] + 0.08) / 0.10)) * np.exp(-st["puff"] / 0.8)
+            _add(rgb, c["dust"], (foot["other"] & (y < top)) * 0.95 * drums)
     else:
-        sun = foot
-        # --- the glow that's left along the horizon ---------------------------------------------------------
-        gap = np.sqrt(np.square(xyz - sun).sum(axis=1))
-        rgb += c["blue"] * (st["ground"] * (gap < 1.0 + 0.9 * hero.level) * (0.35 + 0.5 * hero.level))[:, None]
-        # --- the moons ----------------------------------------------------------------------------------------
+        # --- the glow left along the horizon, as wide as the bass ----------------------------------------------
+        sun = np.array([foot["at"][0], -1.0, foot["at"][2]], np.float32)
+        gap = _gap(st, sun)
+        _add(rgb, c["blue"], (st["low"] & (foot["far"] < 0.9 + 3.3 * st["bass"])) * (0.35 + 0.45 * st["bass"]) * stir)
+        # --- the moons --------------------------------------------------------------------------------------------
         meet = up.count % 2 == 0
-        scene = int(up.since // 32) % 4 if up.since < 900 else 0
-        tracks = st["tracks"][scene]
+        tracks = st["tracks"][int(up.since // 24) % 4 if up.since < 900 else 0]
         if meet:
             tracks = (tracks[0], tracks[0])
-        fling = 1 + 3.0 * np.exp(-up.since / 0.5)
-        st["moon"][0] += beats * (0.26 + 0.55 * ear.thump) * fling
-        st["moon"][1] += beats * (0.13 + 0.12 * ear.thump) * fling * (-1 if meet else 1)
+        fling = (1 + 3.0 * np.exp(-up.since / 0.5)) * (1 - 0.9 * st["still"])
+        st["moon"][0] += beats * (0.30 + 0.60 * ear.thump) * fling
+        st["moon"][1] += beats * (0.18 + 0.35 * ear.crack) * fling * (-1 if meet else 1)
         st["spin"] += beats * 0.9
-        spots = []
-        for k, (name, size, tail) in enumerate((("phobos", 0.40, 1.15), ("deimos", 0.27, 0.6))):
-            turn, track = st["moon"][k], tracks[k]
-            there = _where(f.cube, track, turn)
-            spots.append(there)
-            loop = st["loops"][track]
-            way = -1 if meet and k else 1
-            behind = ((turn - loop) * way) % 4
-            dust = (loop >= 0) & (behind < tail) & (((loop * 9 + 5 * at.lane) % 1.0) < 0.75 - 0.6 * behind / tail)
-            rgb += c["dust"] * (dust * (0.75 - 0.55 * behind / tail))[:, None]
-            rock = _moon(xyz, there, size, st["spin"] * (1 + k), 2.0 * k)
-            rgb *= (1 - 0.85 * (rock > 0))[:, None]
-            rgb += c[name] * (rock * (0.95 + 0.35 * ear.thump))[:, None]
-        close = float(np.linalg.norm(spots[0] - spots[1])) < 0.5
-        if meet and close and not st["touch"]:
-            st["rings"] = st["rings"][-3:] + [[0.0, spots[0].astype(np.float32), 0.9]]
-            st["flare"] = 1.0
+        spots = [_where(f.cube, tracks[k], st["moon"][k]) for k in (0, 1)]
+        x, _, z = st["xyz"]
+        for k, (name, size) in enumerate((("phobos", RUSTY), ("deimos", PALE))):
+            far = _gap(st, spots[k])
+            size = size * (1 - 0.55 * st["still"] * (k == 0)) + 0.10 * (ear.thump if k == 0 else ear.crack) * stir
+            i = np.flatnonzero(far < 1.3 * size)
+            lumps = 1 + 0.14 * np.sin(6 * x[i] + st["spin"] + 2 * k) + 0.12 * np.sin(7 * y[i] - 1.3 * st["spin"]) + 0.08 * np.sin(8 * z[i])
+            crater = np.abs(far[i] - 0.55 * size) < 0.06 * size
+            body = (far[i] < size * lumps) * (1 - 0.85 * crater) * (1.0 + 0.2 * ear.thump) * (1.0 if k == 0 else 1 - st["still"])
+            on = body > 0
+            rgb[i[on]] = np.multiply.outer(body[on].astype(np.float32), c[name])
+        # The kick knocks a shell of light off the rusty one, the snare off the pale one
+        for hit, k, name in ((ear.kick, 0, "phobos"), (ear.snap, 1, "sun")):
+            if hit and drums > 0.3 and up.since > 1.6:
+                st["shells"] = st["shells"][-3:] + [[0.0, _gap(st, spots[k]), name, (RUSTY, PALE)[k]]]
+        close = float(np.linalg.norm(spots[0] - spots[1])) < 0.6
+        if meet and close and not st["touch"]:  # an eclipse
+            st["rings"] = st["rings"][-3:] + [[0.0, _gap(st, spots[0]), 1.0]]
         st["touch"] = close
-        st["flare"] *= np.exp(-beats / 0.8)
-        if st["flare"] > 0.03:
-            glow = np.sqrt(np.square(xyz - spots[0].astype(np.float32)).sum(axis=1))
-            rgb += c["sun"] * ((np.abs(glow - 0.5) < 0.07) * st["flare"])[:, None]
-    rgb *= 1 - 0.25 * hero.shine
+        for one in st["shells"]:
+            one[0] += beats
+            edge = one[3] + 2.3 * one[0]
+            _add(rgb, c[one[2]], ((one[1] < edge) & (one[1] > edge - 0.34)) * (0.95 - 0.55 * one[0]) * drums)
+        st["shells"] = [one for one in st["shells"] if one[0] < 1.1]
 
-    # --- a ring for every note, blue by the sun and dusty far from it ------------------------------------------
-    if hero.note and (not st["rings"] or st["rings"][-1][0] > 0.4):
-        st["rings"] = st["rings"][-3:] + [[0.0, None, 0.5]]
+    # --- a ring for every note, blue by the sun and dusty far from it -----------------------------------------
+    if hero.note and up.since > 2 and (not st["rings"] or st["rings"][-1][0] > 0.9):
+        st["rings"] = st["rings"][-3:] + [[0.0, None, 0.0]]
     for ring in st["rings"]:
         ring[0] += beats
-        centre = sun if ring[1] is None else ring[1]
-        away = gap if ring[1] is None else np.sqrt(np.square(xyz - centre).sum(axis=1))
-        big = ring[2] > 0.9
-        radius = 0.3 + ring[0] * (1.5 if big else 0.75)
-        thick = 0.30 * np.exp(-ring[0] / 2) + 0.05 if big else 0.055
-        fade = np.exp(-ring[0] / (1.6 if big else 2.0))
-        far = np.clip((away - 0.5) / 1.8, 0, 1)[:, None]
-        tone = (c["sun"] if big else c["blue"]) * (1 - far) + (c["blue"] if big else c["dust"]) * far
-        rgb += tone * ((np.abs(away - radius) < thick) * fade * (1.3 if big else 1.15) * (0.3 + 0.7 * alive))[:, None]
-    st["rings"] = [r for r in st["rings"] if r[0] < 5]
+        away, big = gap if ring[1] is None else ring[1], ring[2]
+        radius = 0.45 + ring[0] * (1.0 + 0.8 * big)
+        i = np.flatnonzero(np.abs(away - radius) < 0.085 + 0.14 * big * np.exp(-ring[0]))
+        far = np.clip((away[i] - 0.5) / 1.8, 0, 1)[:, None].astype(np.float32)
+        near, late = (c["sun"], c["blue"]) if big else (c["blue"], c["dust"])
+        rgb[i] += (near * (1 - far) + late * far * np.float32(1 - st["still"])) * np.float32(np.exp(-ring[0] / 1.1) * alive * (1.2 if big else 1.0))
+    st["rings"] = [r for r in st["rings"] if r[0] < 2.2]
+
+    # --- the splash: the sun hits the ground ----------------------------------------------------------------------
+    st["splash"] += beats * (1.0 if s.span < 0.6 else 1.5)
+    b = st["splash"]
+    if b < 2.6:
+        reach = 0.8 + 16 * b  # over the floor at once
+        fall = 1.0 if b < 1.5 else max(0.0, (2.6 - b) / 1.1)
+        rgb *= np.float32(min(1.0, b / 2.6))
+        _add(rgb, c["sun"], (foot["far"] < reach) * 1.15 * fall)
+        high = -1.3 + 2.7 * (1 - np.exp(-b / 0.16)) * (1.0 if b < 1.1 else max(0.0, 1 - ((b - 1.1) / 1.5) ** 2))
+        column = st["pillar"] & (y < high) & ~st["low"]
+        _add(rgb, c["blue"], column * 1.2)
+        _add(rgb, c["sun"], (column & ((y > high - 0.55) | (y < -1.3 + 0.45 * (high + 1.3)))) * 1.0)

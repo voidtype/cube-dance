@@ -1,6 +1,6 @@
 """A ripe avocado as big as the cube. Every edge is a cut through it: brown stone at its middle, then rings of butter
 and lime out to a dark green skin in the corners. A steel blade chops along it a slice at a time, and the bass
-swells the stone and pushes butter rings out of it. Cut open, the halves slide apart and twist opposite ways. On
+swells the stone and pushes butter rings out of it. At first you see the half that holds the stone; the halves slide apart and twist opposite ways. On
 the drop the stone is flicked up the posts and out through the roof, and falls back in for the next one. Later drops
 quarter the fruit, and the stone leaves through the walls.
 """
@@ -94,14 +94,14 @@ def render(f, rgb):
     push = 0.05 * st["swell"]
     flesh = np.clip(1.4 - np.abs(deep - 1.93 - push) / 0.028, 0, 1)
     rind = np.clip(1.4 - np.abs(deep - 2.09 - push) / 0.024, 0, 1)
-    skin = np.clip((deep - 2.22) * 30, 0, 1)
+    skin = np.clip((deep - 2.26) * 30, 0, 1)
     body = alive * (0.35 + 0.35 * min(1.0, s.opened / 32) + 0.7 * storm)
     butter, lime = flesh * float(body), rind * float(body * 0.8)
     skin *= float(alive * (0.6 + 0.8 * s.ear.thump))
     # each bass note squeezes a ring of butter out of the middle
     if h.note and alive > 0.2:
         st["rings"].append([0.0, 0.6 + 0.4 * h.level])
-    st["rings"] = st["rings"][-4:]
+    st["rings"] = st["rings"][-3:]
     for ring in st["rings"]:
         ring[0] += beats
         far = 1.72 + 0.62 * (1 - np.exp(-ring[0] / 0.9))
@@ -111,7 +111,10 @@ def render(f, rgb):
         lime[i] += lit * green
     st["rings"] = [r for r in st["rings"] if r[0] < 3.5]
     whole = gap > st["open"]
-    rgb += np.stack((butter * whole, lime * whole, skin * whole), 1).astype(np.float32) @ np.stack((c["butter"], c["lime"], c["skin"]))
+    skin *= whole
+    if storm < 0.3:                                       # till the drop you're shown the half with the stone in it
+        whole &= half
+    rgb += np.stack((butter * whole, lime * whole, skin), 1).astype(np.float32) @ np.stack((c["butter"], c["lime"], c["skin"]))
 
     # --- the blade: it chops along the fruit on the snare, and goes right through for a real cut
     if s.ear.snap and st["chop"] > 0.8 and storm < 0.4 and s.drive > 0.3:
@@ -130,7 +133,7 @@ def render(f, rgb):
 
     # --- the stone. It sits in one half, or it's on its way out, gone, and back.
     t = st["flight"]
-    size, middle, out = 1.69 + 0.08 * st["swell"], normal * 0.27, 0.0
+    size, middle, out = 1.68 + 0.07 * st["swell"], normal * 0.27, 0.0
     if t < 6:
         way = WAYS[st["throws"] % 6] if quarters else WAYS[0]
         if t < 2.5:

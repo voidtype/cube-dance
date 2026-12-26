@@ -1,8 +1,11 @@
 """The trick birthday candle that won't go out. One skinny pink and white stick stands on one post with a flame at
 its wick that leaps on every sung syllable. A puff of cold air slides in along the rails and snuffs it; a red pinprick
 sulks in the wick, magnesium crackles, and it's alight again, so the next puff comes from the other side.
-The drop puts a candle on all eight corners: gusts take them in twos and threes and they relight behind the
-blower's back. The second drop is a cheat: a fizzing fuse runs round the rails and lights them again in turn."""
+The drop puts a candle on all eight corners and for six beats every wick throws golden showers over the frame: gusts take them in twos and threes and they relight behind the
+blower's back. The second drop is a cheat: a fizzing fuse runs round the rails and lights them again in turn.
+As long as the beat plays there's a cake under them: candy stripes that turn along the floor and spread from the middle of
+each side on the kick. The snare makes the flames spit magnesium, one half of the cake and then the other, and the bass
+is their glow, reaching along the roof and down the posts."""
 import numpy as np
 from cube_dance.songkit import Hero, Score
 
@@ -16,6 +19,13 @@ RING = (7, 6, 2, 3)  # the top corners in order round the cube, and the fuse's p
 PAIRS = [((7, 5), (0, 1)), ((2, 0), (0, -1)), ((3, 1, 6), (2, 1)), ((4, 6), (2, -1))]
 CROSS = [((7, 3, 5), (2, 1)), ((2, 6), (2, -1)), ((6, 4, 7), (0, 1)), ((1, 0, 3), (0, -1))]
 SMALL = [((7, 1, 2, 4), (0, 1)), ((7, 1, 2, 4), (0, -1))]
+
+
+def add(rgb, tone, much, where=None):
+    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
+    lit = np.flatnonzero(much > 0.01)
+    if lit.size:
+        rgb[lit if where is None else where[lit]] += np.outer(much[lit], tone).astype(np.float32)
 
 
 class Candle:
@@ -45,7 +55,21 @@ class Candle:
 
 
 def setup(cube):
-    return {"hero": Hero("voice", 260, 1400), "score": Score(), "candles": [Candle(cube, k) for k in range(8)],
+    x, y, z = cube.xyz.T
+    cake = np.flatnonzero(y < -0.98)
+    mid = np.where(np.abs(x) < np.abs(z), x, z)[cake]
+    front = np.where(z > 0, 1.0, 0.7).astype(np.float32)
+    roof = np.flatnonzero(y > 0.98)
+    ends = 1.3 - np.minimum(np.abs(x), np.abs(z))
+    post = np.flatnonzero((np.abs(x) > 0.94) & (np.abs(z) > 0.94) & (np.abs(y) < 1.0))
+    side = np.where(x * np.sign(z) > 0, 0, 1)
+    # How far along the frame each light is from the nearest wick, for the shower at a drop
+    wick = np.where((np.abs(x) > 0.94) & (np.abs(z) > 0.94), np.minimum(np.abs(y - 0.86), np.abs(y + 0.48)), ends + 0.45).astype(np.float32)
+    show = np.flatnonzero(z > 0)
+    return {"show": show, "wick": wick[show], "cake": cake, "stripe": (mid * 2.3 + (y[cake] + 1.3) * 1.6).astype(np.float32), "mid": np.abs(mid).astype(np.float32),
+            "front": front, "roof": roof, "ends": ends[roof].astype(np.float32), "bake": 0.0, "bass": 0.0, "spits": [], "side": 0,
+            "post": post, "fall": (1.0 - y[post]).astype(np.float32), "half": side,
+            "hero": Hero("voice", 260, 1400), "score": Score(), "candles": [Candle(cube, k) for k in range(8)],
             "grain": cube.rng.random(cube.n).astype(np.float32), "rail": np.flatnonzero(cube.rails),
             "gust": None, "puffs": 0, "leap": 0.0, "clock": 0.0, "fuse": -1.0,
             "ring": [cube.route(a, b) for a, b in zip(RING, RING[1:] + RING[:1])],
@@ -66,7 +90,7 @@ def render(f, rgb):
     cheat = big and s.drops % 2 == 0 and s.drops > 0
 
     # Which candles are on the cake: one to begin with, all eight in a chorus, four after that
-    party = range(8) if big else (7, 1, 2, 4) if s.drops else (7,)
+    party = range(8) if big or s.drops and s.drive > 0.5 else (7, 3, 1, 4) if s.drops or s.opened > 32 else (7, 3) if s.opened > 8 else (7,)
     if s.drop:
         m["gust"], m["fuse"] = None, -1.0
         for w in m["candles"]:
@@ -115,6 +139,37 @@ def render(f, rgb):
                 trail = np.clip(1 - gap / 0.45, 0, 1) * (gap > 0) * (m["grain"][i] > 0.55)
                 rgb[i] += (1.3 * fizz)[:, None] * c["magnesium"] + (0.7 * trail)[:, None] * c["flame"]
 
+    # The cake: as big as the beat
+    ear, go = s.ear, s.drive * min(1.0, 3 * f.energy) * min(1.0, 0.4 + s.opened / 32) * (1.0 if big else 0.85) * (0.35 if s.since < 5.5 else 1.0)
+    m["bake"] = 1.0 if ear.kick else m["bake"] * np.exp(-beats / 0.6)
+    m["bass"] += (ear.rumble - m["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > m["bass"] else 0.12)))
+    burning = sum(w.lit for w in m["candles"]) / 8
+    if s.drive < 0.5 and s.since > 6:  # without the beat the cake stands there, turning slowly
+        i = m["cake"]
+        turn = (m["stripe"] + m["clock"] * 0.25) % 1
+        some = 0.34 * min(1.0, 3 * f.energy) * m["front"][i]
+        add(rgb, c["pink"], some * (turn < 0.40), i)
+        add(rgb, c["icing"], some * 0.75 * ((turn > 0.52) & (turn < 0.84)), i)
+    if go > 0.10:
+        i = m["cake"]
+        slice_ = (m["mid"] < 0.20 + 1.10 * m["bake"]) * (0.34 + 0.50 * m["bake"]) * go * m["front"][i]
+        turn = (m["stripe"] + m["clock"] * 0.5) % 1
+        add(rgb, c["pink"], slice_ * (turn < 0.40), i)
+        add(rgb, c["icing"], slice_ * 0.75 * ((turn > 0.52) & (turn < 0.84)), i)
+        i, reach = m["roof"], 0.06 + 0.85 * m["bass"] * (0.4 + 0.6 * burning)
+        glow = np.clip((reach - m["ends"]) * 8, 0, 1) * (0.55 + 0.45 * m["grain"][i]) * (0.30 + 0.45 * m["bass"])
+        add(rgb, c["flame"], glow * go * m["front"][i], i)
+        if ear.snap:
+            m["side"] ^= 1
+            m["spits"] = m["spits"][-1:] + [[0.0, m["side"]]]
+        for age, which in m["spits"]:
+            i = m["post"]
+            behind = 2.6 * age - m["fall"]  # sparks pour down two opposite posts
+            hot = np.clip(behind * 8, 0, 1) * np.clip(1 - behind / 1.1, 0, 1) * (m["half"][i] == which)
+            hot = hot * ((m["grain"][i] * 5.3 + int(m["clock"] * 6) * 0.377) % 1 > 0.45) * go * m["front"][i] * min(1.0, 1.4 - age)
+            add(rgb, c["magnesium"], 0.95 * hot, i)
+    m["spits"] = [[age + beats, which] for age, which in m["spits"] if age + beats < 1.3]
+
     # The singer makes every flame leap
     if h.note:
         m["leap"] = 1.0
@@ -154,5 +209,12 @@ def render(f, rgb):
             throw = 0.25 + 0.95 * (s.since % 1) ** 0.6
             spit = np.clip(1.3 - np.abs(w.far - throw) / 0.22, 0, 1) * (m["grain"][w.near] > 0.35)
             hero[w.near] += (1.2 * spit * (1 - 0.6 * (s.since % 1)))[:, None] * c["magnesium"]
+    if s.since < 6:  # and every wick throws a golden shower down the posts and along the rails, one a beat
+        now = s.since % 1
+        behind = 0.35 + 1.7 * now ** 0.6 - m["wick"]
+        gold = np.clip(behind * 9, 0, 1) * np.clip(1.15 - behind / 1.3, 0, 1) * ((m["grain"][m["show"]] * 7.7 + int(s.since * 4) * 0.377) % 1 > 0.35)
+        gold = gold * (1.15 - 0.45 * now) * min(1.0, (6 - s.since) / 2)
+        add(hero, c["flame"], gold, m["show"])
+        add(hero, c["magnesium"], gold * np.clip(1 - behind / 0.35, 0, 1), m["show"])
     rgb *= s.light
     rgb += hero * s.hero_light

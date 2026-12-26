@@ -28,10 +28,15 @@ def water(w):
 def setup(cube):
     p = cube.xyz.astype(np.float32)
     lamps = [(x, 1.2, -SIDE) for x in (-0.75, -0.25, 0.25, 0.75)] + [(-SIDE, 1.2, z) for z in (-0.6, 0.0)] + [(SIDE, 1.2, z) for z in (-0.75, -0.2, 0.4)] + [(x, 1.2, SIDE) for x in (0.25, 0.8)]
-    away = np.array([np.sqrt(np.square(p - np.array(q, np.float32)).sum(axis=1)) for q in lamps])
+    away = []                                              # metres along the beam from each lamp
+    for q in lamps:
+        d = np.abs(p - np.array(q, np.float32))
+        along = d[:, 0] if abs(q[2]) == SIDE else d[:, 2]
+        away.append(np.where(d.max(axis=1) < 0.3, along, 9.0))
+    away = np.array(away, np.float32)
     g = Place(cube)
     return {"hero": Hero("voice", 330, 1000), "score": Score(fade=False), "at": g, "p": p,
-            "x": p[:, 0], "y": p[:, 1], "z": p[:, 2], "lamp": away.min(axis=0), "which": away.argmin(axis=0),
+            "x": p[:, 0], "y": p[:, 1], "z": p[:, 2], "lamp": away.min(axis=0),
             "low": p[:, 1] < -0.2, "chip": (np.floor(p[:, 1] / 0.11).astype(int) * 7 + np.floor((p[:, 0] - p[:, 2]) / 0.17).astype(int) * 3) % 4,
             "axis": np.abs(p).argmin(axis=1),
             "way": 0.0, "w": 1.0, "swell": 0.0, "tide": -1.13, "glow": 0.0, "row": 0.0, "far": 0.0,
@@ -100,21 +105,21 @@ def render(f, rgb):
     fade_in = np.clip((d["way"] - 1.6) / 0.8, 0, 1) if not afloat else 1.0
     lip = (np.abs(under) < 0.035) & (y < -0.2)
     deep = np.clip(1.1 - under * 1.3, 0.35, 1)
-    paint = np.zeros((len(x), 7), np.float32)              # one column for each colour, mixed at the end
-    paint[:, 0] = wet * deep * (float((0.42 + 0.20 * ear.rumble * s.drive) * fade_in * alive))
-    paint[:, 1] = lip * float(0.8 * fade_in * alive)
+    paint = np.zeros((7, len(x)), np.float32)              # one row for each colour, mixed at the end
+    paint[0] = wet * deep * (float((0.42 + 0.20 * ear.rumble * s.drive) * fade_in * alive))
+    paint[1] = lip * float(0.8 * fade_in * alive)
     # each kick sends a ripple out over the water from the house
     if ear.beat and s.drive > 0.5 and afloat:
         d["rings"] = d["rings"][-3:] + [0.25]
     d["rings"] = [r + beats * 0.75 for r in d["rings"] if r < 3.4]
     out = np.hypot(x - hx, z - hz)
     for r in d["rings"]:
-        paint[:, 1] += ((np.abs(out - r) < 0.055) & wet) * ((1 - r / 3.6) * alive * (0.9 if raging else 0.45))
+        paint[1] += ((np.abs(out - r) < 0.055) & wet) * ((1 - r / 3.6) * alive * (0.9 if raging else 0.45))
 
     # --- shore lamps, getting smaller -----------------------------------------------------
-    small = 0.10 * (1 - d["far"]) + 0.03
+    small = 0.05 * (1 - d["far"]) + 0.02
     show = (1 - 0.75 * d["moon"]) * (0.5 + 0.5 * (1 - d["far"]))
-    paint[:, 5] = (d["lamp"] < small) * (show * alive * 0.9)
+    paint[5] = (d["lamp"] < small) * (show * alive * 0.9)
 
     # --- the moon, sliding out from behind a cloud -------------------------------------------
     ease("moon", float(raging), 1.0, 10.0)
@@ -125,12 +130,12 @@ def render(f, rgb):
         cloud = (x - mx) * 0.6 + (y - 1.05) + (z - mz) * 0.5 > 1.6 - 3.0 * d["moon"]   # the cloud's hard edge
         disc = (gap < size) & cloud
         dent = (gap > size * 0.55) & (gap < size * 0.68)
-        paint[:, 4] = disc * np.where(dent, 0.45, 0.95) * alive
+        paint[4] = disc * np.where(dent, 0.45, 0.95) * alive
         # its light on the water: dashes that change places on the snare
         near = np.minimum(np.abs(x - mx), np.abs(z - mz)) < 0.3
         path = near & (y < 0.25) & (y > -0.1 + (sea - 0.4)) | wet & (np.hypot(x - mx, z - mz) < 1.45)
         dash = d["chip"] == ear.beats // 2 % 4
-        paint[:, 4] += path * dash * ~disc * (d["moon"] * (0.45 + 0.45 * ear.crack) * alive)
+        paint[4] += path * dash * ~disc * (d["moon"] * (0.45 + 0.45 * ear.crack) * alive)
 
     # --- window light. After the drop it turns once with the house, then rests on the moon ----------
     if raging and s.since < 900:
@@ -143,16 +148,17 @@ def render(f, rgb):
     aim = inward + 2 * np.pi * d["spin"]
     beam = d["moon"] * (0.45 + 0.55 * h.level) if raging else 0.0
     if beam > 0.03 and afloat:
-        face = np.arctan2(z - hz, x - hx)
         rise = y - hy - 0.42 * out                      # it climbs a little as it goes
         for k in range(2):
-            off = np.abs((face - aim - (0.0 if k == 0 else 0.62) + np.pi) % (2 * np.pi) - np.pi)
-            hot = (off < 0.17) & (out > 0.6) & (np.abs(rise) < 0.30 + 0.16 * out)
+            if k and d["second"] < 0.02:
+                continue
+            to = aim + 0.62 * k
+            hot = ((x - hx) * float(np.cos(to)) + (z - hz) * float(np.sin(to)) > 0.9856 * out) & (out > 0.6) & (np.abs(rise) < 0.30 + 0.16 * out)
             if scene == 3:                             # the two windows answer each other
                 beam_k = beam * (1.0 if ear.beats // 4 % 2 == k else 0.25)
             else:
                 beam_k = beam
-            paint[:, 3] += hot * (beam_k * (1.0 if k == 0 else d["second"]) * 0.85 * alive)
+            paint[3] += hot * (beam_k * (1.0 if k == 0 else d["second"]) * 0.85 * alive)
 
     # --- the boat in front, its rope and its oars ----------------------------------------------
     if afloat or d["way"] > 2:
@@ -163,10 +169,10 @@ def render(f, rgb):
         boat = np.hypot(x - bx, z - bz)
         oar = 0.12 + 0.42 * (1 - (1 - stroke) ** 2)
         splash = (np.abs(boat - oar) < 0.035) & d["low"] & (y < -0.9)
-        paint[:, 1] += splash * ((1 - stroke) * 0.9 * gone * alive)
+        paint[1] += splash * ((1 - stroke) * 0.9 * gone * alive)
         lantern = (boat < 0.26) & (np.abs(x - bx) + np.abs(z - bz) < 0.36) & (y < by + 0.20) & (y > by - 0.16)
-        paint[lantern, :] *= 0.0
-        paint[:, 6] = lantern * (0.95 * gone * alive)
+        paint[:, lantern] *= 0.0
+        paint[6] = lantern * (0.95 * gone * alive)
 
     # --- the house: studs of timber, a pitched roof and its windows, over everything -----------------
     turn = 2 * np.pi * d["spin"] if raging and s.since < 34 else 0.0
@@ -186,16 +192,16 @@ def render(f, rgb):
     frame = house & ((pane < 0.155) & facing | (pair < 0.155) & facing & (d["second"] > 0.05)) & ~one & ~two
     board = house & ~one & ~two & ~frame
     seam = np.abs((np.abs(along) / 0.10 + 0.5) % 1 - 0.5) < 0.16
-    paint[house, :] = 0.0
-    paint[:, 2] = (board & ~seam) * (0.80 * alive)
-    paint[:, 3] += one * (warm * alive) + two * float(d["second"] * (0.5 + 0.5 * max(h.level, d["glow"])) * alive)
-    paint[:, 4] += one * (0.30 * d["glow"] * alive)
+    paint[:, house] = 0.0
+    paint[2] = (board & ~seam) * (0.80 * alive)
+    paint[3] += one * (warm * alive) + two * float(d["second"] * (0.5 + 0.5 * max(h.level, d["glow"])) * alive)
+    paint[4] += one * (0.30 * d["glow"] * alive)
     # stumps to stand on, then logs to roll on
     if d["way"] < 2.02:
         d["roll"] = slide * 1.77
         place = (x + 0.62 - d["roll"] * 0.5) / 0.29
         log = (z > 0.9) & (y > 0.9) & (y < 1.06) & (np.abs((place + 0.5) % 1 - 0.5) < 0.13) & (np.abs(x - hx) < 0.75)
-        paint[log, :] = 0.0
-        paint[:, 5] += log * (0.75 * alive)
-    rgb += paint @ np.array([c[n] for n in ("indigo", "crest", "timber", "butter", "moon", "lamp", "lantern")], np.float32)
+        paint[:, log] = 0.0
+        paint[5] += log * (0.75 * alive)
+    rgb += paint.T @ np.array([c[n] for n in ("indigo", "crest", "timber", "butter", "moon", "lamp", "lantern")], np.float32)
     np.minimum(rgb, 1.0, out=rgb)

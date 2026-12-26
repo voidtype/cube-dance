@@ -3,22 +3,25 @@
 Black dark, and one bird: a white head, a black gap, a white shoulder and a long petrol tail, darting
 along the frame. Every sung note makes something glint somewhere else, a hard silver spark, and the bird
 drops what it was after and goes for the new one. What it drops slides away and falls. Bit by bit a hoard
-of stolen colour (silver, gold, ruby, turquoise) piles up in one bottom corner. The drop spills the nest:
-trinkets pour down that one corner post, skid out along the floor and lie there winking, a fresh
-handful on every beat, and every eight bars another corner gives way. When the song comes back the last time a whole flock is at
-it, and the trinkets run backwards, up two opposite posts and away along the top.
+of stolen colour (silver, gold, ruby, turquoise) piles up in one bottom corner. Then it hears something, and
+everything goes still. The drop blows the nest: fat solid blocks of colour are fired up all four posts at
+once and round the roof, then pour back down two corners at a time and lie along the floor, a fresh handful
+on every beat. The second time they pour down all four posts. When the song comes back the last time a whole
+flock is at it, and the frame is full from the first beat, blocks streaming up two posts, round the roof and
+down the other two.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Looking for Diversion", "artist": "Technimatic/Lucy Kitchen", "bpm": 174, "seconds": 272}
 SWATCHES = {"white": "#f7fbff", "silver": "#b9d2f2", "petrol": "#006a78", "violet": "#3a1a9c",
             "gold": "#ffae1a", "ruby": "#ff123f", "turquoise": "#00e0c0"}
 KNOBS = {"loot": Knob(1.0, 0.2, 1.5), "nerves": Knob(1.0, 0.4, 2.0)}
 PADS = {"spill": Pad("fire", "gold"), "glint": Pad("fire", "white")}
-MANY = 26           # trinkets for each spilling corner
+MANY = 14           # trinkets for each spilling corner
 NESTS = (5, 0, 4, 1)  # bottom corners. Corners are numbered x 4, y 2, z 1
 
 
@@ -30,23 +33,36 @@ def setup(cube):
         legs = [(a, b.astype(np.float32))]
         legs += [(i, (w + 1).astype(np.float32)) for i, w in (cube.route(low, low ^ 4), cube.route(low, low ^ 1))]
         idx, way = np.concatenate([l[0] for l in legs]), np.concatenate([l[1] for l in legs])
-        spills[low] = idx, way, np.concatenate([np.full(len(l[0]), k) for k, l in enumerate(legs)])
+        leg = np.concatenate([np.full(len(l[0]), k) for k, l in enumerate(legs)])
+        spills[low] = idx, np.clip(way * 150, 0, 299).astype(int) + 300 * (leg == 2)
         # the same thing upside down, for the flock
         a, b = cube.route(low, low ^ 2)
         legs = [(a, b.astype(np.float32))]
         legs += [(i, (w + 1).astype(np.float32)) for i, w in (cube.route(low ^ 2, low ^ 6), cube.route(low ^ 2, low ^ 3))]
         idx, way = np.concatenate([l[0] for l in legs]), np.concatenate([l[1] for l in legs])
-        spills[low + 8] = idx, way, np.concatenate([np.full(len(l[0]), k) for k, l in enumerate(legs)])
+        leg = np.concatenate([np.full(len(l[0]), k) for k, l in enumerate(legs)])
+        spills[low + 8] = idx, np.clip(way * 150, 0, 299).astype(int) + 300 * (leg == 2)
     rng = cube.rng
     # The hoard: chunky pieces, each strip cut into 5 cm lengths with its own colour
-    piece = (at.run * 97 + np.floor((cube.xyz.sum(axis=1) + 5) / 0.055).astype(int)) % 4096
+    piece = (at.run * 97 + np.floor((cube.xyz.sum(axis=1) + 5) / 0.19).astype(int)) % 4096
     return {"hero": Hero("voice", 260, 1200), "score": Score(), "at": at, "spills": spills,
             "xyz": cube.xyz.astype(np.float32), "where": np.asarray(cube.corner_xyz, float),
             "birds": [new_bird(i) for i in range(4)], "glints": [], "idle": 0.0, "hoard": 0.3,
             "tone": rng.integers(0, 4, 4096)[piece], "luck": rng.random(4096).astype(np.float32)[piece],
-            "way": np.full((2, MANY), 9.0), "pace": np.ones((2, MANY)), "leg": np.zeros((2, MANY), int),
-            "hue": rng.integers(0, 4, (2, MANY)), "next": [0, 0], "clock": 0.0, "burst": 0.0,
-            "spills_so_far": 0, "strewn": 0.0}
+            "way": np.full((4, MANY), 9.0), "pace": np.ones((4, MANY)), "leg": np.zeros((4, MANY), int),
+            "hue": (np.arange(4)[:, None] + np.arange(MANY)) % 4, "next": [0, 0, 0, 0], "clock": 0.0, "burst": 0.0,
+            "spills_so_far": 0, "strewn": 0.0, "hush": 1.0}
+
+
+def which_drop(f, count):
+    """Which drop of the song this is, even when it was mixed in halfway."""
+    song = f.track
+    if song is not None and song.phrases and song.elapsed is not None:
+        n = sum(b.kind == "chorus" and a.kind != "chorus" and b.time <= song.elapsed + 0.5
+                for a, b in zip(song.phrases, song.phrases[1:]))
+        if n:
+            return n
+    return count
 
 
 def new_bird(i):
@@ -98,8 +114,15 @@ def render(f, rgb):
     st["clock"] += beats
     storm = s.storm if s.drops else 0.0
     spill = s.drop or f.pad["spill"].pressed
-    st["spills_so_far"] += s.drop
-    flock = st["spills_so_far"] > 0 and st["spills_so_far"] % 2 == 0
+    if s.drop:
+        st["spills_so_far"] = which_drop(f, st["spills_so_far"] + 1)
+        st["hush"], storm = 1.0, 1.0
+    nth = st["spills_so_far"]
+    flock = nth >= 3
+    # The last bars before a drop it holds its breath: the loot goes dark and only the bird is left
+    hush = float(np.clip((s.togo - 10) / 8, 0, 1)) if s.togo < 90 and s.since > 24 else 1.0
+    st["hush"] += (hush - st["hush"]) * (1 - np.exp(-beats / 0.7))
+    hush = st["hush"]
     st["burst"] = 1.0 if spill else st["burst"] * np.exp(-beats / 3)
     loot = np.stack([c["silver"], c["gold"], c["ruby"], c["turquoise"]])
 
@@ -120,17 +143,29 @@ def render(f, rgb):
 
     # The nest and its spill
     low = NESTS[s.scene % 4] if storm > 0.2 else NESTS[0]
-    pours = [low + 8, (low ^ 5) + 8] if flock else [low, low ^ 5] if s.scene % 2 else [low]
+    a, b, d, e = low, low ^ 5, low ^ 1, low ^ 4  # two opposite corners, and the other two
+    if nth == 1 or not nth:
+        pours = [a + 8, b + 8, d + 8, e + 8] if s.since < 16 else [a, b]
+    elif nth == 2:
+        pours = [a, b, d, e] if s.since < 16 else [a + 8, b + 8]
+    else:
+        pours = [a + 8, b + 8, d + 8, e + 8] if s.since < 16 else [a + 8, b + 8, d, e]
     if spill:
+        for j in range(4):
+            # the last time it is all there already, the first time it is shot up from the floor
+            first = np.linspace(1.9, 0.0, MANY) if nth >= 3 else 0.55 - np.linspace(0, 1.3, MANY)
+            st["way"][j] = first
+            st["pace"][j] = 1.0
+            st["leg"][j] = 1 + np.arange(MANY) % 2
+            st["hue"][j] = (np.arange(MANY) // 2 + j) % 4
+            st["next"][j] = 0
+    elif storm > 0.4 and s.ear.beat and hush > 0.6:
         for j in range(len(pours)):
-            st["way"][j] = -np.linspace(0, 1.3, MANY)
-            st["pace"][j] = rng.uniform(0.7, 1.15, MANY)
-            st["leg"][j] = rng.integers(1, 3, MANY)
-    elif storm > 0.4 and s.ear.beat:
-        for j in range(len(pours)):
-            for k in range(6 if s.ear.beats % 2 else 4):
+            tone = int(rng.integers(4))
+            for k in range(4 if s.ear.beats % 2 else 2):  # two of a colour, one behind the other
                 n = st["next"][j] = (st["next"][j] + 1) % MANY
-                st["way"][j, n], st["pace"][j, n], st["leg"][j, n] = -0.09 * k, rng.uniform(0.8, 1.15), rng.integers(1, 3)
+                st["way"][j, n], st["pace"][j, n], st["leg"][j, n] = -0.11 * k, 1.0, 1 + (k + n) % 2
+                st["hue"][j, n] = (tone + k // 2) % 4
     if storm > 0.4:
         st["hoard"] += (0.45 - st["hoard"]) * (1 - np.exp(-beats / 8))
     # Quick down the post, then they skid to a stop on the floor
@@ -140,29 +175,33 @@ def render(f, rgb):
         gap = at.gaps[:, NESTS[0] if storm < 0.2 else low]
         size = 0.08 + 0.62 * st["hoard"]
         pile = (gap < size) & (st["luck"] > 0.25 + 0.6 * gap / size)
-        wink = 0.35 + 0.65 * (np.sin(0.8 * st["clock"] + 40 * st["luck"]) > 0.3)
+        wink = 0.45 + 0.55 * (np.sin(0.8 * st["clock"] + 40 * st["luck"]) > 0.3)
         spots = np.flatnonzero(pile)
-        rgb[spots] += loot[st["tone"][spots]] * (wink[spots] * 0.95 * alive * (1 - 0.5 * storm))[:, None]
+        rgb[spots] += loot[st["tone"][spots]] * (wink[spots] * 0.95 * alive * hush * (1 - 0.5 * storm))[:, None]
     # What has been spilled lies strewn along the floor (or, for the flock, along the top)
     st["strewn"] += ((storm > 0.4) - st["strewn"]) * (1 - np.exp(-beats / (6 if storm > 0.4 else 2)))
     if st["strewn"] > 0.02:
         lie = (at.y > 0.9 if flock else at.y < -0.9) & ~at.post
-        spots = np.flatnonzero(lie & (st["luck"] < 0.42 * st["strewn"]))
-        wink = 0.25 + 0.75 * (np.sin(1.1 * st["clock"] + 60 * st["luck"][spots]) > 0.2)
-        rgb[spots] += loot[st["tone"][spots]] * (wink * (0.45 + 0.45 * s.ear.air + 0.3 * st["burst"]))[:, None]
+        spots = np.flatnonzero(lie & (st["luck"] < 0.36 * st["strewn"]))
+        wink = 0.45 + 0.55 * (np.sin(1.1 * st["clock"] + 60 * st["luck"][spots]) > 0.2)
+        rgb[spots] += loot[st["tone"][spots]] * (wink * hush * np.minimum(1.0, 0.65 + 0.35 * s.ear.air + 0.3 * st["burst"]))[:, None]
     for j, key in enumerate(pours):
         way = st["way"][j]
         on = np.flatnonzero((way > -0.05) & (way < 1.96))
         if not len(on) or storm < 0.02:
             continue
-        idx, along, leg = st["spills"][key]
-        half = 0.03 + 0.025 * (way[on] < 1)
-        near = np.abs(along[:, None] - way[on].astype(np.float32)) < half
-        near &= (leg[:, None] == 0) | (leg[:, None] == st["leg"][j][on])
-        hit = near.any(axis=1)
-        which = on[near.argmax(axis=1)[hit]]
-        fade = np.clip((1.96 - way[which]) * 3, 0, 1)
-        rgb[idx[hit]] += loot[st["hue"][j][which]] * (1.05 * fade * f.knob["loot"] * storm)[:, None]
+        # Paint the pieces on a strip 0 to 2 long, down the post and out along either edge, then lay it on the frame
+        idx, slot = st["spills"][key]
+        strip = np.zeros((600, 3), np.float32)
+        for n in on:
+            here, ahead = float(way[n]), 300 if st["leg"][j][n] == 2 else 0
+            half = 0.105 if here >= 1 else 0.125
+            tone = loot[st["hue"][j][n]] * min(1.0, (1.96 - here) * 3)
+            lo, hi = max(0, int((here - half) * 150)), min(300, int((here + half) * 150) + 1)
+            split = min(max(lo, 150), hi)
+            strip[lo:split] = strip[300 + lo:300 + split] = tone  # the post belongs to both ways out
+            strip[ahead + split:ahead + hi] = tone
+        rgb[idx] += strip[slot] * (1.1 * f.knob["loot"] * storm * hush)
 
     rgb *= s.light * (1 - 0.35 * h.shine)
 

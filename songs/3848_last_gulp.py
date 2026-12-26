@@ -100,7 +100,9 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
         st.update(clear=0.6, stir=0.0, sip=9.0, dart=9.0, turn=0)
-    out = s.drops > 0 and (s.since < 16 or s.storm > 0.3 or s.drive > 0.7)
+    # The growl alone, with no sub under it, still counts as the drop while the deck says so
+    chorus = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus" and f.energy > 0.3)
+    out = s.drops > 0 and (s.since < 16 or s.storm > 0.3 or s.drive > 0.7 or chorus)
     st["sip"] += beats
     st["dart"] += beats
     st["drift"] += beats * 0.05

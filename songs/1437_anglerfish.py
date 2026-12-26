@@ -5,7 +5,9 @@ a step on every snare, and bolts home at the end of the phrase. Teeth are only e
 happens to shine on them, first a few by the corner.
 The drop lights what was behind the lamp all along: rows of bone teeth on a top and a bottom edge, with
 long needles down the two posts between them, and on every snare they shut, the needles sliding past
-each other. The second drop has a second mouth facing the first, and they bite in turn."""
+each other. The second drop has a second mouth facing the first, and they bite in turn.
+But the drums are loud long before that, so the jaws always work while they play: the snare shuts them, each kick sends
+a ring of the lamp's own light out through the water, and the bass makes the gums glow and the black water stream by."""
 import numpy as np
 from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
@@ -16,7 +18,8 @@ SWATCHES = {"lamp": "#ff8a45", "silver": "#c4dcff", "bone": "#ffeccb", "gum": "#
 KNOBS = {"lamp": Knob(1.0, 0.3, 1.5), "teeth": Knob(1.0, 0.0, 1.3)}
 PADS = {"bite": Pad("fire", "bone"), "swim on": Pad("fire", "lamp")}
 AXIS = (4, 2, 1)
-TOPS = (7, 6, 2, 3)  # the top corners in order, so the lamp always swims along an edge
+# Where the lamp hangs and where its stalk starts: always on the front top edge, from one end or the other
+TOPS, BROWS = (7, 3, 7, 3), (3, 7, 3, 7)
 
 
 def setup(cube):
@@ -39,7 +42,9 @@ def setup(cube):
         gum = (depth[idx] < 0.3) * rail[idx] * (at > 0.9 - 0.8 * depth[idx])
         needle = post[idx] & ~rail[idx]
         faces.append((idx, tooth.astype(np.float32), gum.astype(np.float32), needle, outer[idx], down[idx].astype(np.float32)))
-    return {"hero": Hero("voice", 300, 900), "score": Score(), "at": Place(cube), "p": p, "faces": faces,
+    side = np.flatnonzero(big[:, 0] & big[:, 1] & (np.abs(z) < 0.95))
+    return {"side": side, "stream": z[side] + 0.3 * np.sign(y[side]), "side_lane": Place(cube).lane[side], "rings": [], "bass": 0.0, "flow": 0.0,
+            "hero": Hero("voice", 300, 900), "score": Score(), "at": Place(cube), "p": p, "faces": faces,
             "outer": np.sort(np.abs(p), axis=1)[:, 1] > 1.2,
             "home": 0, "lamp": np.array([1.2, 0.8, 1.2]), "bob": 0.0, "swell": 0.0, "beads": [], "q": 0.3, "shy": 0.0,
             "shut": np.zeros(2), "turn": 0, "seen": 0.0, "beat": 0.0, "trail": [], "bold": 0.16}
@@ -59,6 +64,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["beads"], st["trail"], st["q"], st["shy"] = [], [], 0.3, 0.0
         st["shut"][:] = 0
+        st["rings"] = []
     storm = s.storm if s.since < 900 else 0.0
     old = st["beat"]
     st["beat"] += beats
@@ -71,7 +77,7 @@ def render(f, rgb):
         st["shut"][:] = 1.0
         st["q"], st["trail"] = 0.0, []
     corner = np.asarray(f.cube.corner_xyz[TOPS[st["home"]]])
-    brow = np.asarray(f.cube.corner_xyz[TOPS[st["home"] - 1]])
+    brow = np.asarray(f.cube.corner_xyz[BROWS[st["home"]]])
     st["bob"] += (ear.thump - st["bob"]) * ease(0.35)
     sway = np.sin(st["beat"] * np.pi / 8)
     want = np.array([corner[0] * 0.92, 0.55 + 0.28 * sway - 0.24 * st["bob"], corner[2] * 0.92])
@@ -93,24 +99,45 @@ def render(f, rgb):
         else:
             st["shut"][:] = 1.0
     st["shut"] *= np.exp(-beats / 0.75)
-    # Every eight bars of beat the light finds a few more of them
-    st["bold"] = 0.16 if s.calm > 8 or storm > 0.55 else min(0.62, st["bold"] + 0.006 * beats * (s.drive > 0.6))
+    # The light finds more of them with every bar of beat
+    st["bold"] = 0.16 if s.calm > 8 else min(0.55, st["bold"] + 0.017 * beats * (s.drive > 0.6))
     st["seen"] += (max(st["bold"] * (s.drive > 0.6), 1.0 * (storm > 0.55)) - st["seen"]) * (1.0 if s.drop else ease(1.5))
     seen = st["seen"]
-    mouths = [st["home"]] + ([(st["home"] + 2) % 4] if s.drops >= 2 and storm > 0.5 else [])
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-beats / (0.06 if ear.rumble > st["bass"] else 0.25)))
+    go = s.drive * min(1.0, 3 * f.energy)
+    # The front one always. The one behind is only there while the drums are: in the second drop as bright as the first
+    mouths = [1] + ([3] if go > 0.25 else [])
     hush = 1 - 0.25 * h.shine
     for m, k in enumerate(mouths):
-        idx, tooth, gum, needle, outer, down = st["faces"][(0, 3, 2, 1)[k]]
+        idx, tooth, gum, needle, outer, down = st["faces"][k]
+        much = s.light if m == 0 else s.light * go * (1.0 if s.drops >= 2 and storm > 0.5 else 0.8 if storm > 0.5 else 0.6 * seen)
         shut = float(st["shut"][m % 2])
+        if m:  # that one is only seen as it bites
+            much *= min(1.0, 0.10 + 1.5 * shut)
         reach = np.clip((0.35 + 3.3 * seen - d[idx]) * 5, 0, 1) if m == 0 and seen < 0.95 else 1.0
-        light = np.clip(shine[idx] * 0.75, 0, 0.6) + min(1.0, 0.35 + seen) * (seen > 0.03) * reach * (0.34 + 0.8 * shut) * s.light * hush
+        light = np.clip(shine[idx] * 0.75, 0, 0.6) + min(1.0, 0.35 + seen) * (seen > 0.03) * reach * (0.24 + 0.90 * shut) * much * hush
         rgb[idx] += c["bone"] * (tooth * light * f.knob["teeth"])[:, None]
-        rgb[idx] += c["gum"] * (gum * seen * reach * (0.55 + 0.45 * ear.rumble) * s.light)[:, None]
+        rgb[idx] += c["gum"] * (gum * reach * (0.55 * seen + 1.0 * st["bass"] * go) * much)[:, None]
         if seen > 0.05:
             long = 0.20 + (0.18 + 0.34 * min(1.0, seen * 1.2)) * shut
             way = np.where(outer, down, 1 - down)
             tip = np.clip((long - way) * 26, 0, 1) * needle * (0.35 + 0.65 * np.clip(way / max(long, 0.1), 0, 1) ** 2)
-            rgb[idx] += c["bone"] * (tip * reach * min(1.0, 0.35 + seen) * (0.4 + 0.75 * shut) * s.light * f.knob["teeth"])[:, None]
+            rgb[idx] += c["bone"] * (tip * reach * min(1.0, 0.35 + seen) * (0.4 + 0.75 * shut) * much * f.knob["teeth"])[:, None]
+
+    # --- the water: it streams by as fast as the bass is loud, and each kick rings out of the lamp ---
+    if go > 0.1:
+        st["flow"] += beats * (0.35 + 0.35 * storm)
+        i = st["side"]
+        streak = (st["stream"] - st["flow"] + st["side_lane"]) % 0.9 < 0.12 + 0.5 * st["bass"]
+        rgb[i] += c["stalk"] * (streak * (0.35 + 0.8 * st["bass"]) * go * s.light)[:, None]
+        if ear.kick:
+            st["rings"] = st["rings"][-1:] + [[0.0, d]]
+        for a, far in st["rings"]:
+            behind = 0.45 + 2.3 * a - far
+            ring = np.clip(behind * 13, 0, 1) * np.clip(1 - behind / 0.42, 0, 1) * np.clip(1.6 - a, 0, 1)
+            on = np.flatnonzero(ring)
+            rgb[on] += c["lamp"] * (ring[on] * (0.70 + 0.25 * storm) * go * s.light)[:, None]
+    st["rings"] = [[a + beats, far] for a, far in st["rings"] if a < 1.6]
 
     # --- the timid silver dot ------------------------------------------------------------
     if st["shy"] > 0.02:  # bolts home

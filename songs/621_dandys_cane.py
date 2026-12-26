@@ -3,7 +3,10 @@ the cube; every tap of the bass puts it down somewhere new and knocks one plum t
 floor, leaving a black hole with a gold rim. In the breakdowns it stands on its end on one post and
 twirls slowly while the tiles grow back. The drop throws it: it flies up and spins flat round the top,
 gold at one end and ivory at the other. The second drop has a partner in rose spinning against it,
-and sixteen bars into the first the cane is juggled from floor to roof."""
+and sixteen bars into the first the cane is juggled from floor to roof.
+While the drums play the house is full: every kick runs over the dance floor from the middle of the front, tile by
+tile, with the footlights in the roof answering; a chorus line of canes snaps from upright on the posts to flat along
+the roof on every clap; and velvet curtains drop down the posts as far as the bass is deep."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU
 from cube_dance.program import Knob
@@ -27,7 +30,15 @@ def setup(cube):
     way = ring(g.x, g.z)
     q = np.abs(np.stack((g.x, g.y, g.z), 1))
     thin = g.corner | (np.abs(q - 0.95) < 0.02).any(axis=1)  # half the strips, one on every side of a truss
-    return {"hero": Hero("bass"), "score": Score(), "at": g, "way": way.astype(np.float32),
+    along = np.minimum(np.abs(g.x), np.abs(g.z))
+    # Tiles out from the middle of the front, both ways round to the back: 0 to 7
+    steps = np.floor(np.minimum((way - 0.5) % 4, (0.5 - way) % 4) * 4)
+    line = [np.where(g.post & thin, g.y, 9.0), np.where((g.y > 0.7) & thin, np.where(np.abs(g.z) > 0.7, g.x, g.z), 9.0)]
+    pleat = (np.sin(g.around * 2 * TAU * 11) + 0.9 * np.sign(np.sin(40 * g.lane))) > 0.5
+    return {"steps": steps.astype(np.float32), "line": [v.astype(np.float32) for v in line], "pleat": pleat & (g.post | (g.y > 0.7) & ~g.corner & (along < 0.75)),
+            "hang": np.where(g.post, 1.0 - g.y, 0.25 + 0.9 * along).astype(np.float32), "floors": g.y < -0.7, "roof": g.y > 0.7,
+            "kicks": [], "snapped": 9.0, "flat": 0, "bass": 0.0, "full": 0.0,
+            "hero": Hero("bass"), "score": Score(), "at": g, "way": way.astype(np.float32),
             "tile": (way * 4).astype(int) % 16, "seam": np.abs((way * 4) % 1 - 0.5) > 0.42,
             "low": (g.y < -0.7) & thin, "top": (g.y > 0.7) & thin,
             "foot": 0.0, "from": 0.0, "stride": 1.0, "gone": np.full(16, 99.0), "flip": 1,
@@ -39,11 +50,17 @@ def render(f, rgb):
     h = st["hero"]
     s = st["score"].follow(f, h)
     ear, step = s.ear, f.dt / s.span
+
+    def add(tone, much):
+        lit = np.flatnonzero(much > 0.004)
+        rgb[lit] += (tone * much[lit][:, None]).astype(np.float32)
+
     alive = min(1.0, 4 * f.energy)
     gold, ivory, plum, rose = c["gold"], c["ivory"], c["plum"], c["rose"]
     way, low, top = st["way"], st["low"], st["top"]
     if f.discontinuity:
         st["gone"][:], st["throw"] = 99, 99.0
+        st["kicks"] = []
     if s.drop:
         st["throw"] = 0.0
     st["throw"] += step
@@ -74,13 +91,44 @@ def render(f, rgb):
     back = np.clip((gone - 5) / 1.5, 0, 1)
     check = (st["tile"] + (ear.beats % 2)) % 2
     floor = low * ~st["seam"] * back * (0.30 + 0.30 * check * st["hit"]) * k["floor"] * (0.5 if posing else 1)
-    rgb += plum * (floor * alive * 1.3)[:, None]
+    add(plum, floor * alive * 1.3)
     rim = low * st["seam"] * np.exp(-gone / 0.8) * (gone < 5)
-    rgb += gold * (rim * 0.9)[:, None]
+    add(gold, rim * 0.9)
     if up and act != 1:
         # wainscot: short plum blocks climb the posts, one side stepping against the other
         block = ((g.y * 3 + ear.beats * np.where(g.quarter % 2, 1, -1) * 0.5) % 2 < 0.55) & g.post & (np.abs(g.y) < 0.8)
-        rgb += plum * (block * (0.35 + 0.5 * st["hit"]))[:, None]
+        add(plum, block * (0.35 + 0.5 * st["hit"]))
+    # --- a full house, as strong as the drums
+    goal = float(s.drive) * (1.0 if up else 0.40 + 0.20 * min(1.0, s.opened / 48))
+    st["full"] += (goal - st["full"]) * (1 - np.exp(-step / (0.1 if s.drop else 1.0)))
+    go = float(st["full"]) * alive
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.15)))
+    st["kicks"] = [v + step for v in st["kicks"] if v < 2.0]
+    st["snapped"] += step
+    if go > 0.08:
+        if ear.kick and (not st["kicks"] or st["kicks"][-1] > 0.6):
+            st["kicks"].append(0.0)
+        if ear.snap and st["snapped"] > 0.7:
+            st["snapped"], st["flat"] = 0.0, 1 - st["flat"]
+        # curtains: velvet pleats, as long as the bass is deep
+        hem = (0.10 + 1.25 * st["bass"]) * min(1.0, 0.35 + go) - st["hang"]
+        cloth = st["pleat"] & (hem > 0)
+        rgb[cloth] += plum * (0.55 + 0.35 * st["bass"])
+        rgb[cloth & (hem < 0.07)] += gold * 0.5
+        # the kick, tile by tile
+        for v in st["kicks"]:
+            late = v / 0.17 - st["steps"]
+            on = (late > 0) * np.clip(1 - late / (1.6 + 1.6 * go), 0, 1) * ~st["seam"]
+            add(rose, on * st["floors"] * 0.9 * min(1.0, 1.4 * go))
+            if go > 0.5:
+                add(gold, on * st["roof"] * ((st["steps"] + st["flat"]) % 2 == 0) * 0.55 * go)
+        # the chorus line: every clap throws them from upright to flat and back
+        at = st["line"][st["flat"]]
+        long = 0.15 + 0.48 * (1 - np.exp(-st["snapped"] / 0.10))
+        stick = (np.abs(at) < long) * (0.40 + 0.45 * np.exp(-st["snapped"] / 0.6)) * min(1.0, 1.4 * go)
+        tip = (at > long - 0.17) & (at < long)
+        seen = np.flatnonzero(stick > 0.02)
+        rgb[seen] = np.where(tip[seen, None], gold, 0.8 * ivory) * stick[seen, None]
     rgb *= s.light
 
     # --- the cane
@@ -93,7 +141,7 @@ def render(f, rgb):
         twist = (g.y * 1.6 + st["angle"] * 2) % 1.0 < 0.28
         rgb += ivory * (stick * ~twist * 0.55 * glow)[:, None] + gold * (stick * twist * min(1.0, glow))[:, None]
         knob = here & (g.y > 0.38) & (g.y < 0.62)
-        rgb += gold * (knob * min(1.0, 0.5 + 0.5 * h.level))[:, None]
+        add(gold, knob * min(1.0, 0.5 + 0.5 * h.level))
     elif not up:
         # strutting end over end. While one end swings over, the stick is up the nearest post
         e = st["stride"]
@@ -106,7 +154,7 @@ def render(f, rgb):
         corner = int(round(a + LONG / 2)) % 4
         off = np.abs((way - corner + 2) % 4 - 2)
         lift = np.sin(np.pi * e) * 1.5 - 0.9
-        rgb += gold * ((off < 0.12) * ~low * (np.abs(g.y - lift) < 0.16) * (e < 1) * glow)[:, None]
+        add(gold, (off < 0.12) * ~low * (np.abs(g.y - lift) < 0.16) * (e < 1) * glow)
     else:
         fly = min(1.0, st["throw"] / 1.0)
         turn = (0.5 if act else 0.375) * k["spin"] * (1 + 1.4 * np.exp(-st["throw"] / 4))
@@ -124,13 +172,13 @@ def render(f, rgb):
             one = np.abs((way - a + 2) % 4 - 2)
             two = np.abs((way - a) % 4 - 2)
             rgb[side & (one < 0.42)] *= 0.0
-            rgb += tone * (side * (one < 0.30) * min(1.05, 1.1 * glow))[:, None]
-            rgb += tail * (side * (two < 0.42) * 0.85 * glow)[:, None]
+            add(tone, side * (one < 0.30) * min(1.05, 1.1 * glow))
+            add(tail, side * (two < 0.42) * 0.85 * glow)
             # whirl: a thin blur left behind each end
             blur = np.clip(1 - ((a - way) % 2) / 0.9, 0, 1) ** 2 * side
-            rgb += tone * (blur * 0.22)[:, None]
+            add(tone, blur * 0.22)
         if fly < 1:  # the throw itself, a streak up all four posts
-            rgb += ivory * (g.post * (g.y < y) * (g.y > y - 0.8) * 0.9)[:, None]
+            add(ivory, g.post * (g.y < y) * (g.y > y - 0.8) * 0.9)
         # each bass note flashes one post under the spinning tip
         near = np.abs((way - round(st["angle"]) + 2) % 4 - 2) < 0.15
-        rgb += gold * (near * g.post * (g.y > 0.9 - 1.5 * h.level) * np.exp(-h.since / (0.5 * s.span)) * 0.8)[:, None]
+        add(gold, near * g.post * (g.y > 0.9 - 1.5 * h.level) * np.exp(-h.since / (0.5 * s.span)) * 0.8)

@@ -46,7 +46,7 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 1200), "score": Score(), "at": g, "which": which, "cord": cord, "upright": upright, "stalk": stalk,
             "line": [(flat[:, i] + down).astype(np.float32) for i in range(4)],  # metres along the frame from a top corner
             "thread": np.zeros(cube.n, np.float32), "post": 0, "high": 0.02, "hop": 0.0, "flutter": 0.0,
-            "lifted": False, "since": 999.0, "lifts": 0, "began": 0, "fast": 0.0, "slow": 0.0, "age": 0.0, "low": 0.0,
+            "lifted": False, "since": 999.0, "lifts": 0, "began": 0, "fast": 0.0, "slow": 0.0, "most": 0.0, "age": 0.0, "low": 0.0,
             "tray": 0.0, "speed": 0.0, "sway": 0.0, "plucks": [], "seeds": [], "ground": 0.0, "dip": 0.0}
 
 
@@ -58,7 +58,7 @@ def render(f, rgb):
     beats = dt / s.span
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
-        st.update(lifted=False, since=999.0, lifts=0, high=0.02, tray=0.0, speed=0.0, age=0.0, fast=0.0, slow=0.0)
+        st.update(lifted=False, since=999.0, lifts=0, high=0.02, tray=0.0, speed=0.0, age=0.0, fast=0.0, slow=0.0, most=0.0)
         st["thread"][:] = 0
         st["plucks"].clear(), st["seeds"].clear()
 
@@ -68,14 +68,16 @@ def render(f, rgb):
     st["slow"] += (loud - st["slow"]) * (1 - np.exp(-dt / 6.0))
     st["age"] += beats
     st["since"] += beats
-    arrived = ear.beat and st["age"] > 24 and st["since"] > 24 and st["fast"] > 1.55 * st["slow"] and st["fast"] > 0.03
+    st["most"] = max(st["fast"], st["most"] * np.exp(-dt / 300))
+    arrived = (ear.beat and st["age"] > 24 and st["since"] > 16 and st["fast"] > 1.55 * st["slow"]
+               and st["fast"] > 0.8 * st["most"] and st["fast"] > 0.03)
     lift = s.drop or arrived
+    snap = s.drop or lift and not st["lifted"]
     if lift:
-        st.update(lifted=True, since=0.0, began=ear.beats, speed=0.0, low=0.0, post=0, hop=0.0)
+        st.update(lifted=True, since=0.0, began=ear.beats, speed=0.0 if snap else 0.35, low=0.0, post=0, hop=0.0)
         st["lifts"] += 1
-        st["tray"] = min(st["tray"], 0.10)
-    st["low"] = st["low"] + beats if s.drive < 0.4 else 0.0
-    if st["lifted"] and st["low"] > 6 and st["since"] > 20:  # let down again, and the bird starts over
+    st["low"] = st["low"] + beats if ear.drive < 0.4 else 0.0
+    if st["lifted"] and st["low"] > 8 and st["since"] > 20:  # let down again, and the bird starts over
         st.update(lifted=False, high=0.02)
         st["thread"][:] = 0
     lifted = st["lifted"]
@@ -112,7 +114,7 @@ def render(f, rgb):
     goal = 0.0 if not lifted else 0.94 if scene == 3 else 0.40 if st["lifts"] == 1 else 0.52
     st["speed"] += (goal - st["tray"]) * beats * 1.1 - st["speed"] * min(1.0, beats * 0.85)
     st["tray"] = float(np.clip(st["tray"] + st["speed"] * min(beats, 0.3), 0.0, 0.97))
-    if lift:
+    if snap:
         st["tray"] = 0.10  # off the ground on the beat itself
     climb = st["high"] if not lifted else 0.0
     if not lifted and st["tray"] < 0.03:

@@ -2,7 +2,9 @@
 hard blocks to a rod. The men may only slide along their line and spin on it. A white ball goes from
 row to row in short clipped passes, one for each hit of the break. At the drop the rods whirl round in
 strict turn, their paddles sweeping the end frames, and every eight beats the ball is hammered into the
-back wall and the net shakes. From the second drop two balls are in play and both teams whirl at once."""
+back wall and the net shakes. From the second drop two balls are in play and both teams whirl at once.
+The crowd is on its feet as long as the drums play: the posts are scarves in the two teams' colours, burgundy left and
+navy right, held higher the louder the bass and jumping on every kick, and each snare is a shot that ripples the front net."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -15,6 +17,15 @@ RODS = np.array([[-1.2, -1.2], [1.2, -1.2], [1.2, 1.2], [-1.2, 1.2]], np.float32
 MEN = np.array([-0.78, 0.0, 0.78], np.float32)
 
 
+def add(rgb, tone, much, where=None):
+    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
+    lit = np.flatnonzero(much > 0.004)
+    if lit.size:
+        spot, much = lit if where is None else where[lit], much[lit].astype(np.float32)
+        for k in range(3):
+            rgb[spot, k] += tone[k] * much
+
+
 def setup(cube):
     x, y, z = cube.xyz.astype(np.float32).T
     at = Place(cube)
@@ -25,7 +36,11 @@ def setup(cube):
         on.append((rod & (y * ry > 0) & (z * rz > 0)))
         reach.append(np.hypot(y - ry, z - rz))
         angle.append((np.arctan2(z - rz, y - ry) / TAU) % 1.0)
+    fans = np.flatnonzero((np.abs(x) > 0.98) & (np.abs(z) > 0.98))
+    front = np.flatnonzero(z > 0.98)
     return {
+        "fans": fans, "home": x[fans] < 0, "tall": (y[fans] + 1.3) / 2.6, "place": np.where(z[fans] > 0, 0.0, 0.5) + at.lane[fans] * 0.12,
+        "front": front, "weave": np.floor((x[front] + y[front]) / 0.11) % 2 == 0, "shots": [], "jump": 0, "since": 9.0, "bass": 0.0,
         "hero": Hero("drums"), "score": Score(), "x": x, "y": y, "z": z,
         "on": [np.flatnonzero(o) for o in on], "reach": np.array(reach, np.float32), "angle": np.array(angle, np.float32),
         "side": side, "ends": np.flatnonzero(side), "wall": z > 0.98, "wide": np.maximum(np.abs(x), np.abs(y)),
@@ -42,6 +57,7 @@ def render(f, rgb):
     s = v["score"].follow(f, h)
     if f.discontinuity:
         v.update(goal=9.0)
+        v["shots"].clear()
         v["go"][:] = 9.0
         v["spin"][:] = 0.0
     way = 0.0 if f.freeze else -1.0 if f.reverse else 1.0
@@ -76,7 +92,7 @@ def render(f, rgb):
     v["spin"] *= np.exp(-beats / 0.35)
     turn = s.ear.beats % 4
     whirl = np.zeros(4)
-    if storm:
+    if storm or s.drive * alive > 0.5:
         whirl[turn] = 1.0
         if s.since < 4:                                     # the first bar: everybody at once
             whirl[:] = 1.0
@@ -102,7 +118,30 @@ def render(f, rgb):
             reach, behind = v["reach"][r][e], (v["turns"][r] - v["angle"][r][e]) % 1.0
             # a hard bright edge with a shorter solid wedge of colour behind it
             blade = np.where(behind * TAU * reach < 0.32, 1.0, 0.6 * (behind < 0.21)) * (reach < 2.7)
-            rgb[e] += (blade * alive)[:, None] * team
+            add(rgb, team, blade * alive, e)
+
+    # --- the crowd: scarves on the posts, and a net that every snare hits --------------
+    go = s.drive * alive * (0.7 + 0.3 * s.storm)
+    v["bass"] += (s.ear.rumble - v["bass"]) * (1 - np.exp(-f.dt / (0.03 if s.ear.rumble > v["bass"] else 0.15)))
+    v["since"] += beats
+    if s.ear.kick:
+        v["jump"], v["since"] = v["jump"] + 1, 0.0
+    if s.ear.snap and go > 0.3:                             # into one corner of the net, then another
+        cx, cy = ((0.9, 0.7), (-0.9, -0.5), (-0.8, 0.8), (0.7, -0.8))[v["kicks"] % 4]
+        net = v["front"]
+        v["shots"] = v["shots"][-1:] + [[0.0, np.hypot(v["x"][net] - cx, v["y"][net] - cy)]]
+    if go > 0.05:
+        up = 0.5 * (v["jump"] - np.exp(-v["since"] / 0.12))
+        held = np.clip((0.30 + 0.80 * v["bass"] - v["tall"]) * 20, 0, 1)
+        stripe = (v["tall"] * 4.5 - up + v["place"]) % 1.0 < 0.55
+        for tone, who in (("burgundy", v["home"]), ("navy", ~v["home"])):
+            add(rgb, c[tone], held * stripe * who * 0.85 * go, v["fans"])
+        for one in v["shots"]:
+            one[0] += beats
+            behind = 0.15 + 2.2 * one[0] - one[1]
+            ring = np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.45, 0, 1) * v["weave"]
+            add(rgb, c["net"], ring * np.clip(1.5 - one[0], 0, 1) * 0.8 * go, v["front"])
+        v["shots"] = [one for one in v["shots"] if one[0] < 1.5]
 
     # --- the goal: the back wall takes it, and the net shakes outwards ---------------
     t = v["goal"]
@@ -110,9 +149,9 @@ def render(f, rgb):
         front = 0.75 + 0.75 * (1 - np.exp(-t / 0.25))
         net = v["wall"] * v["mesh"] * (v["wide"] < front)
         shake = np.exp(-t / 1.1) * (0.75 + 0.25 * np.cos(TAU * t * 1.0))
-        rgb += (net * shake)[:, None] * c["net"]
+        add(rgb, c["net"], net * shake)
         hit = v["wall"] * (np.abs(v["wide"] - front) < 0.13) * np.exp(-t / 0.7)
-        rgb += hit[:, None] * c["net"]
+        add(rgb, c["net"], hit)
 
     rgb *= s.light
 

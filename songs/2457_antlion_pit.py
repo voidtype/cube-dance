@@ -29,7 +29,7 @@ def setup(cube):
             "post": side & deep, "rim": y > hi, "floor": y < lo, "in": middle, "bite": deep,
             "teeth": (middle * 13) % 1.0 < 0.62, "lane": Place(cube).lane, "rng": cube.rng,
             "ants": [], "falls": [], "shut": 0.0, "snap": 9.0, "run": 0.0, "kick_up": 9.0, "count": 0, "sink": 0.0,
-            "stroll": 0.5, "meals": 0}
+            "stroll": 0.5, "walk": 0.5, "lip": y > 0.985, "meals": 0}
 
 
 def apart(a, b):
@@ -78,15 +78,16 @@ def render(f, rgb):
         st["sink"] = 0.0
         if ear.beat and s.drive > 0.4:
             if not st["ants"] and n % 4 == 0:
-                st["ants"] = [[v, v] for v in (0.35, 0.75, 1.2, 1.65, 2.5, 3.3)]
+                st["ants"] = [[st["stroll"] + v] * 2 for v in (-0.6, -0.36, -0.12, 0.12, 0.36, 0.6)]
             elif st["ants"] and not st["falls"] and n % 4 == 1:
                 gaps = [abs(a[0] - round(a[0])) for a in st["ants"]]
                 a = st["ants"].pop(int(np.argmin(gaps)))
                 st["falls"].append([0.0, int(round(a[0])) % 4, 3.0])
     if h.note:
-        st["stroll"] = (st["stroll"] + 0.16) % 4
+        st["stroll"] = (st["stroll"] + 0.17)
         for a in st["ants"]:
             a[1] += 0.17
+    st["walk"] += (st["stroll"] - st["walk"]) * (1 - np.exp(-beats / 0.09))
     for a in st["ants"]:
         a[0] += (a[1] - a[0]) * (1 - np.exp(-beats / 0.09))
 
@@ -107,15 +108,17 @@ def render(f, rgb):
         ring = np.abs(y - 0.5) < 0.05
         rgb += c["sand"] * (ring * (0.35 + 0.6 * level) * alive)[:, None]
     else:
-        glow = (0.10 + 0.62 * level) * (1 - dusk) * (0.65 if storm else 1.0)
-        rgb += (c["sand"] * (glow * alive) + c["dusk"] * (0.40 * dusk * alive * (0.6 + 0.4 * level))) * st["rim"][:, None]
+        # Only the stretch the queue is on catches the light, and it moves along with them
+        glow = (0.16 + 0.70 * level) * (1 - dusk) * alive
+        rgb += c["sand"] * (st["rim"] * (glow * (apart(u, st["walk"] % 4) < 0.70)))[:, None]
+        rgb += c["dusk"] * (st["lip"] * (0.55 * dusk * alive * (0.6 + 0.4 * level)))[:, None]
     if st["ants"] and dusk < 0.9 and not storm:
         for a in st["ants"]:
             gap = apart(u, a[0] % 4)
-            rgb[st["rim"] & (gap < 0.085)] = 0
-            rgb[st["rim"] & (gap >= 0.085) & (gap < 0.12)] += c["glare"] * (0.35 * level * alive * (1 - dusk))
+            rgb[st["rim"] & (gap < 0.075)] = 0
+            rgb[st["rim"] & (gap >= 0.075) & (gap < 0.10)] += c["glare"] * (0.35 * level * alive * (1 - dusk))
     if dusk > 0.05:
-        one = st["rim"] & (apart(u, st["stroll"]) < 0.09)
+        one = st["rim"] & (apart(u, st["walk"] % 4) < 0.09)
         rgb[one] = c["sand"] * (dusk * alive * (0.45 + 0.55 * level))
 
     # --- sand flicked up all four posts on the drop

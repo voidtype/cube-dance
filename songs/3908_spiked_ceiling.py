@@ -60,7 +60,7 @@ def render(f, rgb):
     st["jolt"] *= np.exp(-beats / 0.4)
     st["bite"] *= np.exp(-beats / 0.35)
     loose = s.storm > 0.6 and s.drops > 0
-    scene = (1 if s.since > 6 else 2) if loose else -1
+    scene = (s.scene + 2 * ((s.drops - 1) % 2)) % 3 if loose else -1
     squelch = h.note and st["wait"] > 0.45
     if squelch:
         st["wait"], st["jolt"] = 0.0, 1.0
@@ -112,7 +112,7 @@ def render(f, rgb):
     # --- how far every light is above the underside of the slab
     sway = st["x"] * float(tilt[0]) + st["z"] * float(tilt[1])
     d = y - float(high) - sway
-    thick = THICK if scene < 0 else 0.44  # loose, it shows its whole weight
+    thick = THICK if scene < 0 else 0.36  # loose, it shows its whole weight
     slab = ramp(d * 40) * ramp((thick - d) * 40)
     points = ramp(-d * 40) * ramp((d + st["tooth"]) * 40)
     tips = points * ramp((0.13 - d - st["tooth"]) * 40)
@@ -132,7 +132,7 @@ def render(f, rgb):
     else:
         reach = -1.12 + 0.62 * flame * (0.75 + 0.45 * ear.thump)
         room = ramp((float(high) + 1.3) / 1.6)
-        fire = ramp((reach - y) * 14) * free * (flame > (0.60 if scene < 0 else 0.35))
+        fire = ramp((reach - y) * 14) * free * (flame > (0.64 if scene < 0 else 0.45))
         fire = fire * ((0.34 + 0.4 * (1 - room) + 0.2 * ear.thump) if scene < 0 else 0.7 + 0.3 * ear.thump)
         rgb += fire[:, None] * c["torch"]
     if st["sparks"] < 1.6 and scene == 0:  # the torchlight thrown up the posts

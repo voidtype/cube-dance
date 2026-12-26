@@ -3,7 +3,9 @@ two amber eyes and a claw mark, a bat whose violet wings hook along the top of t
 over a crimson cape. One is called each bar, shoots up through the floor and
 answers the singers, until all four are there; then the roll starts again. Those not called yet are a thread of moonlight.
 At the drop all four slide to the front of the house and become a chorus line, reflected at the back: their tiles march round
-that side's frame in the same step, right, right, left, stamp. The dance floor turns a quarter with each scene.
+that side's frame in the same step, right, right, left, stamp. Every other scene two more lines join in at the sides.
+The house plays along with the beat: other windows light up on each kick, each snare is a bolt of lightning down the front,
+and a crimson carpet rolls out along the floor as far as the bass is loud.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -17,16 +19,45 @@ PADS = {"stamp": Pad("fire", "cape")}
 STEPS = (1, 1, -1, 0)  # right, right, left, stamp
 
 
+def add(rgb, tone, much, where=None):
+    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
+    lit = np.flatnonzero(much > 0.004)
+    if lit.size:
+        spot, much = lit if where is None else where[lit], much[lit].astype(np.float32)
+        for k in range(3):
+            rgb[spot, k] += tone[k] * much
+
+
 def setup(cube):
     at = Place(cube)
     posts = []
     for sx, sz in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
         a, b = np.abs(at.x - sx), np.abs(at.z - sz)
         posts.append((np.maximum(a, b), a - b))  # how far along a rail from this post, and on which side of it
+    level = np.flatnonzero(np.abs(at.y) > 0.88)  # floor and roof beams
+    beam = np.where(np.abs(at.x) < np.abs(at.z), at.x, at.z)[level]
+    pane = (beam + 1) * 3.5
+    house = np.floor(pane) * 7 + (at.y[level] > 0) * 3 + (np.abs(at.x[level]) > np.abs(at.z[level])) * 11 + ((at.x + at.z)[level] > 0) * 17
+    bolts = []
+    for sx in (1, -1):  # lightning: along half of the front of the roof, then down its post, jumping from strip to strip
+        down = np.where(at.y > 0.88, 1 - np.abs(at.x), 1 + (1 - at.y))
+        there = np.flatnonzero((at.z > 0.88) & (at.x * sx > -0.05) & ((at.y > 0.88) | (np.abs(at.x) > 0.88)))
+        piece = np.floor(down[there] * 6).astype(int)
+        zig = np.where(at.y[there] > 0.88, at.y[there] - 0.94, np.abs(at.x[there]) - 0.94) * np.where(piece % 2, 1, -1) > 0
+        bolts.append((there[zig], down[there[zig]].astype(np.float32)))
+    rooms = [np.flatnonzero(g < 1.0) for g, _ in posts]  # no monster reaches further than this
     sides = []
     for out, along in ((at.z, at.x), (at.x, -at.z), (-at.z, -at.x), (-at.x, at.z)):
-        sides.append((np.flatnonzero(out > 0.88), np.arctan2(at.y, along) / (2 * np.pi) % 1.0, along, out))
-    return {"hero": Hero("voice", 280, 1500), "score": Score(), "at": at, "posts": posts, "sides": sides,
+        out, along = out.astype(np.float32), along.astype(np.float32)
+        lit, rails = np.flatnonzero(out > 0.88), np.flatnonzero(np.abs(along) > 0.88)
+        ground = np.flatnonzero((at.y < -0.9) & (out < 0.88))
+        ring = (np.arctan2(at.y, along) / (2 * np.pi) % 1.0 * 8).astype(np.float32)
+        sides.append((lit, ring[lit], out[lit], 6 * out[lit], np.abs(out[lit] - 1), rails, out[rails], along[rails] > 0,
+                      ground, 1 - out[ground]))
+    return {"hero": Hero("voice", 280, 1500), "score": Score(), "at": at, "posts": [(g[i], b[i]) for (g, b), i in zip(posts, rooms)], "rooms": rooms, "sides": sides,
+            "level": level, "house": (np.sin(house * 12.9898) * 43758.5453 % 1.0), "glass": np.abs(pane % 1.0 - 0.5) < 0.36,
+            "ends": np.abs(at.z[level]) < 0.88, "ground": at.y[level] < 0, "from": np.abs(beam), "bolts": bolts, "bolt": 9.0, "flip": 0,
+            "party": 0, "bass": 0.0,
             "up": np.zeros(4), "bar": 0, "beat": 0.0, "place": 0.0, "goal": 0.0, "stamp": 0.0, "count": 0, "answer": 0.0}
 
 
@@ -56,35 +87,30 @@ def figure(who, y, gap, side, up, c, flap, answer):
     return out
 
 
-def line(rgb, st, s, c, k, side, hop, y):
+def line(rgb, st, s, c, k, side, hop, power):
     """The chorus line on one side of the house: eight tiles round its frame, two of each monster."""
-    lit, ring, along, out = side
+    lit, ring, out, stripe, thin, rails, rail_out, half, ground, far = side
     gone = s.since
     if gone < 3:  # the back ones arrive: blocks run up the four side edges, one behind the other
         head = -1.15 + 2.3 * min(1.0, gone / 1.0)
         for who, tone in enumerate(("bandage", "eyes", "wing", "cape")):
-            run = np.abs(out - head + 0.42 * who) < 0.15
-            where = run & ((along > 0) == (who % 2 == 0)) & (np.abs(along) > 0.88)
-            rgb += c[tone] * (where * max(0.0, 1.5 - gone / 2))[:, None]
+            run = np.abs(rail_out - head + 0.42 * who) < 0.15
+            add(rgb, c[tone], (run & (half == (who % 2 == 0))) * max(0.0, 1.5 - gone / 2), rails)
     per = 8  # a tile is half an edge long
-    spot = (ring[lit] * per - 0.5 * st["place"] * (1 if s.drops < 3 else -1)) % per
+    spot = (ring - np.float32(0.5 * st["place"] * (1 if s.drops < 3 else -1) % per)) % per
     tile, a = spot.astype(int) % 4, (spot % 1.0) * 2 - 1
     near = np.abs(a)
     size = 0.80 + 0.12 * hop
-    bold = (0.68 + 0.32 * hop) * k["monsters"]
-    shape = [(near < size) & ((a * 2.6 + 6 * out[lit]) % 1.0 < 0.55),
-             np.abs(near - 0.45) < 0.20 + 0.10 * st["answer"],
-             (near < size) & (near > 0.22 * (1 - hop)) & (np.abs(out[lit] - 1) < 0.02 + 0.14 * (1 - near)),
-             (a > 0.02) & (a < size) & (np.abs(a - 0.42) > 0.11)]
-    paint = np.zeros((len(lit), 3), np.float32)
-    for who, tone in enumerate(("bandage", "eyes", "wing", "mask")):
-        paint += c[tone] * ((tile == who) & shape[who])[:, None]
-    paint += c["cape"] * ((tile == 3) & (a < -0.12) & (a > -size))[:, None]
-    rgb[lit] += paint * bold
+    bold = np.float32((0.68 + 0.32 * hop) * k["monsters"] * power)
+    small = near < size
+    add(rgb, c["bandage"], ((tile == 0) & small & ((a * 2.6 + stripe) % 1.0 < 0.55)) * bold, lit)
+    add(rgb, c["eyes"], ((tile == 1) & (np.abs(near - 0.45) < 0.20 + 0.10 * st["answer"])) * bold, lit)
+    add(rgb, c["wing"], ((tile == 2) & small & (near > 0.22 * (1 - hop)) & (thin < 0.02 + 0.14 * (1 - near))) * bold, lit)
+    add(rgb, c["mask"], ((tile == 3) & (a > 0.02) & (a < size) & (np.abs(a - 0.42) > 0.11)) * bold, lit)
+    add(rgb, c["cape"], ((tile == 3) & (a < -0.12) & (a > -size)) * bold, lit)
     # the stamp: a red crack runs back along the floor from their feet
-    far = 1 - out
-    crack = (y < -0.9) & (out < 0.88) & (np.abs(far - 2.6 * (1 - st["stamp"])) < 0.22)
-    rgb += c["cape"] * (crack * min(1.0, 2.2 * st["stamp"]))[:, None]
+    crack = np.abs(far - np.float32(2.6 * (1 - st["stamp"]))) < 0.22
+    add(rgb, c["cape"], crack * min(1.0, 2.2 * st["stamp"]), ground)
 
 
 def render(f, rgb):
@@ -113,23 +139,46 @@ def render(f, rgb):
     hop = max(0.0, 1 - 2.2 * st["beat"])
     y = at.y
 
-    if s.storm > 0.5:
-        # --- the chorus line, on one side of the house
-        for which in (s.scene % 2, s.scene % 2 + 2):  # and its reflection across the hall
-            line(rgb, st, s, c, k, st["sides"][which], hop, y)
+    # --- the house itself, as strong as the beat
+    go = s.drive * alive
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-dt / (0.03 if ear.rumble > st["bass"] else 0.15)))
+    st["party"] += ear.kick
+    st["bolt"] += beats
+    if ear.snap and go > 0.3:
+        st["bolt"], st["flip"] = 0.0, st["flip"] + 1
+    dancing = s.storm > 0.5
+    if go > 0.05:
+        free = st["ends"] if dancing else True  # the chorus line has the front to itself
+        lit = (st["house"] + 0.381966 * st["party"]) % 1.0
+        panes = st["glass"] & free & ~st["ground"] & (not dancing or s.scene % 2 == 0 and s.since > 8)
+        add(rgb, c["eyes"], (panes & (lit < 0.22)) * (0.45 + 0.35 * hop) * go, st["level"])
+        add(rgb, c["moon"], (panes & (lit > 0.60)) * 0.60 * go, st["level"])
+        carpet = np.clip((0.10 + 0.95 * st["bass"] - st["from"]) * 16, 0, 1) * (st["ground"] & free)
+        add(rgb, c["cape"], carpet * 0.80 * go, st["level"])
+        if st["bolt"] < 1.0:
+            there, down = st["bolts"][st["flip"] % 2]
+            strike = (down < 14 * st["bolt"]) * (1 - st["bolt"]) ** 1.5
+            add(rgb, c["mask"], strike * (0.6 if dancing else 1.0) * go, there)
+
+    if dancing:
+        # --- the chorus line, on the front of the house and its reflection across the hall
+        for which in (0, 2) if s.scene % 2 == 0 and s.since > 8 else (0, 2, 1, 3):
+            line(rgb, st, s, c, k, st["sides"][which], hop, (0.78 if which % 2 == 0 else 0.60) + 0.22 * np.exp(-s.since / 12))
         rgb *= s.light
     else:
         bar = st["count"] // 4 % 4 if s.drive > 0.3 else int(ear.beats // 8 % 4)
+        full = s.drive > 0.5 and s.opened >= 16  # everybody's in the house: they take turns to lead
         for who in range(4):
-            on = who <= bar if s.drive > 0.3 else who == bar or s.calm > 8 and who == (bar + 2) % 4
+            on = full or who <= bar if s.drive > 0.3 else who == bar or s.calm > 8 and who == (bar + 2) % 4
             called = who == bar  # the newest is bright, the ones already here keep time behind it
             to = 1.0 if on and alive > 0.3 else 0.0
             st["up"][who] += (to - st["up"][who]) * (1 - np.exp(-beats / (0.16 if on else 0.5)))
             gap, side = st["posts"][who]
+            room = st["rooms"][who]
             if st["up"][who] > 0.02:
                 flap = 0.5 + 0.5 * np.cos(np.pi * min(1.0, st["beat"]))
-                picked = figure(who, y - 0.10 * hop, gap, side, st["up"][who], c, flap, st["answer"])
-                rgb += picked * ((0.55 + 0.45 * max(st["answer"], 0.7 * hop)) * (1.0 if called else 0.60) * k["monsters"] * alive * s.hero_light)
+                picked = figure(who, y[room] - 0.10 * hop, gap, side, st["up"][who], c, flap, st["answer"])
+                rgb[room] += picked * ((0.55 + 0.45 * max(st["answer"], 0.7 * hop)) * (1.0 if called else 0.65) * k["monsters"] * alive * s.hero_light)
             if not on:  # waiting: only a thin moonlit line where each one will be
-                rgb += c["moon"] * ((gap < 0.05) * k["shadows"] * alive * s.light)[:, None]
+                rgb[room] += c["moon"] * ((gap < 0.05) * k["shadows"] * alive * s.light)[:, None]
     f.light("stamp", c["cape"], 0.25 + 0.75 * st["stamp"])

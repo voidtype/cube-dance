@@ -4,6 +4,8 @@ as the disc bogs down. The cut stays red-hot behind it. The drop goes clean thro
 across the whole cube and the top of the cut post slides off sideways along it to the next post. Later a
 huge blade walks through the frame. The second drop is the door itself, a white sheet falling open off its
 hinge with gold bars shining behind it.
+While the beat plays the whole door is worked: each kick throws thick blue bolts in along the front and the floor, each
+snare sprays two fans of sparks over the front, and the bass runs a toothed band of white steel up one post and down the other.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -27,7 +29,15 @@ def setup(cube):
     xyz = np.asarray(cube.xyz, np.float32)
     at = Place(cube)
     near = [np.flatnonzero(np.abs(xyz[:, [0, 2]] - p).max(axis=1) < 0.36) for p in POSTS]
-    return {"hero": Hero("stab", 180, 1600), "score": Score(), "xyz": xyz, "grain": at.grain, "near": near,
+    q = np.clip(xyz / 1.3, -1, 1)
+    front = (q[:, 2] > 0.74) & (np.abs(q[:, 1]) > 0.74)
+    bolts = np.flatnonzero((at.lane < 0.62) & (front | (q[:, 1] < -0.74) & (np.abs(q[:, 0]) > 0.74)))
+    rails = np.flatnonzero(front)
+    band = np.flatnonzero((q[:, 2] > 0.74) & (np.abs(q[:, 0]) > 0.74))
+    return {"rails": rails, "rail_x": np.abs(q[rails, 0]), "bolts": bolts, "home": np.where(front[bolts], np.abs(q[bolts, 0]), np.abs(q[bolts, 2])),
+            "band": band, "tall": q[band, 1], "runs": np.where(q[band, 0] > 0, 1.0, -1.0).astype(np.float32),
+            "thrown": 9.0, "spray": 9.0, "angle": 0.6, "low": 0.0,
+            "hero": Hero("stab", 180, 1600), "score": Score(), "xyz": xyz, "grain": at.grain, "near": near,
             "clock": 0.0, "late": False, "bite": 0.0, "post": 0, "deep": 0.0, "spin": 0.0, "bog": 0.0, "aim": 0.0,
             "stream": 0.0, "scar": np.zeros(4), "scar_y": np.zeros(4), "from": 0}
 
@@ -102,6 +112,32 @@ def render(f, rgb):
     inward = unit(-x, 0, -z)
     lean = unit(0.55 * z / 1.3, 1.0, -0.55 * x / 1.3)
 
+    # The door itself, worked as hard as the beat plays
+    go = s.drive * alive * (1.0 if storm else 0.68)
+    st["low"] += (ear.rumble - st["low"]) * (1 - np.exp(-dt / (0.03 if ear.rumble > st["low"] else 0.18)))
+    st["thrown"] = 0.0 if ear.kick else st["thrown"] + beats
+    st["spray"] += beats
+    if ear.snap:
+        st["spray"], st["angle"] = 0.0, st["angle"] + 2.2
+    if go > 0.05:
+        shut = 1 - 0.88 * min(1.0, 0.35 + 6 * st["thrown"]) * np.exp(-max(0.0, st["thrown"] - 0.25) / 0.7)
+        rgb[st["bolts"][st["home"] > shut]] += steel * np.float32(1.15 * go)
+        rgb[st["bolts"][np.abs(st["home"] - shut) < 0.05]] = arc * np.float32(0.9 * go)
+        teeth = (st["tall"] * 2.5 * st["runs"] - 1.5 * st["spin"]) % 1 < 0.38
+        on = teeth & (np.abs(st["tall"]) < 0.10 + 0.80 * st["low"])
+        rgb[st["band"][on]] += arc * np.float32((0.35 + 0.45 * st["low"]) * go)
+        power = go * float(np.exp(-st["spray"] / 0.6)) * f.knob["sparks"]
+        if power > 0.06:
+            for half_turn in (0, np.pi):
+                a = st["angle"] + half_turn
+                fan(st, rgb, np.array([0, 0, 1.24], np.float32), np.array([np.cos(a), np.sin(a), 0], np.float32),
+                    np.array([0, 0, 1], np.float32), 0.95, spark * power, hot * power)
+
+    # No drums: the bolts creep in and out by themselves, and shine when the saw bites
+    if s.drive < 0.4 and not storm:
+        shut = 0.55 + 0.27 * np.cos(np.pi * clock / 4)
+        rgb[st["rails"][st["rail_x"] > shut]] += steel * np.float32((0.45 + 0.55 * max(level, bite)) * alive)
+        rgb[st["rails"][np.abs(st["rail_x"] - shut) < 0.05]] = arc * np.float32((0.4 + 0.5 * bite) * alive)
     # The red-hot cuts it leaves behind
     if not storm:
         for j, on in enumerate(st["near"]):
@@ -121,7 +157,7 @@ def render(f, rgb):
             for j, on in enumerate(st["near"]):
                 y = xyz[on, 1]
                 drop = (0.5 * y + 0.5 * clock * 0.25 + 0.27 * j) % 1.0
-                rgb[on] += ((y < st["scar_y"][j]) * np.clip(1 - drop / 0.16, 0, 1) * 0.75 * alive)[:, None] * hot
+                rgb[on] += ((y < st["scar_y"][j]) * np.clip(1 - drop / 0.34, 0, 1) * 0.75 * alive)[:, None] * hot
     else:
         kind = s.scene % 3
         beat, k = clock % 4, int(clock // 4)

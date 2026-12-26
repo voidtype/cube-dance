@@ -1,8 +1,11 @@
 """The game with the four greedy hippos. A flat snout in pink, yellow, green or orange crouches in each bottom
 corner with two white eyes, and white marbles skitter round the floor between them. They wake one by one in the
-intro; in a breakdown one neck sneaks out while the others blink. At the drop the necks shoot out and chomp on
+intro; in a breakdown one neck sneaks out along the floor while the two at the front rear up their posts in turn. At the drop the necks shoot out and chomp on
 the beat and marbles vanish by the mouthful: first in pairs while the other two rear back, then head to head along the edges, then rearing up
 the posts at marbles on the top square, then all of them after the last one, which keeps getting away.
+While the drums play it's a stampede: on every kick two great legs come down the posts and white dust runs along the
+floor from under them, on every snare two huge jaws full of teeth snap shut at the roof, and the bass swells the
+hippos' wrinkled bellies up out of their corners.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
@@ -40,12 +43,22 @@ def setup(cube):
         eyes.append(np.flatnonzero(np.any(spot, axis=0)))
     fl, rf = np.flatnonzero(floor), np.flatnonzero(roof)
     rng = cube.rng
-    return {"hero": Hero("drums"), "score": Score(), "ways": ways, "eyes": eyes, "body": body,
+    # The stampede: whose corner each light is in, how far from its foot and from its top, in edges
+    whose = np.where(z > 0, np.where(x < 0, 0, 1), np.where(x > 0, 2, 3))
+    along = np.minimum(np.abs(x), np.abs(z))
+    foot, crown = (1 - along) / 2 + (y + 1) / 2, (1 - along) / 2 + (1 - y) / 2
+    upright = (np.abs(x) > 0.7) & (np.abs(z) > 0.7)
+    tooth = np.where(upright, 9 * y, 9 * along)
+    return {"whose": whose, "pair": whose % 2, "foot": foot.astype(np.float32), "crown": crown.astype(np.float32),
+            "post": upright, "y": y, "floor": floor & ~upright, "teeth": (tooth % 1.0 < 0.40),
+            "crease": ((foot * 11 + 0.35 * np.sin(9 * (x - z))) % 1.0 < 0.62), "dust": (np.sin(47 * along + 31 * y + 19 * x) > -0.1),
+            "legs": [], "jaws": [], "hand": 0, "jaw": 0, "bass": 0.0, "herd": 0.0,
+            "hero": Hero("drums"), "score": Score(), "ways": ways, "eyes": eyes, "body": body,
             "rings": ((fl, u[fl].astype(np.float32)), (rf, u[rf].astype(np.float32))), "rng": rng,
             "at": rng.random(MARBLES) * 4, "speed": rng.choice((-1, 1), MARBLES) * (0.12 + 0.2 * rng.random(MARBLES)),
             "there": np.ones(MARBLES, bool), "jolt": 0.0, "age": np.full(4, 9.0), "way": np.zeros(4, int),
             "long": np.zeros(4), "gulp": np.full(4, 9.0), "awake": np.zeros(4), "beat": 0, "serve": 0.0,
-            "sneak": 0.0, "sneaker": 0, "last": 0.5, "lastv": 1.0, "blink": 0.0, "clash": 9.0, "clash_at": 0.5}
+            "sneak": 0.0, "sneaker": 0, "last": 0.5, "lastv": 1.0, "blink": 0.0, "rear": 0.0, "clash": 9.0, "clash_at": 0.5}
 
 
 def reach_of(age):
@@ -63,6 +76,7 @@ def render(f, rgb):
         m["gulp"][:] = 9.0
         m["there"][:] = True
         m["sneak"] = 0.0
+        m["legs"], m["jaws"] = [], []
     alive = min(1.0, 4 * f.energy)
     raging = bool(s.drops) and s.storm > 0.45
     song = f.track
@@ -73,6 +87,7 @@ def render(f, rgb):
     m["gulp"] += beats
     m["clash"] += beats
     m["blink"] = (m["blink"] + beats) % 7.0
+    m["rear"] = (m["rear"] + beats) % 16.0
 
     # --- who lunges, and which way -----------------------------------------------------
     if s.drop:
@@ -98,7 +113,9 @@ def render(f, rgb):
             who, way, far = [k, (k + 2) % 4], [ROUND if m["lastv"] < 0 else BACK, UP], 1.9
         else:
             count = 1 + min(3, s.opened // 24)
-            who, way, far = ([n // 2 % count] if n % 2 == 0 else []), [ROUND], 0.9 + 0.25 * count
+            # a lunge along the floor, then one of the two at the front snaps up its post
+            who, way = ([n // 2 % count], [ROUND]) if n % 2 == 0 else ([n // 2 % 2], [UP])
+            far = 0.9 + 0.25 * count if n % 2 == 0 else 2.1
         for k, w in zip(who, way):
             m["age"][k], m["way"][k], m["long"][k] = 0.0, w, 1.5 if w == UP and scene == 0 else far
     out = reach_of(m["age"]) * m["long"]
@@ -137,6 +154,42 @@ def render(f, rgb):
                     m["gulp"][k] = 0.0
     show = s.hero_light * alive
 
+    # --- the stampede, as strong as the drums ------------------------------------------------
+    goal = float(s.drive) * (1.0 if raging else 0.60 + 0.20 * min(1.0, s.opened / 48))
+    m["herd"] += (goal - m["herd"]) * (1 - np.exp(-beats / (0.1 if s.drop else 1.0)))
+    go = float(m["herd"]) * alive
+    m["bass"] += (ear.rumble - m["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > m["bass"] else 0.12)))
+    m["legs"] = [[k, v + beats] for k, v in m["legs"] if v < 1.6]
+    m["jaws"] = [[k, v + beats] for k, v in m["jaws"] if v < 1.5]
+    if s.drop:  # everybody at once
+        m["legs"], m["jaws"] = [[0, 0.0], [1, 0.0]], [[0, 0.0], [1, 0.0]]
+    if go > 0.06:
+        if ear.kick and (not m["legs"] or m["legs"][-1][1] > 0.7):
+            m["hand"] ^= 1
+            m["legs"].append([m["hand"], 0.0])
+        if ear.snap and (not m["jaws"] or m["jaws"][-1][1] > 0.7):
+            m["jaw"] ^= 1
+            m["jaws"].append([m["jaw"], 0.0])
+        tones = np.array([c[name] for name in NAMES], np.float32)
+        belly = np.flatnonzero((m["foot"] < 0.10 + 0.42 * m["bass"] * min(1.0, 0.4 + go)) & m["crease"])
+        rgb[belly] += tones[m["whose"][belly]] * (0.30 + 0.40 * m["bass"])
+        for k, v in m["legs"]:
+            mine = m["pair"] == k
+            down = 1 - 2 * min(1.0, v / 0.22)  # where the foot is, from the roof to the floor
+            leg = np.flatnonzero(mine & m["post"] & (m["y"] > down) & (m["y"] < down + 0.5 + 0.45 * go))
+            rgb[leg] += tones[m["whose"][leg]] * (0.75 * min(1.0, 1.3 * go) * np.clip(1.6 - v, 0, 1))
+            if v > 0.2:
+                gone = 0.9 * (1 - np.exp(-(v - 0.2) / 0.35)) - m["foot"]
+                puff = np.flatnonzero(mine & m["floor"] & m["dust"] & (gone > 0) & (gone < 0.30))
+                rgb[puff] += c["marble"] * (0.7 * go * min(1.0, 1.6 - v))
+        for k, v in m["jaws"]:
+            shut = min(1.0, v / 0.12) * np.clip((1.5 - v) / 0.6, 0, 1)
+            gum = m["crown"] - (0.24 + 0.24 * go) * shut
+            jaw = np.flatnonzero((m["pair"] == k) & (gum < 0))
+            bite = m["teeth"][jaw] & (gum[jaw] > -0.16)
+            rgb[jaw] = np.where(bite[:, None], c["marble"], 0.60 * tones[m["whose"][jaw]]) * min(1.0, 1.3 * go)
+        rgb *= s.light
+
     # --- the hippos ------------------------------------------------------------------------
     crouch = 1.0 if raging or calm else 0.8
     waking = 4 if s.drops or calm else 1 + min(3, s.opened // 24)
@@ -150,6 +203,13 @@ def render(f, rgb):
         for way in (ROUND, BACK):
             on, d = m["ways"][k][way]
             rgb[on] += tone * ((d < 0.62) * (d > 0.3) * 0.55 * up * alive * s.light)[:, None]
+        if calm and k < 2 and alive > 0.3:
+            # rearing: one front neck climbs its post for eight beats while the other sinks back, chewing on the beat
+            on, d = m["ways"][k][UP]
+            tip = 0.7 + 1.9 * (0.5 - 0.5 * np.cos(np.pi * (m["rear"] / 8 + k)))
+            head, bite = (d < tip) & (d >= tip - 0.55), np.abs(d - tip + 0.05) < 0.04 + 0.05 * ear.thump
+            rgb[on] = np.maximum(rgb[on], tone * (((d < tip) * 0.40 + head * 0.50) * up * alive * s.light)[:, None])
+            rgb[on] += c["marble"] * (bite * 0.9 * up * alive * s.light)[:, None]
         if out[k] > 0.35:
             on, d = m["ways"][k][m["way"][k]]
             tip = out[k]

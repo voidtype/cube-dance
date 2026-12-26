@@ -1,9 +1,10 @@
 """A honey trap at the hotel bar. The posts are pencil stems, the top corners are two slim martini glasses,
 left and right, and an olive rolls round each rim to a new spot on every sung note. Through the intro they
 sit apart in the dark, and scene by scene they lean closer. In a breakdown they're drained: rims, olives and
-a few lazy bubbles. The drop is the clink: sparks fly from where the two rims meet, both glasses tip, and
-peach and champagne pour across the bar from one into the other, fill it, run over and puddle on the floor.
-Every eight bars the other one pours. After the second drop the two sides of the bar pour opposite ways, so it goes round.
+a few lazy bubbles. The drop is the clink: a white flash along the front of the bar, sparks run down both stems, and
+a thick river of peach pours over the whole roof from one glass into the other, fills it, runs over and puddles on the
+floor. Every eight bars the other one pours. At the second drop both pour at once, peach and champagne meet in the
+middle and the floor is flooded. The bass heaves the puddles, the kick thumps the glasses' feet, the snare rings them.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -25,6 +26,8 @@ def setup(cube):
             "x": x, "y": y, "z": z, "u": u, "w": w, "right": x > 0, "front": z > 0, "side": (x > 0).astype(int), "axis": np.hypot(u, w),
             "stem": (u < 0.3) & (w < 0.3), "bar": (y > m - 0.32) & (w < 0.32), "floor": (y < 0.32 - m) & (w < 0.32),
             "clink": np.sqrt(x**2 + (y - m) ** 2 + np.minimum(np.abs(z - m), np.abs(z + m)) ** 2),
+            "roof": y > m - 0.36, "shelf": (y > m - 0.36) & (z > m - 0.36), "wet floor": (y < 0.36 - m) & (z > m - 0.36),
+            "thump": 9.0, "ring": 9.0, "heave": 0.0, "wait": 0.0,
             "fizz": cube.rng.random(8).astype(np.float32),
             # what's going on
             "fill": np.array([0.55, 0.55]), "lean": 0.0, "slosh": np.zeros(2), "rock": np.zeros(2),
@@ -47,28 +50,38 @@ def render(f, rgb):
     ear, m, beats = s.ear, st["m"], f.dt / s.span
     x, y, u, w, right = st["x"], st["y"], st["u"], st["w"], st["right"]
     if f.discontinuity:
-        st["spark"], st["pouring"], st["spill"] = 99.0, 0.0, 0.0
+        st["spark"], st["pouring"], st["spill"], st["wait"] = 99.0, 0.0, 0.0, 0.0
     awake = min(1.0, 0.25 + 2.5 * f.energy)
 
     # --- the story: who's pouring, how close they lean
-    dry = s.calm > 6
+    soon = f.drop_in(3 * s.span) if s.calm > 1 else None  # if the deck can see it coming, the glasses are drained in time
+    if s.drop or s.since < 8:
+        st["wait"] = 0.0
+    elif s.calm > 8:
+        st["wait"] = 6.0  # they stay drained until the clink, even if the beat creeps back first
+    elif s.calm == 0:
+        st["wait"] = max(0.0, st["wait"] - beats)
+    dry = s.since > 8 and (s.calm > 3 or soon is not None or st["wait"] > 0)
+    st["thump"] = 0.0 if ear.beat and s.drive > 0.3 else st["thump"] + beats
+    st["ring"] = 0.0 if ear.snap and s.drive > 0.3 else st["ring"] + beats
+    st["heave"] = ease(st["heave"], ear.rumble * s.drive, beats, 0.08 if ear.rumble * s.drive > st["heave"] else 0.4)
     clink = s.drop or f.pad["clink"].pressed
     st["spark"] = 0.0 if clink else st["spark"] + beats
     st["turn"] = int(s.scene) % 2
-    pours = s.drive > 0.5 and (s.drops > 0 or s.opened > 32) and not dry
-    st["pouring"] = ease(st["pouring"], float(pours), beats, 0.5)
+    pours = s.drive > 0.5 and (s.drops > 0 or s.opened > 16) and not dry
+    st["pouring"] = 1.0 if s.drop else ease(st["pouring"], float(pours), beats, 0.5)
     st["flow"] += beats * f.knob["pour"]
     giver = st["turn"]  # 0 the left glass, 1 the right
     lean = 0.12 if dry else 1.0 if s.since < 32 else 0.35 + 0.22 * min(3, s.opened // 32 % 4)
     st["lean"] = ease(st["lean"], lean, beats, 0.25 if s.since < 2 else 3.0)
     want = np.array([0.55, 0.55])
     if dry:
-        want[:] = 0.1
+        want[:] = 0.02
     elif pours:
         want[giver], want[1 - giver] = 0.22, 1.08
     if f.pad["top up"].active:
         want[:] = 1.1
-    st["fill"] = ease(st["fill"], want, beats, 7.0 if pours else 3.0)
+    st["fill"] = ease(st["fill"], want, beats, 1.5 if s.since < 4 else 5.0 if pours else 1.2)
     st["spill"] = ease(st["spill"], float(pours and st["fill"].max() > 0.85), beats, 2.0)
     # the wine rocks in the glass, pushed by the kick
     if ear.kick:
@@ -90,16 +103,21 @@ def render(f, rgb):
     face = bowl * np.clip(1.5 - np.abs(top - y) / 0.05, 0, 1)  # the shining surface
     rim = np.clip(1.4 - np.abs(deep) / 0.045, 0, 1) * (y > LOW)
     foot = np.clip((0.34 - st["axis"]) / 0.03, 0, 1) * (y < 0.14 - m)
-    stem = st["stem"] * (y < LOW) * (st["axis"] < 0.16)
+    stem = st["stem"] * (y < LOW) * (st["axis"] < 0.24)
 
     big = np.exp(-s.since / 16) if s.drops else 0.0  # the glasses blaze after a clink
-    glow = wet * (np.where(st["stem"], 0.55, 0.42) + 0.12 * ear.thump + 0.45 * big) * awake
+    glow = wet * (np.where(st["stem"], 0.70, 0.60) + 0.15 * ear.thump + 0.45 * big) * awake * (0.4 if dry else 1.0)
     peach, gold = glow * ~right, glow * right
     if s.drops and s.since < 16:  # the shock runs down both stems, each in the other one's drink
         rush = st["stem"] * (y < LOW) * (LOW - y < s.since * 0.8) * (0.9 * (1 - s.since / 16))
         peach, gold = peach + rush * right, gold + rush * ~right
     white = face * 0.55 * awake
-    violet = (0.38 * rim + 0.3 * foot + 0.1 * stem) * awake
+    ringing = np.exp(-st["ring"] / 0.4)
+    white = white + rim * (0.9 * ringing * awake)
+    violet = (0.55 * rim + (0.45 + 0.75 * np.exp(-st["thump"] / 0.35)) * foot + (0.42 - 0.2 * dry) * stem * np.where(st["front"], 1.0, 0.25)) * awake
+    # each glass shines on the floor in front of it, as far as the bass throws it
+    shine_ = st["wet floor"] * (u < 0.25 + 1.1 * st["heave"]) * ((u * 4.5 - st["flow"] * 0.5) % 1 < 0.75) * (0.25 + 0.65 * st["heave"]) * awake
+    peach, gold = peach + shine_ * ~right, gold + shine_ * right
 
     # --- the pour: hard slugs of wine across the bar, and down into the other glass
     if st["pouring"] > 0.02:
@@ -110,9 +128,7 @@ def render(f, rgb):
             gives = np.where(st["front"], gives, 1 - gives)
         run = (x * way + m) / (2 * m)  # 0 at the glass that pours, 1 at the one that fills
         beads = (run * 3 - st["flow"] * 0.75) % 1.0
-        slug = st["bar"] * ((beads > 0.34) & (beads < 0.9)) * (0.55 + 0.45 * beads)
-        if s.since < 8:  # the clink spills the lot: one solid gush, breaking up into slugs
-            slug = st["bar"] * np.maximum(run < 0.12 + s.since * 0.4, 0) * np.where(beads > 0.34, 1, 1 - s.since / 8)
+        slug = st["bar"] * (st["front"] | (s.drops > 1)) * ((beads > 0.34) & (beads < 0.9)) * (0.55 + 0.45 * beads)
         wine = slug * st["pouring"] * (0.55 + 0.45 * s.storm)
         # over the brim: it slides down the stem of the full glass and puddles along the floor
         if st["spill"] > 0.02:
@@ -121,6 +137,19 @@ def render(f, rgb):
             drip = full * st["stem"] * (y < LOW) * (slide < 0.42)
             puddle = st["floor"] * full * np.clip((st["spill"] * 1.15 + 0.1 * np.sin(st["flow"] * np.pi / 2) - u) / 0.04, 0, 1)
             wine = wine + (drip * 0.8 + puddle * 0.45) * st["spill"]
+        if s.since < 10:  # the clink spills the lot: a river over the whole roof, held for two bars
+            fade = np.clip((10 - s.since) / 2, 0, 1)
+            waves = np.where((run * 2.5 - st["flow"] * 0.9) % 1.0 < 0.80, 1.0, 0.30) * fade
+            wine = wine * (1 - fade)
+            if s.drops > 1:  # from both at once, and they meet in the middle
+                both = st["roof"] * (u < s.since * 1.1) * waves
+                peach, gold = peach + both * ~right, gold + both * right
+            else:
+                peach = peach + st["roof"] * (run < 0.12 + s.since * 0.55) * waves
+        if s.drops > 1 and st["pouring"] > 0.5:  # and the floor never dries again
+            tide = 0.72 + 0.28 * np.sin(st["flow"] * np.pi / 4)
+            swell = (x * 2.2 + st["z"] * 1.7 + st["flow"] * 0.6) % 1.0 < 0.62
+            gold = gold + (y < 0.36 - m) * (u < m * tide * min(1.0, s.since / 6 if s.since < 90 else 1.0)) * swell * (0.40 + 0.45 * st["heave"]) * awake
         peach, gold = peach + wine * (gives == 0), gold + wine * (gives == 1)
 
     # --- lazy bubbles up the stems when it's quiet
@@ -140,7 +169,12 @@ def render(f, rgb):
         ring = np.clip(1.5 - np.abs(st["clink"] - 0.1 - 0.85 * p) / (0.07 + 0.03 * p), 0, 1)
         ring *= np.clip(1.2 - p / 4, 0, 1) * (g.lane > 0.25 * min(p, 2.5))
         heart = np.clip((0.42 - st["clink"]) / 0.05, 0, 1) * np.exp(-p / 0.8)
-        rgb += c["clink"] * (ring + heart)[:, None]
+        reach_ = 1.35 if p < 0.8 else 1.35 * np.exp(-(p - 0.8) / 0.8)  # the whole front of the bar, then back into the corners
+        flash = st["shelf"] * (u < reach_) * np.exp(-max(0.0, p - 0.8) / 1.2)
+        fall = m - y - 1.15 * p
+        sparks = st["front"] * st["stem"] * (np.abs(fall) < 0.55) * ((fall * 7 + 3 * g.lane) % 1 < 0.45) * np.clip(1.5 - p / 2.4, 0, 1)
+        rgb *= (1 - np.clip(flash, 0, 1))[:, None]
+        rgb += c["clink"] * np.maximum(np.maximum(ring, heart), np.maximum(flash, sparks))[:, None]
 
     # --- the olives: each sung note rolls them to a new place on the rim
     if h.note:

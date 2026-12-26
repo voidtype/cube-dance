@@ -47,7 +47,7 @@ def render(f, rgb):
     st["age"] += beats
     st["wait"] += beats
     st["pull"] = min(1.0, st["pull"] + beats / 1.5)
-    st["chalk"] *= np.exp(-beats / (5.5 if storm < 0.3 else 1.2))
+    st["chalk"] *= np.exp(-beats / (8.5 if storm < 0.3 else 1.2))
 
     # --- let go of the string
     if (h.note and st["wait"] > (0.9 if house < 0.5 else 0.45)) or f.pad["snap"].pressed:

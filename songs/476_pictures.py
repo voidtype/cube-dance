@@ -2,7 +2,8 @@
 back, and each push turns a reel of eight little windows one notch. Every picture is two flat layers, tangerine on the front
 face and sea green on the back face, with nothing lit between them, and they slide apart sideways to give it depth.
 The singer is the lamp behind the slide: two eyepieces that jump to the pitch of each word. In a breakdown the two layers
-come off the reel and drift through the cube as thin sheets. At the drop the lever jams down and the reel riffles."""
+come off the reel and drift through the cube as thin sheets. At the drop the lever jams down and the reel riffles:
+two upright drums turning against each other, and at the next drop two flat ones that post slides to each other."""
 import numpy as np
 from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
@@ -69,6 +70,12 @@ def setup(cube):
     }
 
 
+def put(rgb, much, tint):
+    """Add light only where there is some, which is far quicker than touching the whole cube."""
+    i = np.flatnonzero(much > 0.004)
+    rgb[i] += tint * much[i, None]
+
+
 def render(f, rgb):
     s, c, k = f.state, f.colour, f.knob
     g, h = s["at"], s["hero"]
@@ -100,14 +107,15 @@ def render(f, rgb):
     s["calm"] += ((1.0 if not moving else 0.0) - s["calm"]) * (1 - np.exp(-beats / 1.5))
     dropped = m.storm > 0.6 and m.drops > 0
     scene = (n // 32 + (m.drops > 1) * (m.drops - 1)) % 4 if dropped else -1
-    if m.since < 32:
-        scene = 0
+    riffle = m.since < 32
+    if riffle:  # every other drop riffles the reels lying flat instead
+        scene = 0 if m.drops % 2 else 2
     if f.pad["riffle"].held:
         scene = 0
 
     # The reel goes one notch per push, with the overshoot of a cheap plastic one. The riffle lets it run.
     goal = s["pic"] / 8
-    if scene == 0:
+    if scene == 0 or riffle:
         s["free"] += beats * (0.36 if m.since < 8 else 0.20)
     gap = goal - s["reel"]
     s["speed"] += (gap * 260 - s["speed"] * 15) * min(f.dt, 0.02)
@@ -139,18 +147,22 @@ def render(f, rgb):
         elif scene == 2:
             # The reel laid flat: one on the floor, one on the ceiling, clicking against each other
             for idx, tint, angle, way in ((s["top"], orange, s["flat"][0], 1), (s["base"], sea, s["flat"][1], -1)):
-                a = (angle - way * s["reel"]) * 8
+                a = (angle - way * reel) * 8
                 which = np.floor(a).astype(int) % 8
-                lit = (a % 1.0 < 0.72) * np.where(which % 4 == 0, 1.0, np.where(which % 2 == 0, 0.42, 0.0))
+                lit = (a % 1.0 < 0.72) * np.where(which % 4 == 0, 1.0, np.where(which % 2 == 0, 1.0 if riffle else 0.42, 0.0))
                 rgb[idx] += tint * (lit * (0.80 + 0.25 * ear.thump) * show)[:, None]
+            if riffle:  # and a slide is posted from one to the other down each post, a new one every beat
+                at = 1.05 - 2.1 * s["since"]
+                slide = g.post & (np.abs(g.y - np.where(g.x * g.z > 0, at, -at)) < 0.26)
+                rgb += np.where((g.x * g.z > 0)[:, None], orange, sea) * (slide * show)[:, None]
         elif scene == 3:
             # One slide at a time: a card steps through the cube, tangerine half in front, green behind
             step = (n % 8 + 1 - np.exp(-s["since"] * 9)) / 8 * 2.2 - 1.1
             card = np.abs(g.x - step) < 0.13
             other = np.abs(g.x + step) < 0.13
-            rgb += orange * (card * (g.z > -0.1) * 1.0 * show)[:, None]
-            rgb += sea * (other * (g.z < 0.1) * 1.0 * show)[:, None]
-            rgb += lamp * ((card & other) * ear.thump * show)[:, None]
+            put(rgb, card * (g.z > -0.1) * 1.0 * show, orange)
+            put(rgb, other * (g.z < 0.1) * 1.0 * show, sea)
+            put(rgb, (card & other) * ear.thump * show, lamp)
         elif scene == 1 or not (m.drops == 0 and m.opened < 32):
             # A picture: two flat layers that slide apart sideways, then hang there
             i = s["pic"] % 8
@@ -171,7 +183,7 @@ def render(f, rgb):
         sway = np.cos(6.2832 * s["drift"])
         for tint, way in ((orange, 1), (sea, -1)):
             d = np.abs(g.z - way * 0.95 * sway + 0.22 * way * g.x)
-            rgb += tint * ((d < 0.075) * 0.70 * s["calm"] * alive)[:, None]
+            put(rgb, (d < 0.075) * 0.70 * s["calm"] * alive, tint)
         rgb[s["near"]] += orange * (front(s["n"] // 16 % 8, *s["uv"][0]) * 0.10 * s["calm"] * alive)[:, None]
 
     # The lever, down on the clap. After the drop it's jammed at the bottom, rattling.
@@ -179,7 +191,7 @@ def render(f, rgb):
     place = 0.62 - 1.35 * down + 0.05 * ear.thump * (s["jam"] > 0.2)
     arm = s["lever"] & (np.abs(g.y - place) < 0.17)
     rgb[s["lever"]] *= 0.12
-    rgb += lamp * (arm * (0.55 + 0.45 * down) * max(show, 0.25 * alive))[:, None]
+    put(rgb, arm * (0.55 + 0.45 * down) * max(show, 0.25 * alive), lamp)
     rgb *= m.light * (1 - (0.22 if dropped else 0.45) * h.shine)
 
     # The singer: eyepieces at the height of the word, on the three other posts
@@ -194,5 +206,5 @@ def render(f, rgb):
         for post, sees in zip(s["eyes"], (1.0, 0.7, 0.35)):
             off = np.abs(g.y - high)
             rgb[post & (off < size + 0.10)] *= 0.05  # a dark rim, so it stands clear
-            rgb += lamp * (post * (off < size) * min(1.0, glow * (0.75 + 0.5 * s["flare"])) * sees)[:, None]
+            put(rgb, post * (off < size) * min(1.0, glow * (0.75 + 0.5 * s["flare"])) * sees, lamp)
     f.light("click", lamp, 0.2 + 0.8 * s["push"])

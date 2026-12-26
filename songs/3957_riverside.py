@@ -10,10 +10,10 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Riverside - Original Mix", "artist": "Sidney Samson", "bpm": 126.0, "seconds": 321}
-SWATCHES = {"butter": "#ffc51f", "oxblood": "#c20a1c", "olive": "#59640a", "rush": "#8f3f08",
+SWATCHES = {"butter": "#ffc51f", "oxblood": "#dc0a24", "olive": "#59640a", "rush": "#8f3f08",
             "weed": "#74e010", "pole": "#fff0d2"}
 # bank and side of the river where a pole sticks, one after another
-STUCK = ((1, 1), (-1, -1), (-1, 1), (1, -1))
+STUCK = ((1, 1), (-1, 1), (1, -1), (-1, -1))
 
 
 def setup(cube):
@@ -91,13 +91,13 @@ def render(f, rgb):
 
     # --- the banks: bulrushes, each strip with its own height and a brown head -------------------------
     idx, ry, tall, there, rx = st["reeds"]
-    many = 0.55 if party else 0.42 if s.drive < 0.5 else min(0.55, 0.20 + 0.10 * (s.opened // 32))
+    many = 0.55 if party else 0.42 if s.drive < 0.5 else min(0.60, 0.30 + 0.10 * (s.opened // 32))
     bend = 0.035 * np.sin(st["sway"] * 1.3 + 9 * there) + 0.11 * st["shake"] * np.sin(9 * t + 20 * there)
     top = tall + bend
     out = there < many
     stalk = (ry < top - 0.10) * out
     head = (ry > top - 0.075) * (ry < top + 0.02) * out
-    rgb[idx] += c["olive"] * (stalk * alive * (0.50 + 0.25 * ear.thump * s.drive))[:, None]
+    rgb[idx] += c["olive"] * (stalk * alive * (0.50 + 0.30 * ear.thump * s.drive))[:, None]
     rgb[idx] += c["rush"] * (head * alive * 0.95)[:, None]
 
     if act in (0, 3):
@@ -178,11 +178,11 @@ def render(f, rgb):
                 foot[n] = pos[n]
             if n == 1 and not s.drops and s.opened < 32 and s.drive > 0.4:
                 continue  # the first eight bars there's only the yellow boat
-            lit = alive * (0.95 if party else 0.75) * (0.7 if s.drive < 0.5 else 1.0)
-            boat(n, pos[n] + 0.03 * st["rock"][n] * np.sin(8 * t), 0.24 if party else 0.20, lit, go[n] * speed[n] * 1.5)
+            lit = alive * (0.95 if party else 0.85) * (0.8 if s.drive < 0.5 else 1.0)
+            boat(n, pos[n] + 0.03 * st["rock"][n] * np.sin(8 * t), 0.27 if party else 0.23, lit, go[n] * speed[n] * 1.5)
             if s.drive > 0.4:  # its foot stays where it was planted, its top goes on with the boat
                 bright = 0.75 + (0.55 * st["flash"] if n == 0 else 0.45 * ear.crack)
-                pole(n, foot[n], pos[n] + 0.16 * go[n], alive * bright, 0.065)
+                pole(n, foot[n], pos[n] + 0.16 * go[n], alive * bright, 0.095)
         if s.drive < 0.5:  # duckweed winks on still water
             low = st["low"]
             wink = np.sin(0.8 * t + 40 * st["clump"][low]) > 0.55
@@ -203,7 +203,7 @@ def render(f, rgb):
         fall = st["y"] * 2 - one[2] + 0.10 * age * age
         away = np.sqrt(np.square(st["x"] - one[1]) + np.square(fall) + np.square(0.8 * (st["z"] - one[3])))
         shell = 2.0 * (1 - np.exp(-age / 0.9))
-        wet = np.flatnonzero((np.abs(away - shell * (0.55 + 0.45 * st["clump"])) < 0.24) & (st["clump"] > 0.42))
+        wet = np.flatnonzero((np.abs(away - shell * (0.55 + 0.45 * st["clump"])) < 0.30) & (st["clump"] > 0.28))
         rgb[wet] += c["weed"] * float(np.exp(-age / 1.7) * alive)
     st["splash"] = [o for o in st["splash"] if o[0] < 5]
     rgb *= max(s.light, 0.6 * s.hero_light)

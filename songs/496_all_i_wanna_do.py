@@ -22,7 +22,7 @@ def setup(cube):
     for q in range(4):  # a tall roller round each post, whose bristles just reach the rails
         x, z = np.array([1, -1, -1, 1])[q], np.array([1, 1, -1, -1])[q]
         dx, dz = at.x - x * 0.62, at.z - z * 0.62
-        near = np.flatnonzero((np.abs(at.x - x) < 0.72) & (np.abs(at.z - z) < 0.72))
+        near = np.flatnonzero((np.abs(at.x - x) < 0.72) & (np.abs(at.z - z) < 0.72) & (np.hypot(dx, dz) < 0.73))
         turn = np.arctan2(dz, dx)[near] / (2 * np.pi)
         brush.append((near, turn.astype(np.float32), at.up[near].astype(np.float32),
                       np.hypot(dx, dz)[near].astype(np.float32)))
@@ -42,12 +42,13 @@ def render(f, rgb):
     alive = min(1.0, 0.35 + 3 * f.energy)
     st["clock"] += beats
     st["thump"] = 1.0 if ear.beat else st["thump"] * np.exp(-beats / 0.4)
-    band = s.drive > 0.45 and s.opened > 6  # more than a voice and a guitar
+    here = s.drops > 0 or s.opened > 24
+    band = s.drive > 0.45 and here  # more than a voice and a guitar
 
     # --- the sun over the boulevard
     if s.scene != st["scene"]:
         st["scene"] = s.scene
-        if s.scene % 3 == 2:
+        if s.scene % 2 == 1:
             st["sunny"], st["side"] = 32.0, st["side"] + 1
     if s.drop or ear.drop:
         st["sunny"] = max(st["sunny"], 16.0)
@@ -61,19 +62,19 @@ def render(f, rgb):
         for _ in range(st["side"] % 4):
             x, z = z, -x
         away = np.sqrt(x * x + (z - 1) ** 2 + (1.25 * (y - 0.1)) ** 2)
-        size = sun * (1.42 + 0.16 * st["thump"])
+        size = sun * (1.62 + 0.16 * st["thump"])
         st["beam"] += beats
         palms = np.abs((x * 0.9 + 0.35 * z + 0.05 * st["beam"]) % 0.62 - 0.31) > 0.055  # their trunks
         disc = np.clip((size - away) / 0.04, 0, 1) * palms
         core = np.clip(1.15 - away / max(size, 0.1), 0, 1)[:, None]
-        rgb[i] += (c["haze"] * (1 - core) + c["sun"] * core) * (disc * (0.75 + 0.25 * st["thump"]) * alive)[:, None]
+        rgb[i] += (c["haze"] * (1 - core) + c["sun"] * core) * (disc * (0.85 + 0.25 * st["thump"]) * alive)[:, None]
         rim = np.clip(1.5 - 1.5 * np.abs(away - size) / 0.09, 0, 1)
         rgb[i] += c["flame"] * (rim * 0.8 * sun * alive)[:, None]
 
     # --- the car wash, on the two posts across from the match
     st["spin"] += beats * (0.22 + 0.10 * ear.rumble)
     for q in range(4):
-        far = (q - st["post"]) % 4 in (2, 3) and s.opened > 6
+        far = (q - st["post"]) % 4 in (2, 3) and here
         st["wash"][q] += (far * (0.25 + 0.75 * band) - st["wash"][q]) * (1 - np.exp(-beats / 1.2))
         much = st["wash"][q] * (1 - 0.65 * sun)
         if much < 0.02:
@@ -83,7 +84,7 @@ def render(f, rgb):
         bristle = (3 * turn + way * (2.2 * high - st["spin"] * 1.5)) % 1.0
         reach = out < 0.62 + 0.10 * st["thump"]  # it squashes against the car on the beat
         on = (bristle < 0.36) * reach
-        rgb[i] += c["soap"] * (on * much * (0.55 + 0.35 * st["thump"]) * alive)[:, None]
+        rgb[i] += c["soap"] * (on * much * (0.65 + 0.35 * st["thump"]) * alive)[:, None]
         suds = reach * (np.abs(bristle - 0.38) < 0.035)
         drip = (at.grain[i] > 0.93) * ((high + at.lane[i] + 0.12 * st["clock"]) % 0.5 < 0.13)
         rgb[i] += c["foam"] * ((suds * 0.7 + drip * 0.8 * (0.3 + 0.7 * ear.air)) * much * alive)[:, None]

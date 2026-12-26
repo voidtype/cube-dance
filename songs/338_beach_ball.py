@@ -151,9 +151,9 @@ def render(f, rgb):
         idx, p, q = st["faces"][side]
         across = way * (-1.15 + 2.3 * over)
         if floating:
-            high, r = -0.95 + 0.06 * np.sin(0.8 * now), 0.52
+            high, r = -0.95 + 0.06 * np.sin(0.8 * now), 0.62
         else:
-            high, r = -0.40 + 1.5 * 4 * over * (1 - over), 0.66 if many == 1 else 0.46
+            high, r = -0.40 + 1.5 * 4 * over * (1 - over), 0.82 if many == 1 else 0.48
         near = np.flatnonzero(np.abs(q - high) < r + 0.05)
         near = near[np.abs(p[near] - across) < r + 0.05]
         idx, dp, dq = idx[near], p[near] - across, q[near] - high

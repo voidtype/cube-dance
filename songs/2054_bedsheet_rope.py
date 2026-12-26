@@ -4,6 +4,9 @@ Then someone in prison orange climbs out and comes down it hand over hand, a gri
 The drop is letting go: the orange dot falls the last metre, hits the yard and is gone along the floor,
 with two searchlights snapping to where it was a beat ago. After that a new rope comes out of the next
 window, and at the second drop there's one from all four, with a runner off each.
+While the beat plays the whole front is in on it: knotted sheets strung along its top rail and down both posts, longer as the bass
+is louder, all hauled one knot along on each kick while two pools of blue light jump from corner to corner; each clap or
+hat bangs a row of orange windows on and off.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -27,7 +30,13 @@ def setup(cube):
         idx = np.flatnonzero(np.hypot(cube.xyz[:, 0] - x, cube.xyz[:, 2] - z) < 0.32)
         p = cube.xyz[idx]
         ropes.append({"idx": idx, "y": p[:, 1], "turn": np.arctan2(p[:, 2] - z * 0.94, p[:, 0] - x * 0.94)})
-    return {"hero": Hero("lead", 280, 1100), "score": Score(), "at": at, "xyz": np.asarray(cube.xyz, np.float32),
+    q = np.clip(cube.xyz / 1.3, -1, 1).astype(np.float32)
+    line = np.flatnonzero((q[:, 0] > 0.74) & (q[:, 1] > 0.74))  # x faces the crowd, after the turn
+    cells = np.flatnonzero((np.abs(q[:, 1]) > 0.74) & ((np.abs(q[:, 2]) > 0.74) | (q[:, 0] > 0.74)))
+    return {"line": line, "tied": np.abs(q[line, 2]), "strand": at.lane[line] < 0.45,
+            "cells": cells, "bar": np.where(q[cells, 0] > 0.74, q[cells, 2], q[cells, 0]) * 2.5 + 0.25,
+            "haul": 0.0, "hauled": 0.0, "bass": 0.0, "bang": 9.0, "bangs": 0, "pool": 0, "spot": np.array([1.2, -1.2, 1.2], np.float32),
+            "hero": Hero("lead", 280, 1100), "score": Score(), "at": at, "xyz": np.asarray(cube.xyz, np.float32),
             "c": c, "ropes": ropes, "rng": cube.rng, "clock": 0.0, "paid": 0.0, "goal": 0, "wait": 0.0,
             "grip": 0.0, "hold": 0, "rested": 0.0, "used": 0, "ran": False, "glow": 0.0,
             "runs": [[4, 0, 1.0], [1, 5, 1.0], [7, 5, 1.0], [2, 0, 1.0]], "seen": c[0].copy(), "was": c[0].copy(), "flip": 0,
@@ -46,7 +55,8 @@ def capsule(p, a, b, size):
     """Hard-sided light along the line from a to b, brighter at b."""
     d = b - a
     t = np.clip((p - a) @ d / (d @ d + 1e-6), 0, 1)
-    gap = np.sqrt(np.square(p - a - t[:, None] * d).sum(axis=1))
+    q = p - a - t[:, None] * d
+    gap = np.sqrt(np.einsum("ij,ij->i", q, q))
     return (gap < size) * (0.12 + 0.88 * t ** 3)
 
 
@@ -54,7 +64,7 @@ def cone(p, src, to, spread):
     d = (to - src) / (np.linalg.norm(to - src) + 1e-6)
     q = p - src
     along = q @ d
-    off = np.sqrt(np.maximum(np.square(q).sum(axis=1) - along * along, 0))
+    off = np.sqrt(np.maximum(np.einsum("ij,ij->i", q, q) - along * along, 0))
     return np.clip((spread * along + 0.03 - off) / 0.03, 0, 1) * (along > 0.25)
 
 
@@ -107,6 +117,42 @@ def render(f, rgb):
         rgb += (cone(p, src, aim, 0.2) * 0.75 * k["beam"] * alive)[:, None] * c["beam"]
         rgb += ((np.sqrt(np.square(p - src).sum(axis=1)) < 0.3) * 0.5 * alive)[:, None] * c["beam"]
 
+    # --- the front, as busy as the beat is strong
+    slow = s.drive < 0.4                    # no drums: still hauled, but only every other beat
+    go = max(s.drive, 0.55) * alive * (1.0 if chase else 0.72)
+    dt = f.dt
+    st["bass"] += (s.ear.rumble - st["bass"]) * (1 - np.exp(-dt / (0.03 if s.ear.rumble > st["bass"] else 0.18)))
+    st["bang"] += beats
+    if s.ear.kick or slow and beat and int(st["clock"]) % 2 == 0:
+        st["haul"] += 1.0
+        st["pool"] = (st["pool"] + 1) % 4
+    if s.ear.snap:
+        st["bang"], st["bangs"] = 0.0, st["bangs"] + 1
+    st["hauled"] += (st["haul"] - st["hauled"]) * (1 - np.exp(-beats / 0.14))
+    if st["haul"] > 500:
+        st["haul"], st["hauled"] = st["haul"] - 500, st["hauled"] - 500
+    aim = corner[(5, 7, 6, 4)[st["pool"]]] * 0.92
+    st["spot"] += (aim - st["spot"]) * (1 - np.exp(-beats / 0.13))
+    if go > 0.05:
+        if st["bang"] < 1.2:  # cell windows, every other one
+            on = (st["bar"] + 0.5 * (st["bangs"] % 2)) % 1 < 0.5
+            rgb[st["cells"][on]] += c["orange"] * np.float32(0.75 * go * np.exp(-st["bang"] / 0.45))
+        reach = 0.22 + 0.85 * max(st["bass"], 0.5 * slow)
+        knots = (st["tied"] * 6 + st["hauled"]) % 1 < 0.46
+        on = st["tied"] > 1 - reach
+        rgb[st["line"][on & knots]] = c["sheet"] * np.float32(0.85 * go)
+        rgb[st["line"][on & ~knots & st["strand"]]] += c["sheet"] * np.float32(0.28 * go)
+        for i in (0, 3):  # and down both front posts
+            r = st["ropes"][i]
+            if i != st["used"] % 4 or chase:
+                lit = rope(r, 13 * min(1.0, reach), 1.6 * st["hauled"], 0.0)
+                rgb[r["idx"]] += (lit * 0.75 * go)[:, None].astype(np.float32) * c["sheet"]
+        size = 0.55 + 0.20 * s.ear.thump
+        for side in (1, -1):  # the lights, one each side
+            q = p - (st["spot"] * np.array([1, 1, side], np.float32)).astype(np.float32)
+            on = np.flatnonzero(np.einsum("ij,ij->i", q, q) < size * size)
+            rgb[on] = rgb[on] * 0.25 + c["beam"] * np.float32((0.55 + 0.45 * s.ear.thump) * go * k["beam"])
+
     # --- the ropes
     if out or f.pad["let go"].pressed:
         st["ran"] = True
@@ -152,7 +198,9 @@ def render(f, rgb):
             goal = st["seen"] if j == st["flip"] % 2 or since < 2 else -st["seen"] * np.array([1, -1, 1], np.float32)
             if np.abs(goal - corner[tower]).max() < 0.5:
                 goal = corner[tower ^ 7]
-            rgb += (cone(p, corner[tower], goal, 0.23) * (0.5 + 0.5 * s.ear.thump) * k["beam"] * alive)[:, None] * c["beam"]
+            ray = cone(p, corner[tower], goal, 0.23)
+            on = np.flatnonzero(ray > 0)
+            rgb[on] += (ray[on] * (0.5 + 0.5 * s.ear.thump) * k["beam"] * alive)[:, None] * c["beam"]
     rgb *= s.light
 
     # --- the one in orange, last and brightest
@@ -179,5 +227,5 @@ def render(f, rgb):
             a, b = corner[run[0]], corner[run[1]]
             t = run[2] ** 0.6
             lit = capsule(p, a + (b - a) * max(0, t - 0.45), a + (b - a) * t, 0.25)
-            m = lit > 0
+            m = np.flatnonzero(lit > 0)
             rgb[m] = rgb[m] * 0.15 + lit[m, None] * hot * (0.8 + 0.2 * st["glow"])

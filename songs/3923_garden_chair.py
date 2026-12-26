@@ -19,7 +19,7 @@ SWATCHES = {"milk": "#e6ecff", "peach": "#ff9f7a", "sky": "#58c4ff", "chair": "#
 KNOBS = {"balloons": Knob(1.0, 0.4, 1.5), "lawn": Knob(1.0, 0.0, 1.4)}
 PADS = {"shoot": Pad("fire", "hot"), "devil": Pad("hold", "devil")}
 GLOBES = 8
-GRIN, SHOOT, TRIP = 12.0, 24.0, 64.0  # beats
+GRIN, SHOOT, TRIP = 48.0, 64.0, 104.0  # beats
 ORDER = (3, 6, 1, 4, 7, 2, 5, 0)
 
 
@@ -34,7 +34,7 @@ def setup(cube):
             string |= g.post & (g.run == runs[0])
     return {"hero": Hero("voice", 280, 1300), "score": Score(fade=False), "at": g, "xyz": xyz,
             "high": high, "near": xyz[high], "sq": np.square(xyz[high]).sum(axis=1), "string": np.flatnonzero(string),
-            "upright": (np.abs(g.x) > 0.8) & (np.abs(g.z) > 0.8), "floor": np.flatnonzero(g.y < -0.78),
+            "upright": (np.abs(g.x) > 0.8) & (np.abs(g.z) > 0.8), "floor": np.flatnonzero(g.y < -0.62),
             "clock": 0.0, "trip": 0, "aim": 0.0, "chair": 0.0, "fall": 0.0, "spin": 0.0, "sway": 0.0,
             "gate": 9.0, "alive": np.ones(GLOBES, bool), "size": np.zeros(GLOBES), "say": np.zeros(GLOBES),
             "turn": 0, "bang": [], "red": 0.0, "grin": 0.0, "flown": False}
@@ -166,9 +166,9 @@ def render(f, rgb):
         front = g.z > 0.8
         wide = st["grin"] * 1.75
         path = np.abs(g.x) + np.where(np.abs(g.x) > 0.8, g.y + 1, 0) * 1.0
-        mouth = front & (path < wide) & ((g.y < -0.8) | (np.abs(g.x) > 0.8) & (g.y < 0))
+        mouth = front & (path < wide) & ((g.y < -0.62) | (np.abs(g.x) > 0.8) & (g.y < 0))
         teeth = np.sin(path * 19) > -0.45
-        eyes = front & (g.y > 0.8) & (np.abs(np.abs(g.x) - 0.42) < 0.13)
+        eyes = front & (g.y > 0.62) & (np.abs(np.abs(g.x) - 0.42) < 0.13)
         rgb[mouth] = 0
         rgb[mouth & teeth] = c["devil"] * (0.75 + 0.25 * h.level)
         rgb[eyes] = c["hot"] * st["grin"]
