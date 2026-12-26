@@ -165,9 +165,10 @@ class CdjPanel(MixPanel):
         self.version = mix.version
         self._still = None  # (what it shows, the picture) of everything but the close-ups
         self.wants = None  # the deck whose Load button was pressed
+        self.target = None  # the deck a dragged song would land on
 
     def image(self):
-        shown = (self.mix.version, self.mix.crossfade, self.mix.problem, *(
+        shown = (self.target, self.mix.version, self.mix.crossfade, self.mix.problem, *(
             (d.playing, int(d.seconds), int(d.fraction * SPAN), d.level, d.rate, d.low_cut, d.scratch_target is not None,
              tuple(cue is not None for cue in d.cues), f"{d.bpm or 0:.1f}", self.mix.loading[i], self.mix.on_air(i))
             for i, d in enumerate(self.mix.decks)))
@@ -204,6 +205,9 @@ class CdjPanel(MixPanel):
             p.text((x+SPAN, 30), line, font=self.font, fill=INK, anchor="rm")
         for i, line in enumerate(textwrap.wrap(self.mix.problem, 28)[:4]):
             p.text((750, 28 + 26 * i), line, font=self.font, fill="#ff8a70", anchor="mm")
+        if self.target is not None:
+            x = ORIGINS[self.target]
+            p.rounded_rectangle((x - 14, 4, x + SPAN + 14, HEIGHT + TOP - 4), 10, outline=COLOURS[self.target], width=4)
         return img
 
     def press(self, x, y, shift=False):

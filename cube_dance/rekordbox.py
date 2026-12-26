@@ -124,6 +124,7 @@ def load_audio(path: Path) -> AudioFile:
 class Library:
     def __init__(self, songs):
         self.songs = list(songs)
+        self._ordered = sorted(self.songs, key=lambda s: (s.words, s.path.suffix.lower() not in _LOSSLESS))
         self._last = None
 
     @classmethod
@@ -170,12 +171,15 @@ class Library:
         if self._last and self._last[0] == (text, limit):
             return self._last[1]
         asked = typed(text)
-        found = [s for s in self.songs if all(piece in s.words for piece in asked)] if asked else []
-        found.sort(key=lambda s: (
-            not s.bpm or (s.seconds or 0) < 60,  # samples and loops are in the library too
-            not s.words.startswith(" ".join(asked)),
-            sum(f" {piece}" not in f" {s.words}" for piece in asked),
-            s.words, s.path.suffix.lower() not in _LOSSLESS))
+        # Sorting thousands of songs on each key press would make the music skip, so they're kept in order
+        start, ranks = " ".join(asked), {}
+        for s in self._ordered if asked else ():
+            words = s.words
+            if all([piece in words for piece in asked]):
+                rank = (not s.bpm or (s.seconds or 0) < 60,  # samples and loops are in the library too
+                        not words.startswith(start), sum([f" {piece}" not in f" {words}" for piece in asked]))
+                ranks.setdefault(rank, []).append(s)
+        found = (s for rank in sorted(ranks) for s in ranks[rank])
         same, shown = set(), []
         for s in found:  # the same song from two folders takes one line
             if (s.words, round((s.seconds or 0) / 3)) not in same:

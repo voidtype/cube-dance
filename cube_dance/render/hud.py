@@ -109,10 +109,13 @@ class HudOverlay:
         x0, _, scale = self._placement(*buffer_size, margin, True)
         return (x * buffer_size[0] / window_size[0] - x0) / scale
 
-    def render(self, win_w: int, win_h: int, margin: int = 12, *, bottom: bool = False) -> None:
+    def render(self, win_w: int, win_h: int, margin: int = 12, *, bottom: bool = False,
+               at: tuple[float, float] | None = None) -> None:
         if self._tex is None or win_w <= 0 or win_h <= 0:
             return
         x0, y0, scale = self._placement(win_w, win_h, margin, bottom)
+        if at is not None:
+            x0, y0 = at
         x1, y1 = x0 + self._img_w * scale, y0 + self._img_h * scale
 
         def ndc(px, py):

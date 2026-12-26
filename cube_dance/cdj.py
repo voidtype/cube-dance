@@ -24,7 +24,7 @@ class CdjPlayer(Player):
     def __init__(self, song=None, audio=None, bundle=None):
         self.song = song
         self.bundle = bundle or TrackBundle()
-        super().__init__(audio or AudioFile(np.zeros((44100, 2), "f4"), 44100), song.title if song else "Press L to load a song")
+        super().__init__(audio or AudioFile(np.zeros((44100, 2), "f4"), 44100), song.title if song else "Drop a song here")
         self.cue_at = 0.
         for cue in self.bundle.cues:
             frame = min(cue.time * self.track.sr, len(self.track.samples) - 1)

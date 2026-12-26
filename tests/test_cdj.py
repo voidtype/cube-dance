@@ -12,13 +12,15 @@ import pytest
 from cube_dance import cli
 from cube_dance.audio.file import AudioFile
 from cube_dance.cdj import CdjMix
-from cube_dance.cdj_app import CdjWindow
+from cube_dance.cdj_app import CdjWindow, songs_with_looks
 from cube_dance.cdj_link import HOST, CdjSender, CdjSound, position_packet, status_packet
 from cube_dance.dj_link import DirectLinkMonitor
 from cube_dance.dj_link_db import DbServerClient, query_dbserver_port
 from cube_dance.rekordbox import Library, LibrarySong, read_tags
+from cube_dance.render.browser import HEAD, NAMES, ROW, SongBrowser
 from cube_dance.render.mixer import CDJ_BUTTONS, ORIGINS, CdjPanel
 from cube_dance.song import BeatGrid, Cue
+from cube_dance.songmatch import SongPrograms
 
 
 def tag(name, header, body):
@@ -278,31 +280,120 @@ def test_reads_the_library_rows():
     assert lib.search("loop")[0].title == "loop"
 
 
-def test_picking_a_song_in_the_window(mix, monkeypatch):
+class Overlay:
+    """Stands in for a HudOverlay: one image pixel is one window pixel."""
+
+    def __init__(self, top, tall):
+        self.top, self.tall = top, tall
+
+    def image_point(self, x, y, *_, **__):
+        return (x, y - self.top) if self.top <= y < self.top + self.tall else None
+
+    def image_x(self, x, *_):
+        return x
+
+    def set_text(self, lines):
+        self.text = lines
+
+
+@pytest.fixture
+def window(mix):
     keys = SimpleNamespace(ACTION_PRESS=1, ACTION_RELEASE=0, **{k: k for k in (
         "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "SPACE", "NUMBER_1", "NUMBER_2", "L", "Y")})
     app = object.__new__(CdjWindow)
-    vars(app).update(mix=mix, search=None, pick=0, load_to=0, skip=False, shift=False, wnd=SimpleNamespace(keys=keys), mute=True)
+    app.looks = tuple(mix.library.songs)
+    app.begin()
+    vars(app).update(mix=mix, wnd=SimpleNamespace(keys=keys, size=(1500, 800), buffer_size=(1500, 800)), mute=True, left=1,
+                     panel=CdjPanel(None, mix), list_hud=Overlay(0, 370), held_hud=Overlay(0, 1))
+    app.panel.hud = Overlay(380, 420)
+    app.draw = lambda: app.browser.image(1500, 370, typed=app.search, typing=app.typing, songs=app.songs(), picked=app.pick,
+                                         hover=app.hover, stars=app.stars, decks=(None, None), hint="", note="")
+    app.draw()
+    return app
 
-    def press(*names):
-        for name in names:
-            app.on_key_event(name, 1, None)
-            app.on_key_event(name, 0, None)
 
-    app.on_key_event("L", 1, None)
-    app.on_unicode_char_entered("l")  # the window sends the opening key as text too
-    for ch in "harb":
-        app.on_unicode_char_entered(ch)
-    assert app.search == "harb" and "Harbour Lights" in app.lines()[1]
-    press("RIGHT", "ENTER")
+def row(n):
+    return 300, HEAD + NAMES + ROW * n + 10
+
+
+def press(app, *names):
+    for name in names:
+        app.on_key_event(name, 1, None)
+        app.on_key_event(name, 0, None)
+
+
+def test_click_selects_double_click_loads_and_drag_picks_the_deck(window, mix):
+    window.on_mouse_press_event(*row(1), 1)
+    window.on_mouse_release_event(*row(1), 1)
+    assert window.pick == 1 and mix.loading == [None, None] and mix.decks[0].song is None
+    window.on_mouse_press_event(*row(1), 1)
+    window.on_mouse_release_event(*row(1), 1)
+    until(lambda: mix.decks[0].song)  # the free deck
+    assert mix.decks[0].song.title == "Harbour Lights"
+    # Drag the other one to deck B
+    window.on_mouse_press_event(*row(0), 1)
+    window.on_mouse_drag_event(302, row(0)[1], 2, 0)
+    assert window.held is None  # a shaky click isn't a drag
+    window.on_mouse_drag_event(1100, 600, 800, 400)
+    assert window.held.title == "Night Swim" and window.deck_at(1100, 600) == 1
+    window.on_mouse_release_event(1100, 600, 1)
     until(lambda: mix.decks[1].song)
-    assert mix.decks[1].song.title == "Harbour Lights" and app.search is None
-    press("NUMBER_2")
-    assert mix.decks[1].playing
-    press("RIGHT")
-    assert mix.decks[1].seconds == pytest.approx(4 * 60 / 126, abs=.01)
-    press("SPACE")
-    assert not mix.decks[1].playing
+    assert mix.decks[1].song.title == "Night Swim" and window.held is None
+    # Dropped back on the list: nothing happens
+    window.on_mouse_press_event(*row(1), 1)
+    window.on_mouse_drag_event(500, 100, 200, 0)
+    window.on_mouse_release_event(500, 100, 1)
+    assert mix.loading == [None, None] and mix.decks[1].song.title == "Night Swim"
+    window.on_mouse_press_event(1100, 380 + 213, 1)  # the decks still work
+    assert mix.decks[1].seconds > 10
+
+
+def test_type_to_find_a_song(window, mix):
+    window.on_key_event("L", 1, None)
+    window.on_unicode_char_entered("l")  # the window sends the opening key as text too
+    for ch in "harb":
+        window.on_unicode_char_entered(ch)
+    assert window.search == "harb" and [s.title for s in window.songs()] == ["Harbour Lights"]
+    press(window, "ENTER")
+    until(lambda: mix.decks[0].song)
+    assert mix.decks[0].song.title == "Harbour Lights" and not window.typing and window.search == "harb"
+    press(window, "NUMBER_1")
+    assert mix.decks[0].playing
+    press(window, "RIGHT")
+    assert mix.decks[0].seconds == pytest.approx(4 * 60 / 126, abs=.01)
+    press(window, "SPACE")
+    assert not mix.decks[0].playing
+    window.on_mouse_press_event(604, 25, 1)  # the x empties the box
+    assert window.search == "" and window.typing and len(window.songs()) == 2
+    for ch in "zzz":
+        window.on_unicode_char_entered(ch)
+    window.draw()
+    press(window, "DOWN", "ENTER", "ESCAPE")
+    assert not window.typing and mix.loading == [None, None]
+
+
+def test_the_list_scrolls_and_keeps_the_selection_in_view():
+    songs = [LibrarySong(str(i), f"Song {i}", Path("x.wav")) for i in range(100)]
+    b = SongBrowser()
+    draw = lambda: b.image(1500, 370, typed="", typing=False, songs=songs, picked=3, hover=4, stars={"1"}, decks=("2", None), hint="", note="")
+    draw()
+    assert b.rows == 10 and b.hit(300, HEAD + NAMES + 5, 100) == 0 and b.hit(1300, 10, 100) is None
+    b.scroll(500, 100)
+    assert b.top == 90
+    b.show(5, 100)
+    assert b.top == 5 and b.hit(300, HEAD + NAMES + 5, 100) == 5
+    assert b.image(750, 185, typed="", typing=False, songs=songs[:2], picked=None, hover=None, stars=(), decks=(), hint="", note="").size == (750, 185)
+    assert b.top == 0 and b.hit(150, (HEAD + NAMES + ROW * 1.5) / 2, 2) == 1  # half size
+    assert b.hit(150, (HEAD + NAMES + ROW * 2.5) / 2, 2) is None
+
+
+def test_songs_with_a_look_are_found_in_the_library():
+    def entry(id, title, artist, bpm, seconds):
+        return LibrarySong(id, title, Path(f"{id}.wav"), artist, bpm=bpm, seconds=seconds, words=f"{title} {artist}".lower())
+
+    lib = Library([entry("1", "Sandstorm", "Darude", 136, 445), entry("2", "Sandstorm Hit", "Darude", None, 2), entry("3", "Sandstorm", "Someone Else", 90, 200),
+                   entry("4", "Nothing Like It", "Nobody", 120, 300)])
+    assert [s.id for s in songs_with_looks(lib, SongPrograms())] == ["1"]
 
 
 def test_cube_dance_follows_the_app_only_on_this_computer(monkeypatch):

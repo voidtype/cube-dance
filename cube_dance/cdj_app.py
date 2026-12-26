@@ -6,6 +6,8 @@ Run it beside ``cube-dance --cdj``, which follows it as it would real players.
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
 from time import monotonic, sleep
 
 import moderngl_window as mglw
@@ -13,80 +15,83 @@ import numpy as np
 
 from .cdj import CdjMix
 from .cdj_link import CdjSender
+from .render.browser import SongBrowser
 from .render.hud import HudOverlay
 from .render.mixer import CdjPanel
 
-HELP = ["L  load a song    1 / 2  play deck A / B    Left/Right  jump 4 beats (Shift 16)    Y  sync",
-        "Grab the top waveform to drag or scratch. Click the lower one to seek.    Space  play or pause the deck you used last"]
+HINT = "Drag a song to a deck, or double-click it.   * has its own look"
+KEYS = "1 / 2 play    Space play or pause    Left/Right 4 beats (Shift 16)    Y sync    L search    Enter load"
+MARGIN = 12
 
 
 class CdjWindow(mglw.WindowConfig):
     gl_version = (3, 3)
     title = "Simple CDJ"
-    window_size = (1280, 620)
+    window_size = (1280, 800)
     aspect_ratio = None
     resizable = True
     vsync = True
     mix: CdjMix
     sender: CdjSender | None = None
     mute = False
+    looks = ()  # songs that have a look of their own, shown until something is typed
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.wnd.exit_key = None  # Esc closes the search
+        self.wnd.exit_key = None  # Esc leaves the search box
         self.panel = CdjPanel(self.ctx, self.mix)
         self.panel.hud.grow = True
-        ratio = self.wnd.buffer_size[0] / max(1, self.wnd.size[0])
-        self.text = HudOverlay(self.ctx, font_size=round(19 * ratio))
-        self.search = None  # what's been typed while picking a song
-        self.pick = 0
-        self.load_to = 0
-        self.skip = False
-        self.shift = False
-        self.shown = None
+        self.list_hud = HudOverlay(self.ctx)
+        self.held_hud = HudOverlay(self.ctx, font_size=round(16 * self.wnd.buffer_size[0] / max(1, self.wnd.size[0])))
+        self.left = getattr(getattr(self.wnd, "mouse", None), "left", 1)
         self.next_frame = 0.
         self.owed = 0.  # blocks of sound still to make when there's no sound card
-        self.left = getattr(getattr(self.wnd, "mouse", None), "left", 1)
+        self.shown = None
+        self.begin()
         if not self.mute:
             self.mix.start()
 
-    # --- Finding a song ---
-    def open_search(self, deck: int) -> None:
-        self.search, self.pick, self.load_to, self.skip = "", 0, deck, True
+    def begin(self) -> None:
+        self.browser = SongBrowser()
+        self.stars = frozenset(s.id for s in self.looks)
+        self.search = ""
+        self.typing = False
+        self.skip = False  # the key that opened the search arrives as text too
+        self.pick = None  # the selected song's place in the list
+        self.hover = None
+        self.load_to = None  # the deck asked for, or None for the free one
+        self.shift = False
+        self.pressed = None  # (song, x, y) while the button is down on one
+        self.held = None  # the song being dragged
+        self.mouse = (0, 0)
+        self.clicked = (None, 0.)  # for double-clicks
+        self.rolled = 0.  # part of a row still to scroll
 
-    def found(self):
-        return self.mix.library.search(self.search)
+    # --- The list ---
+    def songs(self) -> list:
+        return self.mix.library.search(self.search, 200) if self.search.strip() else list(self.looks)
 
-    def lines(self) -> list[str]:
-        if self.search is None:
-            trouble = [f"No sound: {self.mix.error}"] if self.mix.error and not self.mute else []
-            return trouble + HELP
-        found = self.found()
-        lines = [f"LOAD ON DECK {'AB'[self.load_to]}: {self.search}_"]
-        for i, s in enumerate(found):
-            about = "  ".join(part for part in (f"{s.bpm:.0f} BPM" if s.bpm else "not analysed", s.key,
-                                                f"{int(s.seconds) // 60}:{int(s.seconds) % 60:02}" if s.seconds else "", s.path.suffix[1:]) if part)
-            lines.append(f"{'>' if i == self.pick else ' '} {s.title[:40]}{'  ·  ' + s.artist[:24] if s.artist else ''}  ·  {about}")
-        if not found:
-            lines.append("  nothing like that" if self.search.strip() else "  type part of a title or artist")
-        return lines + ["Enter  load    Left/Right  deck    Up/Down  choose    Esc  close"]
+    def type(self, text: str) -> None:
+        self.search, self.pick, self.browser.top = text, None, 0
 
-    def search_key(self, key) -> None:
-        keys = self.wnd.keys
-        found = self.found()
-        if key == keys.ESCAPE:
-            self.search = None
-        elif key == keys.BACKSPACE:
-            self.search, self.pick = self.search[:-1], 0
-        elif key in (keys.LEFT, keys.RIGHT):
-            self.load_to = 1 - self.load_to
-        elif key in (keys.UP, keys.DOWN) and found:
-            self.pick = (self.pick + (1 if key == keys.DOWN else -1)) % len(found)
-        elif key == keys.ENTER and found:
-            self.mix.load(self.load_to, found[self.pick])
-            self.search = None
+    def load(self, song, deck: int | None = None) -> None:
+        if deck is None:
+            deck = self.mix.spare_deck() if self.load_to is None else self.load_to
+        self.mix.load(deck, song)
+        self.load_to, self.typing = None, False
 
-    # --- Window events ---
+    def step(self, by: int) -> None:
+        songs = self.songs()
+        if songs:
+            self.pick = (0 if by > 0 else len(songs) - 1) if self.pick is None else (self.pick + by) % len(songs)
+            self.browser.show(self.pick, len(songs))
+
+    def load_picked(self) -> None:
+        songs = self.songs()
+        if songs and (self.pick is not None or self.search.strip()):
+            self.load(songs[self.pick or 0])
+
+    # --- Drawing ---
     def on_render(self, time: float, frame_time: float) -> None:
         spare = self.next_frame - monotonic()  # a hidden window isn't held to the screen's rate
         if spare > 0:
@@ -97,30 +102,61 @@ class CdjWindow(mglw.WindowConfig):
             while self.owed >= 1:
                 self.owed -= 1
                 self.mix.render(np.empty((512, 2), "f4"))
-        if self.panel.wants is not None:
-            self.open_search(self.panel.wants)
-            self.skip, self.panel.wants = False, None
+        wanted, self.panel.wants = self.panel.wants, None
+        if wanted is not None:  # a deck's Load button
+            songs = self.songs()
+            if self.pick is not None and self.pick < len(songs):
+                self.load(songs[self.pick], wanted)
+            else:
+                self.load_to, self.typing = wanted, True
+        self.panel.target = self.deck_at(*self.mouse) if self.held else None
         self.wnd.use()
         self.ctx.clear(.02, .03, .05)
         w, h = self.wnd.buffer_size
-        lines = self.lines()
-        if lines != self.shown:
-            self.shown = lines
-            self.text.set_text(lines)
         self.panel.render(time, w, h)
-        self.text.render(w, h)
+        self.draw_list(w, h)
+        if self.held:
+            x, y = self.pixels(*self.mouse)
+            self.held_hud.render(w, h, at=(x + 12, y + 8))
 
+    def draw_list(self, w: int, h: int) -> None:
+        panel_top = self.panel.hud._placement(w, h, MARGIN, True)[1]
+        size = w - 2 * MARGIN, int(panel_top) - 2 * MARGIN
+        if min(size) < 60:
+            return
+        songs = self.songs()
+        hint = f"Loading on deck {'AB'[self.load_to]}: type, then Enter" if self.load_to is not None else KEYS if self.typing else HINT
+        note = f"No sound: {self.mix.error}" if self.mix.error and not self.mute else ""
+        decks = tuple(d.song.id if d.song else None for d in self.mix.decks)
+        showing = size, self.search, self.typing, self.pick, self.hover, self.browser.top, hint, note, decks
+        if showing != self.shown:
+            self.list_hud.set_image(self.browser.image(
+                *size, typed=self.search, typing=self.typing, songs=songs, picked=self.pick, hover=self.hover, stars=self.stars,
+                decks=decks, hint=hint, note=note))
+            self.shown = showing
+        self.list_hud.render(w, h, margin=MARGIN)
+
+    # --- Keys ---
     def on_key_event(self, key, action, modifiers) -> None:
         keys, mix = self.wnd.keys, self.mix
         self.shift = bool(getattr(modifiers, "shift", False))
         if action == keys.ACTION_RELEASE and key == keys.L:
             self.skip = False
-        if action != keys.ACTION_PRESS:
+        held = action not in (keys.ACTION_PRESS, keys.ACTION_RELEASE) and key in (keys.UP, keys.DOWN, keys.BACKSPACE)
+        if action != keys.ACTION_PRESS and not held:
             return
-        if self.search is not None:
-            self.search_key(key)
+        if key == keys.ESCAPE:
+            self.typing, self.load_to, self.held, self.pressed = False, None, None, None
+        elif key in (keys.UP, keys.DOWN):
+            self.step(1 if key == keys.DOWN else -1)
+        elif key == keys.ENTER:
+            self.load_picked()
+        elif self.typing:
+            if key == keys.BACKSPACE:
+                self.type(self.search[:-1])
         elif key == keys.L:
-            self.open_search(mix.spare_deck())
+            self.type("")
+            self.typing = self.skip = True
         elif key in (keys.NUMBER_1, keys.NUMBER_2):
             mix.control(int(key == keys.NUMBER_2), "play")
         elif key == keys.SPACE:
@@ -131,29 +167,78 @@ class CdjWindow(mglw.WindowConfig):
             mix.control(mix.selected, "jump", (4 if key == keys.RIGHT else -4) * (4 if self.shift else 1))
 
     def on_unicode_char_entered(self, char: str) -> None:
-        if self.search is None:
+        if not self.typing:
             return
-        if self.skip:  # the key that opened the search
+        if self.skip:
             self.skip = False
             if char.lower() == "l":
                 return
         if char.isprintable() and len(self.search) < 40:
-            self.search, self.pick = self.search + char, 0
+            self.type(self.search + char)
 
-    def _point(self, x, y):
-        return self.panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+    # --- Mouse ---
+    def pixels(self, x, y):
+        return x * self.wnd.buffer_size[0] / self.wnd.size[0], y * self.wnd.buffer_size[1] / self.wnd.size[1]
+
+    def deck_at(self, x, y) -> int | None:
+        point = self.panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+        return int(point[0] > 750) if point else None
+
+    def row_at(self, x, y):
+        point = self.list_hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, margin=MARGIN)
+        return self.browser.hit(*point, len(self.songs())) if point else None
+
+    def on_mouse_position_event(self, x, y, dx, dy) -> None:
+        row = self.row_at(x, y)
+        self.hover = row if isinstance(row, int) else None
 
     def on_mouse_press_event(self, x, y, button) -> None:
-        point = self._point(x, y)
-        if button == self.left and point:
-            self.panel.press(*point, shift=self.shift)
+        if button != self.left:
+            return
+        self.mouse = x, y
+        row = self.row_at(x, y)
+        if row in ("search", "clear"):
+            self.typing = True
+            if row == "clear":
+                self.type("")
+        elif row is not None:
+            song, now = self.songs()[row], monotonic()
+            self.pick = row
+            if self.clicked[0] is song and now - self.clicked[1] < .4:
+                self.clicked = (None, 0.)
+                self.load(song)
+            else:
+                self.clicked = song, now
+                self.pressed = song, x, y
+        else:
+            self.typing = False
+            point = self.panel.hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
+            if point:
+                self.panel.press(*point, shift=self.shift)
 
     def on_mouse_drag_event(self, x, y, dx, dy) -> None:
+        self.mouse = x, y
+        if self.pressed and not self.held and abs(x - self.pressed[1]) + abs(y - self.pressed[2]) > 6:
+            self.held = self.pressed[0]
+            self.clicked = (None, 0.)
+            self.held_hud.set_text([self.held.title[:48]])
         if self.panel.drag:  # it may leave the panel while held
             self.panel.move(self.panel.hud.image_x(x, self.wnd.size, self.wnd.buffer_size))
 
     def on_mouse_release_event(self, x, y, button) -> None:
+        if button != self.left:
+            return
+        held, self.held, self.pressed = self.held, None, None
+        if held is not None and (deck := self.deck_at(x, y)) is not None:
+            self.load(held, deck)
         self.panel.release()
+
+    def on_mouse_scroll_event(self, x_offset: float, y_offset: float) -> None:
+        self.rolled -= y_offset * 2  # a trackpad sends many small moves
+        rows = int(self.rolled)
+        self.rolled -= rows
+        self.browser.scroll(rows, len(self.songs()))
+        self.hover = None
 
     def on_close(self) -> None:
         self.mix.close()
@@ -161,22 +246,49 @@ class CdjWindow(mglw.WindowConfig):
             self.sender.close()
 
 
+def songs_with_looks(library, programs) -> list:
+    """The best copy in the library of each song that has a program made for it."""
+    from .songmatch import plain, typed
+
+    wanted = {i: set(typed(plain(p.title, p.artist))) for i, p in enumerate(programs.programs)}
+    by_word = {}
+    for i, names in wanted.items():
+        if names:  # the longest word is the rarest, near enough
+            by_word.setdefault(max(names, key=len), []).append(i)
+    found = {}
+    for song in library.songs:
+        if not song.bpm or (song.seconds or 0) < 60:
+            continue
+        names = set(song.words.split())
+        for i in {i for word in names & by_word.keys() for i in by_word[word]}:
+            if wanted[i] <= names:
+                score = programs.score(i, song.title, song.artist, song.bpm, song.seconds)
+                if score >= programs.enough and score > found.get(i, (0,))[0]:
+                    found[i] = score, song
+    songs = {song.id: song for _, song in found.values()}
+    return sorted(songs.values(), key=lambda s: (not s.artist, s.artist.lower(), s.title.lower()))
+
+
 def main(argv: list[str] | None = None) -> int:
     from .rekordbox import Library
+    from .songmatch import SongPrograms
 
     parser = argparse.ArgumentParser(prog="simple-cdj", description="Two simple CDJs for Cube Dance, playing from your rekordbox library.")
     parser.add_argument("--mute", action="store_true", help="Play no sound here. Cube Dance still gets it.")
     ns, extra = parser.parse_known_args(argv)
+    sys.setswitchinterval(.0005)  # so the sound never waits long for the window
     try:
         mix = CdjMix(Library.open())
     except RuntimeError as exc:
         parser.error(str(exc))
-    print(f"{len(mix.library.songs)} songs in your rekordbox library. Press L to load one.")
+    folder = Path(__file__).resolve().parents[1] / "songs"
+    looks = songs_with_looks(mix.library, SongPrograms(folder if folder.is_dir() else None))
+    print(f"{len(mix.library.songs)} songs in your rekordbox library, {len(looks)} with a look of their own.")
     try:
         sender = CdjSender(mix)
     except OSError as exc:
         parser.error(f"Couldn't start the decks ({exc}). Is another Simple CDJ open?")
-    CdjWindow.mix, CdjWindow.sender, CdjWindow.mute = mix, sender, ns.mute
+    CdjWindow.mix, CdjWindow.sender, CdjWindow.mute, CdjWindow.looks = mix, sender, ns.mute, tuple(looks)
     if not any(a in ("-wnd", "--window") for a in extra):
         extra += ["--window", "glfw"]
     mglw.run_window_config(CdjWindow, args=extra)
