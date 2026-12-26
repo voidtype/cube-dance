@@ -103,7 +103,7 @@ class MixPanel:
         self.hud.render(w, h, bottom=True)
 
     def release(self):
-        if self.drag and self.drag[1] == "scratch":
+        if self.drag and self.drag[1] in ("scratch", "hold"):
             self.mix.control(self.drag[0], "release")
         self.drag = None
         self.next_draw = 0.
@@ -220,7 +220,15 @@ class CdjPanel(MixPanel):
                             self.wants = i
                         else:
                             self.mix.control(i, action, value * (4 if shift else 1))
-            elif 0 <= u <= SPAN:  # the close-up moves like a jog wheel
+            elif 0 <= u <= SPAN and self.mix.decks[i].song:  # take hold of the close-up itself
                 self.mix.control(i, "grab")
-                self.drag = (i, "scratch", x, 252)
+                self.drag = (i, "hold", x, self.mix.decks[i].seconds)
+
+    def move(self, x):
+        if self.drag and self.drag[1] == "hold":  # it stays under the pointer: pull right to go back
+            i, _, start, seconds = self.drag
+            self.mix.control(i, "hold", seconds - (x - start) / 150)  # it draws 150 columns a second
+            self.next_draw = 0.
+        else:
+            super().move(x)
 

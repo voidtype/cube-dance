@@ -245,10 +245,27 @@ def test_panel_buttons(mix):
     assert panel.wants == 1
     panel.press(middle["4>"], 30)
     assert mix.decks[1].seconds == pytest.approx(4 * 60 / 126, abs=.01)
-    panel.press(ORIGINS[1] + 300, 90)
-    assert mix.decks[1].scratch_target is not None
+    d = mix.decks[1]
+    mix.control(1, "crossfade", 1.)
+    mix.control(1, "seek", .5)
+    mix.control(1, "play")
+    panel.press(ORIGINS[1] + 300, 90)  # hold it: it stops
+    play(mix, .5)
+    assert d.seconds == pytest.approx(30, abs=.01)
+    for x in range(300, 451, 10):  # a second to the right is a second back
+        panel.move(ORIGINS[1] + x)
+        play(mix, .02)
+    assert np.abs(play(mix, .02)).max() >= 0 and d.seconds == pytest.approx(29, abs=.1)
+    panel.move(ORIGINS[1] - 300)  # a fast pull the other way still ends up under the hand
+    play(mix, 1)
+    assert d.seconds == pytest.approx(34, abs=.02)
     panel.release()
-    assert mix.decks[1].scratch_target is None
+    assert d.scratch_target is None and d.playing and d.seconds == pytest.approx(34, abs=.02)
+    panel.press(ORIGINS[1] + 139, 213)  # a quarter of the way along the lower one
+    assert d.seconds == pytest.approx(15, abs=.1) and d.playing
+    panel.move(ORIGINS[1] + 278)
+    panel.release()
+    assert d.seconds == pytest.approx(30, abs=.1)
 
 
 def test_reads_the_library_rows():

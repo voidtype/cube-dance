@@ -45,8 +45,8 @@ uv run --extra rekordbox simple-cdj
 ```
 
 In Simple CDJ, press **L** and type to load a song. **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
-beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Click the
-overview to seek, or drag the close-up to scratch. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
+beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Grab the
+top waveform to drag or scratch it, and click the lower one to seek. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
 point, or sets it while paused. There is no key lock, so tempo changes the pitch.
 
 ## Two-track audio mixer

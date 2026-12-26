@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 
@@ -149,12 +150,28 @@ class CdjMix(DeckMix):
                     d.cue_at = d.frame
         elif action == "play" and not d.playing and d.frame >= len(d.track.samples) - 1:
             return
+        elif action == "hold":
+            self._hold(d, value)
         elif action == "jump":
             self._jump(d, int(value))
         elif action == "sync":
             self._sync(d, self.decks[1 - index])
         else:
             super().control(index, action, value)
+
+    def _hold(self, d, seconds: float) -> None:
+        """Pull a grabbed song to ``seconds``, heard as a scratch."""
+        with self._lock:
+            if d.scratch_target is None:
+                return
+            now = time.monotonic()
+            took = max(.001, min(.04, now - d.last_move))
+            d.last_move = now
+            d.scratch_target = float(np.clip(seconds * d.track.sr, 0, len(d.track.samples) - 1))
+            # From where it will be once the moves still queued are played, so it never drifts from the hand
+            distance = d.scratch_target - d.frame - sum(n * rate for n, rate in d.strokes)
+            steps = max(round(self.sr * took), int(abs(distance) / 20) + 1)
+            d.strokes.append((steps, distance / steps))
 
     def _jump(self, d, beats: int) -> None:
         with self._lock:

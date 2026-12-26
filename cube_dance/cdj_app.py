@@ -17,7 +17,7 @@ from .render.hud import HudOverlay
 from .render.mixer import CdjPanel
 
 HELP = ["L  load a song    1 / 2  play deck A / B    Left/Right  jump 4 beats (Shift 16)    Y  sync",
-        "Click the overview to seek. Drag the close-up to scratch.    Space  play or pause the deck you used last"]
+        "Grab the top waveform to drag or scratch. Click the lower one to seek.    Space  play or pause the deck you used last"]
 
 
 class CdjWindow(mglw.WindowConfig):
