@@ -1,10 +1,10 @@
 """The secret code game. The four posts are the four holes of a row and the cube is the board: each sung note
 or chord pushes in a coloured peg, ruby, teal, ochre or white, and when a row is full small pale key pegs
 answer along the floor. Wrong, wrong, nearly. Every guess stays lit and the next goes a row higher. The top
-square is the shield, a thin grey line with something behind it. On the drop it flips right over, and the
-code has a violet in it, a colour nobody had tried. All the guesses crumble down the posts. After that every
-guess has violet in it and is right: the whole row closes into a ring and rises to the code. The second time
-the board is upside down, the code is under the floor, and the pegs fall upwards.
+square is the shield, a thin grey line with something behind it. On the drop it swings open, down
+through the whole cube, and the code has a violet in it, a colour nobody had tried. All the guesses crumble
+down the posts. After that every guess is right: the whole row closes into a violet ring and rises to the
+code. The second time the board is upside down, the code is under the floor, and the pegs fall upwards.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, slab, skin, turned
@@ -94,7 +94,7 @@ def render(f, rgb):
     age = st["age"][r, which]
     hot = np.exp(-age / 0.9)
     last = (r == (st["row"] if st["col"] else st["row"] - 1))
-    keep = np.where(last, 0.62, 0.30 - 0.10 * storm)
+    keep = np.where(last, 0.62, 0.30 + 0.12 * storm)
     held = h.level * (age <= st["gap"] + 1e-6) * h.on
     glow = np.minimum(1.1, np.maximum(keep + 0.7 * hot, 1.1 * held))
     slide = np.clip(age / 0.22, 0, 1)               # it's pushed in from the middle of the hole
@@ -142,12 +142,12 @@ def render(f, rgb):
         rgb[m] += c["violet"] * (lip * leak * (0.25 + 0.75 * (1 - s.drive)) * alive * s.light)[:, None]
     if s.since < 3.2:                              # over it goes
         t = np.clip(s.since / 3.0, 0, 1)
-        lift = np.pi * t ** 0.8
+        lift = np.pi / 2 * t ** 1.3
         sgn = -1 if under else 1
         hinge = np.array([0, 1.25 * sgn, -1.3])
-        q = turned(cube.xyz, pitch=-lift * sgn, at=hinge)
+        q = turned(cube.xyz, pitch=lift * sgn, at=hinge)
         plate = skin(slab(q, 0.05), 0.07) + (np.abs(q[:, 1]) < 0.07)
-        rgb += c["white"] * (np.clip(plate, 0, 1) * (1 - t) ** 0.5 * alive)[:, None]
+        rgb += c["white"] * (np.clip(plate, 0, 1) * np.clip(4 * (1 - t), 0, 1) * 0.9 * alive)[:, None]
     for drop in st["rain"]:
         drop[0] += beats
         y = ROWS - 5.5 * drop[0] ** 1.3

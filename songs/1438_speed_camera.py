@@ -44,7 +44,7 @@ def setup(cube):
     pip = (y[mast] + 0.95) / 1.9 * 9
     return {"hero": Hero("bass"), "score": Score(), "at": Place(cube), "roads": roads, "lens": lens, "beam": beam, "mast": mast,
             "pip": pip, "bar": (pip % 1.0 < 0.55).astype(np.float32), "u": np.linspace(0, 4, CARS, endpoint=False), "v": np.full(CARS, 0.4),
-            "caught": np.zeros(CARS), "shot": np.array([9.0, 9.0]), "wink": 0.0, "line": np.zeros(8), "next": 6.0, "speed": 0.5, "push": 0.0, "jam": False, "heavy": 0.0, "posts": posts}
+            "caught": np.zeros(CARS), "shot": np.array([9.0, 9.0]), "wink": 0.0, "line": np.zeros(8), "next": 6.0, "speed": 0.5, "push": 0.0, "jam": False, "act": 0, "gone": 999.0, "heavy": 0.0, "posts": posts}
 
 
 def render(f, rgb):
@@ -66,10 +66,14 @@ def render(f, rgb):
     calm = s.calm > 6 and not jam
     if f.discontinuity:
         st["caught"][:], st["line"][:], st["next"] = 0, 0, 6.0
+        st["act"], st["gone"] = 0, 999.0
         st["shot"][:] = 9.0
 
     # --- the camera. It waits for a snare, then fires twice ------------------------------------
     st["next"] -= beats
+    st["gone"] += beats
+    if s.drop and (st["gone"] > 100 or not st["act"]):  # a fill inside a chorus isn't a second drop
+        st["act"], st["gone"] = st["act"] + 1, 0.0
     st["shot"] += beats
     fire = f.pad["camera"].pressed or s.drop or st["next"] < 0 and ear.snap and not calm
     u, v = st["u"], st["v"]
@@ -101,7 +105,7 @@ def render(f, rgb):
         red[:] = 1.0
 
     # --- which roads are open: the floor, later the roof, and the loop over the top ----------------
-    if storm > 0.5 and s.drops >= 2:
+    if storm > 0.5 and st["act"] >= 2:
         ways = [((2, 1.0, 1),), ((2, 1.0, 1), (3, 1.0, -1)), ((0, 1.0, 1), (2, 0.8, 1))][s.scene % 3]
     elif storm > 0.5:
         ways = [((0, 1.0, 1),), ((0, 1.0, 1), (1, 0.9, -1)), ((1, 1.0, 1),)][s.scene % 3]
