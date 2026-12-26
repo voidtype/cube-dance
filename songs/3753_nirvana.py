@@ -40,6 +40,7 @@ def setup(cube):
     tooth = 0.6 * at.lane + 0.4 * scratch
     tooth = np.argsort(np.argsort(tooth)) / cube.n
     return {"hero": Hero("lead", 250, 1100), "score": Score(), "xyz": cube.xyz, "tooth": tooth,
+            "edges": [cube.route(i, i-1) for i in (1, 5, 3, 7)],
             "front": (front, turn[front]), "back": (back, turn[back]), "bent": (six, bent[six] % 1.0),
             "p": 0.0, "from": 0.0, "press": 0.0, "burning": False, "turn": 0.0, "spin": 0.0,
             "runs": np.zeros(0), "step": 0.0}
@@ -58,6 +59,23 @@ def render(f, rgb):
     elif st["burning"] and s.storm < 0.3:  # a clean sheet, begun from another place
         st.update(burning=False, p=0.0)
         st["from"] = (st["from"] + 0.31) % 1.0
+
+    # The brush flicks ink down the two side edges. On the clap the
+    # bristles snap back above it. Leave the open face for the lead.
+    if s.drive > 0.06:
+        swap = int(ear.beats // 8) % 2
+        stroke = s.drive * s.light
+        for i, (p, v) in enumerate(st["edges"]):
+            strong = i % 2 == swap
+            if i < 2:
+                length = (0.22 + 0.48 * ear.rumble + 0.26 * ear.thump) * (1 if strong else 0.62)
+                bristle = (v < length) & (st["tooth"][p] < 0.94 - 0.56 * v)
+                rgb[p] += np.outer(bristle * stroke * (0.35 + 0.5 * ear.thump), c["ink"])
+                rgb[p] += np.outer((abs(v - length) < 0.07) * stroke * ear.thump, c["paper"])
+            else:
+                specks = ((v * (6 if strong else 10) + ear.beats) % 1 < 0.40)
+                fleck = (v < 0.24 + 0.73 * ear.crack) & specks
+                rgb[p] += np.outer(fleck * stroke * (0.2 + 0.72 * ear.air), c["gold"])
 
     if not st["burning"]:
         # --- the painting -------------------------------------------------------
@@ -82,7 +100,7 @@ def render(f, rgb):
         return
 
     # --- the fire ---------------------------------------------------------------
-    st["step"] = 1.0 if ear.beat else st["step"] * np.exp(-beats / 0.22)
+    st["step"] = 1.0 if ear.kick else st["step"] * np.exp(-beats / 0.22)
     st["turn"] += beats * (0.004 + 0.13 * st["step"])
     st["spin"] += beats * 0.11
     if h.note and len(st["runs"]) < 6:
@@ -112,7 +130,7 @@ def render(f, rgb):
     for leds, place, start, length in strokes:
         q = (place - start) % 1.0 / length
         dry = st["tooth"][leds] < (1.1 if act == "hoop" else 1.25 - 0.62 * q)
-        on = (q < 1) & dry
+        on = (q < 1 - 0.21 * ear.crack) & dry
         glow = on * (beat * (1.0 - 0.35 * q)) * max(0.35, s.storm)
         ends = on * np.clip(1 - np.minimum(q, 1 - q) / 0.05, 0, 1)
         hot = np.clip(first + 0.3 * ear.thump, 0, 1) * on

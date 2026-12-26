@@ -102,7 +102,11 @@ def render(f, rgb):
         # Anticlockwise, dragged back by each stab
         if h.note:
             st["goal"] -= 1.0
-        st["goal"] -= beats * 0.25
+        # The escaping tooth jumps on a backbeat. The other wheel keeps
+        # turning under it as the low end pushes the gears out of mesh.
+        if ear.snap:
+            st["goal"] -= .48 if ear.beats // 8 % 2 else -.48
+        st["goal"] -= beats * (0.16 + .22 * ear.rumble)
         st["spin"] += (st["goal"] - st["spin"]) * (1 - np.exp(-beats / 0.12))
         if st["goal"] < -120:
             st["goal"] += 120
@@ -121,8 +125,8 @@ def render(f, rgb):
             rgb += c["coal"] * ((b - both) * out * 0.8 * k)[:, None]
             rgb += c["bone"] * (both * out * k * (0.75 + 0.5 * st["hit"]))[:, None]
         elif scene == 0:
-            a = teeth(hour, spin, 0.42, 2) * st["ends"]
-            hot = teeth(hour, spin, 0.10, 2) * st["ends"]
+            a = teeth(hour, spin, 0.21 + .21 * ear.rumble, 2) * st["ends"]
+            hot = teeth(hour, spin - .22 * ear.air, 0.10, 2) * st["ends"]
             rgb += c["furnace"] * (a * out * force * k)[:, None]
             rgb += c["molten"] * (hot * out * k * (0.3 + 0.9 * st["hit"]))[:, None]
         elif scene == 1:

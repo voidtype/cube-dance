@@ -56,7 +56,7 @@ def render(f, rgb):
     ear, beats = s.ear, dt / s.span
     alive = min(1.0, 3 * f.energy)
     song = f.track
-    late = bool(song and song.duration and song.elapsed > 0.55 * song.duration)
+    late = bool(song and song.duration and song.elapsed is not None and song.elapsed > 0.55 * song.duration)
     broken = s.drops > 1 or late and s.drops == 1
     raging = s.storm > 0.4 and s.drops > 0
     # shake, sum, tilt / train, shake, sum
@@ -114,6 +114,12 @@ def render(f, rgb):
         count = st["count"].copy()
         count[8:] = 0
         goal, slow = rest(count), 0.09
+    # Clap snaps the two front columns to opposite stops, the bass
+    # determines how far the stranded beads can rattle back.
+    if act in ("shake", "tilt"):
+        lift = ear.crack * (1 - 2 * (st["beat"] // 8 % 2))
+        goal[8:] += (rest(np.array([4, 0, 4, 0]) if lift > 0 else np.array([0, 4, 0, 4])) - goal[8:]) * abs(lift)
+        slow *= 1.22 - 0.62 * ear.rumble
     # the bead in front leaves first and the rest follow
     lag = 1 + 0.35 * np.arange(BEADS)[None]
     lag = np.where(goal.mean(1, keepdims=True) > st["pos"].mean(1, keepdims=True), lag[:, ::-1], lag)
@@ -150,7 +156,7 @@ def render(f, rgb):
         white[on] = body * hot * s.hero_light
         if act == "sum":  # the rods, thin, where a bead has just run
             wire = (st["hot"].max(1) * show)[rod] * (d >= WIDE)
-            brass[on] = wire * 0.30
+            brass[on] = wire * (0.20 + 0.45 * ear.air)
     # Kicks knock the brass feet of the frame on the counter
     if act != "train":
         brass[st["feet"]] += ear.thump * s.drive * (0.55 if act == "sum" else 0.8)

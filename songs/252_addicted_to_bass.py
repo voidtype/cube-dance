@@ -93,7 +93,7 @@ def render(f, rgb):
     st["flash"] *= np.exp(-beats / 0.8)
     st["burst"] *= np.exp(-beats / 0.8)
     st["turn"] += (st["lurch"] - st["turn"]) * (1 - np.exp(-beats / 0.16))
-    st["phase"] = st["turn"] * 0.5
+    st["phase"] = st["turn"] * 0.5 + 0.31 * ear.air * s.drive
     # A build is a stab that never lets go. A breakdown has gaps in it.
     tense = h.held > (0.45 if st["tense"] else 0.7)
     if tense and not st["tense"] and (st["loose"] > 16):
@@ -141,6 +141,12 @@ def render(f, rgb):
             far = 1.0 if step == 2 else far
             pa, pb = A * (1 - 2 * far), B * (1 - 2 * far)
             go = max(go, float(step >= 2))
+        # The backbeat pries one jaw off the hinge, alternating by phrase.
+        if not slam:
+            if n // 8 % 2:
+                shut *= 1 - 0.56 * ear.crack
+            else:
+                shut_too *= 1 - 0.56 * ear.crack
         one, two = cuff(st, a, pa, shut, ha, gap=gap), cuff(st, b, pb, shut_too, hb, gap=gap)
         if act == 2 and n % 32:  # broken into links that run round against each other
             run = (n + min(1.0, tick * 3)) / 16
@@ -149,7 +155,7 @@ def render(f, rgb):
         for ring, axis, hinge, tone in ((one, a, ha, steel), (two, b, hb, gun if s.drops == 1 else c["rust"])):
             # Acid runs out of the lock into the teeth on each side of it, further on a kick
             far = np.abs((st["loop"][axis] - hinge + 0.5) % 1.0 - 0.5)
-            wet = (far < (1.0 if slam else 0.2 + 0.12 * st["hit"])).astype(np.float32)[:, None]
+            wet = (far < (1.0 if slam else 0.08 + 0.19 * ear.rumble + 0.16 * ear.thump)).astype(np.float32)[:, None]
             rgb += (ring * level)[:, None] * (tone * (1 - wet) + acid * wet)
         on = max(st["flash"], 0.3 + 0.7 * st["hit"] if step == 0 else 0.45 + 0.4 * st["hit"]) * (go == 0)
         rgb *= 1 - edge[:, None] * (go == 0)
@@ -160,7 +166,7 @@ def render(f, rgb):
     elif raging:
         # Chained together and thrown about, lit where they cut the frame, acid where they cross
         t = st["turn"] * 0.39
-        tilt = 0.75 + 0.3 * np.sin(t * 0.7)
+        tilt = 0.75 + 0.3 * np.sin(t * 0.7) + 0.33 * ear.crack
         thick = 0.23 + (0.19, 0.13, 0.06)[int(s.since)] if s.since < 3 else 0.26
         one = inside(slab(turned(f.cube.xyz, t, tilt, 0.3), thick))
         two = inside(slab(turned(f.cube.xyz, t + 0.5, tilt + np.pi / 2, 0.3), thick))

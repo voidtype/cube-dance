@@ -1,6 +1,6 @@
 """Weight on, weight off. The two front posts are a dancer's legs. All the light stands in one of them, bone white,
 and on the beat it's gone and stands in the other, with nothing between and no fade. A partner on the back posts joins in. The stab of the track is the
-knee: a hard bright block that drops down the loaded leg, and for minutes only its depth changes. In a breakdown the
+knee: a hard bright block that drops down the loaded leg, and the bass rolls through the sole as a clap sweeps the arms overhead. In a breakdown the
 dancer sinks, one slow step a bar. At the drop both legs are off for a whole beat of airborne dark, then the landing:
 hard sulphur across the floor from the foot that came down. The second drop is danced on the hands, upside down."""
 import numpy as np
@@ -119,6 +119,17 @@ def render(f, rgb):
     elif act == "split":  # a line slides out along the floor from both feet, as deep as the knee is low
         out = 0.65 + 1.0 * np.clip((0.62 - knee) / 0.35, 0, 1)
         acid += way < (out if not hold else 0.5)
+    # Heel and toe. The sole rolls towards the partner and a clap swings
+    # the opposite arm in. Hats pick out the tips of the free foot.
+    if not hold and s.drive > .18:
+        swing = (k // 8) % 4
+        toe = st["reach"][floor, (3, 0)[on]]
+        roll = .24 + 1.52 * ear.rumble + .56 * ear.thump
+        white += (np.abs(way - roll) < .21) * (.32 + .55 * ear.thump) * s.drive
+        elbow = st["reach"][1 - floor, (3, 0)[on] if swing & 1 else front]
+        acid += (elbow < .26 + 1.95 * ear.crack) * s.drive * (.28 + .68 * ear.crack)
+        points = (toe < 1.44) & ((toe * (3 if swing < 2 else 5)) % 1 < .4)
+        white += points * ear.air * s.drive * .78
     np.minimum(acid, 1.0, out=acid)
     if s.drops and s.since < 1.5:  # the landing goes through the knees
         joint += loaded * 0.5 * np.exp(-s.since / 0.4)

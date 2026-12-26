@@ -92,13 +92,13 @@ def render(f, rgb):
         st["clock"] = 0.0
         st["count"] += 1
         st["skins"] = st["skins"][-3:] + [[0.0, st["count"]]]
-    pace = 1.0 if busy else 0.6
+    pace = (1.0 + .08 * ear.thump) if busy else 0.6
     for skin in st["skins"]:
         skin[0] += beats * pace
         age, n = skin
-        first = side if n % 2 else ~side
-        r = 0.35 + 1.15 * np.where(first, age, np.maximum(0.0, age - 0.5))
-        thick = 0.32 + 0.08 * s.storm
+        first = side if (n + ear.beats // 8) % 2 else ~side
+        r = 0.35 + 1.15 * np.where(first, age, np.maximum(0.0, age - (.52 - .26 * ear.air)))
+        thick = 0.28 + 0.08 * s.storm + .045 * ear.air
         gap = r - d
         body = np.clip(gap / 0.04, 0, 1) * np.clip((thick - gap) / (0.05 + 0.3 * calm), 0, 1)
         lip = np.clip(1 - np.abs(gap - 0.05) / 0.05, 0, 1)
@@ -114,11 +114,13 @@ def render(f, rgb):
 
     # The last layer comes off and there's only light in it
     if s.since < 4:
-        r = 1.6 + 2.6 * s.since
-        back = max(0.0, 2.2 * (s.since - 0.7))
+        r = 1.1 + 2.6 * s.since
+        # Break the white shell into two coloured skins with a dark cut between them.
+        back = max(0.0, r - 1.04 - .24 * ear.thump)
         flood = np.clip((r - d) / 0.05, 0, 1) * np.clip((d - back) / 0.05, 0, 1)
         onion *= 1 - 0.8 * flood[:, None]
-        onion += (flood * (0.95 - 0.05 * s.since))[:, None] * c["wet"]
+        onion += (flood * (.91 - .05 * s.since))[:, None] * c["wet"]
+        onion += ((d < back - .21) & (d > back - .63))[:, None] * c["violet"] * .78
     rgb += onion.take(where, axis=0)
 
     # The snare is the knife: a slanted cut across the front, leaning the other way each time

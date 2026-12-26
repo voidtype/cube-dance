@@ -58,8 +58,10 @@ def render(f, rgb):
 
     # --- the crowd: dots that hop on the beat, one row and then the other ---------------------------
     st["hop"] *= np.exp(-beats / 0.45)
-    if ear.beat and s.drive > 0.4:
-        st["hop"][ear.beats % 2] = 1.0
+    if ear.kick and s.drive > 0.4:
+        st["hop"][int(ear.beats) % 2] = 1.0
+    if ear.snap:
+        st["hop"][1 - int(ear.beats) % 2] = .94
     crowd = (0.25 + 0.55 * s.drive) * alive * (1 - 0.35 * storm)
     if raging and act == 2:
         crowd *= 1.7
@@ -73,14 +75,14 @@ def render(f, rgb):
     add(rgb, c["pink"], dots * near_pink * crowd * 0.75, st["others"])
 
     # --- the trucks: blocks of speakers with gaps between them ----------------------------------------
-    st["drive"] = (st["drive"] + beats * (0.05 + 0.05 * s.drive + 0.06 * storm)) % 4
+    st["drive"] = (st["drive"] + beats * (0.04 + 0.05 * s.drive + 0.05 * storm + 0.14 * ear.thump)) % 4
     st["horn"] *= np.exp(-beats / 0.8)
     if s.drop or raging and ear.beat and (ear.beats - s._began) % 16 == 0:
         st["horn"] = 1.0
     spots, far = st["trucks"]
     many = 3 if s.opened < 64 and not s.drops else 4
     place = (far - st["drive"]) % (4 / many)
-    long = 0.50
+    long = 0.31 + 0.38 * ear.rumble
     stack = np.floor(place / long * 5)
     on = (place < long) * (place / long * 5 % 1.0 > 0.22)
     white = stack % 2 == 1
@@ -113,17 +115,17 @@ def render(f, rgb):
     else:
         reach = 0.16 * s.drive if s.opened > 32 else 0.0  # folded, but you can tell
     st["span"] += (reach - st["span"]) * (1 - np.exp(-beats / (0.35 if reach > st["span"] else 1.0)))
-    span = st["span"]
+    span = st["span"] * (1 - 0.67 * ear.crack)
     if span > 0.02:
         wing = (st["round"] - st["fly"] + 2) % 4 - 2 if st["fly"] > 0.01 else st["wing"]
         out = np.abs(wing)
-        feather = out / 0.125
+        feather = out / 0.125 - 0.45 * ear.air * np.sign(wing)
         blade = feather % 1.0 < 0.72 - 0.30 * np.clip(out / max(span, 0.1), 0, 1)  # thinner towards the tip
         inside = out < span
         ripple = 0.55 + 0.45 * np.cos(np.pi * (st["flap"] - 1.6 * out))
         glow = np.clip(1.25 * storm + 0.5 * calm, 0, 1) * alive
         add(rgb, c["gold"], inside * blade * glow * (0.40 + 0.60 * ripple), st["sky"])
-        add(rgb, c["bronze"], inside * ~blade * glow * 0.8, st["sky"])
+        add(rgb, c["bronze"], inside * ~blade * glow * 0.26, st["sky"])
         tip = np.abs(out - span) < 0.045
         add(rgb, c["white"], tip * glow, st["sky"])
         if act == 3 and raging:  # and she lets the feathers go, down the far posts

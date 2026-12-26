@@ -90,7 +90,11 @@ def render(f, rgb):
     lake = float(st["lake"])
     smoulder = st["smoke"] * (0.75 + 0.25 * np.sin(st["phase"] + 0.4 * st["pos"]))
     rim = np.clip(1.5 - np.abs(y - lake - 0.02) / 0.05, 0, 1) if lake > -0.97 else (y < -0.88).astype(np.float32)
-    rim = rim * st["shore"] * smoulder
+    # Bass opens two valleys in the sulphur rim, kicked out into waves.
+    across = abs(g.x if int(since // 8) % 2 == 0 else g.z)
+    wave = abs(across - (1 - ear.thump)) < 0.10 + 0.16 * ear.rumble
+    rim = rim * st["shore"] * smoulder * (1 - 0.64 * s.drive * ~wave)
+    rgb += c["sulphur"] * ((y < -0.89) * wave * s.drive * ear.rumble * 0.66)[:, None]
     stir = 0.22 + 0.78 * ear.thump
     rgb += c["ochre"] * (rim * (0.9 * heard))[:, None]
     rgb += c["sulphur"] * (rim * (0.95 * stir * heard))[:, None]
@@ -102,7 +106,10 @@ def render(f, rgb):
     st["climb"] += beats * (0.05 + 0.30 * ear.thump)
     if st["fume"] > 0.05:
         v, vy = st["vent"], y[st["vent"]]
-        ceiling = -1.0 + 1.9 * st["fume"] + 0.15 * ear.thump - 0.5 * st["puff"]
+        # A backbeat tears the two banks apart, reversing with the flock.
+        bank = np.where(g.x[v] > 0, 1.0, -1.0) * (-1 if int(since // 16) % 2 else 1)
+        ceiling = -1.0 + (1.43 + 0.52 * ear.rumble) * st["fume"] + 0.33 * ear.thump - 0.5 * st["puff"]
+        ceiling += 0.61 * ear.crack * bank
         slab = (vy * 0.62 - st["climb"] * st["slow"] + 5 * st["puff"]) % 1.0
         on = (slab < 0.52 + 0.16 * storm) & (vy < ceiling) & (vy > lake + 0.05)
         hot = on & (slab > 0.42 + 0.16 * storm)  # the leading edge glows
@@ -151,6 +158,8 @@ def render(f, rgb):
     # --- one bird, then another ----------------------------------------------------------------------
     alone = not raging or scene == 2
     st["wait"] -= beats
+    if h.note and st["wait"] < 2.6:
+        st["wait"] = 0.0
     if alone and st["wait"] <= 0 and s.togo > 6:
         act = 0 if raging else min(3, s.opened // 56)
         st["wait"] = (10.0, 8.0, 5.0, 4.0)[act]
@@ -166,7 +175,7 @@ def render(f, rgb):
             q = post - way * 1.5 * (1 - min(1.0, age / FLIGHT))
             hanging = age > FLIGHT
             seen = min(1.0, age * 2) * (0.75 + 0.25 * h.level)
-            wide = 0.1 if hanging else flap
+            wide = 0.1 if hanging else max(flap, ear.crack)
             white[top] = np.maximum(white[top], bird(np.abs((ring - q + 2) % 4 - 2), wide, seen, 1.5))
             if s.drive > 0.5 and not hanging:  # two more behind it, and the same three across the lake
                 for lag in (0.0, 0.42, 0.84):

@@ -1,6 +1,6 @@
 """Taking the top off a bottle with a sabre. One post is the bottle, seen only by the light of the blade: a
 long steel gleam slides up the dark green glass to the gold collar, taps it, and slides back. Each go is
-slower, while candles creep in along the table towards it. Everything else is black.
+slower, while candles creep in along the table towards it. The bass pushes bubbles up the two nearest glasses, with a spray of foil on the clap.
 
 The drop is one clean stroke. The gold top flies off across the roof, tumbles down the far post, and a
 stiff white jet follows it out. Then the night moves on every eight bars: the jet pumping round the roof
@@ -75,7 +75,7 @@ def render(f, rgb):
         st["bottle"] = (st["bottle"] + 1) % 4
         st.update(go=0.0, goes=0, lean=0.0)
     party, home = st["party"], st["bottle"]
-    st["pump"] = 1.0 if ear.beat else st["pump"] * np.exp(-beats / 0.35)
+    st["pump"] = max(ear.thump, 1.0 if ear.kick else 0.0, st["pump"] * np.exp(-beats / 0.27))
     st["glint"] = 1.0 if h.note else st["glint"] * np.exp(-beats / 0.3)
     st["tap"] *= np.exp(-beats / 0.5)
     st["flow"] += beats * (0.35 + 0.5 * st["pump"])
@@ -188,4 +188,24 @@ def render(f, rgb):
                 fall = at - 2
                 high = 1 - fall**2 / 2 if fall < 1.41 else 0.16 * abs(np.sin(np.pi * (fall - 1.41)))
                 rgb[p] += np.outer(np.abs(v - high) < tumble * 0.7, c["foil"]) * np.clip(6 - cut, 0, 1)
+    # Two flutes. A fresh kick forces gas through the stem, the bass sets
+    # the height of the head and the fine bubbles pick out the high hats.
+    if s.drive > 0.04:
+        side = int(ear.beats // 8) % 2
+        strength = s.drive * (1 - 0.48 * party)
+        for i in (0, 1):
+            p, v = st["post"][i]
+            top = 0.28 + 0.33 * ear.rumble + 0.20 * st["pump"] + 0.14 * (i == side)
+            gas = (v * (5 + i) - st["flow"] * (2 + (i == side))) % 1
+            rising = (gas < 0.33 + 0.26 * ear.air) & (v < top)
+            rgb[p] += np.outer(rising * strength * (0.25 + 0.58 * ear.air), c["foil"])
+            rgb[p] += np.outer((abs(v - top) < 0.065) * strength * (0.32 + 0.6 * st["pump"]), c["foam"])
+        roof = st["roof"]
+        along = st["around"][roof]
+        out = along if side else 1 - along
+        spray = (along <= 1) & (out < ear.crack) & ((out * 8 % 1) < 0.7)
+        rgb[roof] += np.outer(spray * strength * 0.9, c["rose"])
+        table = st["floor"]
+        ring = abs(away(st["around"][table], side))
+        rgb[table] += np.outer((ring < 0.28 + 0.65 * ear.rumble) * strength * (0.2 + 0.64 * st["pump"]), c["glass"])
     rgb *= max(s.light, 0.0)

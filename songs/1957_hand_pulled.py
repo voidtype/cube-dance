@@ -89,10 +89,12 @@ def render(f, rgb):
         st["hand"] += way * beats / 16
         turn = np.abs((at.around - st["hand"]) % 1 - 0.5) * 2  # 1 at the hand
         fall = min(1.0, 0.25 + s.since / 0.7) if s.scene == 0 else 1.0
+        # The kick tugs the bundle down and the clap separates its strands.
+        fall *= 0.68 + 0.32 * ear.thump
         hem = 1.05 - 2.1 * fall * (0.55 + 0.45 * np.sin(TAU * (2 * at.around + 0.25 * st["wave"])) ** 2) * (0.75 + 0.25 * at.lane)
         comb = ((st["along"] + 0.05 * np.sin(5 * st["along"] + TAU * st["wave"]) + 2 * shake) * 11) % 1 < 0.55
         hang = np.where(at.post | at.corner & (y > 0), 1.0, np.where(st["level"], comb, 0.0))
-        parted = np.clip((0.80 - turn) * 12, 0, 1)
+        parted = np.clip((0.85 - 0.31 * ear.crack - turn) * 12, 0, 1)
         light = hang * (y > hem) * parted * (0.80 + 0.08 * st["pluck"])
         tip = at.post & (np.abs(y - hem) < 0.05)
         light = np.maximum(light, tip * parted)
@@ -135,6 +137,19 @@ def render(f, rgb):
         off = np.abs((st["lap"] - ring[1] + 0.5) % 1 - 0.5)
         lit = (np.abs(off - 0.022 * ring[0]) < 0.007) * (1 - ring[0] / 6) * alive * broth
         rgb[st["floor"]] += (c["oil"] if ring[2] else c["chilli"]) * lit[:, None]
+
+    # Chilli oil knocked loose by the pull. It rolls from the centre out,
+    # then inward on the next eight. The hats split it into fine droplets.
+    if work * s.drive > 0.05:
+        edge = st["edges"][0]
+        u = abs(x[edge])
+        if int(ear.beats // 8) % 2:
+            u = 1 - u
+        width = 0.08 + 0.17 * ear.rumble
+        spill = abs(u - (1 - ear.thump)) < width
+        drops = ((u * 7 - st["wave"]) % 1 < 0.43) & (u < ear.rumble)
+        rgb[edge] += np.outer(spill * work * s.drive * (0.38 + 0.52 * ear.thump), c["chilli"])
+        rgb[edge] += np.outer(drops * work * s.drive * ear.air, c["oil"])
 
     rgb *= s.light
     # --- the crack: a floor edge goes white, and the dust climbs off it ---

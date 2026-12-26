@@ -92,13 +92,13 @@ def render(f, rgb):
         rgb += c["steam"] * (np.clip(puff - 0.45, 0, 1) * g["stir"] * g["upright"] * np.clip(1.1 - 0.5 * (y + 1.3), 0, 1) * alive)[:, None]
 
     # --- the lump: a squashed ball on the floor, lit where it bulges through the rails ---
-    wide = 1.27 + 0.26 * g["squash"] - 0.05 * height.mean() + 0.02 * np.sin(np.pi * clock / 4)
+    wide = 1.29 + 0.17 * g["squash"] + 0.09 * s.ear.thump - 0.05 * height.mean() + 0.02 * np.sin(np.pi * clock / 4)
     if scene == 3:
         wide -= 0.09
     lump = np.square((x - g["push"]) / wide) + np.square((y + 1.15) / 0.62) + np.square(z / wide) < 1
-    seam = 0.42 * np.sin(1.7 * g["fold"])
+    seam = (0.25 + 0.42 * s.ear.rumble) * np.sin(1.7 * g["fold"])
     crease = np.abs(np.where(g["frontal"], x, z) - seam) < 0.035
-    white = (0.42 + 0.25 * s.ear.rumble + 0.35 * g["squash"]) * (0.75 if calm else 1.0)
+    white = (0.38 + 0.19 * s.ear.rumble + 0.22 * g["squash"]) * (0.75 if calm else 1.0)
     rgb += c["rice"] * (lump * ~crease * white * alive)[:, None]
 
     # --- dough stuck to the mallets, pulled up in strings that neck and snap ---
@@ -109,8 +109,8 @@ def render(f, rgb):
         neck = 1 + 3 * np.abs(2 * q - 1) ** 1.4 - 1.2 * np.clip(span - 0.9, 0, 1)
         snap = np.clip((after / every - 0.52) / 0.22, 0, 1).astype(np.float32)[col]
         tight = g["upright"] & (q > 0) & (q < 1) & (g["bar"] < np.maximum(neck, 1.0))
-        tight &= np.abs(q - 0.5) > 0.5 * snap
-        rgb += c["rice"] * (tight * (0.62 + 0.3 * s.ear.rumble) * (0.45 if scene == 2 else 1.0))[:, None]
+        tight &= np.abs(q - 0.5) > 0.5 * np.maximum(snap, s.ear.crack)
+        rgb += c["rice"] * (tight * (0.43 + 0.24 * s.ear.rumble) * (0.45 if scene == 2 else 1.0))[:, None]
 
     # --- the mallets: a wooden block, and two thin bars of handle above it ---
     if not calm:
@@ -134,17 +134,18 @@ def render(f, rgb):
 
     # --- the hand ---
     glow = (0.62 + 0.38 * max(voice.level * voice.shine, 0.0)) * alive * s.hero_light
-    if wild and (s.since < 4 or scene != 2 and voice.shine < 0.25):
+    if wild and (s.since < 2 or scene != 2 and max(voice.shine, s.ear.crack) < 0.25):
         return                                                      # snatched clear
     if wild or calm and s.togo > 8:
         # over the roof: in a drop hands clap in from both ends, in a breakdown one strokes slowly across
         if wild:
-            way = np.abs(np.sin(np.pi * (clock + 0.5) / 2)) ** 0.7
+            way = max(s.ear.crack, voice.shine * abs(np.sin(np.pi * (clock + 0.5) / 2)) ** 0.7)
             tip = 1.25 - 1.18 * way
             pair = g["frontal"] if int(clock // 4) % 2 == 0 else g["sideways"]
             a = np.where(g["frontal"], x, z)
             behind = np.abs(a) - tip
-            claw = g["roof"] & pair & (fingers(behind) | (behind > 0.50))
+            claw = g["roof"] & pair & (fingers(behind, 0.09 + 0.06 * s.ear.air) | (behind > 0.50))
+            glow *= 0.72
         else:
             tip = 0.75 * np.sin(np.pi * clock / 8)
             claw = g["roof"] & (z > 0.95) & fingers(x - tip + 0.23)

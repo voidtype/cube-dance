@@ -12,6 +12,7 @@ API = 1
 SONG = {"title": "Ezra", "artist": "Flume", "bpm": 179.98, "seconds": 217}
 SWATCHES = {"stone": "#8c9cb4", "clay": "#e2491a", "ochre": "#ff9a3c", "breath": "#ffe2b8", "split": "#2fe0c8"}
 PER = 6.5  # blocks per half edge
+LOUD = 0.10  # softer than this and he is small
 
 
 def setup(cube):
@@ -32,7 +33,7 @@ def setup(cube):
             "bx": bx, "up": up, "bz": bz, "front": front, "post": post,
             "shade": cube.rng.random(192), "rng": cube.rng,
             "clay": 0.1, "lean": 0.0, "foot": 1.0, "step": 9.0, "grow": 0.0, "heat": np.zeros(192),
-            "fresh": np.zeros(192), "chip": np.zeros(192), "snare": 0.0}
+            "fresh": np.zeros(192), "chip": np.zeros(192), "snare": 0.0, "loud": 0.0, "falls": 0}
 
 
 def render(f, rgb):
@@ -47,9 +48,19 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     bx, up, bz, shade = st["bx"], st["up"], st["bz"], st["shade"]
     busy = max(s.drive, s.storm)
-    st["grow"] += (busy - st["grow"]) * ease(1.0)
+    # In a hushed intro he's still a boy: only real weight makes a giant of him
+    wave = f.audio.wave
+    if wave is not None and len(wave) > 32:
+        loud = float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean()))
+        st["loud"] += (loud - st["loud"]) * ease(3.0)
+    else:
+        st["loud"] = 0.3
+    size = np.clip((st["loud"] - LOUD) / 0.04, 0, 1) if s.since > 16 else 1.0
+    st["grow"] += (busy * size - st["grow"]) * ease(1.0)
+    if s.drop:
+        st["falls"] += 1
     grow = st["grow"]
-    scene = s.scene % 4 if s.storm > 0.5 else 0
+    scene = s.scene % 4 if busy > 0.5 else 0
 
     # The clay: the voice lifts it, a cut lets it fall, a snare knocks some off
     top = 0.50 + 0.28 * s.drive + 0.30 * s.storm
@@ -71,7 +82,7 @@ def render(f, rgb):
 
     # Stiff steps, one every two beats: a foot goes up, then lands
     st["step"] += beats
-    if s.drop or ear.beat and ear.beats % 2 == 0 and busy > 0.4:
+    if s.drop or ear.beat and ear.beats % 2 == 0 and grow > 0.4:
         st["foot"] *= -1.0
         st["step"] = 0.0
     foot, step = st["foot"], st["step"]
@@ -82,15 +93,22 @@ def render(f, rgb):
     right = st["front"] & st["post"] & (bx > 0)
     body = np.where(right, 1.0, st["front"] * grow)
     walk = st["post"] & ~st["front"]
-    behind = (0.55 * walk * (bx * foot < 0)) if scene in (1, 3) or s.drops >= 2 else 0.0
-    body = np.maximum(body, behind * s.storm)
+    # His weight is on one side of the cube: leg, half the floor, half the shoulders
+    weight = bx * foot > -0.12
+    body = np.maximum(body, 0.8 * (~st["front"] & (np.abs(bx) > 0.7) & weight) * s.storm)
     lifted = (bx * foot < 0) & (up < 0.30) & (step < 1.1) & (grow > 0.4) & st["post"]
 
     full = (up < line) & (body > 0.05) & ~lifted
-    if scene == 1:  # only the leg that carries him is clay, right up to the shoulder
-        full &= (bx * foot > -0.12) | (up < 0.22)
-    elif scene == 3:  # the arms swing against the legs
-        full &= np.where(up > 0.8, bx * foot < 0.1, True)
+    rail = st["front"] & ~st["post"]
+    if grow > 0.4 and s.since > 1.5:
+        if scene == 0:    # rocks from one side to the other
+            full &= weight | (st["post"] & (up < 0.42))
+        elif scene == 1:  # strides: the arm swings against the leg
+            full &= np.where(up > 0.8, bx * foot < 0.12, weight)
+        elif scene == 2:  # breaks up: every snare knocks blocks out of all of him
+            full &= True
+        else:             # stamps: two legs like pistons, nothing between them
+            full &= ~rail | (np.abs(bx) > 0.75)
     full = full & (st["chip"] < 0.45)
     new = full & (st["heat"] < 0.25)
     st["fresh"][new] = 1.0
@@ -120,6 +138,6 @@ def render(f, rgb):
     rgb += (art[st["brick"]] * (~st["joint"])[:, None]).astype(np.float32)
 
     # Second time round the joints split open
-    if s.drops >= 2 and s.storm > 0.05:
+    if st["falls"] % 2 == 0 and st["falls"] and s.storm > 0.05:
         crack = (st["front"] | walk) * (0.35 + 0.9 * st["snare"]) * s.storm * s.light
         rgb += (c["split"] * crack[:, None])[st["brick"]] * st["joint"][:, None]

@@ -73,6 +73,9 @@ def render(f, rgb):
     if h.note:
         st["flare"] = 1.0
         st["push"] += 0.45
+    if ear.snap and not thrown and s.drive > 0.5:
+        st["push"] += 0.26
+        st["caught"] = max(st["caught"], 0.49)
     st["flare"] *= np.exp(-beats / 0.6)
     st["caught"] *= np.exp(-beats / 1.0)
     if s.drop:
@@ -151,6 +154,13 @@ def render(f, rgb):
         wave = np.clip(1.5 - np.abs(far - 1.3 * (1 - st["caught"])) * 9, 0, 1) * st["caught"]
         rgb += wave[:, None] * c["gas"]
     # sparks off the hats, near the ceiling and floor only
+    # At the lowest pass the burning end skims the floor. The bass sets
+    # the ember trail length, and the kick splits it into two fans.
+    if s.drive > .08:
+        x, y, z = st["xyz"].T
+        skid = x - 1.14 * np.cos(turn)
+        tip = (y < -1.0) & (z > 0.98) & (abs(abs(skid) - .48 * ear.thump) < .14 + .36 * ear.rumble)
+        rgb[tip] += paint[1] * alive * s.drive * (.35 + .51 * ear.thump)
     sparks = np.flatnonzero((st["grain"] + 0.37 * int(st["clock"] * 2)) % 1 < 0.006 * ear.air * s.drive)
     rgb[sparks] = np.maximum(rgb[sparks], paint[0] * 0.8 * alive)
     rgb *= max(s.light, 0.999 * s.hero_light)

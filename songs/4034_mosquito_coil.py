@@ -26,7 +26,7 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 1300), "score": Score(), "at": g, "p": p, "on": p >= 0,
             "half": np.where(p >= 0, p % HALF, 99.0).astype(np.float32), "corner_xyz": np.asarray(cube.corner_xyz),
             "dash": (np.abs((p * 6) % 1.0 - 0.5) < 0.33), "xyz": cube.xyz.astype(np.float32),
-            "front": np.where(g.z > 0.7, 1.0, 0.4).astype(np.float32),
+            "front": np.where(g.z > 0.7, 1.0, 0.24).astype(np.float32),
             "burnt": 0.0, "goal": 0.0, "fall": 9.0, "kick": 0.0, "snap": 0.0, "snaps": 0, "rise": 0.0, "busy": 0.0,
             "quiet": 9.0, "beats": 0.0, "shown": 0.0}
 
@@ -74,11 +74,11 @@ def render(f, rgb):
     ahead = half > burnt
 
     # --- the coil. The bass rolls along what's left of it ------------------------------------------
-    roll = 0.5 + 0.5 * np.sin(2 * np.pi * (m["p"] * 0.75 - m["beats"] * 0.5))
-    green = 0.20 + (0.30 + 0.75 * ear.rumble * busy) * roll ** 2
+    roll = 0.5 + 0.5 * np.sin(2 * np.pi * (m["p"] * 0.75 - float(m["beats"] * 0.5)))
+    green = 0.13 + (0.32 + 0.75 * ear.rumble * busy) * roll ** 2
     add(rgb, c["coil"], ahead * m["on"] * m["dash"] * fresh * front * green * alive)
-    ash = (~ahead) & m["on"] & (g.grain > 0.45)
-    add(rgb, c["ash"], ash * front * (0.15 + 0.10 * w) * alive)
+    ash = (~ahead) & m["on"] & (g.grain > 0.74)
+    add(rgb, c["ash"], ash * front * (0.22 + 0.12 * w) * alive)
     if fall < 3:  # the old one goes down in one piece and breaks on the floor
         top = 1.15 - 0.62 * fall ** 2
         drop = np.abs(g.y - top) < 0.2
@@ -87,11 +87,11 @@ def render(f, rgb):
 
     # --- smoke, leaning off to one side as it climbs --------------------------------------------------
     m["rise"] += beat * (0.10 + 0.22 * h.level)
-    lean = 0.16 * np.sin(2.2 * g.y + 1.7 * m["rise"] * 6) + 0.20 * g.x + 0.14 * g.z
-    puff = np.abs((g.y * 0.75 - m["rise"] * 1.6 + lean) % 1.0 - 0.5) * 2
-    wide = 0.05 + 0.27 * h.shine * (0.5 + 0.5 * h.level)
+    lean = 0.16 * np.sin(2.2 * g.y + float(m["rise"] * 10.2)) + 0.20 * g.x + 0.14 * g.z
+    puff = np.abs((g.y * 0.75 - float(m["rise"] * 1.6) + lean) % 1.0 - 0.5) * 2
+    wide = 0.05 + 0.17 * h.shine * (0.5 + 0.5 * h.level)
     smoke = np.clip((wide - puff) * 14, 0, 1) * (g.post | ~m["on"] | (g.y > 0.8))
-    add(rgb, c["smoke"], smoke * (0.35 + 0.75 * h.level) * np.where(g.z > 0.7, 1.0, 0.7) * alive)
+    add(rgb, c["smoke"], smoke * (0.35 + 0.75 * h.level) * np.where(g.z > 0.7, 1.0, 0.5) * alive)
 
     # --- the wind on the snare, from the left, then from the right -----------------------------------
     side = 1 if m["snaps"] % 2 else -1
@@ -105,14 +105,15 @@ def render(f, rgb):
     for start, power in ((0.0, 1.0), (HALF, 0.75)):
         at = spot(m, start + min(burnt, HALF - 1e-3))
         away = np.sqrt(np.square(m["xyz"] - at).sum(axis=1))
-        ring = np.clip(1.4 - np.abs(away - (1 - k) * 1.7) / 0.16, 0, 1) * (k > 0.1)
+        ring = np.clip(1.4 - np.abs(away - (1 - k) * 1.7) / 0.13, 0, 1) * (k > 0.1)
         near = np.clip(1.5 - away / (0.35 + 0.45 * flare), 0, 1)
-        rgb *= (1 - 0.9 * near)[:, None]
+        lit = np.flatnonzero(near)
+        rgb[lit] *= (1 - 0.9 * near[lit])[:, None]
         add(rgb, c["ember"], (near * (0.9 + 0.5 * flare) + ring * k ** 0.7 * 0.9 * busy) * power * alive * s.hero_light)
         core = np.clip(1.5 - away / (0.13 + 0.14 * flare), 0, 1)
         add(rgb, c["core"], core * power * alive * s.hero_light)
         # sparks run on ahead along the coil
-        lead = (half - burnt) * (1.0 if start == 0 else 1.0)
+        lead = half - burnt
         mine = (m["p"] >= start) & (m["p"] < start + HALF)
         spark = mine & (g.grain > 0.72) & (np.abs(lead - (1 - w) * 1.5) < 0.22)
         add(rgb, c["core"], spark * w * busy * power * s.hero_light)

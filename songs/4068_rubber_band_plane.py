@@ -36,7 +36,7 @@ def setup(cube):
             "strand": strand, "along": along.astype(np.float32), "twist": twist.astype(np.float32),
             "rail": rail, "reach": reach.astype(np.float32),
             "hooks": np.concatenate([cube.corner[5], cube.corner[4]]),
-            "nose": np.flatnonzero(z > .94), "floor": np.flatnonzero(y < -.94),
+            "nose": np.flatnonzero(x > .94), "floor": np.flatnonzero(y < -.94),
             "wound": 0.0, "shown": 0.0, "turn": 0.0, "grip": 0.0, "loose": 0.0, "knots": 0.0,
             "prop": 0.0, "climb": 0.0, "flap": 0.0, "time": 0.0}
 
@@ -102,6 +102,14 @@ def render(f, rgb):
     seen = alive if not flying else alive * (.35 + .65 * min(1.0, st["loose"]))
     tint = c["rubber"] * light[:, None] + c["hot"] * (lump * (.35 + .65 * tight))[:, None]
     tint[dark] = 0.0
+    # A pulse travels through the spar from one wingtip to the other.
+    # The kick loads the wing. Air catches the opposite tip on the offbeat.
+    rail, u = st["rail"], st["reach"]
+    if ear.beats // 8 % 2:
+        u = 1 - u
+    sweep = abs(u - (1 - ear.thump)) < .10 + .13 * ear.rumble
+    rgb[rail] += np.outer(sweep * s.drive * alive * (.36 + .43 * ear.thump), c["red"])
+    rgb[rail] += np.outer((u < .28 * ear.air) * s.drive * alive, c["hot"])
     # The hooks take the strain
     rgb[st["hooks"]] += c["red"] * ((tight ** 2 * (.45 + .35 * ear.thump)) * seen)
 
@@ -124,15 +132,15 @@ def render(f, rgb):
     scene = (scene + (s.drops - 1) * (s.since > 32)) % 4
     st["climb"] += beats * way
     up = st["climb"]
-    bank = k["bank"]
+    bank = k["bank"] * (1 + .54 * ear.crack)
 
     # The propeller on the front: two blades with red tips. Fast enough to blur, slow enough to follow
     if scene in (0, 3) or st["loose"] > .3:
-        whirl = .16 + .24 * min(1.0, st["loose"])
+        whirl = .12 + .13 * min(1.0, st["loose"]) + .22 * ear.rumble
         st["prop"] += beats * whirl * way
         nose = st["nose"]
-        a = (np.arctan2(y[nose], st["x"][nose]) / TAU - st["prop"]) * 2 % 1  # both blades at once
-        blade = a < .17
+        a = (np.arctan2(y[nose], z[nose]) / TAU - st["prop"]) * 2 % 1  # both blades at once
+        blade = a < .15 + .14 * ear.thump
         streak = np.clip(1 - (1 - a) / .30, 0, 1) * .30
         rgb[nose] += c["red"] * ((blade * .95 + streak) * alive)[:, None]
 

@@ -54,10 +54,14 @@ def render(f, rgb):
     st["wheel"] = (st["wheel"] + beats / 16) % 1.0
 
     # The metal is heavy: kicks and bass shove it, and it swings back.
-    if ear.beat and not calm:
+    if ear.kick and not calm:
         way = 2.4 * ear.beats
-        st["push"] += np.array([np.cos(way), np.sin(way)]) * 0.75
+        st["push"] += np.array([np.cos(way), np.sin(way)]) * (0.65 + 0.62 * ear.rumble)
         st["ring"] = 0.0
+    # A clap hits the opposite lip and the silver tips towards the crowd.
+    if ear.snap and not calm:
+        st["push"][0] += 1.25 if int(ear.beats // 8) % 2 else -1.25
+        st["push"][1] += 0.88
     if s.drop:
         st["push"] += np.array([2.2, -1.6])
         st["crown"] = 0.0
@@ -72,14 +76,14 @@ def render(f, rgb):
     ripple = 0.09 * float(np.exp(-st["ring"] / 0.5)) * np.sin(16 * st["far"] - 9 * st["ring"])
     leap = 1.5 * max(0.0, st["crown"] * (1.6 - st["crown"])) if st["crown"] < 1.6 else 0.0
     shape = 3.0 * spin * (st["far"] - 0.75) + lean[0] * g.x + lean[1] * g.z + ripple
-    depth = 0.42 if not twin else 0.26
+    depth = (0.42 if not twin else 0.26) + s.drive * (0.16 * ear.thump - 0.08 * ear.crack)
 
     # Chrome: hard bands of reflected sky that slide as the dish turns
     band = np.cos(12.566 * (g.around - st["turn"]) + 5.0 * g.y - 3.2 * shape)
     chrome = np.clip(3.0 * band + 0.1, 0, 1)
     level = -1 + depth + shape
     under = g.y < level
-    rim = skin(g.y - level, 0.10)
+    rim = skin(g.y - level, 0.065 + 0.09 * ear.air)
     if twin:
         roof = 1 - depth - (3.0 * spin * (st["far"] - 0.75) - lean[0] * g.x - lean[1] * g.z + ripple)
         under = under | (g.y > roof)

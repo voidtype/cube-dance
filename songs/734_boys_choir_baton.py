@@ -44,13 +44,31 @@ def setup(cube):
             "hold": 0.0}
 
 
-def spots(p, at, size, along):
+def spots(p, at, size, along, level):
     """Each chorister is a short block right across the edge he stands on (its axis is `along`)."""
-    gap = np.zeros((len(p), len(at)), np.float32)
-    for k in range(3):
-        d = np.subtract.outer(p[:, k], at[:, k]) * np.where(along == k, 1, 0.28).astype(np.float32)
-        gap += d * d
-    return np.clip(2.4 - 2.4 * np.sqrt(gap) / np.asarray(size, np.float32), 0, 1)
+    # Keep each singer's pixels contiguous. Reuse a scratch row instead
+    # of allocating a full pixels-by-choir matrix for every coordinate.
+    width = np.broadcast_to(np.asarray(size, np.float32), (len(at),))
+    amp = np.broadcast_to(level, (len(at),))
+    gap = np.empty(len(p), np.float32)
+    d = np.empty_like(gap)
+    out = np.zeros_like(gap)
+    for i, centre in enumerate(at):
+        gap.fill(0)
+        for k in range(3):
+            np.subtract(p[:, k], centre[k], out=d)
+            if along[i] != k:
+                d *= .28
+            np.square(d, out=d)
+            gap += d
+        np.sqrt(gap, out=gap)
+        gap *= 2.4
+        gap /= max(width[i], 1e-6)
+        np.subtract(2.4, gap, out=gap)
+        np.minimum(gap, 1, out=gap)
+        gap *= amp[i]
+        np.maximum(out, gap, out=out)
+    return out
 
 
 def gather(st, two, line):
@@ -100,24 +118,33 @@ def render(f, rgb):
     if storm or st["age"] < 1:
         # --- the baton -----------------------------------------------------------------
         n = st["step"]
-        reach = 1.12 * np.clip(st["age"] / 0.30, 0, 1) ** 0.7
+        reach = 1.12 * np.clip(st["age"] / (0.45 - 0.25 * ear.thump), 0, 1) ** 0.7
         for back in range(3 if s.since < 900 else 1):     # newest first, then the ink it leaves
             if back > n:
                 break
             old = st["age"] + back
             for one, (idx, along) in enumerate(st["strokes"][(n - back) % 8]):
-                if one and not two:
+                # The second voice answers the conductor on a backbeat.
+                if one and not two and ear.crack < .15:
                     continue
                 if back == 0:
-                    drawn = along < reach
+                    if one:
+                        drawn = (1 - along) < (reach if two else ear.crack)
+                    else:
+                        drawn = along < reach
                     tip = np.exp(-np.maximum(reach - along, 0) * 3)
                     v = drawn * (0.55 + 0.45 * tip) * (0.45 + 0.55 * np.exp(-old * 0.8)) * k["baton"]
                     rgb[idx] = np.maximum(rgb[idx], v[:, None] * (c["lamp"] if one else c["chalk"]))
                 else:
                     v = np.full(len(idx), 1.0 * np.exp(-0.35 * (old - 1)) * k["baton"], np.float32)
+                    # Cut the old ink into the rhythm of the hats. Lower
+                    # voices pull the tail of the stroke back into view.
+                    open_ = ((along * (4 + n // 8 % 2 * 3) + st["age"]) % 1) > .53 * ear.air
+                    v *= open_ * (along < .42 + .6 * ear.rumble)
                     rgb[idx] = np.maximum(rgb[idx], v[:, None] * c["ink"])
     if storm:
         goal, along = gather(st, two, line)
+        goal[:, 1] += 0.19 * ear.thump - 0.16 * ear.crack
         st["at"] += (goal - st["at"]) * ease(9)
         st["stood"] = 0.0
         size = 0.12 + 0.05 * st["sung"] + 0.03 * ear.thump
@@ -146,7 +173,7 @@ def render(f, rgb):
             post = (np.abs(p[:, 0]) > 1.02) & (np.abs(p[:, 2]) > 1.02) & (p[:, 0] * p[:, 2] < 0)
             rgb += (post * (p[:, 1] < -H + 2.6 * (1 - near)) * 0.40)[:, None] * c["ink"]
     rgb *= s.light
-    lit = spots(p, st["at"], np.asarray(size) * f.size, along) * level
-    v = lit.max(axis=1) * k["choir"] * s.hero_light
+    lit = spots(p, st["at"], np.asarray(size) * f.size, along, level)
+    v = lit * k["choir"] * s.hero_light
     rgb *= (1 - 0.8 * np.minimum(v, 1))[:, None]
     rgb += v[:, None] * c["chalk"]

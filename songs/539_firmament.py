@@ -76,6 +76,8 @@ def render(f, rgb):
             goal = 0.12 + 0.26 * min(1.0, clock % 8 / 6.5)
     else:
         goal = 0.31 if s.drive < 0.5 else 0.25 + 0.06 * min(1.0, s.opened / 64)
+    # Bass controls exposure. Every clap briefly closes the shutter.
+    goal *= 1 + s.drive * (0.36 * ear.rumble - 0.45 * ear.crack)
     st["tail"] += (goal - st["tail"]) * (1 - np.exp(-beats / (0.1 if fresh else 0.5 if party else 1.5)))
 
     st["flare"] *= np.exp(-beats / 0.6)
@@ -102,14 +104,18 @@ def render(f, rgb):
     paint = np.stack((c["violet"], c["indigo"], c["violet"], c["deep"]))[trail]
     hot = np.maximum(st["flare"][trail] * 0.8, np.clip((0.34 - gone) * 9, 0, 1) * 0.95)[:, None]  # its star leads the way
     power = (1 - 0.55 * back) * push * alive
+    # A broken exposure leaves pinpricks behind the star on offbeat hats.
+    if s.drive > 0.1:
+        dotted = (trail % 2 == int(ear.beats // 8) % 2) & (back > 0.24)
+        power *= 1 - 0.84 * ear.air * dotted * ((back * 6 % 1) < 0.54)
     rgb[on] += (paint * (1 - hot) + c["ice"] * hot) * power[:, None]
 
     # --- the drop: thick arcs round the new pole, standing on the posts from the first beat ------------
     if party:
         post = st["post"]
-        ring = (far[post] / 0.62 - 0.22 * clock) % 1
+        ring = (far[post] / 0.62 - 0.22 * clock - 0.23 * ear.thump + 0.19 * ear.crack * st["near"]) % 1
         ice = ring < 0.5
-        gap = ring % 0.5 > 0.31 + 0.05 * size  # black between the arcs, less of it each time
+        gap = ring % 0.5 > 0.21 + 0.04 * size + 0.06 * ear.rumble  # black between the arcs, less of it each time
         hold = float(np.clip((9 - clock) / 2, 0, 1))
         full = 0.62 + 0.14 * size
         level = np.where(ice, full * hold + (1 - hold) * 0.72 * st["near"], full * hold)
