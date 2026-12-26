@@ -55,6 +55,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unlock-times", action="store_true", help="Prompt for the Set Times passphrase.")
     p.add_argument("--mix", nargs="*", metavar="FILE",
                    help="Open two DJ players. Supply two audio files or omit both for a demo.")
+    p.add_argument("--cdj", action="store_true",
+                   help="Two simple CDJs that play from the rekordbox library on this computer. Songs bring their own looks.")
     p.add_argument("--demo", action="store_true", help="Use a synthetic demo beat (no file needed).")
     p.add_argument("--live", action="store_true", help="Drive the visuals from a live audio input (line/mic).")
     link = p.add_mutually_exclusive_group()
@@ -329,7 +331,23 @@ def main(argv: list[str] | None = None) -> int:
 
     audio_file = None
     loop = False
-    if ns.mix is not None:
+    if ns.cdj:
+        if ns.mix is not None or ns.live or ns.audio or ns.demo or ns.dj_link_udp or ns.dj_link or ns.dj_link_demo:
+            parser.error("--cdj plays its own songs, so it can't be combined with another input or DJ Link")
+        from pathlib import Path
+
+        from .cdj import CdjMix
+        from .rekordbox import Library
+
+        try:
+            audio_file = CdjMix(Library.open())
+        except RuntimeError as exc:
+            parser.error(str(exc))
+        print(f"[cdj] {len(audio_file.library.songs)} songs in your rekordbox library. Press L to load one.")
+        songs = Path(__file__).resolve().parents[1] / "songs"
+        ns.genre_looks = True
+        ns.song_programs = ns.song_programs or (str(songs) if songs.is_dir() else None)
+    elif ns.mix is not None:
         if len(ns.mix) not in (0, 2) or ns.live or ns.audio or ns.demo:
             parser.error("--mix takes two files or no files and selects its own audio input")
         from .audio.mix import DeckMix

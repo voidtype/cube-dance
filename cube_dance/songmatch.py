@@ -45,6 +45,12 @@ _DASHED_RE = re.compile(rf"(?<=\S)\s-\s[^-]*\b(?:{_VERSION})\b[^-]*$", re.I)
 _GUEST_RE = re.compile(r"[(\[]?\b(?:feat|ft|featuring)\b\.?(?:(?!\s-\s)[^)\]])*[)\]]?", re.I)  # stops at " - "
 
 
+def typed(text: str) -> list[str]:
+    """Every word, lower case and without accents or apostrophes, as someone would type it."""
+    text = _strip_accents(str(text or "")).lower().replace("'", "").replace("’", "")
+    return "".join(ch if ch.isalnum() else " " for ch in text).split()
+
+
 def plain(title: str, artist: str = "") -> str:
     """The song's name without which version it is or who guests on it."""
     title = str(title or "")
@@ -161,6 +167,27 @@ class SongPrograms:
         if bpm and song.bpm:
             text += 0.02 * max(0.0, 1 - abs(bpm / song.bpm - 1) / 0.03)
         return text
+
+    def search(self, text: str, limit: int = 8) -> list[SongProgram]:
+        """The songs whose title or artist has every piece of ``text``, best first.
+
+        Letters found anywhere will do ("sand", "dar sto"). If nothing has them, the nearest
+        spellings come up instead.
+        """
+        asked = typed(text)
+        ranked = []
+        for i, song in enumerate(self.programs):
+            title, artist = typed(song.title), typed(song.artist)
+            both = title + artist
+            if all(any(piece in word for word in both) for piece in asked):
+                starts = sum(any(word.startswith(piece) for word in both) for piece in asked)
+                ranked.append((not " ".join(title).startswith(" ".join(asked)), -starts,
+                               not all(any(p in w for w in title) for p in asked), title, i))
+        if not ranked and asked:
+            wanted = grams(" ".join(asked))
+            near = [(len(wanted & both) / len(wanted), i) for i, (_, both) in enumerate(self._index)]
+            ranked = [(-score, i) for score, i in near if score >= 0.4]
+        return [self.programs[found[-1]] for found in sorted(ranked)[:limit]]
 
     def best(self, title: str = "", artist: str = "", bpm=None, duration_s=None, **_):
         """``(program, score)`` for the closest song, or ``None`` if none is close."""

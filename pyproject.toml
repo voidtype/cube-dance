@@ -25,6 +25,9 @@ cube-dance = "cube_dance.cli:main"
 lineup = [
     "cryptography>=51.0.1",
 ]
+rekordbox = [
+    "pyrekordbox>=0.4.3",
+]
 
 [dependency-groups]
 dev = [

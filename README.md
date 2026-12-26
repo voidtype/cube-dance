@@ -31,6 +31,17 @@ uv run cube-dance --program examples/tide.py
 Open the F1 with **C** on desktop. Each column is a lighting deck. Try **Colour**,
 select a swatch in the top row and give it a new colour with the lower three rows.
 
+## Practise without CDJs
+
+Run `uv run --extra rekordbox cube-dance --cdj` for two simple CDJs that play from the rekordbox library on
+this computer. The library is only read. Each song brings its own look, exactly as it does from real players:
+the decks report the title, position, beat grid, phrases, cues, waveform and which channel is up.
+
+Press **L** and type to load a song. **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
+beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Click the
+overview to seek, or drag the close-up to scratch. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
+point, or sets it while paused. There is no key lock, so tempo changes the pitch. **X** hides the decks to show the whole cube.
+
 ## Two-track audio mixer
 
 Run `uv run cube-dance --mix` to start the desktop mixer with the local showcase
@@ -101,6 +112,10 @@ Add `--track-controls looks.json` to save a look per track. Press `B` while a tr
 air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its
 genre. A song's own look wins over its genre's. They come back when that track, or
 another edit of it, next plays on air. This needs a mixer that reports which decks are on air.
+
+To pick a song's look by hand, press `F`, type part of its title or artist and press `Enter`. It loads on
+the selected deck and works without `--song-programs` or any decks. After trying another look, `G` or
+`BROWSE` twice on the F1 goes back to the one for the song that's playing.
 
 The live sound is always the master. LINK data can arrive late or not at all, so use lookahead
 only to get ready, and fire from the sound itself (`f.audio.bass`, `f.audio.events`). If the
@@ -233,7 +248,7 @@ uv run cube-dance --audio track.wav     # C for the F1; faders mix, pads trigger
 | **REVERSE** | Reverse the colour-drift direction. |
 | **SIZE** | Fatten moving / sparkle elements. |
 | **CAPTURE** | Blackout (kill output). |
-| **BROWSE** | Reset the selected channel's knobs to the preset defaults. |
+| **BROWSE** | Reset the selected channel's knobs to the preset defaults. Twice quickly: back to the look for the song that's playing. |
 
 A real F1 plugged in over USB works by itself, with no Native Instruments software. See
 [Operating the F1](docs/programs.md#operating-the-f1).
@@ -396,7 +411,7 @@ orbit):
 | Scroll                          | zoom   |
 
 **Always available:** `R` reset view · `V` record clip · `C` F1 controls · `N` cycle the
-focused deck's preset · `H` toggle help · `0` blackout · `Esc` quit (twice while driving LEDs).
+focused deck's preset · `F` find a song's look · `G` back to the playing song's look · `H` toggle help · `0` blackout · `Esc` quit (twice while driving LEDs).
 With audio: `K` play/pause · `J` restart. With no audio: `P` pause/resume the placeholder
 pattern.
 

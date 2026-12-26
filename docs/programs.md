@@ -90,7 +90,7 @@ Put these programs in a folder and start the desktop app with it:
 uv run cube-dance --live --dj-link-udp --song-programs songs --genre-looks
 ```
 
-When a song goes on air, the closest program replaces the last song's look wherever that is showing, or loads on the focused F1 deck. Titles and artists are compared by the three-letter pieces they share, so track numbers, "Extended Mix", swapped fields and small typos don't matter. A title without an artist also needs the right length. If nothing is close enough, the genre's program is used, or a plain look if the last song's own show is still up. A look you pick by hand stays until the next song. A look you saved for that song with **B** comes first.
+When a song goes on air, the closest program replaces the last song's look wherever that is showing, or loads on the focused F1 deck. Titles and artists are compared by the three-letter pieces they share, so track numbers, "Extended Mix", swapped fields and small typos don't matter. A title without an artist also needs the right length. If nothing is close enough, the genre's program is used, or a plain look if the last song's own show is still up. A look you pick by hand stays until the next song, or until you press `G` to go back to the song's own. `F` finds any song's program by name. A look you saved for that song with **B** comes first.
 
 `--match-tolerance` sets how close is close enough:
 

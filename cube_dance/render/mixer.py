@@ -1,8 +1,11 @@
 """Lightweight two-player transport drawn at the bottom of the native viewer."""
 
+import textwrap
+
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ..dj_link_db import render_waveform_detail
 from .hud import HudOverlay, _load_font
 
 COLOURS = ("#60e5ed", "#ffb372")
@@ -33,9 +36,13 @@ class MixPanel:
         self.bold = _load_font(23)
         self.next_draw = 0.
         self.drag = None
-        self.base = Image.new("RGBA", (WIDTH, HEIGHT), (9, 14, 24, 246))
-        pen = ImageDraw.Draw(self.base)
-        for x, d, colour, name in zip(ORIGINS, mix.decks, COLOURS, "AB"):
+        self.base = self.backdrop()
+
+    def backdrop(self):
+        """Everything that stays put while a song is loaded."""
+        base = Image.new("RGBA", (WIDTH, HEIGHT), (9, 14, 24, 246))
+        pen = ImageDraw.Draw(base)
+        for x, d, colour, name in zip(ORIGINS, self.mix.decks, COLOURS, "AB"):
             pen.text((x, 15), name, font=self.bold, fill=colour)
             title = d.name if len(d.name) < 24 else d.name[:22] + "…"
             pen.text((x + 34, 17), title, font=self.font, fill=INK)
@@ -45,6 +52,7 @@ class MixPanel:
                 pen.line((x+i, 85-h, x+i, 85+h), fill=colour)
         pen.text((750, 42), "CROSSFADER", font=self.bold, fill=INK, anchor="mm")
         pen.text((750, 195), "K  Pause / resume", font=self.font, fill=DIM, anchor="mm")
+        return base
 
     def image(self):
         img = self.base.copy()
@@ -137,3 +145,76 @@ class MixPanel:
                 value = .5
             self.mix.control(i, action, value)
             self.next_draw = 0.
+
+
+TOP = 128  # the rows CdjPanel adds above the mixer's own
+CDJ_BUTTONS = ((0, 70, "Load", "load", 0), (78, 70, "Sync", "sync", 0), (156, 46, "<4", "jump", -4), (208, 46, "4>", "jump", 4))
+
+
+class CdjPanel(MixPanel):
+    """The mixer with a load button, sync, beat jumps and a close-up of each waveform."""
+
+    def __init__(self, ctx, mix):
+        super().__init__(ctx, mix)
+        self.version = mix.version
+        self._still = None  # (what it shows, the picture) of everything but the close-ups
+        self.wants = None  # the deck whose Load button was pressed
+
+    def image(self):
+        shown = (self.mix.version, self.mix.crossfade, self.mix.problem, *(
+            (d.playing, int(d.seconds), int(d.fraction * SPAN), d.level, d.rate, d.low_cut, d.scratch_target is not None,
+             tuple(cue is not None for cue in d.cues), f"{d.bpm or 0:.1f}", self.mix.loading[i], self.mix.on_air(i))
+            for i, d in enumerate(self.mix.decks)))
+        if self._still is None or self._still[0] != shown:  # drawing the text takes most of the time
+            self._still = shown, self.still()
+        img = self._still[1].copy()
+        p = ImageDraw.Draw(img)
+        for x, d in zip(ORIGINS, self.mix.decks):
+            wave = d.bundle.detail
+            close = render_waveform_detail(wave, (SPAN, 68), elapsed_s=d.seconds) if wave else None
+            if close:
+                img.paste(close, (x, 56))
+            else:
+                p.rectangle((x, 56, x+SPAN, 124), fill="#050811")
+        return img
+
+    def still(self):
+        if self.version != self.mix.version:
+            self.version, self.base = self.mix.version, self.backdrop()
+        img = Image.new("RGBA", (WIDTH, HEIGHT + TOP), (9, 14, 24, 246))
+        img.paste(super().image(), (0, TOP))
+        p = ImageDraw.Draw(img)
+        for i, (x, d, colour) in enumerate(zip(ORIGINS, self.mix.decks, COLOURS)):
+            for at, w, text, _, _ in CDJ_BUTTONS:
+                p.rounded_rectangle((x+at, 12, x+at+w, 46), 7, outline=colour if text == "Load" else INK)
+                p.text((x+at+w/2, 30), text, font=self.font, fill=colour if text == "Load" else INK, anchor="mm")
+            coming = self.mix.loading[i]
+            if coming:
+                line = f"Loading {coming.title[:22]}"
+            else:
+                air = "ON AIR" if d.song and d.playing and self.mix.on_air(i) else ""
+                key = d.song.key if d.song else ""
+                line = "   ".join(part for part in (air, key, f"{d.bpm:.1f} BPM" if d.bpm else "") if part)
+            p.text((x+SPAN, 30), line, font=self.font, fill=INK, anchor="rm")
+        for i, line in enumerate(textwrap.wrap(self.mix.problem, 28)[:4]):
+            p.text((750, 28 + 26 * i), line, font=self.font, fill="#ff8a70", anchor="mm")
+        return img
+
+    def press(self, x, y, shift=False):
+        if y >= TOP:
+            return super().press(x, y - TOP, shift)
+        self.release()
+        self.next_draw = 0.
+        for i, start in enumerate(ORIGINS):
+            u = x - start
+            if 12 <= y <= 46:
+                for at, w, _, action, value in CDJ_BUTTONS:
+                    if at <= u <= at + w:
+                        if action == "load":
+                            self.wants = i
+                        else:
+                            self.mix.control(i, action, value * (4 if shift else 1))
+            elif 0 <= u <= SPAN:  # the close-up moves like a jog wheel
+                self.mix.control(i, "grab")
+                self.drag = (i, "scratch", x, 252)
+
