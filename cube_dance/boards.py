@@ -89,7 +89,7 @@ class BoardLook:
         self._hit = np.ones(3, np.float32)
         self._floor = 0.0  # how bright the cube was a moment ago
         self._since = 9.0
-        self._due = self._clock = 0.0
+        self._due = self._clock = self._waited = 0.0
 
     def update(self, rgb: np.ndarray, dt: float, *, dark: bool = False) -> bool:
         """Look at the cube's frame. True when there's a new picture."""
@@ -105,7 +105,12 @@ class BoardLook:
             self._due = 0.0  # don't wait for the next picture
             self.flashes += 1
         self._floor = min(bright, self._floor + dt * 2.0)  # climbs slowly, so only a jump counts
-        blend = 1 - math.exp(-dt / 0.4)
+        self._waited += dt
+        if dark:
+            self._due = 0.0
+        if self._due > 0:  # the colours only matter when there's a picture to make
+            return False
+        blend = 1 - math.exp(-self._waited / 0.4)
         for i, part in enumerate(self._parts):
             c = rgb[part]
             power = c.max(axis=1) ** 3 * (0.15 + np.ptp(c, axis=1))  # the lit, colourful LEDs decide
@@ -116,12 +121,10 @@ class BoardLook:
                 hue = np.clip(hue - 0.75 * hue.min(), 0, None)
                 hue *= min(1.0, 0.45 + 2.0 * bright) * min(1.0, 2 * top) / max(float(hue.max()), 1e-6)
             self._hue[i] += (hue - self._hue[i]) * blend
+        self._waited = 0.0
         if dark:
             self._hue[:] = 0
             self._since = 9.0
-            self._due = 0.0
-        if self._due > 0:
-            return False
         self._due = max(self._due + 1 / RATE, 0.5 / RATE)
         u = np.linspace(0, 1, COLS, dtype=np.float32)
         v = np.linspace(0, 1, ROWS, dtype=np.float32)[:, None]

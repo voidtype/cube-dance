@@ -136,6 +136,13 @@ def _warning(draw, y, text):
     draw.multiline_text((74, top + 27), text, font=_FONT(14), fill=_INK, anchor="lm", spacing=5)
 
 
+def strip_text(snapshot: Snapshot, mapped=()) -> tuple:
+    """Everything ``draw_strip`` shows, to tell whether it needs drawing again."""
+    return (snapshot.status if not snapshot.decks else "", *(
+        (d.number, bool(d.on_air), d.number in mapped, d.title, d.artist, f"{d.bpm:.1f}" if d.bpm else "",
+         _clock(d.remaining) if d.remaining is not None else "") for d in snapshot.decks))
+
+
 def draw_strip(snapshot: Snapshot, mapped=()) -> Image.Image:
     """One line for each deck: what's on, how fast and how long is left. ``mapped`` decks are tagged."""
     decks = snapshot.decks

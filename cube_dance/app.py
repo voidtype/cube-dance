@@ -2,15 +2,20 @@
 
 Wires the cube model, placeholder pattern, scene, and cameras into a real-time
 render loop with two navigation modes (orbit / fly) and an on-screen help HUD.
-This is the view layer only -- it reads/writes the shared ``model.colors`` buffer
-and nothing more, so later phases drive that buffer without touching rendering.
+
+The lights come first. They have a loop of their own (``_keep_time``), and the
+window only shows the latest picture it made.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import functools
 import math
+import threading
 import time
+import traceback
 from pathlib import Path
 
 import moderngl_window as mglw
@@ -22,7 +27,7 @@ from .config import CubeConfig
 from .control import ControlMap, ControlState
 from .control.f1_usb import F1Usb
 from .control.midi import MidiInput
-from .dj_link import DirectLinkMonitor, LinkMonitor, demo_snapshot
+from .dj_link import DirectLinkMonitor, LinkMonitor, Snapshot, demo_snapshot
 from .songmatch import SongProgram, SongPrograms
 from .profiles import Profiles
 from .track_controls import TrackControlStore
@@ -32,7 +37,7 @@ from .led_topology import build_model
 from .recording import SessionRecorder
 from .render.camera import FlyCamera, OrbitCamera
 from .render.hud import HudOverlay
-from .render.now_playing import draw_panel, draw_strip, waveform_at
+from .render.now_playing import draw_panel, draw_strip, strip_text, waveform_at
 from .render.profiles import ProfilePanel
 from .render.scene import CubeScene
 from .render.virtual_f1 import VirtualF1
@@ -44,6 +49,7 @@ from . import presets
 
 
 SONGS = Path(__file__).resolve().parents[1] / "songs"  # searched when no --song-programs folder is given
+MASTER_FPS = 60  # pictures a second for the lights, whatever the window manages
 
 
 def _fmt_time(seconds: float) -> str:
@@ -83,6 +89,15 @@ def leave_full_screen(wnd) -> bool:
     return False
 
 
+def _shared(event):
+    """For what the window's events change while the master is reading it."""
+    @functools.wraps(event)
+    def held(self, *args, **kwargs):
+        with getattr(self, "_lock", None) or contextlib.nullcontext():
+            return event(self, *args, **kwargs)
+    return held
+
+
 class CubeWindow(mglw.WindowConfig):
     gl_version = (3, 3)
     title = "Cube Dance — Phase 0"
@@ -119,10 +134,18 @@ class CubeWindow(mglw.WindowConfig):
     led_watch = None
     led_sink = None  # set by the CLI (a DmxSink) to drive the real cube
     initial_zoom: frozenset[int] = frozenset()
+    # The window and the master share the controls: whoever changes them holds the lock
+    _lock = threading.RLock()
+    _stop = threading.Event()
+    _master = None
+    _stuck = ""  # why the master can't draw
+    _hud_stale = False
+    _record_next = False
     clean = False  # nothing on screen but the cube, and anything that has gone wrong
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
+        self._lock, self._stop = threading.RLock(), threading.Event()
 
         valid = {f.name for f in dataclasses.fields(CubeConfig)}
         overrides = {k: v for k, v in self.config_overrides.items() if k in valid and v is not None}
@@ -290,10 +313,13 @@ class CubeWindow(mglw.WindowConfig):
         self._search_skip = False
         self.search_hud = HudOverlay(self.ctx, font_size=24)
         self.profile_panel = ProfilePanel(self.ctx, self.profiles, self._song_library, self._playing, self._try_look)
+        self._picture = self.model.colors.copy(), 0.0  # the master's latest: the lights, and when
+        self._link_now = Snapshot(status="Connecting to Pro DJ Link")
+        self._strip_shown = None
         self._notice = ("", 0.0)  # (text, when to take it down)
         self._browse_at = float("-inf")
 
-        self._refresh_hud()
+        self._draw_hud()
         print(f"Cube Dance — visual: {self.visual_name}")
         print("\n".join(_control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)))
         print(f"Cube model: {self.model.n} LED pixels "
@@ -301,6 +327,8 @@ class CubeWindow(mglw.WindowConfig):
 
         if type(self).record_auto:
             self._toggle_recording()
+        self._master = threading.Thread(target=self._keep_time, name="cube-master", daemon=True)
+        self._master.start()
 
     # --- Helpers -------------------------------------------------------------
     def _set_aspect(self, w: int, h: int) -> None:
@@ -362,16 +390,21 @@ class CubeWindow(mglw.WindowConfig):
         return f"● REC  {_fmt_time(self.recorder.elapsed)}   (V to stop)"
 
     def _refresh_hud(self) -> None:
+        """Have the window redraw its text. Any thread may ask."""
+        self._hud_stale = True
+
+    def _draw_hud(self) -> None:
         rec = self._rec_line()
         if self.show_help and not self.clean:
             lines = _control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)
         else:
             lines = []  # help hidden, but still surface the REC indicator
+        stuck = f"● LIGHTS STUCK   {self._stuck[:60]}" if self._stuck else None
         leds = f"● LEDS NOT SENDING   {self.leds.error[:60]}" if self.leds is not None and self.leds.error else None
         notice = self._notice[0] if time.monotonic() < self._notice[1] else None
-        lines = [line for line in (leds, self._alert(), rec, notice) if line] + lines
+        lines = [line for line in (stuck, leds, self._alert(), rec, notice) if line] + lines
         if self._search is not None:
-            self.search_hud.set_text([line for line in (leds, self._alert(), rec) if line] + self._search_lines())
+            self.search_hud.set_text([line for line in (stuck, leds, self._alert(), rec) if line] + self._search_lines())
         self._hud_on = bool(lines)
         self.hud.set_text(lines)
 
@@ -498,10 +531,32 @@ class CubeWindow(mglw.WindowConfig):
         self._apply_mouse_capture()  # release while the panel is up; restore after
 
     # --- Render loop ---------------------------------------------------------
-    def on_render(self, render_time: float, frame_time: float) -> None:
-        if self.mode == "fly" and not self.show_controls:  # frozen while controls are up
-            self._fly_step(frame_time)
+    def _keep_time(self) -> None:
+        """The master: hears the music, picks the look, draws the lights and hands them to the cube.
 
+        It keeps its own time. The window only shows the latest picture, so a slow, hidden or
+        frozen window can't hold up the lights.
+        """
+        last = time.perf_counter()
+        due = last
+        said = float("-inf")
+        while not self._stop.is_set():
+            now = time.perf_counter()
+            try:
+                with self._lock:
+                    self._step(now - last)
+                self._stuck = ""
+            except Exception as exc:  # the lights carry on, with their last picture if need be
+                self._stuck = str(exc) or type(exc).__name__
+                if now - said > 10:
+                    said = now
+                    traceback.print_exc()
+            last = now
+            due = max(due + 1 / MASTER_FPS, time.perf_counter())
+            self._stop.wait(max(0.0, due - time.perf_counter()))
+
+    def _step(self, frame_time: float) -> None:
+        """One picture for the lights. Nothing here may touch the window or its graphics."""
         # Buttons -> global flags; then route faders/encoder/knobs/pads to the mixer.
         if self.audio is not None:
             self.control_map.apply(self.controls, self.vparams)
@@ -559,9 +614,27 @@ class CubeWindow(mglw.WindowConfig):
             self._decay_pad_glow(frame_time)
         if self.leds is not None:
             self.leds.show(self.model.colors)
-        self.scene.update_colors()
+        self._picture = self.model.colors.copy(), t  # the window shows this whenever it's ready
+        if self.link or self.dj_link_demo:
+            if self.link:
+                # Reading the decks also fetches their songs, so it can't wait for the window
+                self._link_now = self.link.current(self._zoomed)
+            # LINK can change between audio callbacks. Reconsider the
+            # latest on-air deck when the next audio block is analysed.
+            if self.audio is not None and self.audio.accept_deck_updates:
+                self._maybe_recall_track_controls()
+
+    def on_render(self, render_time: float, frame_time: float) -> None:
+        if self.mode == "fly" and not self.show_controls:  # frozen while controls are up
+            self._fly_step(frame_time)
+
+        if self._record_next:
+            self._record_next = False
+            self._toggle_recording()
+        colors, t = self._picture
+        self.scene.update_colors(colors)
         if self.scene.boards:
-            self.scene.boards.update(self.model.colors, frame_time, dark=self.audio is not None and self.vparams.blackout)
+            self.scene.boards.update(colors, frame_time, dark=self.audio is not None and self.vparams.blackout)
 
         self.ctx.clear(0.02, 0.02, 0.03)
         cam = self._cam()
@@ -598,19 +671,18 @@ class CubeWindow(mglw.WindowConfig):
         if self.link_hud is not None:
             if self.link or self._zoomed or render_time >= self._link_refresh:
                 self._link_refresh = render_time + 0.1
-                if self.link:
-                    snapshot = self.link.current(self._zoomed)
-                else:
-                    snapshot = demo_snapshot(render_time, self._zoomed)
+                snapshot = self._link_now if self.link else demo_snapshot(render_time, self._zoomed)
+            else:
+                snapshot = None
+            if snapshot is not None:
                 big = self.decks_big or any(d.hint for d in snapshot.decks)  # a deck that needs help says how
                 mapped = frozenset(d.number for d in snapshot.decks if self._is_mapped(d))
                 if snapshot is not self._link_snapshot or big != self._link_drawn or mapped != self._link_mapped:
-                    self.link_hud.set_image((draw_panel if big else draw_strip)(snapshot, mapped))
+                    shown = None if big else strip_text(snapshot, mapped)
+                    if big or shown != self._strip_shown:  # the clock moves once a second, the decks 30 times
+                        self.link_hud.set_image((draw_panel if big else draw_strip)(snapshot, mapped))
                     self._link_snapshot, self._link_drawn, self._link_mapped = snapshot, big, mapped
-                # LINK can change between audio callbacks. Reconsider the
-                # latest on-air deck when the next audio block is analysed.
-                if self.audio is not None and self.audio.accept_deck_updates:
-                    self._maybe_recall_track_controls()
+                    self._strip_shown = shown
             if not self.clean:
                 self.link_hud.render(w, h, bottom=True)
 
@@ -632,6 +704,9 @@ class CubeWindow(mglw.WindowConfig):
             if self._hud_accum >= 0.25:
                 self._hud_accum = 0.0
                 self._refresh_hud()
+        if self._hud_stale:
+            self._hud_stale = False
+            self._draw_hud()
 
     def _render_f1(self, w: int, h: int) -> None:
         mx = self.visual
@@ -675,6 +750,29 @@ class CubeWindow(mglw.WindowConfig):
         keys = self.wnd.keys
         self._shift = bool(getattr(modifiers, "shift", False))
         self._ctrl = bool(getattr(modifiers, "ctrl", False))
+        if action == keys.ACTION_PRESS and not self.profile_panel.open and self._search is None:
+            if key == keys.ESCAPE:  # leaving full screen takes a moment, so the lights don't wait for it
+                self._escape()
+                return
+            if key == keys.V:
+                self._record_next = True
+                return
+        with self._lock:
+            self._key(key, action, keys)
+
+    def _escape(self) -> None:
+        now = time.monotonic()
+        if leave_full_screen(self.wnd):
+            return
+        if now - self._esc_at < 2:
+            self.wnd.close()
+        else:
+            lights = " and turn the lights off" if self.leds is not None else ""
+            self._notice = (f"Press Esc again to quit{lights}", now + 2)
+            self._refresh_hud()
+        self._esc_at = now
+
+    def _key(self, key, action, keys) -> None:
         if self.profile_panel.open:
             if action != keys.ACTION_RELEASE:
                 self.profile_panel.key(key, keys)
@@ -684,18 +782,7 @@ class CubeWindow(mglw.WindowConfig):
             self._search_key(key)
         elif action == keys.ACTION_PRESS:
             self._keys_down.add(key)
-            if key == keys.ESCAPE:
-                now = time.monotonic()
-                if leave_full_screen(self.wnd):
-                    return
-                if now - self._esc_at < 2:
-                    self.wnd.close()
-                else:
-                    lights = " and turn the lights off" if self.leds is not None else ""
-                    self._notice = (f"Press Esc again to quit{lights}", now + 2)
-                    self._refresh_hud()
-                self._esc_at = now
-            elif key == keys.NUMBER_0 and self.audio is not None:
+            if key == keys.NUMBER_0 and self.audio is not None:
                 self.controls.toggle("CAPTURE")
                 self.f1.mark_dirty()
                 self._refresh_hud()
@@ -714,8 +801,6 @@ class CubeWindow(mglw.WindowConfig):
             elif key == keys.R:
                 self.orbit.reset()
                 self.fly.set_from_orbit(self.orbit)
-            elif key == keys.V:
-                self._toggle_recording()
             elif key == keys.C:
                 self._toggle_controls()
             elif key == keys.N and self.audio is not None:
@@ -748,6 +833,7 @@ class CubeWindow(mglw.WindowConfig):
             if key == keys.F:
                 self._search_skip = False
 
+    @_shared
     def on_unicode_char_entered(self, char: str) -> None:
         if self.profile_panel.open:
             self.profile_panel.type(char)
@@ -764,6 +850,9 @@ class CubeWindow(mglw.WindowConfig):
             self._refresh_hud()
 
     def on_close(self) -> None:
+        self._stop.set()
+        if self._master is not None:
+            self._master.join(5.0)
         if self.leds is not None:
             self.leds.close()
         if self.link is not None:
@@ -777,6 +866,7 @@ class CubeWindow(mglw.WindowConfig):
         self.midi.close()
         self.f1_usb.close()
 
+    @_shared
     def on_mouse_press_event(self, x: int, y: int, button: int) -> None:
         panel = getattr(self, "profile_panel", None)
         if panel and panel.open and panel.press(x, y, self.wnd.size, self.wnd.buffer_size):
@@ -807,6 +897,7 @@ class CubeWindow(mglw.WindowConfig):
             return
         self._buttons.add(button)
 
+    @_shared
     def on_mouse_release_event(self, x: int, y: int, button: int) -> None:
         if self._wave_pressed and button == self._left:
             self._wave_pressed = False
@@ -827,6 +918,7 @@ class CubeWindow(mglw.WindowConfig):
         if self.mode == "fly" and getattr(self.wnd, "mouse_exclusivity", False):
             self.fly.look(dx, dy)
 
+    @_shared
     def on_mouse_drag_event(self, x: int, y: int, dx: int, dy: int) -> None:
         self._mouse = (x, y)
         if self._wave_pressed:
@@ -848,6 +940,7 @@ class CubeWindow(mglw.WindowConfig):
         else:
             self.orbit.rotate(dx, dy)
 
+    @_shared
     def on_mouse_scroll_event(self, x_offset: float, y_offset: float) -> None:
         if self.profile_panel.open and self.profile_panel.scroll(*self._mouse, self.wnd.size, self.wnd.buffer_size, y_offset):
             return

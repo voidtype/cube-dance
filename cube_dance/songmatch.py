@@ -81,8 +81,27 @@ class SongProgram:
         return self.preset or self.path.stem
 
 
+_READ = {}  # path: (when it was written, how long it is, its song or what's wrong with it)
+
+
 def read_song(path: Path) -> SongProgram | None:
-    """The ``SONG`` in a program file, read without running the file."""
+    """The ``SONG`` in a program file, read without running the file. A file that hasn't changed isn't read again."""
+    path = Path(path)
+    stat = path.stat()
+    written = stat.st_mtime_ns, stat.st_size
+    known = _READ.get(path)
+    if known is None or known[0] != written:
+        try:
+            found = _read_song(path)
+        except (ValueError, SyntaxError) as exc:
+            found = exc
+        known = _READ[path] = written, found
+    if isinstance(known[1], Exception):
+        raise known[1]
+    return known[1]
+
+
+def _read_song(path: Path) -> SongProgram | None:
     for node in ast.parse(path.read_text(encoding="utf-8"), str(path)).body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "SONG" for t in node.targets):
             song = ast.literal_eval(node.value)
@@ -137,6 +156,8 @@ class SongPrograms:
         self._index = [(grams(s.title), grams(s.title) | grams(s.artist)) for s in self.programs]
         self._plain = [(grams(plain(s.title, s.artist)), grams(plain(s.title, s.artist)) | grams(_GUEST_RE.sub("", s.artist)))
                        for s in self.programs]
+        self._typed = [(typed(s.title), typed(s.artist)) for s in self.programs]
+        self._found = {}  # the last few searches
         self._seen = Counter(g for _, both in self._index for g in both)
         self._worth = {}  # filled in as it's needed
         # Which programs have each piece in their title, to rule nearly all of them out at once
@@ -217,10 +238,11 @@ class SongPrograms:
         Letters found anywhere will do ("sand", "dar sto"). If nothing has them, the nearest
         spellings come up instead.
         """
+        if (text, limit) in self._found:
+            return list(self._found[text, limit])
         asked = typed(text)
         ranked = []
-        for i, song in enumerate(self.programs):
-            title, artist = typed(song.title), typed(song.artist)
+        for i, (title, artist) in enumerate(self._typed):
             both = title + artist
             if all(any(piece in word for word in both) for piece in asked):
                 starts = sum(any(word.startswith(piece) for word in both) for piece in asked)
@@ -230,7 +252,10 @@ class SongPrograms:
             wanted = grams(" ".join(asked))
             near = [(len(wanted & both) / len(wanted), i) for i, (_, both) in enumerate(self._index)]
             ranked = [(-score, i) for score, i in near if score >= 0.4]
-        return [self.programs[found[-1]] for found in sorted(ranked)[:limit]]
+        if len(self._found) > 50:
+            self._found = {}
+        self._found[text, limit] = [self.programs[found[-1]] for found in sorted(ranked)[:limit]]
+        return list(self._found[text, limit])
 
     def best(self, title: str = "", artist: str = "", bpm=None, duration_s=None, **_):
         """``(program, score)`` for the closest song, or ``None`` if none is close."""

@@ -447,10 +447,11 @@ class CubeScene:
             [(sp, "3f", "in_pos"), (sn, "3f", "in_normal"), (su, "1f", "in_uv")],
         )
 
-    def update_colors(self) -> None:
-        self._color_tex.write(self.model.colors.astype("f4").tobytes())
+    def update_colors(self, colors=None) -> None:
+        colors = self.model.colors if colors is None else colors
+        self._color_tex.write(colors.astype("f4").tobytes())
         if self.panels is not None:
-            mean = self.panels.average(self.model.colors)
+            mean = self.panels.average(colors)
             # Only the preview uses this light spill. The LED buffer stays untouched.
             self.night.left = tuple(mean[self._left_panels].mean(axis=0))
             self.night.right = tuple(mean[~self._left_panels].mean(axis=0))
