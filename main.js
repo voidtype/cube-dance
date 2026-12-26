@@ -15,7 +15,7 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.4/full/';
 const ASSET_V = new URL(import.meta.url).search || '';
 const POS_SCALE = 5.5;     // model metres -> scene units
 const [
-  {buildPanels,buildBooth,buildClearing,cabinetMaterial,createNotice}, {pulse,bindType,landingMix},
+  {buildPanels,buildBoards,buildBooth,buildClearing,cabinetMaterial,createNotice}, {pulse,bindType,landingMix},
   {createMixer}, {isolatedPlayer}, {createEditor}, {installTimes}, {installActivities,starter},
   {initialRoute,installRoutes}, {makeWalker}
 ]=await Promise.all(['stage','f1','mixer','isolated','editor','times','activities','routes','walk']
@@ -24,7 +24,7 @@ const player=isolatedPlayer(PYODIDE);
 let activities;
 const gain = {value:1}, width = {value:1};
 const bounce = {value:new THREE.Color()};
-let updatePanels, updateClearing, N = 0;
+let updatePanels, updateBoards, updateClearing, N = 0;
 
 const $ = s => document.querySelector(s);
 const prog = $('#prog');
@@ -306,6 +306,7 @@ async function bootPython() {
   const table = sc.boxes.find(b => b.name === 'DJ table');
   if (!table || !deck) $('#btn-dj').hidden = true;
   updatePanels = buildPanels(rig, BRIDGE, sc, gain, width);
+  if (sc.boards) updateBoards = buildBoards(rig, BRIDGE, sc, gain);
   updateClearing = buildClearing(rig, BRIDGE, sc, POS_SCALE, camera);
   // Move the visitor before showing the overlay. Closing it, including via
   // Escape, reveals the world at the destination without restarting orbit.
@@ -1107,6 +1108,7 @@ function frame() {
     }
     if (updatePanels) {
       const [left, right] = updatePanels();
+      updateBoards?.();
       bounce.value.copy(left).lerp(right,.5);
       updateClearing(t, left, right);
     }

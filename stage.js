@@ -87,6 +87,28 @@ export function buildPanels(rig, bridge, sc, gain, width) {
   };
 }
 
+// Luke's extra LED boards, 60 x 15 each. They follow the cube, see cube_dance/boards.py.
+export function buildBoards(rig, bridge, sc, gain) {
+  const leds = texture(60, 30), rgb = bridge.board_rgb;
+  rig.add(new THREE.Mesh(
+    geometry(array(bridge.boards_mesh()), {position:3, uv:2, normal:3, lit:1, board:1}),
+    new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, side: THREE.DoubleSide, defines: { BROWSER: 1 },
+      uniforms: { u_leds:{value:leds}, u_size:{value:sc.boards}, u_gain:gain },
+      vertexShader: `
+        in float lit, board;
+        out vec3 v_n;
+        out vec2 v_uv;
+        out float v_lit, v_board;
+        void main() {
+          v_n = normal; v_uv = uv; v_lit = lit; v_board = board;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+        }`,
+      fragmentShader: sc.shaders.board
+    })));
+  return () => upload(leds, rgb);
+}
+
 const {mountDesk} = await import('./players.js'+new URL(import.meta.url).search);
 
 export function buildBooth(rig, bridge, sc, mixer) {
