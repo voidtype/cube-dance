@@ -10,7 +10,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "D.I.M.H.", "artist": "Knife Party", "bpm": 128, "seconds": 345}
 SWATCHES = {"ice": "#e4f6ff", "herb": "#12b52c", "lime": "#8cff1e", "stalk": "#046a30", "steel": "#58b8e8"}
-CUTS = np.array([1.5, 3, 5, 8, 11], np.float32)  # pieces on one edge after each pass of the blade
+CUTS = np.array([1.5, 2.5, 4, 6, 9], np.float32)  # pieces on one edge after each pass of the blade
 R = 1.9
 
 
@@ -41,14 +41,14 @@ def weigh(m, f, s):
     wave, dt = f.audio.wave, f.dt
     now = float(np.sqrt(np.square(np.asarray(wave)).mean())) if wave is not None and len(wave) else 0.3 * f.energy
     m["loud"] += (now - m["loud"]) * (1 - np.exp(-dt / 0.35))
-    m["slow"] += (now - m["slow"]) * (1 - np.exp(-dt / 5))
+    m["slow"] += (now - m["slow"]) * (1 - np.exp(-dt / min(5.0, 0.2 + m["count"] * s.span)))
     m["top"] = max(m["top"] * np.exp(-dt / 400), m["slow"], 1e-3)
     m["since"] += dt / s.span
     m["count"] += dt / s.span
     share = m["loud"] / m["top"]
-    leap = m["count"] > 12 and m["loud"] > 1.25 * m["slow"] and share > 0.85
+    leap = m["count"] > 12 and m["loud"] > 1.2 * m["slow"] and share > 0.85
     began = False
-    if not m["chop"] and (s.ear.kick or s.ear.beat) and (leap or m["seen"] and share > 0.88 or s.drop):
+    if not m["chop"] and (s.ear.kick or s.ear.beat) and (leap or m["seen"] and m["count"] > 96 and share > 0.92 or s.drop):
         m["chop"] = m["seen"] = began = True
         m["since"], m["slam"] = 0.0, 1.0
         m["acts"] += 1
@@ -93,9 +93,9 @@ def render(f, rgb):
         across = turn % 2 == 0
         first = (0.0 if across else -np.pi / 2) + np.pi * (m["blows"] % 2)
         push = 0.35 + 1.03 * m["hit"]
-        body, edge = blade(x, y, first, push, 0.62)
+        body, edge = blade(x, y, first, push, 0.8)
         if m["acts"] % 2 == 0 or turn % 4 >= 2:
-            twin, line = blade(x, y, first + np.pi, push, 0.62)
+            twin, line = blade(x, y, first + np.pi, push, 0.8)
             body, edge = np.maximum(body, twin), np.maximum(edge, line)
     else:
         rock = -np.pi / 2 + 0.62 * np.sin(np.pi * m["pos"] / 2)
@@ -111,22 +111,22 @@ def render(f, rgb):
 
     # --- the herbs ------------------------------------------------------------
     if chop:
-        places = along * 10 + m["lane"] + 0.5 * m["hop"]
-        duty = 0.40 + 0.22 * level + 0.18 * m["slam"]
+        places = along * 7 + m["lane"] + 0.5 * m["hop"]
+        duty = 0.36 + 0.22 * level + 0.18 * m["slam"]
     else:
         places = along * CUTS[m["cut"]] + m["lane"]
         duty = 0.36 + 0.10 * ear.thump * s.drive
     part = places % 1.0
     soft = 9 if chop else 14
-    herb = np.clip((duty / 2 - np.abs(part - 0.5)) * soft, 0, 1) * (1 - 0.5 * deep)
+    herb = np.clip((duty / 2 - np.abs(part - 0.5)) * soft, 0, 1) * (1 - 0.92 * deep)
     kind = (np.floor(places - 0.5 * np.floor(m["hop"]) * chop) % 3).astype(int)
     tints = np.stack((c["herb"], c["lime"], c["herb"] if chop else c["stalk"]))
     if chop:
-        gain = 0.62 + 0.38 * m["hit"]
+        gain = 0.6 + 0.4 * m["hit"]
         rgb += tints[kind] * (herb * gain * alive)[:, None]
         rgb += c["ice"] * (0.8 * m["crack"] * herb * (kind == 1) * alive)[:, None]
     else:
-        gain = (0.45 + 0.25 * ear.thump + 0.3 * m["fresh"]) * (0.4 + 0.6 * s.drive)
+        gain = (0.4 + 0.2 * ear.thump + 0.3 * m["fresh"]) * (0.4 + 0.6 * s.drive)
         rgb += tints[kind] * (herb * gain * alive)[:, None]
     # The blade cuts a dark gap out of the green, then shines in it
     rgb *= (1 - body)[:, None]

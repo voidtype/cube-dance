@@ -16,7 +16,7 @@ STEPS = np.radians([24, 36, 46, 52, 59, 67, 77, 90])  # off the wall, a beat at 
 
 def setup(cube):
     x, y, z = np.array(cube.xyz, np.float32).T
-    rail = np.abs(x) < 1.0
+    rail = np.abs(x) < 0.96
     # From the middle of the top front rail, out to the corner, down the post and in along the floor
     way = np.where(rail, np.where(y > 0, np.abs(x), 5.2 - np.abs(x)), 2.6 - y)
     return {"hero": Hero("voice", 260, 1300), "score": Score(), "at": Place(cube), "x": x, "y": y + 1.3, "deep": z + 1.3,

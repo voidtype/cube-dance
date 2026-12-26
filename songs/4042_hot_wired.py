@@ -30,7 +30,8 @@ def setup(cube):
     floor = np.flatnonzero((y < -0.68) & (z > -0.68))
     heads = np.flatnonzero((z < -0.68) & (y > 0.68))
     return {"hero": Hero("voice", 200, 1200), "score": Score(), "front": front, "fx": fx, "fy": fy,
-            "wire": wire.astype(np.float32), "left": fx < 0, "posts": posts, "grain": at.grain[front],
+            "wire": wire.astype(np.float32), "left": fx < 0, "flex": np.flatnonzero(wire < 1.02),
+            "half": [np.flatnonzero(fx * d > 0.4) for d in (-1, 1)], "posts": posts, "grain": at.grain[front],
             "floor": floor, "rail": np.where(z[floor] > 0.68, x[floor], z[floor]), "face": np.flatnonzero((y < -0.68) & (z > 0.68)),
             "lean": x * 0.9 + y * 0.35 + 0.45 * (1 - z), "deep": 0.5 + 0.25 * (z + 1), "x": x, "y": y,
             "tails": [np.flatnonzero((z < -0.68) & (x * d > 0.68)) for d in (-1, 1)],
@@ -55,8 +56,8 @@ def render(f, rgb):
     way = 0 if f.freeze else -1 if f.reverse else 1
     if f.discontinuity:
         st.update(run=0.0, steady=0.0, touch=9.0, kick=9.0)
-    st["steady"] = st["steady"] + beats if s.drive > 0.6 else 0.0
-    going = (s.drops > 0 or st["steady"] > 48) and s.calm < 3 and not f.pad["stall"].held
+    st["steady"] = st["steady"] + beats if s.drive > 0.6 else max(0.0, st["steady"] - 2 * beats)
+    going = (s.drops > 0 or st["steady"] > 24) and s.calm < 8 and not f.pad["stall"].held
     st["run"] = 1.0 if s.drop else st["run"] + ((1.0 if going else 0.0) - st["run"]) * min(1.0, beats / 1.5)
     run = st["run"] if st["run"] > 0.02 else 0.0
     st["touch"] += beats
@@ -71,7 +72,7 @@ def render(f, rgb):
     st["crank"] += way * beats / 4
     st["gauge"] += (ear.rumble - st["gauge"]) * min(1.0, beats * 5)
     since = s.since if s.drops else st["steady"]
-    part = int(since // 32) % 4
+    part = int(max(0.0, since) // 32) % 4
     storm = s.storm > 0.7
     move = ("both", "sides", "hazard", "wheel")[part] if storm else ("cruise", "sides", "cruise", "wheel")[part]
     front, wire, left = st["front"], st["wire"], st["left"]
@@ -104,20 +105,22 @@ def render(f, rgb):
             needle = np.clip((0.085 - np.abs(fy - level - 0.10)) * 30, 0, 1)
             rgb[front[here]] += (c["butter"] * (marks * power * 0.75)[:, None] + c["cherry"] * (needle * power)[:, None])
             # the headlamp, riding on its spring
-            far = np.hypot(st["fx"] - d * 0.86, st["fy"] + 0.72 - rise)
-            lamp = np.clip((0.33 + 0.05 * ear.thump - far) * 22, 0, 1)
+            near = st["half"][k]
+            far = np.hypot(st["fx"][near] - d * 0.86, st["fy"][near] + 0.72 - rise)
+            lamp = np.clip(((0.21 if move == "cruise" else 0.26) + 0.05 * ear.thump - far) * 22, 0, 1)
             if move == "hazard":
                 blink = 1.0 if since % 2 < 1 else 0.25
                 tint = c["amber"] * blink + c["lamp"] * 0.2
             else:
                 tint = c["lamp"] * ((0.80 if move == "cruise" else 0.9) + 0.1 * ear.thump)
-            rgb[front] = np.maximum(rgb[front], tint * (lamp * power * min(1.0, f.knob["lamps"]))[:, None])
+            near = front[near]
+            rgb[near] = np.maximum(rgb[near], tint * (lamp * power * min(1.0, f.knob["lamps"]))[:, None])
             here = st["tails"][k]
-            tail = np.clip((0.20 - np.abs(st["y"][here] + 0.72 - rise * 0.6)) * 22, 0, 1)
+            tail = np.clip((0.13 - np.abs(st["y"][here] + 0.72 - rise * 0.6)) * 22, 0, 1)
             rgb[here] += c["cherry"] * (tail * power * 0.7)[:, None]
         # the engine: two pistons on each floor edge, a quarter turn apart
         turn, here = st["crank"] * TAU, st["floor"]
-        size = 0.10 + 0.17 * ear.rumble
+        size = 0.08 + 0.14 * ear.rumble
         for k, home in ((0, -0.36), (1, 0.36)):
             slug = np.clip((size - np.abs(st["rail"] - home - 0.26 * np.sin(turn + k * TAU / 2))) * 22, 0, 1)
             rgb[here] += c["amber"] * (slug * power * (0.55 + 0.45 * ear.rumble))[:, None]
@@ -147,18 +150,19 @@ def render(f, rgb):
 
     # --- the two wires, last because they're what it's about
     power = alive * s.hero_light
-    tint = np.where(left[:, None], c["cherry"], c["cream"] * 0.9)
     if run < 0.98:
+        tint = np.where(left[:, None], c["cherry"], c["cream"] * 0.9)
         gap = 0.10 + 0.42 * (1 - touch) + 0.05 * np.sin(st["crank"] * TAU / 2) * np.where(left, 1, -1)
         sleeve = np.clip((wire - gap - 0.26) * 22, 0, 1) * np.clip((2.05 - wire) * 14, 0, 1)
         bare = np.clip((wire - gap) * 22, 0, 1) * np.clip((gap + 0.24 - wire) * 22, 0, 1)
         rgb[front] += ((tint * (sleeve * (0.55 + 0.35 * h.level))[:, None]
                         + c["copper"] * (bare * (0.8 + 0.2 * touch))[:, None]) * (power * (1 - run)))
     if run > 0:                                        # twisted tight
-        flex = wire < 1.02
-        twist = ((wire * 2.6 + st["flow"] * 0.5) % 1.0 < 0.5)
-        both = np.where(twist[:, None], c["cherry"], c["cream"] * 0.9)
-        rgb[front] = np.maximum(rgb[front], both * (flex * power * run * (0.42 + 0.58 * h.level))[:, None])
+        flex, here = st["flex"], front[st["flex"]]
+        twist = (wire[flex] * 2.2 + st["flow"] * 0.5) % 1.0
+        both = np.where(twist[:, None] < 0.5, c["cherry"], c["cream"] * 0.9)
+        both = both * (twist % 0.5 < 0.34)[:, None]     # a dark gap between the turns
+        rgb[here] = np.maximum(rgb[here], both * (power * run * (0.42 + 0.58 * h.level)))
     if st["touch"] < 1.6:                              # the spit of blue
         r = st["touch"] * 1.5
         spit = (np.abs(wire - r) < 0.20) * (st["grain"] < 0.55) * max(0.0, 1 - st["touch"] / 1.6)

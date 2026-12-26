@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Bullying", "artist": "Waeys, Was A Be", "bpm": 174.0, "seconds": 240}
-SWATCHES = {"lilac": "#b48cff", "violet": "#6a08ff", "iron": "#8c949c", "pink": "#ff1478", "dusk": "#1c0a50"}
+SWATCHES = {"lilac": "#8a48ff", "violet": "#4400ff", "iron": "#4c5a5e", "pink": "#ff1478", "dusk": "#1c0a50"}
 LAP, DOTS = 10.4, 32
 CORNERS = (1.3, 3.9, 6.5, 9.1)   # metres round the square, clockwise from the middle of the top
 
@@ -21,7 +21,7 @@ def gap(a, b):
 
 def setup(cube):
     x, y, z = np.array(cube.xyz, np.float32).T
-    rail = np.abs(x) < 1.0
+    rail = np.abs(x) < 0.96
     # Clockwise round the square seen from the front, from the middle of the top rail. Depth rails take their corner's.
     way = np.where(rail & (np.abs(z) > 0.98), np.where(y > 0, np.abs(x), 5.2 - np.abs(x)),
                    np.where(np.abs(z) > 0.98, 2.6 - y, np.where(y > 0, 1.3, 3.9)))
@@ -80,8 +80,8 @@ def render(f, rgb):
         turn = 2 * np.pi * 5 * way / LAP + 2.4 * m["deep"]
         one = np.sin(turn - 2 * np.pi * m["wind"] * half)
         two = np.sin(-turn + 0.8 - 2 * np.pi * 0.7 * m["wind"] * half)
-        fat = 0.35 - 0.55 * h.level
-        a, b = near & (one > fat), near & (two > 0.62)
+        fat = 0.55 - 0.50 * h.level
+        a, b = near & (one > fat), near & (two > 0.74)
         power = m["braid"] * alive * (0.55 + 0.5 * h.level + 0.2 * m["swell"])
         rgb[a & ~b] += c["violet"] * np.float32(power)
         rgb[b] += c["pink" if late else "lilac"] * np.float32(0.95 * power)
@@ -101,8 +101,8 @@ def render(f, rgb):
         pushed -= np.sign(d) * r * press
         crowd = np.maximum(crowd, press * v)
     pitch = LAP / DOTS
-    dot = np.abs((pushed - m["spin"]) % pitch - pitch / 2) < 0.075 + 0.03 * ear.thump
-    calm = 1 - 0.75 * m["braid"] * (scene != 1)
+    dot = np.abs((pushed - m["spin"]) % pitch - pitch / 2) < 0.055 + 0.035 * ear.thump
+    calm = 1 - m["braid"] * (scene != 1)
     lit = 0.75 + 0.35 * ear.thump
     rgb[idx] += (c["lilac"] * (1 - crowd)[:, None] + c["violet"] * (1.4 * crowd)[:, None]) * (dot * lit * calm * alive)[:, None]
 
@@ -117,7 +117,7 @@ def render(f, rgb):
     # --- the moons, hard and grey, on top of everything
     for at, r, v in zip(m["moon"], size, m["lean"]):
         d = np.abs(gap(w, at))
-        hole, ball = d < r + 0.09, d < r
+        hole, ball = d < r + 0.20, d < r
         rgb[idx[hole]] = 0
         rgb[idx[ball]] = c["iron"] * np.float32((0.55 + 0.55 * v) * alive)
     rgb *= s.light

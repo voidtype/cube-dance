@@ -13,7 +13,7 @@ from cube_dance.songkit import Hero, Place, Score, TAU
 
 API = 1
 SONG = {"title": "Storm (feat. Chris Lorenzo)", "artist": "Justin Jay/Chris Lorenzo", "bpm": 124.0, "seconds": 374}
-SWATCHES = {"slate": "#51688f", "rope": "#8fd8a4", "sea": "#00806e", "foam": "#e6fff4", "bolt": "#b9a6ff"}
+SWATCHES = {"slate": "#51688f", "rope": "#62c985", "sea": "#00806e", "foam": "#e6fff4", "bolt": "#8558ff"}
 LAYERS = ("slate", "rope", "sea", "foam", "bolt")
 
 
@@ -21,7 +21,7 @@ def setup(cube):
     at = Place(cube)
     x, y, z = (v.astype(np.float32) for v in (at.x, at.y, at.z))
     around = at.around.astype(np.float32)
-    puffs = np.repeat(cube.rng.random(24), 1)  # lumps in the cloud, going round
+    puffs = cube.rng.random(24)  # lumps in the cloud, going round
     return {"hero": Hero("bass"), "lead": Hero("lead", 320, 1100), "score": Score(), "x": x, "y": y, "z": z,
             "around": around, "grain": at.grain, "puffs": puffs, "lid": y > 0.74, "floor": y < -0.84,
             "front": (z > 0.7).astype(np.float32),
@@ -80,7 +80,7 @@ def render(f, rgb):
     if ear.beat and busy > 0.5:
         st["steps"] += 1
         if raging:
-            st["rings"] = st["rings"][-3:] + [[0.0, 1.0]]
+            st["rings"] = st["rings"][-2:] + [[0.0, 1.0]]
         else:
             st["spray"] = st["spray"][-2:] + [[0.0, st["rope"]]]
     if ear.snap and busy > 0.5:
@@ -126,7 +126,7 @@ def render(f, rgb):
         # --- connected: bands of sea wound round a black column ---
         way = 1 if s.drops % 2 else -1
         st["spin"] += way * beats * (0.20 + 0.10 * ear.rumble)
-        gain = near + 0.10
+        gain = near
         if scene == 1:  # a funnel that walks from post to post
             goal = 0.85 * (1 if (st["clock"] // 4) % 2 else -1)
             st["walk"] += (goal - st["walk"]) * (1 - np.exp(-beats / 0.45))
@@ -143,7 +143,7 @@ def render(f, rgb):
             foam += (x * st["walk"] < 0) * (np.abs(x) > 0.7) * (y < up) * (st["grain"] > 0.4) * st["front"] * 0.9
         else:
             wound = (3 * (st["around"] - st["spin"]) - 0.95 * way * y) % 1.0
-            wide = 0.34 + 0.10 * ear.rumble if scene == 0 else 0.26
+            wide = 0.30 + 0.10 * ear.rumble if scene == 0 else 0.26
             arm = wound < wide
             sea += arm * gain * (0.80 + 0.45 * hit)
             rope += ((wound > wide - 0.09) & arm) * gain * 0.9
@@ -156,8 +156,8 @@ def render(f, rgb):
             ring[0] += beats
             if ring[0] > 0:
                 at = -1.05 + 1.5 * ring[0] ** 1.2
-                band = (np.abs(y - at) < 0.17) * near
-                foam += band * np.where(arm, 1.0, 0.45) * ring[1]
+                band = (np.abs(y - at) < 0.21) * near
+                foam += band * np.where(arm, 1.0, 0.10) * ring[1]
         st["rings"] = [r for r in st["rings"] if r[0] < 1.5]
         for one in st["bolts"]:
             glow = np.exp(-max(0.0, one[0]) / 0.22) * one[2]

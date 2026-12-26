@@ -13,7 +13,7 @@ SONG = {"title": "It Was (Original Mix)", "artist": "Opiuo", "bpm": 175.0, "seco
 SWATCHES = {"bone": "#fff2da", "sepia": "#d9731c", "umber": "#5a1206", "cyan": "#0b63c9"}
 
 # Corners by number: +4 is right, +2 is top, +1 is front
-WAYS = ((1, 3, 7, 5), (5, 7, 3, 1), (7, 6, 4, 5, 1, 3), (3, 2, 0, 1, 5, 7))
+WAYS = ((1, 3, 7, 5), (5, 7, 3, 1), (7, 6, 4, 5, 1, 3))
 LEAN = (0.6, -0.6, 1.0, -1.0, 0.25, -0.25)
 
 
@@ -23,7 +23,7 @@ def setup(cube):
     return {"hero": Hero("bass"), "score": Score(), "g": g, "front": g.z > 0.8, "clock": clock,
             "heat": np.zeros(cube.n, np.float32), "blue": np.zeros(cube.n, np.float32),
             "from_mid": np.hypot(cube.xyz[:, 0], cube.xyz[:, 1]).astype(np.float32),
-            "runs": [[0, 0.0], [0, 0.0], [0, 0.0], [0, 0.0]], "bolt": 0.0, "marks": 0, "pitch": 0.0, "last": 9.0}
+            "runs": [[0, 0.0], [0, 0.0], [0, 0.0]], "bolt": 0.0, "marks": 0, "pitch": 0.0, "last": 9.0}
 
 
 def render(f, rgb):
@@ -39,13 +39,15 @@ def render(f, rgb):
     busy = max(s.drive, s.storm)
 
     # Everything cools. In a quiet part the traces last much longer.
-    cool = np.exp(-beats / (3.4 - 2.0 * busy))
+    cool = np.exp(-beats / (3.0 - 2.05 * busy))
     heat *= cool
     blue *= cool
+    heat[heat < 0.2] = 0  # a trail has a hard end
+    blue[blue < 0.2] = 0
 
     # The runners. A kick makes them bolt, and one is always on the front.
     st["bolt"] = 1.0 if ear.kick else st["bolt"] * np.exp(-beats / 0.55)
-    count = 4 if s.storm > 0.6 else 2 if busy > 0.5 else 1
+    count = 3 if s.storm > 0.6 else 2 if busy > 0.5 else 1
     step = beats * (0.32 + 0.25 * busy + (0.5 + 0.9 * busy) * st["bolt"]) * (alive > 0.1)
     shade = np.ones(len(heat), np.float32)
     for k in range(count):
@@ -90,8 +92,8 @@ def render(f, rgb):
     # Its breath: the bass, on the front square, from the middles of the sides out to the corners
     st["pitch"] += (h.pitch - st["pitch"]) * (1 - np.exp(-beats / 0.12))
     if h.level > 0.05:
-        reach = 1.30 + 0.62 * np.clip(0.75 * st["pitch"] + 0.45 * h.level, 0, 1)
-        thick = 0.05 + 0.09 * h.level
+        reach = 1.30 + 0.50 * np.clip(0.60 * st["pitch"] + 0.35 * h.level, 0, 1)
+        thick = 0.05 + 0.10 * h.level
         gap = np.abs(st["from_mid"] - reach)
         mark = front & (gap < thick)
         rgb[front & (gap < thick + 0.07)] *= 0.15

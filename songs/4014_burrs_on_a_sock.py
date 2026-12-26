@@ -43,7 +43,7 @@ def setup(cube):
     return {"hero": Hero("stab", 300, 2000), "score": Score(), "at": at, "p": p, "k": k,
             "d": gap[np.arange(cube.n), k].astype(np.float32), "way": np.where(line > sites[k].sum(1), 1, -1).astype(np.float32),
             "rank": np.argsort(np.argsort(far)), "sites": sites, "size": np.zeros(len(sites)), "mine": cube.rng.random(len(sites)),
-            "comb": (line * 13) % 1.0 < 0.5, "rib": (at.y * 7 + 0.0) % 1.0, "foot": foot, "blade": blade.astype(np.float32),
+            "comb": (line * 13) % 1.0 < 0.5, "rib": (at.y * 7 + 0.0) % 1.0, "foot": foot, "blade": blade.astype(np.float32), "deep": np.where(at.z > -0.6, 1.0, 0.25).astype(np.float32),
             "got": 4.0, "fly": [], "wait": 9.0, "turn": 0, "puff": np.ones(len(sites)), "shake": 0.0, "wind": 0.0}
 
 
@@ -68,7 +68,7 @@ def render(f, rgb):
     tall = tall * (1 - 0.6 * hold)
     sway = st["blade"] + 0.45 * np.sin(st["wind"] * 1.57 + 2.2 * p[:, 0])
     top = tall * (1 + 0.45 * sway)
-    stalk = np.clip((top - g.up) * 14, 0, 1) * (0.12 + 0.88 * (st["blade"] > 0.0))
+    stalk = np.clip((top - g.up) * 14, 0, 1) * (0.12 + 0.88 * (st["blade"] > 0.0)) * st["deep"]
     # the kick stamps: a dent of light runs out from the toe
     stamp = np.exp(-np.square((np.abs(p[:, 0] + 0.5) - 2.4 * (1 - ear.thump)) / 0.4)) * ear.thump * (g.up < 0.35)
     rgb += c["grass"] * (alive * (stalk * (0.40 + 0.25 * ear.thump * on) + 0.7 * stamp * on))[:, None]
@@ -89,7 +89,7 @@ def render(f, rgb):
         ahead = (p[:, 0] - front) * way
         shin = np.clip(1.2 - np.abs(ahead) / 0.42, 0, 1) * np.clip((6.6 - s.since), 0, 1)
         # Ahead of him the grass stands head high
-        rgb += c["grass"] * ((ahead > 0.3) * (st["blade"] > -0.35) * (g.up < 0.95) * 0.75)[:, None]
+        rgb += c["grass"] * ((ahead > 0.3) * (st["blade"] > -0.35) * (g.up < 0.95) * st["deep"] * 0.8)[:, None]
         rgb += c["wool"] * (shin * (0.45 + 0.75 * (st["rib"] < 0.6)))[:, None]
         wool = 0.0
     elif storm > 0.6 and s.drops:
@@ -107,7 +107,7 @@ def render(f, rgb):
     pick = (half + st["turn"]) % 2 == 0
     puff = 1 + on * (0.45 * pick - 0.30 * ~pick) * (0.55 + 0.45 * storm)
     st["puff"] += (puff - st["puff"]) * (1 - np.exp(-dt / 0.04))
-    big = st["size"] * (0.19 + 0.05 * st["mine"]) * st["puff"] * (1 - 0.5 * hold)
+    big = st["size"] * (0.175 + 0.05 * st["mine"]) * st["puff"] * (1 - 0.5 * hold)
     r = big[k]
     core = np.clip((r - d) / 0.03, 0, 1)
     spike = (0.05 + 0.13 * ear.crack * on + 0.03 * storm) * np.minimum(1, st["size"][k])

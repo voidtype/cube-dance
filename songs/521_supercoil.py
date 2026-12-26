@@ -39,7 +39,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     legs, ear, beats = st["legs"], s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(wind=0.0, beads=[], clock=0.0, loose=False, snap=0.0)
+        st.update(wind=0.0, beads=[], clock=0.0, loose=False, snap=0.0, jerk=0.0, phase=0.0)
     alive = 0.3 + 0.7 * min(1.0, 3 * f.energy)
     way = -1 if f.reverse else 1
 
@@ -67,7 +67,7 @@ def render(f, rgb):
         return glow
 
     def paint(idx, lit, tone, hot, much):
-        rgb[idx] += (tone + (c["hot"] - tone) * hot[:, None]) * (lit * much * (1 + 0.4 * hot))[:, None]
+        rgb[idx] += (tone + (c["hot"] - tone) * hot[:, None]) * (lit * much * (1 + 0.12 * hot))[:, None]
 
     if not st["loose"]:
         # --- winding it up ------------------------------------------------------------------
@@ -159,4 +159,19 @@ def render(f, rgb):
                 level = alive * (0.6 + 0.4 * h.level)
                 paint(idx, np.maximum(strand(along, turn, 2.5, phase, 0.46), front) * on, c["copper"], hot, level)
                 paint(idx, strand(along, turn, 2.5, phase + 0.5, 0.40) * on, c["verdigris"], beads(back), level * 0.85)
+    # The returning end bows under the drum and pulls tight on the clap.
+    if s.drive > 0.18:
+        lift = s.drive * alive
+        bar = (ear.beats // 8) % 4
+        post = 1 if not (s.drops % 2) else 5
+        idx, u, turn = legs[post, post ^ 2]
+        tension = 0.22 + 0.46 * ear.thump + 0.19 * ear.rumble
+        wrap = strand(u, turn, 3 + bar, -phase, .64)
+        lit = wrap * (u < tension) + .56 * (np.abs(u - tension) < .06)
+        paint(idx, lit, c["verdigris"], np.zeros_like(u), .84 * lift)
+        idx, u, _ = legs[3, 7]
+        teeth = ((u * (6 + bar * 2)) % 1 < .38) & (u > .08) & (u < .92)
+        split = np.abs(u - .5)
+        arc = np.clip(1.3 - 14 * np.abs(split - .49 * (1 - ear.crack)), 0, 1)
+        paint(idx, teeth * ear.air * .68 + arc * ear.crack, c["copper"], arc * .45, lift)
     rgb *= max(s.light, s.hero_light * 0.5)

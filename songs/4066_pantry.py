@@ -26,7 +26,8 @@ def setup(cube):
     spots = np.array([(-.55, -.86), (0, -.86), (.55, -.86), (.86, -.35), (.86, .35), (.5, .86), (0, .86), (-.5, .86),
                       (-.86, .35), (-.86, -.35)], np.float32)
     return {"hero": Hero("voice"), "strum": Hero("stab", 250, 1800), "score": Score(fade=False), "at": g,
-            "line": ((line + 1) / 2 * ROW).astype(np.float32), "post": post, "front": front, "shelf": shelf.astype(int),
+            "line": ((line + 1) / 2 * ROW).astype(np.float32), "post": post, "front": front,
+            "far": np.where(front, 1.0, np.where(g.x > 0.7, 0.60, 0.08)).astype(np.float32), "shelf": shelf.astype(int),
             "spots": spots, "shift": np.zeros(16), "to": np.zeros(16), "hop": np.zeros(16), "turn": 0,
             "gap": 1, "hide": 0.0, "covered": 0.0, "strums": 0, "sung": 0, "cherry": 0.0, "door": 0.0, "wide": False, "swing": 0.0,
             "lean": 0.0, "fast": 0.0, "slow": 0.0, "heard": 0.0, "visit": 1, "knock": 0.0, "since": 9.0}
@@ -92,12 +93,12 @@ def render(f, rgb):
     kind = (which + shelf) % 3
     tint = np.stack((c["pistachio"], c["primrose"], c["pink"]))[kind]
     # The front shelves are always stocked. One wall at a time is lit behind them.
-    lit = np.where(front, 1.0, np.where(shelf // 4 == q["visit"], 0.42, 0.055))
+    lit = np.where(front, 1.0, np.where(shelf // 4 == q["visit"], 0.34, 0.03))
     glow = lit * alive * (0.75 + 0.25 * ear.voice)
-    rgb += c["case"] * ((cake & ~icing) * glow * 0.55)[:, None]
-    rgb += tint * (icing * glow * (0.46 + 0.50 * hop))[:, None]
+    rgb += c["case"] * ((cake & ~icing) * glow * 0.20)[:, None]
+    rgb += tint * (icing * glow * (0.50 + 0.50 * hop))[:, None]
     # A knock on the shelf boards from the low end
-    rgb += c["shelf"] * (~cake * glow * (0.08 + 0.75 * q["knock"]))[:, None]
+    rgb += c["shelf"] * (~cake * glow * (0.04 + 0.60 * q["knock"]**2))[:, None]
 
     # --- a cherry for each sung note, on the next cake
     pick = (which * 2 + shelf) % 5 == q["sung"] % 5
@@ -114,14 +115,14 @@ def render(f, rgb):
         beam = np.clip((slant + 1.95 - 3.9 * (1 - door) + 0.0) * 9, 0, 1)
         q["lean"] += b * 0.10
         # A bottle: a fat body low down, sloping shoulders, a thin neck
-        body = np.clip(0.34 - 0.55 * np.clip(g.y + 0.05, 0, 0.42), 0.12, 0.34)
+        body = np.clip(0.36 - 0.50 * np.clip(g.y + 0.05, 0, 0.42), 0.15, 0.36)
         cast = (g.x * 0.95 + 0.42 * (1 + breathe * 2) * g.y - 0.8 * g.z + 0.5 * q["lean"] + breathe) * 1.05
         off = np.abs(cast % 1.0 - 0.5)
         shade = off < body
         rim = np.abs(off - body) < 0.035
-        far = np.where(front, 1.0, np.where(g.x > 0.7, 0.70, 0.30))
+        far = q["far"]
         day = beam * ~shade * far
-        rgb *= (1 - beam * (0.45 + 0.35 * ~shade))[:, None]
+        rgb *= (1 - beam * (0.60 + 0.25 * ~shade))[:, None]
         rgb += c["day"] * (day * alive * (0.66 + 0.24 * hop + 0.12 * q["knock"]))[:, None]
         rgb += c["bottle"] * (beam * shade * rim * front * alive * 0.9)[:, None]
 

@@ -6,7 +6,8 @@ The hill fills one half of the front face, cut corner to corner, in bands of cla
 half is sky. Claps burst off the rock as rings of pale dust. In the long breakdown the rock creeps up while the voice
 lifts cold blue bars off the ridge. On the drop it crests, hangs for two beats and thunders down the sky side trailing
 gold, then gets shoved straight back up. Later the hill swaps sides and it all goes twice as fast, and then rocks rain
-down both posts. The second drop has two rocks that cross at the top.
+down both posts. A swell in a breakdown is not a drop: the rock keeps creeping until the kick is really back. Then two
+rocks go over the ridge at once and pour thick gold down both front posts.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -27,7 +28,9 @@ def setup(cube):
             "deep": (x - y, -x - y),  # under the ridge, for a hill on the right and one on the left
             "layers": np.zeros((cube.n, len(LAYERS)), np.float32),
             "clock": 0.0, "goal": 0.15, "rock": 0.15, "falling": False,
-            "wake": np.zeros(cube.n, np.float32), "rings": [], "bars": [], "strata": 0.0, "last": {}}
+            "wake": np.zeros(cube.n, np.float32), "rings": [], "bars": [], "strata": 0.0, "last": {},
+            "pillar": (z > 0.71) & (at.post | at.corner), "brow": (y > 0.71) & (z > 0.71),
+            "over": 0, "since": 999.0, "began": 0, "thin": 0.0, "hush": 0.0}
 
 
 def around(p):
@@ -58,15 +61,26 @@ def render(f, rgb):
     if f.discontinuity:
         st["wake"][:] = 0
         st["rings"].clear(), st["bars"].clear()
-        st.update(goal=0.15, rock=0.15, falling=False)
+        st.update(goal=0.15, rock=0.15, falling=False, over=0, since=999.0, began=0, thin=0.0, hush=0.0)
     alive = min(1.0, 3 * f.energy)
-    if s.drop:
-        st["clock"] = 0.0
+    # The first drop is the score's. After that only the full weight of the kick, back after 16 thinner beats, is one.
+    weight = getattr(ear, "_loud", 0.0) / max(getattr(ear, "_full", 0.0), 1e-3)
+    if st["over"] == 0:
+        drop = s.drop
+    else:
+        drop = st["thin"] > 16 and weight > 0.95 and (ear.beat or ear.kick)
+    st["thin"] = 0.0 if drop or weight > 0.95 else st["thin"] + beats * (weight < 0.88)
+    st["since"] = min(999.0, st["since"] + beats)
+    if drop:
+        st["over"] += 1
+        st["clock"], st["since"], st["began"], st["hush"] = 0.0, 0.0, ear.beats, 0.0
+    twin = st["over"] > 1 and st["over"] % 2 == 0
     if beats > 0:
         st["clock"] += beats + 0.08 * ((a.beat - st["clock"] + 0.5) % 1.0 - 0.5)
-    loose = s.drops > 0 and s.calm < 12  # over the top, until a breakdown puts the rock back
-    scene = s.scene % 3 if loose else 0
-    rush = max(0.0, s.drive)
+    loose = st["over"] > 0 and st["thin"] < 12  # over the top, until a breakdown puts the rock back
+    scene = (ear.beats - st["began"]) // 32 % 3 if loose else 0
+    st["hush"] += ((st["over"] > 0 and not loose) - st["hush"]) * (1 - np.exp(-beats / 2))
+    rush = max(0.0, s.drive) * (1 - 0.85 * st["hush"])
     out = st["layers"]
     out[:] = 0
     clay, dust, gold, pale, sky, dusk, grey = out.T
@@ -94,9 +108,9 @@ def render(f, rgb):
                 u = (q + 4 * k / 3) / 4
                 rocks.append((2.45 + 1.75 * (u % 1.0) ** 1.5, True, (int(u) + k) % 2 == 1, 0.42))
         else:
-            place, down = over_the_top(q, 2 if scene == 1 else 1)
+            place, down = over_the_top(q + (2 if twin and scene == 0 else 0), 2 if scene == 1 else 1)  # two of them don't wait
             rocks = [(place, down, scene == 1, 0.60)]
-            if s.drops % 2 == 0:
+            if twin:
                 rocks.append((place, down, scene != 1, 0.60))
 
     # --- the hill: bands of clay that sink with each kick ---
@@ -143,7 +157,7 @@ def render(f, rgb):
         st["last"][k] = landed
         if ear.snap and rush > 0.5 and k == 0:
             st["rings"].append([0.0, px, py, 0.85])
-    if s.drop:
+    if drop:
         st["rings"].append([0.0, 0.0, 1.0, 1.2])
     st["rings"] = [r for r in st["rings"] if r[0] < 1.0][-3:]
     for ring in st["rings"]:
@@ -151,6 +165,13 @@ def render(f, rgb):
         far = np.sqrt(np.square(x - ring[1]) + np.square(y - ring[2]) + st["depth"])
         pale += (np.abs(far - 0.55 - 2.3 * ring[0]) < 0.13) * near * ((1 - ring[0]) * ring[3])
     gold += wake * near * (0.30 + 0.70 * (st["grain"] > 0.5)) * (1.5 if loose else 1.0)
+    if twin and st["since"] < 12 and loose:  # gold pours down both front posts behind the rocks, stands, and runs out
+        q = st["since"]
+        fill = st["pillar"] & (y > 1 - 2.1 * (q / 2.5) ** 2) & (y < 1.05 - 2.1 * max(0.0, (q - 9) / 3))
+        gold[fill] = 1.0 + 0.25 * ear.thump
+        clay[fill] = dust[fill] = 0
+        burst = st["brow"] & (np.abs(x) < 0.25 + 1.0 * q)
+        pale[burst] = np.maximum(pale[burst], 1.1 * np.exp(-q / 3.0))
     solid = shown > 0
     out[solid] = 0
     grey += shown * ((0.45 + 0.35 * rush + 0.35 * loose) * (0.75 + 0.35 * ear.thump * rush))

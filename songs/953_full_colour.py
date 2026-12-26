@@ -38,7 +38,7 @@ def setup(cube):
         "hero": Hero("lead", 350, 1500), "score": Score(), "at": at, "x": x, "y": y,
         "front": z > 0.7, "face": np.where(z > 0.7, 1.0, 0.7).astype(np.float32),
         "thin": np.where(z > 0.7, 1.0, 0.55).astype(np.float32), "arm": at.arm.astype(np.float32), "rag": rag, "cloth": cloth,
-        "reach": np.full(12, 0.5), "age": np.full(12, 3.0), "new": np.arange(12) % 3, "old": (np.arange(12) + 1) % 3,
+        "reach": np.full(12, 0.5), "age": np.full(12, 30.0), "new": np.arange(12) % 3, "old": (np.arange(12) + 1) % 3,
         "turn": 0, "seep": 0.0, "knot": 0.3, "yank": 0.0, "push": 0.0, "flow": 0.0, "open": 0.0, "cut": 9.0, "drops": [],
     }
 
@@ -73,7 +73,7 @@ def render(f, rgb):
             v["seep"] = 0.0
             v["turn"] += 1
             one = FRONT[v["turn"] % 4]
-            wet = (one, *BEHIND[one]) if busy else (one,)
+            wet = (one, BEHIND[one][v["turn"] // 4 % 2]) if busy else (one,)
             for e in wet + ((FRONT[(v["turn"] + 2) % 4],) if busy else ()):
                 v["old"][e], v["new"][e] = v["new"][e], (v["new"][e] + 1) % 3
                 v["reach"][e] = v["age"][e] = 0.0
@@ -89,9 +89,9 @@ def render(f, rgb):
         inner = out < reach
         rim = np.clip(1 - np.abs(out - reach) / 0.05, 0, 1)
         # fresh dye is bright, and it dries: by the time the string has moved on it has gone dark
-        dry = 1.9 if busy else 7.0
+        dry = 1.5 if busy else 4.0
         wet = np.exp(-v["age"] / dry).astype(np.float32)[e]
-        power = np.where(inner, 0.03 + 0.95 * wet, 0.55 * wet**2)
+        power = np.where(inner, 1.15 * wet, 0.9 * wet**2) * (wet > 0.17)
         hue = np.where(inner, v["new"][e], v["old"][e])
         level = power * soaked * v["face"] * (1 - opened) * alive * k["dye"]
         if not busy:  # by itself the back stays plain, unlit cotton

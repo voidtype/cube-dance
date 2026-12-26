@@ -28,7 +28,7 @@ def setup(cube):
     grain = rng.random(back.max() + 1).astype(np.float32)[back]
     phase = rng.random(back.max() + 1).astype(np.float32)[back]
     front = np.where(z > 0.95, 1.0, np.where(z > 0, 0.42, 0.22)).astype(np.float32)
-    return {"hero": Hero("bass", 50, 260), "score": Score(), "x": x, "y": y, "z": z, "front": front,
+    return {"hero": Hero("bass", 50, 260), "score": Score(), "x": x, "y": y, "z": z, "front": front, "near": np.flatnonzero(z > 0.95),
             "grain": grain, "phase": phase, "post": g.post | g.corner, "t": 0.0, "ripple": 0.0,
             "spot": 0, "was": SPOTS[0].copy(), "to": SPOTS[0].copy(), "go": 1.0, "puffs": [], "jets": [],
             "flip": 0.0, "side": 0, "kicks": 0, "wait": 0.0, "up": 0.0, "turn": 0.0}
@@ -58,7 +58,7 @@ def render(f, rgb):
         st["puffs"].clear()
         st["jets"].clear()
         st["up"] = 0.0
-    want = 1.0 if s.since < 20 else float(np.clip(1.6 * s.storm * min(1.0, 1.5 * drive) - 0.2, 0, 1))
+    want = 1.0 if s.since < 20 else float(np.clip((s.storm * min(1.0, 1.5 * drive) - 0.5) / 0.3, 0, 1))
     st["up"] += (want - st["up"]) * (1 - float(np.exp(-b / (0.08 if want > st["up"] else 1.5))))
     up = st["up"]
     st["t"] += b
@@ -80,7 +80,7 @@ def render(f, rgb):
         st["jets"] = st["jets"][-2:] + [[0.0, st["side"] % 2]]
         st["side"] += 1
     if s.drop:
-        st["side"] = 0
+        st["side"], st["flip"], st["go"], st["was"], st["up"] = 0, 0.0, 1.0, st["to"].copy(), 1.0
     ease = st["go"] * st["go"] * (3 - 2 * st["go"])
     at = st["was"] + (st["to"] - st["was"]) * ease
     at[1] = at[1] * (0.25 + 0.75 * up) - 1.0 * (1 - up)  # lying low until it lifts off
@@ -95,18 +95,20 @@ def render(f, rgb):
     drift = 0.5 + 0.5 * np.sin(6.283 * (0.09 * st["t"] + 0.35 * x + 0.5 * st["phase"]))
     deep = np.clip((0.05 + 0.16 * np.sin(2.3 * x + 0.25 * st["t"]) - y) / 0.25, 0, 1)
     sand = (grain > 0.52) * deep * front * (0.26 + 0.24 * drift + 0.22 * float(ear.thump) * drive)
-    d = fish(x, y, at, st["turn"], st["ripple"], 0.8 + 0.25 * up)
-    near = np.clip(front * 1.6 - 0.6, 0, 1)  # the fish swims along the front
-    inside = np.clip(-d / 0.03, 0, 1) * near
-    rgb += ground * (sand * (1 - inside) * (1 - 0.35 * up) * alive)[:, None]
+    k = st["near"]  # the fish swims along the front
+    fx, fy, spotted = x[k], y[k], grain[k]
+    d = fish(fx, fy, at, st["turn"], st["ripple"], 0.8 + 0.25 * up)
+    inside = np.clip(-d / 0.03, 0, 1)
+    sand[k] *= 1 - inside
+    rgb += ground * (sand * (1 + 0.5 * up) * alive)[:, None]
 
     # --- lying still: the same grains, only out of time, and an outline that shivers ---
     if up < 0.99:
-        shiver = 0.5 + 0.5 * np.sin(6.283 * (1.0 * st["t"] - 1.4 * x + st["phase"]))
-        same = (grain > 0.45) * inside * (0.20 + 0.42 * shiver * (0.5 + 0.5 * level))
-        line = np.clip(1.4 - np.abs(d) / 0.07, 0, 1) * near * (0.30 + 0.45 * float(ear.crack) + 0.35 * float(ear.lift))
-        rgb += ground * (same * (1 - up) * alive)[:, None]
-        rgb += c["belly"] * (line * (0.4 + 0.6 * shiver) * (1 - up) * alive)[:, None]
+        shiver = 0.5 + 0.5 * np.sin(6.283 * (1.0 * st["t"] - 1.4 * fx + st["phase"][k]))
+        same = (spotted > 0.45) * inside * (0.20 + 0.42 * shiver * (0.5 + 0.5 * level))
+        line = np.clip(1.4 - np.abs(d) / 0.09, 0, 1) * (0.45 + 0.45 * float(ear.crack) + 0.35 * float(ear.lift))
+        rgb[k] += ground * (same * (1 - up) * alive)[:, None]
+        rgb[k] += c["belly"] * (line * (0.4 + 0.6 * shiver) * (1 - up) * alive)[:, None]
 
     # --- sand: a puff where it was, and a jet up the posts on the snare ---
     loud = 0.55 + 0.45 * up
@@ -130,14 +132,14 @@ def render(f, rgb):
         two = s.scene % 4 >= 2 or s.drops > 1  # its mate swims opposite
         shapes = [(d, st["flip"])]
         if two:
-            shapes.append((fish(x, y, -at, st["turn"] + np.pi, st["ripple"] + 2.0, 0.9), 1 - st["flip"]))
+            shapes.append((fish(fx, fy, -at, st["turn"] + np.pi, st["ripple"] + 2.0, 0.9), 1 - st["flip"]))
+        part = rgb[k]
         for gap, flip in shapes:
-            body = np.clip(-gap / 0.03, 0, 1) * near
-            cover = body * up
-            rgb *= (1 - cover)[:, None]
-            spots = np.where(grain > 0.45, 0.95, 0.10)
-            rgb += c["belly"] * (cover * (1 - flip) * (0.72 + 0.28 * float(ear.thump)))[:, None]
-            rgb += ground * (cover * flip * spots * 1.2)[:, None]
-            fringe = np.clip(1.5 - np.abs(gap - 0.09) / 0.09, 0, 1) * front
-            rgb += c["fin"] * (fringe * (0.45 + 0.55 * level) * up)[:, None]
+            cover = np.clip(-gap / 0.03, 0, 1) * up
+            part *= (1 - cover)[:, None]
+            part += c["belly"] * (cover * (1 - flip) * (0.75 + 0.25 * float(ear.thump)))[:, None]
+            part += ground * (cover * flip * np.where(spotted > 0.40, 1.3, 0.10))[:, None]
+            fringe = np.clip(1.5 - np.abs(gap - 0.12) / 0.12, 0, 1)
+            part += c["fin"] * (fringe * (0.55 + 0.45 * level) * up)[:, None]
+        rgb[k] = part
     rgb *= max(float(s.light), 0.0)

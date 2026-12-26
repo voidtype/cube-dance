@@ -68,10 +68,11 @@ def render(f, rgb):
     # --- tar, and the light behind it
     s["open"] += (growl - s["open"]) * (1 - np.exp(-dt / 0.05))
     dirty = 1 - 0.9 * clean
-    gape = 0.034 + (0.065 * s["open"] + 0.030 * s["kick"]) * (0.5 + 0.5 * drive)
+    gape = 0.024 + (0.065 * s["open"] + 0.030 * s["kick"]) * (0.5 + 0.5 * drive)
     glow = np.clip((gape - s["crack"]) / 0.012, 0, 1)
     hot = np.where(s["tone"] > 0.35, 1.0, 0.35) * face
     add(glow * hot, c["crack"], alive * dirty * (0.35 + 0.65 * s["open"]))
+    hot = hot * (s["tone"] > 0.45)
     halo = np.clip(1 - s["crack"] / (0.05 + 0.16 * s["kick"]), 0, 1)
     add(halo * hot, c["tar"], alive * dirty * drive * 0.45 * s["kick"])
 
@@ -86,7 +87,7 @@ def render(f, rgb):
         elif scene == 2:                                           # one wall at a time gets the whole sky
             turn = np.array([1, 0, 1, 0])[s["wall"]] == s["odd"]
             sheet = sheet * np.where(turn | front, 1.0, 0.15)
-        show = s["solid"] * sheet * (0.45 + 0.55 * s["tone"]) * face
+        show = s["solid"] * sheet * np.maximum(0, 1.3 * s["tone"] - 0.3) * face
         add(show, c["sky"], alive * clean * (0.85 + 0.3 * ear.rumble))
         # the kick knocks a course of ice-blue bricks out, from the hearth and the pot towards the middle
         band = np.abs(np.abs(y) - (1.3 - 1.25 * (1 - s["kick"]))) < 0.17

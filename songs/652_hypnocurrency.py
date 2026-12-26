@@ -49,20 +49,20 @@ def render(f, rgb):
     if s.drop:
         m["slam"] = 1.0
         m["rings"].clear()
-    m["slam"] *= np.exp(-beats / 1.5)
-    m["push"] = 1.0 if ear.kick else m["push"] * np.exp(-beats / 0.45)
-    m["eye"] = 1.0 if h.note else max(m["eye"] * np.exp(-beats / 0.5), 0.6 * h.shine)
+    m["slam"] *= float(np.exp(-beats / 3))
+    m["push"] = 1.0 if ear.kick else float(m["push"] * np.exp(-beats / 0.45))
+    m["eye"] = 1.0 if h.note else float(max(m["eye"] * np.exp(-beats / 0.5), 0.6 * h.shine))
     alive = min(1.0, 3 * f.energy)
     coming = float(np.clip(s.togo / 8, 0.0, 1.0))  # it holds its breath before a drop
 
     if m["still"]:
         if s.scene != m["scene"]:
             m["side"], m["scene"] = -m["side"], s.scene
-        bx, by = hang(m["side"] * 0.92)
+        bx, by = map(float, hang(m["side"] * 0.92))
     else:
         slower = 4 + 2 * min(3, s.opened // 32 % 4)  # beats for there and back
         m["swing"] += TAU * beats / slower
-        bx, by = hang(1.38 * np.sin(m["swing"]))
+        bx, by = map(float, hang(1.38 * np.sin(m["swing"])))
 
     # --- the frame swings round a disc that doesn't --------------------------
     out = np.hypot(x - bx, y - by)
@@ -70,7 +70,7 @@ def render(f, rgb):
         m["roll"] += TAU * beats / 8
         m["flow"] += beats * (0.22 + 0.5 * m["push"])
         tip = 0.95 * np.sin(m["roll"])
-        co, si = np.cos(tip), np.sin(tip)
+        co, si = float(np.cos(tip)), float(np.sin(tip))
         dx, dy = x - bx, y - by
         a, b = co * dx + si * dy, co * dy - si * dx
         square = np.maximum(np.abs(a), np.abs(b)) + 0.9 * deep
@@ -80,7 +80,7 @@ def render(f, rgb):
         else:
             ring = square / (0.95 if s.scene % 2 == 0 else 1.25) - m["flow"]
         part = ring % 1.0
-        wide = 0.34 + 0.12 * ear.rumble + 0.18 * m["slam"]
+        wide = 0.42 + 0.12 * ear.rumble + 0.18 * m["slam"]
         lit = np.clip((wide - part) * 14, 0, 1) * np.clip(part * 14, 0, 1)
         lit *= np.clip((out - 0.72) * 10, 0, 1) * (1 - 0.35 * deep)
         odd = (np.floor(ring) % 2).astype(np.float32)
@@ -95,12 +95,12 @@ def render(f, rgb):
     if not m["still"]:
         other = np.hypot(x + bx, y - by) + 1.1 * (1 - deep)  # its reflection in the back wall, the other way
         back = np.clip((r - other) * 16, 0, 1)
-        m["smear"] *= np.exp(-beats / 1.5)
+        m["smear"] *= float(np.exp(-beats / 0.55))
         np.maximum(m["smear"], np.maximum(disc, 0.8 * back), out=m["smear"])
-        rgb += c["amber"] * (0.9 * alive * m["smear"] * (0.35 + 0.65 * coming))[:, None]
+        rgb += c["amber"] * (1.3 * alive * np.clip(m["smear"] - 0.28, 0, 1) * (0.35 + 0.65 * coming))[:, None]
         rgb += c["gold"] * (0.55 * alive * back * coming)[:, None]
     else:
-        m["smear"] *= np.exp(-beats / 0.5)
+        m["smear"] *= float(np.exp(-beats / 0.5))
     if ear.kick and not m["still"] and s.drive > 0.3:
         m["rings"].append([0.4, bx, by])
         del m["rings"][:-3]

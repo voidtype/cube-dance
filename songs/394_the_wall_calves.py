@@ -21,11 +21,11 @@ def setup(cube):
     ways = [x + jag, -x + jag, 1 - 2 * np.abs(x) + jag, -y + 0.12 * (saw(2.6 * x + z) - 0.5)]
     # Lamps hang at even gaps on every edge, away from the corners
     spot = np.sort(np.abs(cube.xyz), axis=1)[:, 0] * np.sign(np.take_along_axis(cube.xyz, np.abs(cube.xyz).argmin(1)[:, None], 1)[:, 0])
-    lamp = np.clip(1.6 - np.abs((spot / 0.52 + 0.5) % 1.0 - 0.5) * 0.52 / 0.055, 0, 1) * (np.abs(spot) < 1.1)
+    lamp = np.clip(1.6 - np.abs((spot / 0.52 + 0.5) % 1.0 - 0.5) * 0.52 / 0.055, 0, 1) * (np.abs(spot) < 1.1) * ~at.corner
     number = (np.floor(spot / 0.52 + 0.5) + 9 + at.edge * 5).astype(int)
     return {"hero": Hero("bass"), "score": Score(), "at": at, "ways": [w.astype(np.float32) for w in ways],
             "bed": (1.9 * y + 0.75 * x + 0.5 * z).astype(np.float32), "split": (0.9 * y - 1.0 * x + 0.6 * z).astype(np.float32),
-            "lamp": lamp.astype(np.float32), "number": number, "w": -0.85, "drag": 0.0, "crack": 9.0, "lean": 1, "jolt": 0.0}
+            "lamp": lamp.astype(np.float32), "number": number, "near": np.where(z > -0.6, 1.0, 0.3).astype(np.float32), "w": -0.85, "drag": 0.0, "crack": 9.0, "lean": 1, "jolt": 0.0}
 
 
 def render(f, rgb):
@@ -51,7 +51,7 @@ def render(f, rgb):
         way = st["ways"][(s.drops - 1 + int(s.since // 32)) % 4]
         c8 = s.since % 8
         step = np.floor(c8) + min(1.0, 3.5 * (c8 % 1.0))  # a lunge on each beat, then it leans there
-        w = CUT + (1.75 * np.clip((step - 1.5) / 5.5, 0, 1))
+        w = CUT + (1.45 * np.clip((step - 1.5) / 5.5, 0, 1))
         st["w"] = w
         if c8 < 2.6:
             gone = (c8 / 2.2) ** 2
@@ -73,20 +73,21 @@ def render(f, rgb):
     solid = np.clip(depth * 22, 0, 1)
     ice = np.maximum(solid, slab)
     layer = (st["bed"] + st["drag"]) % 1.0
-    band = np.clip((np.abs(layer - 0.5) - 0.20) * 14, 0, 1)
-    fine = 0.65 + 0.35 * ((st["bed"] * 6.0 - 2 * st["drag"]) % 1.0 < 0.6)
-    young = np.exp(-np.maximum(depth, 0) / 0.55) * solid
+    band = np.clip((np.abs(layer - 0.5) - 0.29) * 14, 0, 1)
+    old = np.maximum(np.exp(-np.maximum(depth, 0) / 0.8), slab) * st["near"]  # far behind the face it goes black
+    layers = ice * band * old
+    young = np.exp(-np.maximum(depth, 0) / 0.40)
     glow = alive * (0.30 + 0.30 * on + 0.35 * on * h.level) * (1 - 0.6 * hold)
-    rgb += c["deep"] * (ice * band * fine * glow)[:, None]
-    rgb += c["ice"] * (ice * band * fine * glow * np.maximum(1.1 * young, 0.9 * slab))[:, None]
+    rgb += c["deep"] * (layers * glow)[:, None]
+    rgb += c["ice"] * (layers * glow * np.maximum(1.1 * young, 0.9 * slab))[:, None]
     # the falling slab has a clean white break on top
     if slab.any():
         torn = np.clip(1 - np.abs(roof - g.y) / 0.16, 0, 1) * (slab + 0.3) * (way > CUT + 0.1)
-        rgb += c["face"] * (slab * 0.28 + torn)[:, None]
+        rgb += c["face"] * ((slab * band * 0.45 + torn) * st["near"])[:, None]
     # --- the face
     thick = 0.07 + 0.05 * on + 0.10 * st["jolt"] * on
     face = np.clip(1.4 - np.abs(depth - thick * 0.5) / thick, 0, 1)
-    rgb += c["face"] * (face * alive * (0.40 + 0.25 * on + 0.45 * st["jolt"] * on) * (1 - 0.5 * hold))[:, None]
+    rgb += c["face"] * (face * alive * (0.40 + 0.25 * on + 0.45 * st["jolt"] * on) * (1 - 0.5 * hold) * st["near"])[:, None]
     # --- a snare splits it: a white line races through the ice from the face
     if st["crack"] < 2.2:
         t = st["crack"]
@@ -99,7 +100,7 @@ def render(f, rgb):
     # --- the lamps still ahead of it
     turn = (st["number"] + ear.beats) % 3 == 0
     dark = np.clip((way - w - 0.05) * 14, 0, 1) * (1 - np.minimum(1, slab * 2))
-    rgb += c["lamp"] * (st["lamp"] * dark * alive * (0.55 + 0.75 * turn * st["jolt"] * on + 0.3 * ear.crack))[:, None]
+    rgb += c["lamp"] * (st["lamp"] * st["near"] * dark * alive * (0.55 + 0.75 * turn * st["jolt"] * on + 0.3 * ear.crack))[:, None]
     if splash:
         rgb += c["face"] * (spray * splash * (0.9 - 0.4 * g.up) * on)[:, None]
         rgb += c["ice"] * (spray * splash * 0.4 * on)[:, None]

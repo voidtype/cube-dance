@@ -20,7 +20,7 @@ def setup(cube):
     sides = ~front & ~back                       # the rails that run front to back
     return {"hero": Hero("bass", 45, 260), "score": Score(), "at": g, "front": front, "back": back, "sides": sides,
             "wide": np.abs(g.x), "right": g.x > 0, "post": (np.abs(g.x) > .72),
-            "top": g.y > .72, "low": g.y < -.72,
+            "cut": (g.x + g.y) * 3.1 % 1.0 < .60, "top": g.y > .72, "low": g.y < -.72,
             "step": 0, "k": 0.0, "lag": 0.0, "wrong": 0.0, "phase": 0.0, "run": 0.0, "stamp": 0.0, "arms": 0.0,
             "fat": 0.0, "loose": 0.0}
 
@@ -38,10 +38,10 @@ def man(st, k, fat=0.0, arms=0.0, stamp=0.0):
     def block(v, lo, hi):
         return np.clip(np.minimum(v - lo, hi - v) * 16 + .5, 0, 1)
 
-    leg = block(g.y, -1.1 + .60 * q, -.42 + .72 * q + fat)
-    arm = block(g.y, .10 + .38 * q - fat - .25 * arms, .58 + .55 * q + .2 * arms)
-    foot = np.clip((w - (.28 + .85 * q - .25 * stamp * (1 - q))) * 16, 0, 1) * st["low"]
-    hand = np.clip((w - (1.15 - .72 * q - .25 * arms)) * 16, 0, 1) * st["top"]
+    leg = block(g.y, -1.1 + .68 * q, -.50 + .60 * q + fat)
+    arm = block(g.y, .20 + .36 * q - fat - .25 * arms, .52 + .60 * q + .2 * arms)
+    foot = np.clip((w - (.46 + .67 * q - .25 * stamp * (1 - q))) * 16, 0, 1) * st["low"]
+    hand = np.clip((w - (1.15 - .58 * q - .25 * arms)) * 16, 0, 1) * st["top"]
     nod = .30 * (1 - 2 * k)
     head = np.clip((.19 + .4 * fat - np.abs(g.x - nod)) * 16, 0, 1) * st["top"]
     return np.maximum.reduce([leg * st["post"], arm * st["post"], foot, hand, head])
@@ -82,21 +82,21 @@ def render(f, rgb):
     scene = s.scene % 4 if s.drops else 0
 
     him = man(st, st["k"], 0.0, st["arms"] * drive, st["stamp"] * drive)
-    shade = man(st, st["lag"], .12 * fat, .5 * st["arms"] * drive)
+    shade = man(st, st["lag"], .07 * fat, .4 * st["arms"] * drive)
     # In the storm they trade places every eight bars, but both always have something on the front
     swapped = loose > .5 and scene % 2 == 1
     tone = np.where((st["right"] ^ (scene >= 2))[:, None], c["violet"], c["acid"])
 
     # The shadow: behind him at first, then on the front as well, in the gaps he leaves
     behind = shade * st["back"] * (.42 + .3 * fat + .28 * loose)
-    beside = shade * st["front"] * loose * (.75 + .25 * fat) * (1 - him)
+    beside = shade * st["front"] * loose * (.75 + .25 * fat) * (1 - him) * st["cut"]      # broken up, so he stays the solid one
     if swapped:
         behind = shade * st["back"] * .3
     on = np.flatnonzero(behind + beside > .004)
     rgb[on] += tone[on] * ((behind + beside) * alive)[on, None]
 
     # It falls along the floor and the roof towards the back as a ska check, and the bass makes it run
-    check = ((g.z * 2.5 + st["run"] * (1 if scene < 2 else -1)) % 1.0 < .5) ^ (np.abs(g.y) > .9) ^ st["right"]
+    check = (g.z * 2.5 + st["run"] * (1 if scene < 2 else -1) + .5 * ((np.abs(g.y) > .9) ^ st["right"])) % 1.0 < .36
     amount = (.22 + .22 * fat) * drive * (1 - loose) + loose * (.45 + .55 * fat)
     side = st["sides"] * check * amount * alive
     on = np.flatnonzero(side > .004)

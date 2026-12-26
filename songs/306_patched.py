@@ -1,5 +1,5 @@
 """Leaking pipework. Pale blue jets hiss from pinholes in the pipes and spray right across the front, and on
-every snare square copper patches slap over them, red hot, then cool. The kick is a surge of water in whatever
+every snare square copper patches slap over them, white hot, then cool to a glowing edge. The kick is a surge of water in whatever
 pipe is still bare. By the drop there's more patch than pipe, and they all blow off together and the water
 bursts out behind them. Then it fills up again, faster. In the second drop whole pipes are plated at a time.
 In a breakdown the patches drop off one by one and a couple of leaks are left hissing in the dark.
@@ -36,7 +36,7 @@ def setup(cube):
             "edge": at.edge, "slot": slot, "off": (place % 1 - 0.5).astype(np.float32), "grain": at.grain,
             "front": front, "order": order, "cone": cone, "far": far, "near_side": (xyz[:, 2] > -0.95).astype(np.float32),
             "rng": cube.rng, "patch": np.zeros(SLOTS, bool), "heat": np.zeros(SLOTS), "jets": [], "blown": 9.0,
-            "surge": 9.0, "clock": 0.0, "drip": 0.0, "scene": 0, "plate": 0}
+            "surge": 9.0, "clock": 0.0, "drip": 0.0, "scene": 0, "plate": 0, "snares": 0}
 
 
 def leak(q, most):
@@ -63,11 +63,11 @@ def render(f, rgb):
     q["blown"] += beats
     q["surge"] = 0.0 if e.kick else q["surge"] + beats
     q["clock"] += beats
-    q["heat"] *= np.exp(-beats / 0.7)
+    q["heat"] *= np.exp(-beats / 1.1)
     patch, heat, jets = q["patch"], q["heat"], q["jets"]
 
     # --- the story of the patches
-    full = patch.sum() >= 46
+    full = patch.sum() >= 40
     turn = s.scene != q["scene"] and busy and s.drops > 0 and patch.sum() > 20
     q["scene"] = s.scene
     if s.drop or turn or full and s.drops > 0 and e.beat:
@@ -79,18 +79,19 @@ def render(f, rgb):
         leak(q, most)
         if busy and s.drops:
             leak(q, most)
-    if e.snap and q["blown"] > 0.6 and loud > 0.2:
+    q["snares"] += e.snap
+    if e.snap and q["blown"] > 0.6 and loud > 0.2 and (s.drops or q["snares"] % 2 == 0):
         if s.drops and s.drops % 2 == 0 and busy:
             q["plate"] = (q["plate"] + 5) % 12          # a whole pipe, and the one after it
             hit = [4 * p + j for p in (q["plate"], (q["plate"] + 6) % 12) for j in range(4)]
         else:
-            many = 3 if s.drops and busy else 2 if busy else 1
+            many = 3 if s.drops and busy else 1
             hit = jets[:many]
             bare = [k for k in q["order"] if not patch[k] and k not in hit]
-            if s.drops or patch.sum() < 38:
+            if s.drops or patch.sum() < 30:
                 hit = hit + bare[:many - len(hit)]
             else:
-                hit = list(q["rng"].choice(q["order"][:16], 3))   # nowhere left: hammer the old ones
+                hit = list(q["rng"].choice(np.flatnonzero(patch), 3, replace=False))   # nowhere left: hammer the old ones
         for k in hit:
             patch[k], heat[k] = True, 1.0
         jets[:] = [k for k in jets if not patch[k]]
@@ -109,7 +110,7 @@ def render(f, rgb):
     rgb += (pulse * (0.25 + 0.75 * loud) * q["near_side"])[:, None] * c["water"]
 
     # The leaks: a hole, and spray that lands on the far side
-    push = 0.30 + 0.45 * h.level + 0.25 * e.rumble
+    push = float(0.30 + 0.45 * h.level + 0.25 * e.rumble)
     spray, holes = np.zeros(len(slot), np.float32), np.zeros(len(slot), np.float32)
     for k in jets[-8:]:
         d = q["far"][k]
@@ -120,14 +121,13 @@ def render(f, rgb):
     rgb += spray[:, None] * c["spray"]
     np.maximum(rgb, holes[:, None], out=rgb)
 
-    # The patches: hard squares with two rows of rivets
-    size = 0.40 + 0.10 * heat[slot]
+    # The patches: solid and white hot as they land, then only the edges of the square still glow
+    warm = heat[slot].astype(np.float32)
     gap = np.abs(off)
-    plate = patch[slot] & (gap < size)
-    rivet = np.abs(gap - 0.27) < 0.035
-    warm = heat[slot]
-    cool = 0.20 + 0.16 * e.thump * loud
-    glow = (plate & ~rivet) * (cool + (1.1 - cool) * warm)
+    plate = patch[slot] & (gap < 0.38 + 0.10 * warm)
+    edge = gap > 0.25
+    cool = np.where(edge, 0.45 + 0.35 * e.thump * loud, 0.55 * e.thump * loud if s.drops else 0.0).astype(np.float32)
+    glow = plate * (cool + (1.1 - cool) * np.where(edge, warm, np.maximum(0, warm * 1.4 - 0.4)))
     rgb *= (~plate)[:, None]
     rgb += glow[:, None] * (c["copper"] + (warm * warm * 0.6)[:, None] * (c["hot"] - c["copper"]))
 
@@ -136,8 +136,8 @@ def render(f, rgb):
     if b < 3:
         gone = along * np.exp(-1.0 * b)
         cell = np.abs((gone + 1) * 2 % 1 - 0.5)
-        fly = (cell < 0.40 * (1 - b / 3)) & (np.abs(along) > 0.25 * b)
-        burst = (np.abs(along) < 0.3 + 1.6 * b) & (q["grain"] < 0.75 - 0.2 * b) & ~fly
+        fly = (cell < 0.27 * (1 - b / 4)) & (np.abs(along) > 0.25 * b) & (q["near_side"] > 0)
+        burst = (np.abs(along) < 0.2 + 1.6 * b) & (np.abs(along) > 0.5 * b - 0.2) & (cell < 0.40) & ~fly
         fade = max(0.0, 1 - b / 3)
         rgb += (burst * q["near_side"] * fade)[:, None] * c["spray"]
         rgb[fly] = c["copper"] * min(1.0, 1.4 * fade)

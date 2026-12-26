@@ -67,7 +67,7 @@ def render(f, rgb):
     st["goal"] += st["way"] * beats * 0.02 * way  # nobody ever quite stands still
     st["place"] += (st["goal"] - st["place"]) * glide
     st["slid"] += (st["slide"] - st["slid"]) * glide
-    want = SIZE * (np.arange(4) < here) * (1.0 if busy else 0.75) * (1.12 if s.opened > 78 else 1.0)
+    want = SIZE * (np.arange(4) < here) * (1.25 if busy else 0.8)
     st["wide"] += (want - st["wide"]) * (1 - np.exp(-beats / 0.8))
 
     open_ = float(np.clip(s.storm * 1.6 - 0.6, 0, 1)) if s.drops else 0.0
@@ -86,8 +86,8 @@ def render(f, rgb):
             w = st["wide"][i] * punch
             in_ = reach < w
             line = np.abs(reach - w + 0.035) < 0.045
-            hatch = (d * 5 + 0.25 * i) % 1.0 < (0.5 if busy else 0.22)
-            ink = in_ * hatch * (0.30 + 0.45 * st["hat"][i] + 0.20 * ear.thump * s.drive) + line * (0.75 + 0.5 * st["hat"][i])
+            hatch = (d * 5 + 0.25 * i) % 1.0 < (0.6 if busy else 0.25)
+            ink = in_ * hatch * (0.36 + 0.45 * st["hat"][i] + 0.20 * ear.thump * s.drive) + line * (0.75 + 0.5 * st["hat"][i])
             rgb += (ink * st["near"] * alive * (1 - open_) * (1 if busy else 0.8))[:, None] * c[WHO[i]]
         if ear.crack > 0.05 and busy:  # the snare claps the chalk dust off
             i = st["turn"]
@@ -106,12 +106,12 @@ def render(f, rgb):
         reach = np.where(st["side"], np.maximum(np.abs(d), back * 1.1), np.abs(d))
         # Each pops open in its turn, a bit too far, then settles
         order = (np.arange(many) * 3) % many
-        age = np.maximum(0, s.since - order * 2.0 / many) if s.since < 24 else np.full(many, 9.0)
+        age = np.maximum(0, s.since + 0.2 - order * 1.2 / many) if s.since < 24 else np.full(many, 9.0)
         pop = np.where(age > 0, 1 + 0.35 * np.exp(-age / 0.5) * np.cos(age * 7) - 1.35 * np.exp(-age / 0.10), 0)
         dip = np.where((np.arange(many) + st["steps"]) % 2 == 0, 0.94, 0.58 + 0.30 * ear.thump)
         size = (np.clip(pop, 0, 1.05) * dip).astype(np.float32)[stall]
         cloth = reach < size
-        band = ((d * (3.0 if many == 8 else 5.0) + st["slid"] * (0.5 if scene != 1 else 0) + 0.25) % 1.0) < 0.52
+        band = ((d * (1.5 if many == 8 else 3.0) + st["slid"] * (0.5 if scene != 1 else 0) + 0.25) % 1.0) < 0.52
         hem = cloth & (reach > size - (0.13 if many == 8 else 0.07))
         lit = np.where(back < 0.95, 1.0, 0.7 * (stall % 2 == st["steps"] // 4 % 2)) * st["near"]
         tone = np.stack([c[CLOTH[j % 3]] for j in range(many)])[stall]
@@ -120,6 +120,6 @@ def render(f, rgb):
         hail = np.where(stall == st["turn"] * 2 % many, st["hat"][st["turn"]], 0)
         rgb += (glow * (hem * 0.85 + hail * band * 0.6))[:, None] * c["chalk"]
         if s.since < 6:  # sunrise: a hard-edged ring out of the floor
-            ring = np.abs(st["sun"] - 0.85 * s.since) < 0.20
+            ring = np.abs(st["sun"] - 0.75 - 0.8 * s.since) < 0.30
             rgb += (ring * alive * 1.1)[:, None] * c["sun"]
     rgb *= s.light

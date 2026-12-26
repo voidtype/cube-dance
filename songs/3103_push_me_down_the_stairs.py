@@ -18,8 +18,8 @@ def setup(cube):
     down = np.where(np.abs(y) > np.abs(x), x, -y)          # how far down the stairs, along rails and down posts
     tread = np.clip((down + 1.35) / 2.7 * TREADS, 0, TREADS - 0.001)
     return {"chime": Hero("lead", 300, 760), "score": Score(), "x": x, "y": y, "z": z,
-            "front": z > 0.95, "near": z > -0.95, "tread": tread.astype(int), "on": (tread % 1 < 0.72),
-            "cogs": Walkers(cube, 8), "turns": 0.0, "clock": 0.0, "hit": np.zeros(TREADS), "bang": 0.0, "door": 0.0,
+            "front": z > 0.95, "near": z > -0.95, "tread": tread.astype(int), "on": (tread % 1 < 0.94),
+            "cogs": Walkers(cube, 4), "turns": 0.0, "clock": 0.0, "hit": np.zeros(TREADS, np.float32), "bang": 0.0, "door": 0.0,
             "rings": [], "flight": 0.0, "up": 1.0}
 
 
@@ -56,7 +56,7 @@ def render(f, rgb):
         way = -1.0 if (int(whole) // TREADS + second) % 2 else 1.0
         cx, cy = way * (-0.55 + 1.1 * step), 0.6 - 1.2 * step - 0.18 * np.cos(2 * np.pi * part)
         angle *= -way
-        shine, long_, wide = 1.0, 1.75, 0.50 + 0.16 * e.rumble
+        shine, long_, wide = 1.0, 1.9, 0.56 + 0.16 * e.rumble
         tread = int(q["turns"] * 2) % TREADS
     else:
         way = 1.0
@@ -77,24 +77,25 @@ def render(f, rgb):
         if loud > 0.5:
             q["hit"][(tread + 4) % TREADS] = 1.0
 
-    # --- the stairs: hard teal treads, a faint flight always there while the drums play
-    glow = 0.13 * loud + q["hit"][q["tread"]] * (0.35 + 0.5 * loud)
+    # --- the stairs: hard teal treads, two at a time while the drums play
+    glow = q["hit"][q["tread"]] * (0.35 + 0.5 * loud)
     if way < 0:
-        glow = 0.13 * loud + q["hit"][TREADS - 1 - q["tread"]] * (0.35 + 0.5 * loud)
+        glow = q["hit"][TREADS - 1 - q["tread"]] * (0.35 + 0.5 * loud)
     rgb += (glow * q["on"] * q["near"])[:, None] * c["stair"]
 
     # --- the clock
-    ca, sa = np.cos(angle), np.sin(angle)
+    angle, cx, cy, wide = float(angle), float(cx), float(cy), float(wide)
+    ca, sa = float(np.cos(angle)), float(np.sin(angle))
     dx, dy = x - cx, y - cy
     u, v = dx * ca + dy * sa, -dx * sa + dy * ca           # across it, and up it towards the face
     au = np.abs(u)
     body = (au < wide) & (np.abs(v) < long_)
     if not falling:
         body &= q["front"] | (q["z"] > 0)
-    rim = body & (au > wide - 0.10)
+    rim = body & (au > wide - 0.09)
     face = body & (v > long_ - 0.85) & ~rim
     feet = body & (v < -long_ + 0.45)
-    rgb[body] = c["walnut"] * (0.40 + 0.35 * q["bang"]) * shine * (0.3 + 0.7 * alive)
+    rgb[body] = c["walnut"] * (0.62 + 0.38 * q["bang"]) * shine * (0.3 + 0.7 * alive)
     rgb[rim] = c["brass"] * (0.6 + 0.4 * q["bang"]) * shine
     rgb[feet] = c["brass"] * 0.8 * shine
     rgb[face] = c["ivory"] * min(1.0, (0.60 + 0.4 * h.level) * (0.5 + 0.5 * shine))
@@ -108,7 +109,7 @@ def render(f, rgb):
     # --- the door: slams with the snare, hangs open the second time
     if falling:
         swing = (1.1 + 0.4 * np.sin(np.pi * q["turns"])) if second else 1.2 * q["door"]
-        co, so = np.cos(angle + swing), np.sin(angle + swing)
+        co, so = float(np.cos(angle + swing)), float(np.sin(angle + swing))
         du, dv = dx * co + dy * so, -dx * so + dy * co
         door = (np.abs(du) < 0.17) & (np.abs(dv) < 1.8) & ~body
         rgb[door] = c["glass"] * (0.25 + 0.75 * q["door"])
@@ -136,12 +137,14 @@ def render(f, rgb):
     rgb *= s.light
 
     # --- the chimes: rings out of its face
-    if h.note and (not q["rings"] or q["rings"][-1][2] > 0.4):
+    if h.note and not falling and (not q["rings"] or q["rings"][-1][2] > 1.9):
         q["rings"].append([cx - sa * (long_ - 0.42), cy + ca * (long_ - 0.42), 0.0])
-        del q["rings"][:-3]
+        del q["rings"][:-2]
+    if falling:
+        q["rings"].clear()
     for r in q["rings"]:
         r[2] += beats
-        out = np.abs(np.hypot(x - r[0], y - r[1]) - 0.3 - 1.1 * r[2])
+        out = np.abs(np.hypot(x - r[0], y - r[1]) - 0.5 - 1.0 * r[2])
         ring = (out < 0.13) & q["front"]
         rgb += (ring * max(0.0, 1 - r[2] / 3) * s.hero_light)[:, None] * c["ivory"]
     q["rings"][:] = [r for r in q["rings"] if r[2] < 3]

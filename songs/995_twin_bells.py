@@ -65,6 +65,8 @@ def render(f, out):
     # --- the leap: over in the air once, then smaller hops as the scenes change
     if s.drop:
         st["air"], st["size"] = 0.0, 1.0
+        st["clang"] = [1.0, 1.0]
+        st["ring"] = [[0.0, -1], [0.0, 1]]
     elif storm and s.scene != st["scene"] and s.since > 8:
         st["air"], st["size"] = 0.0, 0.5
     st["scene"] = s.scene
@@ -85,6 +87,9 @@ def render(f, out):
     elif scene != 1:
         st["roll"] = TAU * round(st["roll"] / TAU)
     st["tilt"] += (st["roll"] - st["tilt"]) * (1 - math.exp(-db / 0.35))
+    # in the air everything rattles at full brightness; before the first drop the clock is half asleep
+    wild = (1 - t) ** 0.5 * st["size"] if flying else 0.0
+    awake = 1.0 if s.drops else 0.62
     turn = st["lean"] + over + st["tilt"]
     ca, sa = math.cos(turn), math.sin(turn)
     ox, oy = 0.5 * st["lean"], hop
@@ -94,8 +99,8 @@ def render(f, out):
     # --- the dial: twelve ticks that glow in the dark, wide on the snare, and the hands
     face = depth * alive
     hour = np.abs(wrap(angle * 12)) / 12
-    dial = hour < 0.030 + 0.075 * st["snap"] * busy
-    add(rgb, dial * front * alive * (0.42 + 0.5 * st["snap"]), c["radium"])
+    dial = hour < 0.035 + 0.075 * max(st["snap"] * busy, wild)
+    add(rgb, dial * front * alive * min(1.0, 0.42 + 0.5 * st["snap"] + 0.6 * wild), c["radium"])
     pace = 1 if scene != 2 else 3
     st["hand"] += (TAU * st["tick"] * pace / 12 - st["hand"]) * (1 - math.exp(-db / 0.10))
     behind = (st["hand"] - angle) % TAU  # how long ago the hand went by
@@ -112,12 +117,12 @@ def render(f, out):
     down = st["shelf"] & (x * st["foot"] > -0.1) if t >= 1 else st["shelf"] & (np.abs(x) < 0.3 + st["wave"])
     if s.drops or busy > 0.5:
         rgb[st["shelf"]] *= 0.25
-        add(rgb, down * alive * (0.22 + 0.78 * st["stomp"]) * (1.0 if t >= 1 else 0.35), c["red"])
+        add(rgb, down * alive * (0.22 + 0.78 * st["stomp"]) * (1.0 if t >= 1 else 0.35 + 0.65 * wild), c["red"])
     if st["wave"] < 2.5:  # it lands, and the shelf throws the shock up the posts
         shock = np.abs(y + 1.3 - 1.25 * st["wave"]) < 0.20
         add(rgb, shock * face * (1 - st["wave"] / 2.5), c["red"])
 
-    rgb *= float(s.light)
+    rgb *= float(s.light) * awake
 
     # --- the bells, and the striker between them
     shown = alive * float(s.hero_light)
@@ -136,10 +141,10 @@ def render(f, out):
         d = np.sqrt(np.square(u - side * 1.18) + np.square(v - 1.18) + np.square(z - 1.18))
         if four:
             d = np.minimum(d, np.sqrt(np.square(u + side * 1.18) + np.square(v + 1.18) + np.square(z - 1.18)))
-        dome = d < 0.62 + 0.10 * hit
+        dome = d < 0.62 + 0.10 * hit + 0.25 * wild
         rgb[dome] *= 0.1
-        add(rgb, dome * (0.34 + 0.45 * hit) * shown, c["brass"])
-        add(rgb, dome * hit * 0.7 * shown, c["clang"])
+        add(rgb, dome * min(1.0, 0.34 + 0.45 * hit + 0.5 * wild) * shown * awake, c["brass"])
+        add(rgb, dome * hit * 0.7 * shown * awake, c["clang"])
         for r in st["ring"]:
             if r[1] == side:
                 edge = np.abs(d - 0.72 - 1.0 * r[0]) < 0.075

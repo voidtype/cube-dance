@@ -32,7 +32,7 @@ def spot(way):
     """A point on the front face's outline, 0-16 steps round."""
     leg, part = divmod(way / 4 % 4, 1.0)
     v = 2.6 * part - 1.3
-    return ((v, -1.3), (1.3, v), (-v, 1.3), (-1.3, -v))[int(leg)]
+    return ((v, -1.15), (1.15, v), (-v, 1.15), (-1.15, -v))[int(leg)]
 
 
 def treads(step, y, runs, shift, thick):
@@ -101,9 +101,9 @@ def render(f, rgb):
 
     # --- the penitent, his candle, and the stone he has worn ------------------
     bx, by = spot(m["man"])
-    gap = np.hypot(m["px"] - bx, m["py"] - by) + 1.4 * deep
+    gap = np.hypot(m["px"] - bx, m["py"] - by) + 1.4 * np.maximum(deep - 0.14, 0)
     halo = np.clip(1 - gap / (0.85 + 0.45 * m["flare"]), 0, 1)
-    size = 0.25 + 0.06 * m["kneel"] + 0.05 * m["flare"]
+    size = 0.28 + 0.06 * m["kneel"] + 0.05 * m["flare"]
     man = np.clip((size - gap) * 18, 0, 1)
     m["worn"] *= float(np.exp(-beats / (3 if down else 10)))
     np.maximum(m["worn"], man, out=m["worn"])

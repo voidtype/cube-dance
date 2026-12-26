@@ -1,11 +1,11 @@
 """A wooden marble run. One heavy marble of bottle-blue glass rolls along a tilted beam across the front, gathers
 speed, plunges down a shaft, clacks on the floor, rolls back and is cranked up to go again, warming the wood it
 touches. At the drop the gate lifts and a dozen pour down all four shafts, dropping from peg to peg and elbowing
-each other out of time, while the brass pegs clack with the snare and the beams see-saw on the kick. Then they race
-round a tipping wooden dish, and then the kick fires them back up the shafts like a pinball table.
+each other out of time, while the brass pegs clack with the snare and the beams see-saw on the kick. Then the kick
+tips the beams for real and packs of marbles tumble from end to end, and after that it fires them back up the shafts like a pinball table.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score
+from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "Shaftin'", "artist": "Skope", "bpm": 110.0, "seconds": 253}
@@ -14,6 +14,10 @@ SWATCHES = {"glass": "#0838ff", "rim": "#35b8ff", "glint": "#f0fbff", "wood": "#
 IN = 1.15  # metres from the middle to the centre of a beam
 PEGS = np.array([1.15, 0.58, 0.0, -0.58, -1.15], np.float32)
 COUNT = 12
+SHAFTS = ((1, 1), (-1, 1), (1, -1), (-1, -1))
+# For the see-saw: which beam (0 runs across, 2 runs back), its height, its side, place in the queue, how many share it
+BEAMS = np.array([(0, 1, 1, 0, 3), (0, 1, 1, 1, 3), (0, 1, 1, 2, 3), (0, -1, 1, 0, 3), (0, -1, 1, 1, 3), (0, -1, 1, 2, 3),
+                  (2, 1, 1, 0, 2), (2, 1, 1, 1, 2), (2, 1, -1, 0, 2), (2, 1, -1, 1, 2), (0, 1, -1, 0, 2), (0, 1, -1, 1, 2)], float)
 
 
 def setup(cube):
@@ -22,15 +26,26 @@ def setup(cube):
     along = np.where((ax <= ay) & (ax <= az), x, np.where((ay <= ax) & (ay <= az), y, z))
     grain = np.sin(9 * (x + y + z) - 2.4 * along + 2.2 * np.sin(2.3 * along))
     rng = cube.rng
-    return {"hero": Hero("bass"), "score": Score(), "at": Place(cube), "xyz": np.asarray(cube.xyz, np.float32),
-            "x": x, "y": y, "z": z, "wood": np.where(grain > -0.25, 1.0, 0.38).astype(np.float32),
-            "post": (ax > 0.95) & (az > 0.95), "warm": np.zeros(cube.n, np.float32),
+    post = (ax > 0.95) & (az > 0.95)
+    xyz = np.asarray(cube.xyz, np.float32)
+    # Small neighbourhoods, so a marble only looks at the lights around it
+    box = np.floor((xyz + 1.301) / 0.4341).astype(int) @ np.array([36, 6, 1])
+    cells = [np.flatnonzero(box == b) for b in np.unique(box)]
+    return {"hero": Hero("bass"), "score": Score(), "xyz": xyz,
+            "x": x, "y": y, "z": z, "wood": np.where(grain > 0.1, 1.0, 0.12).astype(np.float32),
+            "post": post, "shafts": [np.flatnonzero(post & (x * a > 0) & (z * b > 0)) for a, b in SHAFTS],
+            "pegs": [[[i[np.abs(y[i] - PEGS[k] - 0.29) < w] for k in range(1, 5)] for i in map(np.flatnonzero, (
+                post & (x * a > 0) & (z * b > 0) for a, b in SHAFTS))] for w in (0.05, 0.13)],
+            "plank": (np.where(z > 0, 1.0, -1.0) * np.where(ax > az, z, x) / 1.3 * np.sign(y)).astype(np.float32),
+            "cells": cells, "mid": np.array([xyz[i].mean(0) for i in cells]),
+            "far": np.array([np.linalg.norm(xyz[i] - xyz[i].mean(0), axis=1).max() for i in cells]),
+            "roll": BEAMS[:, 3] * 0.5 - 0.5, "going": np.zeros(COUNT), "warm": np.zeros(cube.n, np.float32),
             # four marbles to each front shaft and two to each back one
             "sx": np.array([1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1], np.float32),
             "sz": np.array([1] * 8 + [-1] * 4, np.float32),
             "phase": np.array([0, 1, 2, 3, 4, 5, 6, 7, 1, 3, 5, 7], float) + 0.45 * rng.random(COUNT),
-            "rate": 0.88 + 0.3 * rng.random(COUNT), "lone": 0.0, "shove": 0.0, "clack": 0.0, "gate": 0.0,
-            "tip": 1.0, "see": 0.0, "race": 0.0, "fly": np.zeros(COUNT), "vel": np.zeros(COUNT), "spin": 0.0,
+            "rate": 0.88 + 0.3 * rng.random(COUNT), "lone": 0.0, "shove": 0.0, "clack": 0.0,
+            "tip": 1.0, "see": 0.0, "fly": np.zeros(COUNT), "vel": np.zeros(COUNT), "spin": 0.0,
             "hits": 0, "peg": np.zeros(COUNT, int), "knock": np.zeros((4, 5))}
 
 
@@ -107,15 +122,17 @@ def render(f, rgb):
                 st["knock"][q, min(4, peg[i] - 1)] = 1.0
         st["peg"] = peg
         size = 0.27
-    elif scene == 1:  # round the rim of a tipping dish, in a pack that bunches and spreads
-        st["race"] += beats * (0.13 + 0.10 * st["shove"])
-        lap = st["race"] + np.arange(8) / 8 + 0.035 * np.sin(2 * np.pi * (st["race"] * 2 + np.arange(8) * 0.37))
-        way = 2 * np.pi * lap
-        cx, cz = np.cos(way), np.sin(way)
-        wide = IN / np.maximum(np.abs(cx), np.abs(cz))
-        cx, cz = cx * wide, cz * wide
-        centres = np.stack((cx, _dish(st, cx, cz), cz), 1).astype(np.float32)
-        size = 0.32
+    elif scene == 1:  # the kick tips the beams and the packs tumble from end to end, top and bottom opposite ways
+        st["going"] += beats * 4.2 * st["tip"] * BEAMS[:, 1] * (0.85 + 0.5 * (st["rate"] - 0.88))
+        st["roll"] = st["roll"] + beats * st["going"]
+        low, high = -IN + 0.5 * BEAMS[:, 3], IN - 0.5 * (BEAMS[:, 4] - 1 - BEAMS[:, 3])
+        hit = (st["roll"] < low) | (st["roll"] > high)
+        st["going"] = np.where(hit, -0.22 * st["going"], st["going"])
+        st["roll"] = np.clip(st["roll"], low, high)
+        over = BEAMS[:, 0] == 0
+        centres = np.stack((np.where(over, st["roll"], BEAMS[:, 2] * IN), BEAMS[:, 1] * IN,
+                            np.where(over, BEAMS[:, 2] * IN, st["roll"])), 1).astype(np.float32)
+        size = 0.27
     else:  # each kick fires them up the shafts and gravity brings them down
         if ear.kick:
             odd = np.arange(COUNT) % 4 < 2
@@ -128,33 +145,26 @@ def render(f, rgb):
         st["fly"] = np.clip(st["fly"], 0, 2.35)
         centres = np.stack((st["sx"] * IN, st["fly"] - IN, st["sz"] * IN), 1).astype(np.float32)
         size = 0.28
-    size = size * (1 + 0.10 * h.level)
+    size = float(size * (1 + 0.10 * h.level))
 
     # --- the wood. Beams see-saw on the kick, the shafts hum with the bass
-    plank = np.where(z > 0, 1.0, -1.0) * st["see"] * np.where(np.abs(x) > np.abs(z), z, x) / 1.3
-    lifted = np.clip(0.5 + 0.9 * plank * np.sign(y), 0, 1)
-    rail = 0.14 + 0.44 * lifted * drive * (0.5 + 0.5 * st["shove"])
-    shaft = 0.12 + 0.36 * ear.rumble * drive
+    lifted = np.clip(0.2 - float(1.5 * st["see"]) * st["plank"], 0, 1)
+    rail = 0.10 + lifted * float(0.62 * drive * (0.4 + 0.6 * st["shove"]))
+    shaft = float(0.10 + 0.34 * ear.rumble * drive)
     wood = st["wood"] * np.where(st["post"], shaft, rail)
-    if scene == 1:
-        dish = np.abs(y - _dish(st, x, z))
-        wood = wood * 0.35 + st["wood"] * (dish < 0.17) * (0.55 + 0.35 * st["shove"])
     if scene == 2:  # the shafts light up behind the marbles, like a strength tester
-        wood *= 0.8
-        for q, (a, b) in enumerate(((1, 1), (-1, 1), (1, -1), (-1, -1))):
-            mine = (st["sx"] == a) & (st["sz"] == b)
-            high = float(centres[mine, 1].max())
-            wood += st["wood"] * (st["post"] & (x * a > 0) & (z * b > 0) & (y < high)) * 0.45
-    rgb += c["wood"] * (wood * alive)[:, None]
-    rgb += c["honey"] * (st["warm"] * st["wood"] * alive * 0.62)[:, None]
+        for idx, (a, b) in zip(st["shafts"], SHAFTS):
+            high = float(centres[(st["sx"] == a) & (st["sz"] == b), 1].max())
+            wood[idx] += st["wood"][idx] * (y[idx] < high) * 0.5
+    rgb += c["wood"] * (wood * np.float32(alive))[:, None]
+    rgb += c["honey"] * (st["warm"] * st["wood"] * np.float32(alive * 0.55))[:, None]
 
     # --- brass pegs across the shafts, and the gate that holds the crowd of marbles back
-    if scene in (0, 2):
-        for q, (a, b) in enumerate(((1, 1), (-1, 1), (1, -1), (-1, -1))):
-            here = st["post"] & (x * a > 0) & (z * b > 0)
+    if scene >= 0:
+        for q, pegs in enumerate(st["pegs"][int(scene == 1)]):  # with the shafts empty, they're big brass clappers
             for k in range(1, 5):
-                on = max(st["knock"][q, k], 0.8 * st["clack"] * ((k + q + st["hits"]) % 2 == 0), 0.12)
-                rgb += c["brass"] * ((here & (np.abs(y - PEGS[k] + size) < 0.045)) * on * alive)[:, None]
+                on = max(st["knock"][q, k], (0.8 + 0.2 * (scene == 1)) * st["clack"] * ((k + q + st["hits"]) % 2 == 0), 0.12)
+                rgb[pegs[k - 1]] += c["brass"] * float(on * alive)
     elif st["knock"][0, 4] > 0.02:
         near = np.sqrt((x - IN) ** 2 + (y + IN) ** 2 + (z - IN) ** 2)
         ring = np.abs(near - 1.3 * (1 - st["knock"][0, 4])) < 0.10
@@ -165,27 +175,26 @@ def render(f, rgb):
     rgb *= s.light
 
     # --- the marbles: dark glass, a bright rim, and a glint that rolls round inside
-    st["warm"] *= np.exp(-beats / (1.6 if scene >= 0 else 2.6))
+    st["warm"] *= float(np.exp(-beats / (0.8 if scene >= 0 else 1.8)))
     best = np.full(len(x), 9.0, np.float32)
     glint = np.zeros(len(x), bool)
     turn = 2 * np.pi * st["spin"]
+    close = np.linalg.norm(st["mid"][None] - centres[:, None], axis=2) < st["far"] + size + 0.06
     for i, centre in enumerate(centres):
-        off = xyz - centre
+        near = np.flatnonzero(close[i])
+        if not len(near):
+            continue
+        idx = np.concatenate([st["cells"][k] for k in near])
+        off = xyz[idx] - centre
         gap = np.sqrt(np.einsum("ij,ij->i", off, off))
-        np.minimum(best, gap, out=best)
-        spot = off[:, 0] * np.cos(turn + i) + off[:, 1] * np.sin(turn + i)
-        glint |= (gap < size) & (spot > 0.45 * size)
+        best[idx] = np.minimum(best[idx], gap)
+        spot = off[:, 0] * float(np.cos(turn + i)) + off[:, 1] * float(np.sin(turn + i))
+        glint[idx] |= (gap < size) & (spot > 0.45 * size)
+    idx = np.flatnonzero(best < size + 0.05)  # a thin dark edge so each one stands clear of the wood
+    best, glint = best[idx], glint[idx]
     ball = best < size
-    st["warm"] = np.maximum(st["warm"], (best < size * 1.1).astype(np.float32))
-    rgb[best < size + 0.05] = 0  # a thin dark edge so each one stands clear of the wood
-    depth = np.clip(best / size, 0, 1)
-    body = c["glass"] * 0.85 + (c["rim"] - c["glass"] * 0.85) * (depth ** 3)[:, None]
-    power = alive * s.hero_light * (0.75 + 0.30 * h.level)
-    rgb += body * (ball * power)[:, None]
-    rgb += c["glint"] * (glint * power * 0.75)[:, None]
-
-
-def _dish(st, x, z):
-    """The height of the dish's rim, tipping round and rocking with the kick."""
-    turn = 2 * np.pi * st["spin"] / 16
-    return 0.42 * (x * np.cos(turn) + z * np.sin(turn)) + 0.22 * st["see"] * x
+    st["warm"][idx] = np.maximum(st["warm"][idx], ball)
+    depth = np.square(np.clip(best / float(size), 0, 1))
+    body = c["glass"] * 0.95 + (c["rim"] - c["glass"] * 0.95) * np.square(depth)[:, None]
+    power = float(alive * s.hero_light * (0.85 + 0.30 * h.level))
+    rgb[idx] = body * (ball * power)[:, None] + c["glint"] * (glint * power * 0.75)[:, None]

@@ -1,5 +1,6 @@
 """Weather in the stomach. Tangerine rain falls down the front posts in the swing of the hats, and every
-drop that lands opens two wings and flutters up again to the middle of the roof. The kick rings the puddle.
+drop that lands opens two wings and flutters up again to the middle of the roof. The kick rings the puddle, which
+lies all down both sides of the floor and gets wider as the song fills out.
 In the chorus they all land on one post: it becomes the body, the faces beside it are its wings, and the
 kick beats them open until the tips fold round the next post, tangerine at the shoulder, raspberry at the tip. The body then moves to the other
 post, to both at once with the wings clapping in the middle, and last to the middle of the front itself.
@@ -23,7 +24,8 @@ def setup(cube):
     v = np.where(wide, 2 + g.y, np.where(g.y < 0, ax, 4 - ax))
     face = np.abs(g.z) > 0.8  # front and back squares, without the rails that join them
     front = g.z > 0.8
-    weight = np.where(front, 1.0, 0.4) * face
+    weight = np.where(front, 1.0, 0.55) * face
+    pond = np.flatnonzero((np.abs(g.z) <= 0.8) & (g.y < -0.8))  # the puddle down both sides, seen from the front
     cell = np.clip(v * 200, 0, 800).astype(int) + 801 * (g.x >= 0)
     # How far along a wing each light is, for each place a body can be. 9 is no wing, 0-1 the rails, then the post.
     post, rail = np.asarray(g.post), np.abs(g.y) > 0.8
@@ -43,7 +45,8 @@ def setup(cube):
             "far": np.where(front, 1.0, 0.6).astype(np.float32), "y": g.y.astype(np.float32),
             "eyes": (g.corner & front).astype(np.float32), "rain": [], "flies": [], "rings": [], "turn": 0, "air": 0.0,
             "wait": 0.0, "open": 0.0, "beatin": 0.0, "flap": 0.0, "hop": 0, "hopped": 9.0, "old": [0, 9.0],
-            "wing": 0.0, "blush": 0.0}
+            "wing": 0.0, "blush": 0.0,
+            "pond": pond, "away": (1 - g.z[pond]).astype(np.float32), "wet": 0.0}
 
 
 def bars(gap, reach, thick):
@@ -101,6 +104,13 @@ def render(f, rgb):
         line[:, 3] += (np.abs(v - r) < 0.2) * max(0.0, 1.1 - r / 2.4)
     line[:, 3] += (v < 1.0) * (0.12 + 0.3 * ear.rumble)
 
+    st["wet"] += (0.35 + 0.65 * drive - st["wet"]) * (1 - np.exp(-beats / 4))
+    away = st["away"]
+    wave = (away * 2.6 - 0.35 * st["flap"]) % 1.0 < 0.62  # ripples running to the back
+    water = wave * (away < 0.2 + 2.0 * st["wet"]) * (0.26 + 0.34 * ear.rumble)
+    for r in st["rings"]:
+        water += (np.abs(away - r) < 0.22) * max(0.0, 0.8 - r / 3)
+
     # The singer: a butterfly with room made round it
     st["hopped"] += beats
     st["old"][1] += beats
@@ -145,3 +155,4 @@ def render(f, rgb):
     full *= (room[cell] * s.light)[:, None].astype(np.float32)
     full[:, 2] += voice[cell] * weight * (s.hero_light * 1.15)
     rgb += full @ paint
+    rgb[st["pond"]] += (water * alive * s.light)[:, None].astype(np.float32) * paint[3]

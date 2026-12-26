@@ -25,7 +25,7 @@ def setup(cube):
     turned = np.zeros(cube.n, bool)  # the rails that run away from the crowd
     for run in cube.runs:
         turned[run] = np.ptp(p[run], axis=0).argmax() == 2
-    x, y, z = p.T
+    x, y, z = (np.ascontiguousarray(v) for v in p.T)
     return {"hero": Hero("stab", 330, 1500), "score": Score(), "p": p, "x": x, "y": y, "z": z,
             "far": np.where(turned, z * 0.5 + np.sign(x) * 0.65, x), "ends": np.asarray(cube.corner_xyz, np.float32),
             "nearer": np.where(z > 1.0, 1.0, 0.5).astype(np.float32),
@@ -38,6 +38,18 @@ def spot(ends, loop, u):
     k = int(np.floor(u)) % 4
     a, b = ends[loop[k]], ends[loop[(k + 1) % 4]]
     return a + (b - a) * (u % 1.0), (b - a) / 2.6
+
+
+def gap2(st, q):
+    """How far every light is from a point, squared."""
+    a, b, e = (float(v) for v in q)
+    return np.square(st["x"] - a) + np.square(st["y"] - b) + np.square(st["z"] - e)
+
+
+def put(rgb, colour, amount):
+    """Add a colour where there is any of it."""
+    i = np.flatnonzero(amount)
+    rgb[i] += (colour * amount[i, None]).astype(np.float32)
 
 
 def render(f, rgb):
@@ -100,52 +112,53 @@ def render(f, rgb):
 
     # --- the moor: hard gaps of violet between black trees, thicker with the bass ---
     gap = (st["far"] + st["trees"]) / 0.72 % 1.0
-    wide = 0.30 + 0.22 * ride * (0.4 + 0.6 * ear.rumble)
-    pale = (gap < wide) * (0.26 + 0.34 * ride * (0.5 + 0.5 * ear.rumble)) * alive * st["nearer"]
-    rgb += c["moor"] * pale[:, None]
+    wide = 0.25 + 0.15 * ride * (0.4 + 0.6 * ear.rumble)
+    pale = (gap < wide) * (0.28 + (0.36 + 0.2 * wild) * ride * (0.5 + 0.5 * ear.rumble)) * alive * st["nearer"]
+    put(rgb, c["moor"], pale)
 
     # --- hoof sparks run out along the ground, in broken clods ---
     if st["hoof"] < 1.1 and ride > 0.2:
         out = np.abs(x - st["hoof_x"])
         reach = 1.9 * min(1.0, st["hoof"] / 0.4)
         clods = (out < reach) * (out > reach - 0.95) * (out / 0.24 % 1.0 < 0.62) * (y < -1.0 + 0.30 * (1 - st["hoof"]))
-        rgb += c["spark"] * (clods * ride * alive * np.clip(1.3 - st["hoof"], 0, 1) * 1.2 * st["nearer"])[:, None]
+        put(rgb, c["spark"], clods * ride * alive * np.clip(1.3 - st["hoof"], 0, 1) * 1.2 * st["nearer"])
 
     # --- the man himself is where the light isn't ---
     off = np.abs(x - bx)
     half = 0.30 + 0.05 * ear.thump * ride
-    rgb *= (off > half)[:, None]
+    rgb[off <= half] = 0
     behind = -st["way"] * (x - bx)
     if wild:  # arms out, reaching past the crowd on both sides
         arm = (off > half + 0.10) * (off < half + 0.35 + 0.85 * max(st["cape"], 0.45 * ear.thump)) * (np.abs(y) > 1.0)
     else:
         arm = (behind > half + 0.10) * (behind < half + 0.10 + 1.5 * st["cape"]) * (np.abs(y) > 0.35)
     arm = arm * (0.25 + 1.0 * st["cape"]) * ride * st["nearer"] * (ride if wild else min(1.0, 3 * st["cape"]))
-    rgb *= (1 - np.clip(2 * arm, 0, 1))[:, None]
-    rgb += c["cape"] * (arm * alive)[:, None]
+    rgb[arm > 0.1] = 0
+    put(rgb, c["cape"], arm * alive)
     edge = np.clip(2 - np.abs(off - half - 0.045) / 0.04, 0, 1)
-    rgb += c["moon"] * (edge * alive * (0.45 + 0.55 * ear.thump * ride) * st["nearer"])[:, None]
+    put(rgb, c["moon"], edge * alive * (0.45 + 0.55 * ear.thump * ride) * st["nearer"])
 
     # --- his laugh, left behind it in lumps ---
     rgb *= s.light
     glow = alive * s.hero_light
     look = 0.13 * np.sin(2 * np.pi * st["tb"]) * (st["tb"] < 1) if ride > 0.5 else 0.16 * np.sin(st["roll"] * 0.8)
-    size = 0.40 + 0.10 * st["grin"]
+    size = 0.50 + 0.10 * st["grin"]
     if wild:
+        laugh = np.zeros(len(x), np.float32)
         for v in heads:
             sense = st["way"] * (-1 if loop is FRONT and v is not heads[0] else 1)
-            for k in range(1, 5):
-                q, _ = spot(st["ends"], loop, v - sense * 0.27 * k)
-                d = np.sqrt(np.square(p - q).sum(axis=1))
-                rgb += c["wax"] * ((d < 0.21 - 0.025 * k) * (0.85 - 0.15 * k) * (0.5 + 0.5 * st["grin"]) * glow)[:, None]
+            for k in range(1, 4):
+                q, _ = spot(st["ends"], loop, v - sense * (0.12 + 0.26 * k))
+                laugh[gap2(st, q) < (0.24 - 0.03 * k) ** 2] = 1.0 - 0.2 * k
+        rgb[laugh > 0] = 0
+        put(rgb, c["wax"], laugh * (0.55 + 0.45 * st["grin"]) * glow)
     for q, along in places:
-        v = p - q
-        d = np.sqrt(np.square(v).sum(axis=1))
-        t = v @ along - look
-        lump = np.clip((size - d) / 0.03, 0, 1)
-        eyes = np.abs(np.abs(t) - 0.17) < 0.055
-        mouth = np.abs(t) < 0.03 + 0.08 * st["grin"]
-        rgb *= (1 - np.clip((size + 0.10 - d) / 0.02, 0, 1))[:, None]  # a dark rim, so it stands clear of everything
-        skin = lump * ~eyes * ~mouth * glow
-        rgb += (c["wax"] * 0.75 + c["bone"] * 0.5 * st["grin"]) * skin[:, None]
-        rgb += c["spark"] * (lump * mouth * (0.3 + 1.0 * st["grin"]) * glow)[:, None]
+        d = gap2(st, q)
+        near = np.flatnonzero(d < (size + 0.10) ** 2)
+        rgb[near] = 0  # a dark rim, so it stands clear of everything
+        i = near[d[near] < size**2]
+        t = (p[i] - q) @ along - look
+        eyes = np.abs(np.abs(t) - 0.22) < 0.06
+        mouth = np.abs(t) < 0.11 * st["grin"]
+        rgb[i] = (c["wax"] * 1.05 + c["bone"] * 0.35 * st["grin"]) * (~eyes & ~mouth)[:, None] * glow
+        rgb[i] += c["spark"] * (mouth * 1.2 * glow)[:, None]

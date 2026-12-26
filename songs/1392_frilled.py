@@ -30,7 +30,8 @@ def setup(cube):
             "deep": ((1 - g.z) / 2).astype(np.float32), "plates": plates.astype(np.float32),
             "patch": (np.sin(5.1 * g.x + 2 * g.z) + np.sin(4.3 * g.y - 3 * g.z) + np.sin(3.7 * g.z + 2.2 * g.x)).astype(np.float32),
             "eye": 0.5, "look": 0.5, "blink": 9.0, "open": 0.0, "wide": 0.3, "wheel": 0.0, "rage": 0.0, "bite": 9.0,
-            "foot": [9.0, 9.0], "step": 0, "rings": [], "rattle": 0.0, "side": 1, "crawl": 0.0, "idle": 0.0}
+            "foot": [9.0, 9.0], "step": 0, "rings": [], "rattle": 0.0, "side": 1, "crawl": 0.0, "heard": 0.0, "quick": 0.0, "while": 0.0, "long": 0.0,
+            "most": 0.0, "since": 99.0, "drops": 0, "mad": False, "idle": 0.0}
 
 
 def render(f, rgb):
@@ -40,13 +41,30 @@ def render(f, rgb):
     ear, b = s.ear, f.dt / s.span
     if f.discontinuity:
         q["rings"].clear()
-        q.update(open=0.0, rage=0.0, bite=9.0, foot=[9.0, 9.0])
+        q.update(open=0.0, rage=0.0, bite=9.0, foot=[9.0, 9.0], mad=False, quick=0.0, long=0.0, since=99.0)
+        q["while"] = 0.0
     alive = min(1.0, 3 * f.energy)
     front, deep = q["front"], q["deep"]
-    want = float(np.clip((s.storm - 0.55) / 0.3, 0, 1)) if s.drops else 0.0
+    # The drop here is a wall of loudness after a long half-loud wait, so listen for exactly that
+    wave = f.audio.wave
+    loud = float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean())) if wave is not None and len(wave) else 0.8 * f.energy
+    q["heard"] += b
+    q["quick"] += (loud - q["quick"]) * (1 - np.exp(-f.dt / 0.12))
+    q["while"] += (loud - q["while"]) * (1 - np.exp(-f.dt / 0.45))
+    q["long"] += (loud - q["long"]) * (1 - np.exp(-f.dt / 1.6))
+    q["most"] = max(q["long"], q["most"] * np.exp(-f.dt / 400))
+    full = max(q["most"], 0.62 if q["heard"] < 200 else 1e-3)
+    q["since"] += b
+    drop = not q["mad"] and q["quick"] > 0.78 * full and q["while"] > 0.60 * full
+    if drop:
+        q["mad"], q["since"], q["drops"] = True, 0.0, q["drops"] + 1
+    elif q["mad"] and q["since"] > 16 and q["long"] < 0.48 * full:
+        q["mad"] = False
+    want = float(q["mad"])
+    twitch = float(np.clip((q["quick"] / full - 0.36) * 4, 0, 1))
     q["rage"] += (want - q["rage"]) * (1 - np.exp(-f.dt / (0.03 if want > q["rage"] else 0.5)))
     rage = q["rage"]
-    scene = (s.scene + s.drops - 1) % 4 if s.drops else 0
+    scene = (int(q["since"] // 32) + q["drops"] - 1) % 4 if q["drops"] else 0
     if h.note:
         q["side"] = -q["side"]
         q["rattle"] = 1.0
@@ -80,15 +98,19 @@ def render(f, rgb):
             rgb += c["scale"] * (toes * hit * (1.0 - 0.5 * rage))[:, None]
 
     # --- the collar: snaps open with the bass, folds flat without it
-    if s.drop:
+    if drop:
         q["open"], q["wide"] = 0.0, 0.9
-    hold = h.on or s.since < 3
-    goal = (0.62 + 0.45 * h.level) if hold else 0.16
+    hold = h.on or q["since"] < 3
+    goal = (0.62 + 0.45 * h.level) if hold else 0.30
     q["open"] += (goal - q["open"]) * (1 - np.exp(-f.dt / (0.045 if goal > q["open"] else 0.11)))
     q["wide"] += (0.12 + 0.55 * h.pitch + 0.25 * q["rattle"] - q["wide"]) * (1 - np.exp(-f.dt / 0.09))
+    if rage < 0.9 and twitch > 0.02:     # still waiting, but a loud note makes the collar flinch half open
+        rib = (q["throat"] / 2 * RIBS) % 1.0
+        half = front & (q["reach"] < 0.25 + 0.6 * twitch * (0.5 + 0.5 * h.level)) & (rib < 0.72)
+        rgb += np.where((rib < 0.30)[:, None], c["blood"], c["frill"]) * (half * (0.55 * twitch * calm * alive))[:, None]
     if rage > 0.01:
-        q["wheel"] += b * (0.0 if scene < 2 else 0.055 * (1 if s.drops % 2 else -1) * (1 + 2 * q["rattle"]))
-        shake = 0.012 * q["rattle"] * np.sin(40 * s.since)
+        q["wheel"] += b * (0.0 if scene < 2 else 0.055 * (1 if q["drops"] % 2 else -1) * (1 + 2 * q["rattle"]))
+        shake = 0.012 * q["rattle"] * np.sin(40 * q["since"])
         rib = ((q["throat"] / 2 + q["wheel"] + shake) * RIBS) % 1.0
         spoke = rib < 0.30
         gap = rib > 0.90
@@ -123,8 +145,8 @@ def render(f, rgb):
         fade = np.clip((1.1 - a) * 3, 0, 1) * alive * (0.35 + 0.65 * rage)
         mouth = post & (np.abs(g.y) < jaw)
         tooth = post & (np.abs(np.abs(g.y) - jaw) < 0.10)
-        rgb *= (1 - 0.92 * post * fade)[:, None]
-        rgb += c["gum"] * (mouth * fade * 0.60)[:, None]
+        rgb *= (1 - 0.92 * (mouth | tooth) * fade)[:, None]
+        rgb += c["gum"] * (mouth * fade * 0.70)[:, None]
         rgb += c["bone"] * (tooth * fade * 1.0)[:, None]
 
     # --- the eye
@@ -148,4 +170,3 @@ def render(f, rgb):
         lidded = np.clip((0.17 - d) * 40, 0, 1) * top
         rgb *= (1 - np.clip((0.23 - d) * 40, 0, 1) * top * rage)[:, None]
         rgb += c["eye"] * (lidded * (d > 0.030) * rage * alive * 1.1 * lid)[:, None]
-    rgb *= s.light

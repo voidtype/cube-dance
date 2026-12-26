@@ -19,13 +19,13 @@ def setup(cube):
     flat = np.where(axis == 2, z, x)  # sideways on whichever wall it is
     front = (z > 0.75) & (axis != 2)
     along = np.where(axis == 0, x, np.where(axis == 1, y, z))
-    course = along * 4.5 + 0.5 * (axis == 1)
+    course = along * 2.6 + 0.5 * (axis == 1)
     tone = cube.rng.random(64).astype(np.float32)[(np.floor(course).astype(int) * 7 + at.edge * 5) % 64]
     # Down the fire escape: half the roof, four landings of a post, half the street
     way = np.where(axis == 1, 1 + 2 * (1 - y), np.where(y > 0, np.abs(x), 6 - np.abs(x)))
     return {"hero": Hero("stab", 300, 2000), "score": Score(), "y": y, "flat": flat, "front": front, "axis": axis,
             "left": x < 0, "way": way.astype(np.float32), "tone": tone, "ax": np.abs(x), "z": z,
-            "brick": (course % 1.0 > 0.13).astype(np.float32), "post": axis == 1,
+            "brick": (course % 1.0 > 0.08).astype(np.float32), "post": axis == 1,
             "stairs": 0.0, "to": 0.0, "gang": np.array([0.0, 1.0]), "goal": np.array([0.0, 1.0]),
             "turn": 0, "moved": 9.0, "kick": 0.0, "snap": 0.0, "rung": 0.0, "rung_to": 0.0, "hit": 0.0}
 
@@ -66,19 +66,23 @@ def render(f, rgb):
     fall = y * 0.72 + q["stairs"]
     gap = np.abs(q["flat"] - zigzag(fall))
     if scene == 1 or scene == 3:         # two staircases crossing
-        gap = np.minimum(gap, np.abs(q["flat"] + zigzag(fall)))
-    wide = (0.50 - 0.12 * party + 0.10 * ear.rumble) * (0.35 + 0.65 * squeeze)
+        gap = np.minimum(gap, np.abs(q["flat"] + zigzag(fall)) + 0.06)
+    wide = (0.44 - 0.16 * party + 0.08 * ear.rumble) * (0.35 + 0.65 * squeeze)
     wall = (gap < wide) & (gap > 0.13)
-    bright = (0.34 + 0.30 * ear.rumble + 0.20 * q["kick"]) * alive * squeeze
+    if party > 0.5:                      # the ladders take over the posts and the back goes dark
+        wall &= ~q["post"] & (q["z"] > -0.7)
+    elif s.drive > 0.5:
+        wall &= q["z"] > -0.7
+    bright = (0.58 + 0.22 * ear.rumble + 0.20 * q["kick"]) * alive * squeeze
     tone = q["tone"][:, None]
-    rgb += (c["rust"] * (1 - tone) + c["brick"] * tone) * (wall * q["brick"] * bright)[:, None]
+    rgb += (c["rust"] * (1 - tone) + c["brick"] * tone) * (wall * q["brick"] * bright * (0.6 + 0.4 * q["tone"]))[:, None]
 
     # Kick: the street, and light splashing up the feet of the posts. Snare: the cornice.
     on = min(1.0, 0.45 + 0.55 * s.drive) * alive * squeeze
     street = (y < -0.8) | (q["post"] & (y < -0.95 + 0.75 * q["kick"]))
-    rgb += c["gold"] * (street * q["kick"] * on * (0.55 + 0.35 * party))[:, None]
+    rgb += c["gold"] * (street * (q["kick"] > 0.3) * q["kick"] * on * (0.55 + 0.35 * party))[:, None]
     roof = (y > 0.8) & (q["ax"] > 1 - 1.1 * q["snap"] ** 0.5)
-    rgb += c["teal"] * (roof * q["snap"] * on * 0.85)[:, None]
+    rgb += c["teal"] * (roof * (q["snap"] > 0.3) * q["snap"] * on * 0.95)[:, None]
 
     # The drop: ladders on the posts, then the street in gold
     if s.drops and party > 0.05:
@@ -107,10 +111,10 @@ def render(f, rgb):
         q["hit"] = 1.0
     q["hit"] *= np.exp(-beats / 0.5)
     q["gang"] += (q["goal"] - q["gang"]) * (1 - np.exp(-beats / 0.11))
-    apart = 2.0 if party > 0.4 else 3.0
+    apart = 3.0
     where = np.where(q["left"], q["gang"][0], q["gang"][1])
     off = np.abs((q["way"] - where + apart / 2) % apart - apart / 2)
-    walls = q["front"] if party < 0.6 else q["front"] | (q["axis"] != 2)
-    size = 0.24 + 0.08 * q["hit"]
+    walls = q["front"]
+    size = 0.27 + 0.08 * q["hit"]
     rgb *= (1 - 0.92 * (walls & (off < size + 0.17)))[:, None]
     rgb += c["suit"] * (walls * (off < size) * (0.62 + 0.38 * max(h.level, q["hit"])) * alive * s.hero_light)[:, None]

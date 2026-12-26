@@ -2,8 +2,9 @@
 blue-grey at the root, glass at the tip. The bass is the wind, and each growl runs a glint down the whole crust.
 When a branch has all it can hold it's flicked: the crust jumps off along the wood in splinters behind a hard white
 crack and leaves raw black. At a drop everything lets go at once from the middle of the front. After it
-the bare wood is split, and the snare shows amber sap wherever there's no frost. From the second drop the crack itself
-is amber."""
+the bare wood is split and amber sap shows through in the loud parts. Every other drop is the wood's turn: over the last
+four beats the frost shrinks to a few blue needles, then the crust bursts off one post at a time, one a beat, and
+the wood under it floods with strong amber sap that runs, throbs with the kick, and slowly freezes over again."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -30,7 +31,9 @@ def setup(cube):
     rng = cube.rng
     return {"hero": Hero("bass"), "score": Score(), "at": g, "u": u, "front": front,
             "edge": g.edge, "depth": np.where(front, 1.0, 0.6).astype(np.float32),
-            "thin": g.lane < 0.5, "split": ((u * 7).astype(int) % 2 == 1) & (g.lane < 0.6) & front,
+            "thin": g.lane < 0.5, "split": ((u * 6).astype(int) % 3 == 1) & (g.lane < np.where(front, 0.62, 0.3)),
+            "turnof": np.select([g.edge == 2, g.edge == 0, g.edge == 10, g.edge == 1], [0, 1, 2, 3], 1).astype(np.float32),
+            "flood": 99.0,
             "rank": rng.permuted(np.tile(np.arange(6) / 6, (12, 1)), axis=1),
             "rag": (0.62 + 0.38 * g.lane).astype(np.float32), "pace": (0.35 + 0.75 * rng.permutation(g.lane)).astype(np.float32),
             "slant": ((g.x + g.y) / 4 + 0.5).astype(np.float32),
@@ -80,16 +83,22 @@ def render(f, rgb):
     st["flick"] = min(99.0, st["flick"] + beats)
     busy = s.drive > 0.45
     hard = s.storm > 0.6 or s.drops > 0 and s.drive > 0.75
+    st["flood"] = min(99.0, st["flood"] + beats)
+    few = float(np.clip(s.togo / 4, 0, 1)) if s.togo < 4 and s.since > 8 else 1.0  # shrinking before a drop
     scene = (s.scene + s.drops) % 4 if s.drops else (s.opened // 32) % 4
 
     # --- what the hits do to the crust
     if s.drop:
         let_go(st, True, scene)
+        song = f.track  # joined part way through, the count of drops is wrong, so go by the place in the song
+        far = (song.elapsed or 0) / song.duration if song and song.duration else 0.0
+        if (0.35 < far < 0.48 or far > 0.65) if far else s.drops % 2 == 0:
+            st["flood"] = 0.0
         st["dir"] = 1 if s.drops % 2 else -1
     elif ear.beat:
         st["count"] += 1
         hold = 4 if hard else 8
-        if busy and st["count"] >= hold and s.since > 3:
+        if busy and st["count"] >= hold and s.since > 3 and few == 1:
             let_go(st, False, scene)
             if s.scene % 2:
                 st["dir"] = -st["dir"]
@@ -123,19 +132,22 @@ def render(f, rgb):
     on = (along < 1) & (long > 0.03)
     if st["shape"] == FUR:
         on &= st["thin"]
-    tip = np.where(on, along, 0) ** 4
-    amount = on * st["depth"] * alive
+    if few < 1:
+        on &= g.lane < 0.12 + 0.75 * few
+    tip = np.where(on, along, 0) ** 4 * few
+    amount = on * st["depth"] * alive * (0.45 + 0.55 * few)
 
     # Glints: a hard bright patch blown along every edge, one for each growl
     shine = np.zeros_like(u)
     for i in range(len(st["glints"])):
         st["glints"][i] += beats / 1.1
         d = st["glints"][i] * 1.3 - u
-        shine = np.maximum(shine, (d > 0) * (d < 0.26) * np.float32(1.0))
+        shine = np.maximum(shine, (d > 0) * (d < 0.26) * np.float32(few))
     st["glints"] = [v for v in st["glints"] if v < 1.1]
 
     bared = np.ones_like(u)
-    if st["flick"] < 5:
+    flooded = st["flood"] < 14  # nothing but sap to see
+    if st["flick"] < 5 and not flooded:
         # The crack runs across and the crust leaves behind it. At a drop it runs out from the middle of the front.
         late = 0.35 * st["hit"] if st["burst"] else 0.8 * (st["slant"] if way > 0 else 1 - st["slant"])
         age = st["flick"] - late
@@ -152,13 +164,29 @@ def render(f, rgb):
         rgb += (crack * alive)[:, None] * c["sap" if s.drops >= 2 else "glass"]
     amount = amount * bared
 
-    # Sap in the split wood, only where there's no frost
-    if s.drops and st["sap"] > 0.03:
-        gap = st["split"] & (st["len"].max(axis=1) < 0.05)[edge]
-        rgb += (gap * st["sap"] * bared * s.drive * 0.9)[:, None] * c["sap"]
+    # Sap in the split wood, all through the loud parts, and no frost sticks to it
+    if s.drops and s.calm < 16 and few == 1 and not flooded:
+        rgb[st["split"]] = 0.0
+        amount = amount * ~st["split"]
+        rgb += (st["split"] * bared * st["depth"] * (alive * (0.62 + 0.35 * st["sap"])))[:, None] * c["sap"]
 
     rgb *= s.light
     show = max(s.hero_light, s.light)
-    body = amount * (0.24 + 0.20 * h.level + 0.10 * ear.thump)
-    rgb += (body * (1 - tip) * show)[:, None] * (c["root"] + (c["blue"] - c["root"]) * (0.35 + 0.5 * h.level))
-    rgb += (amount * (tip * (0.75 + 0.5 * st["jolt"]) + shine * 0.75) * show)[:, None] * c["glass"]
+    if not flooded:
+        body = amount * (0.24 + 0.20 * h.level + 0.10 * ear.thump)
+        rgb += (body * (1 - tip) * show)[:, None] * (c["root"] + (c["blue"] - c["root"]) * (0.35 + 0.5 * h.level))
+        rgb += (amount * (tip * (0.75 + 0.5 * st["jolt"]) + shine * 0.75) * show)[:, None] * c["glass"]
+
+    # The wood's own drop: one side a beat lets its crust go and floods, then slowly freezes over
+    if st["flood"] < 24:
+        t, turn = st["flood"] - st["turnof"], st["turnof"]
+        runs = (3 * u + 0.6 * g.lane - 0.8 * st["flood"]) % 1.0 < 0.66  # it runs down the wood in long slugs
+        frozen = np.clip((st["flood"] - 14) / 10, 0, 1)
+        sap = np.where(t < 1, 1.0, np.where(runs, 1.0, 0.06)) * (0.80 + 0.20 * ear.thump) * (t >= 0)
+        sap = sap * (g.lane >= frozen * 1.01) * st["depth"] * (st["front"] | (g.lane > 0.6))
+        ice = (t < 0) * (within < 0.8) * 0.30 * st["front"]  # still waiting for its turn
+        burst = np.clip(1 - np.abs(t - 0.06) / 0.10, 0, 1) * st["front"]
+        hide = np.where(t < 0, 0.0, 1 - np.minimum(1, 2 * sap))
+        rgb *= hide[:, None]
+        rgb += (sap * alive * (1 - burst))[:, None] * c["sap"]
+        rgb += ((ice + burst) * alive)[:, None] * c["glass"]

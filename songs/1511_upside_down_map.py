@@ -31,7 +31,7 @@ def setup(cube):
     ends = np.flatnonzero(front & (np.abs(x) > 0.72) & (y >= -0.8) & (y < 0.2))
     face = np.flatnonzero(front)
     return {"hero": Hero("lead", 480, 1650), "score": Score(), "use": use, "x": x, "y": y, "z": z, "coast": coast,
-            "land": (front | (z > 0.1) & (y > 0.85)).astype(np.float32) * np.where(front, 1.0, 0.45).astype(np.float32),
+            "land": (front | (z > 0.4) & (y > 0.85)).astype(np.float32) * np.where(front, 1.0, 0.45).astype(np.float32),
             "near": np.where(front, 1.0, 0.45).astype(np.float32), "grit": (0.78 + 0.22 * at.grain[use]).astype(np.float32),
             "floor": floor, "gaps": x[floor], "ends": ends, "height": y[ends], "face": face, "lap": lap[face].astype(np.float32),
             "roll": 0.0, "goal": 0.0, "nudge": 0.0, "side": 1, "wide": 0.0, "pins": [], "leap": 0, "full": 0.0,
@@ -52,7 +52,8 @@ def render(f, rgb):
 
     heavy = s.drive > 0.5
     tip = heavy and (s.drops >= 1 or s.opened > 96)
-    st["full"] += (tip - st["full"]) * (1 - np.exp(-beats / (0.3 if tip else 3.0)))
+    top = tip * (1.0 if s.drops >= 2 or s.scene > 3 else 0.55)  # the first time round it only half lets go
+    st["full"] += (top - st["full"]) * (1 - np.exp(-beats / (0.3 if tip else 3.0)))
     full, scene = float(st["full"]), s.scene % 4 if st["full"] > 0.5 else 0
     st["sway"] += way * beats / 8
     st["wide"] += (ear.rumble - st["wide"]) * (1 - np.exp(-dt / 0.05))
@@ -85,11 +86,11 @@ def render(f, rgb):
     scraps = scraps | (np.abs(across - 0.3) < 0.2) & (np.abs(up + 0.98) < 0.25)
     light = scraps * np.float32(0.38 + 0.3 * ear.crack * s.drive * (1 - full))
     if full > 0.03:
-        half, gap = 0.055 + 0.075 * st["wide"], 0.86
+        half, gap = 0.03 + 0.035 * full + 0.07 * st["wide"] * full, 0.86
         lines = np.abs((up / gap + 0.5) % 1.0 - 0.5) * gap < half
         if scene == 3:  # a second sheet tips the other way
             lines = lines ^ (np.abs(((y * ca + x * sa) / gap + 0.5) % 1.0 - 0.5) * gap < half)
-        light = np.maximum(light, lines * np.float32(full * (0.62 + 0.38 * ear.thump)))
+        light = np.maximum(light, lines * np.float32(full * (0.72 + 0.28 * ear.thump)))
     light *= st["near"] * np.float32(alive)
     out += c["paper"] * (light * ~back)[:, None]
     out += c["sea"] * (light * back * np.float32(1.3))[:, None]
@@ -100,7 +101,7 @@ def render(f, rgb):
     hot = min(1.0, max(st["slam"], 0.75 * st["stamp"] * full))
     red = c["rust"] + (c["ochre"] - c["rust"]) * np.float32(hot)
     out *= (land == 0)[:, None]
-    out += red * (land * st["grit"] * np.float32(alive * (0.36 + 0.24 * full + 0.42 * hot)))[:, None]
+    out += red * (land * st["grit"] * np.float32(alive * (0.32 + 0.36 * full**2 + 0.36 * hot * (0.4 + 0.6 * full))))[:, None]
 
     # --- five stars at floor level -------------------------------------------------------------
     pop = ear.crack * s.drive * (0.35 + 0.65 * full)
@@ -109,7 +110,7 @@ def render(f, rgb):
     star = np.clip((size - np.abs(st["gaps"][:, None] - where)) / 0.03, 0, 1).max(axis=1)
     k = st["floor"]
     out[k] *= (1 - 0.9 * star)[:, None]
-    out[k] += c["star"] * (star * alive * (0.45 + 0.2 * full + 0.35 * pop))[:, None]
+    out[k] += c["star"] * (star * alive * (0.42 + 0.28 * full**2 + 0.3 * pop))[:, None]
     if full > 0.3 and pop > 0.2:  # the two end stars throw light up the posts
         out[st["ends"]] += c["star"] * ((st["height"] < -1 + 1.1 * pop) * 0.8 * alive * full)[:, None]
 

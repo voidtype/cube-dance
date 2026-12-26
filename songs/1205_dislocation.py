@@ -1,12 +1,13 @@
-"""How metal bends, one row at a time. The frame is a perfect crystal of small gunmetal dots, and one
-half-row that doesn't belong is wedged into one half of it, glowing raw copper. Every shove of the bass
-makes that fault swap places with its neighbours, so it ripples across, and when it leaves the far side
-that half of the cube has moved over by one.
+"""How metal bends, one row at a time. The frame is a perfect crystal of long gunmetal dots, lit in ranks that
+march along it with the kick, and one half-row that doesn't belong is wedged into one half of it, glowing raw copper.
+Every shove of the bass makes that fault swap places with its neighbours, so it ripples across, and when it leaves
+the far side that half of the cube has moved over by one.
 
-Intro: one fault at a time, knocked along by the bass, and the upper half creeps out of line with the lower.
-Quiet parts: the crystal heals square and one fault glides through it, slowly, with the dots bending round it.
+Intro: once the drums are in, every bass note tears a copper fault down the full length of a front post or rail.
+Quiet parts: one fault glides through, slowly, with the dots bending round it and the two halves just out of line.
 Drop: a whole swarm of faults goes through at once and the upper cube slides off the lower and hangs there,
-stepped, with the posts it left behind gone dark. Each bass hit shears it again. Every eight bars the slip
+stepped, with the posts it left behind gone dark. Each bass hit shears it again, the kick swells every
+dot, and the snare strikes one slab raw copper from end to end, then the other. Every eight bars the slip
 plane turns: a cut deck of three slabs, two halves passing like lifts, and so on. The second drop starts
 from the sideways cut and slides further.
 """
@@ -15,7 +16,7 @@ from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "Shift (with IMANU)", "artist": "Noisia", "bpm": 172.0, "seconds": 259}
-SWATCHES = {"gunmetal": "#54708c", "copper": "#ff5210", "raw": "#ff8438", "steel": "#cfe4f5"}
+SWATCHES = {"gunmetal": "#3f76b0", "copper": "#ff5210", "raw": "#ff8438", "steel": "#cfe4f5"}
 
 HALF = 1.35
 A = 2.7 / 12  # the lattice: twelve dots to an edge
@@ -67,9 +68,31 @@ def setup(cube):
         q[run] = p[run, size.argmax()]
     solid = np.ones(cube.n, np.float32)
     solid[cube.diagonals] = 0.0  # the crossed lacing stays dark, so the corners look like dots as well
-    return {"hero": Hero("bass"), "score": Score(), "weight": Weight(), "p": p, "along": along, "q": q, "plain": solid,
+    return {"hero": Hero("bass"), "score": Score(), "weight": Weight(), "p": p, "xyz": tuple(p.T), "along": along, "q": q, "plain": solid,
             "faults": [], "slip": np.zeros(3), "to": np.zeros(3), "plane": 0, "hits": 0, "heat": 0.0,
-            "swarm": 9.0, "swarms": 0, "flash": 0.0, "scene": -1, "off": 0, "quiet": 0.0}
+            "swarm": 9.0, "swarms": 0, "flash": 0.0, "strike": 0.0, "tears": [], "tear": 0, "struck": 0, "scene": -1, "off": 0, "quiet": 0.0}
+
+
+def ear_snap(s):
+    """A snare, but not on top of the drop itself."""
+    return s.ear.snap and s.since > 1
+
+
+def tears(st, h, s, off, beats, x, y, z):
+    """Each bass note rips one front beam from end to end in copper. How bright that makes every light."""
+    if h.note and max(s.drive, s.ear.drive) > 0.3 and not off and (not st["tears"] or st["tears"][-1][0] > 0.45):
+        st["tears"] = st["tears"][-2:] + [[0.0, st["tear"] % 4]]
+        st["tear"] += 1
+    out = np.zeros_like(x)
+    for one in st["tears"]:
+        one[0] += beats
+        upright, side = ((True, -1), (False, 1), (True, 1), (False, -1))[one[1]]
+        beam = (z > 0.98) & ((x if upright else y) * side > 0.98)
+        run = (y if upright else x) * (side if one[1] % 2 else -side) / (2 * HALF) + 0.5  # 0-1 along it
+        behind = 1.25 * one[0] / 0.6 - run
+        out = np.maximum(out, beam * (behind > 0) * np.float32(np.clip((1.5 - one[0]) * 2, 0, 1)))
+    st["tears"] = [one for one in st["tears"] if one[0] < 1.5]
+    return out
 
 
 def turn(st, plane):
@@ -85,11 +108,12 @@ def render(f, rgb):
     if f.discontinuity:
         w.reset()
         turn(st, 0)
-        st.update(swarm=9.0, swarms=0, scene=-1, heat=0.0, flash=0.0)
+        st.update(tears=[], swarm=9.0, swarms=0, scene=-1, heat=0.0, flash=0.0)
     w.hear(f, s)
     beats = f.dt / s.span
     alive = min(1.0, 3 * f.energy)
     big = w.big
+    loose = not big or not s.drops  # until the first real drop, and in the quiet parts
     st["quiet"] += ((s.drive < 0.5 and not big) - st["quiet"]) * (1 - np.exp(-beats / 2))
     quiet = st["quiet"] = float(st["quiet"])
 
@@ -113,6 +137,10 @@ def render(f, rgb):
     # --- the bass shoves ---
     st["heat"] = float(st["heat"] * np.exp(-beats / 0.45))
     st["flash"] = float(st["flash"] * np.exp(-beats / 0.6))
+    busy = max(float(big), float(np.clip((s.drive - 0.5) / 0.3, 0, 1)) * min(1.0, 1.2 * w.loud / w.peak) * min(1.0, s.opened / 96)) * (1 - quiet)
+    st["strike"] = float(st["strike"] * np.exp(-beats / 0.5))
+    if ear_snap(s) and busy > 0.3:
+        st["strike"], st["struck"] = 1.0, st["struck"] + 1
     faults = st["faults"]
     if h.note and alive > 0.15:
         st["hits"] += 1
@@ -137,7 +165,7 @@ def render(f, rgb):
         if not big and quiet < 0.5:  # it has gone right through, so that slab is one step over
             st["to"][one[2]] = (st["to"][one[2]] + 0.21) % 0.8
     if quiet > 0.5:
-        st["to"][:] = 0
+        st["to"][:count] = ways * 0.42 * A  # nearly square, but the halves don't quite meet
     if w.hit:
         st["to"][:count] = ways * 0.95
     slow = 0.75 if st["swarm"] < 3 else 0.10
@@ -161,15 +189,28 @@ def render(f, rgb):
         rgb += c["raw"] * (cores * (0.75 + 0.45 * st["heat"]) * alive * s.hero_light)[:, None]
     move = (slip + bend) * (st["along"] == D)
     cell = np.abs((st["q"] - move) / A % 1.0 - 0.5)
-    wide = 0.135 + 0.05 * s.ear.thump * s.drive
+    wide = 0.185 + 0.15 * s.ear.thump * s.drive if not loose else 0.25 + 0.05 * s.ear.thump * s.drive
     dot = np.clip((wide - cell) * 14 + 0.5, 0, 1) * st["plain"]
+    if loose:  # three dots on, three dots off, and each kick marches them on by one
+        rank = np.floor((st["q"] - move) / A).astype(np.int64)
+        dot = dot * ((rank + s.ear.beats + 3 * slab) % 6 < 3)
     # a slab only exists where it has slid to, so it leaves dark posts behind it
     room = np.clip((HALF + 0.03 - np.abs(d - slip)) / 0.03, 0, 1)
     seam = np.minimum(np.abs(n - cuts[0]), np.abs(n - cuts[-1]))
-    metal = (0.42 + 0.14 * s.ear.thump * s.drive + 0.34 * big) * alive
+    metal = ((0.78 if big else 0.82) + 0.14 * s.ear.thump * s.drive) * alive
     rgb += c["gunmetal"] * (dot * room * metal * s.light)[:, None]
     shear = np.exp(-seam / (0.35 + 0.7 * big)) * st["heat"] * (0.45 + 0.85 * big)
-    rgb += c["copper"] * (dot * room * np.minimum(1.5, glow * 1.3 + shear) * alive * s.hero_light)[:, None]
+    hot = dot * room * np.minimum(1.1, glow * 1.3 + shear)
+    # the snare strikes a whole slab: its dots run together into copper bars
+    bars = np.clip((0.40 - cell) * 14 + 0.5, 0, 1) * room * (slab == st["struck"] % count) * st["strike"] * busy
+    hot = np.maximum(hot, bars * 1.05) * alive * s.hero_light
+    rgb *= (1 - np.clip(hot, 0, 1))[:, None]
+    rgb += c["copper"] * hot[:, None]
+
+    torn = tears(st, h, s, not loose, beats, *st["xyz"])
+    if st["tears"]:
+        rgb *= (1 - np.clip(torn, 0, 1))[:, None]
+        rgb += c["copper"] * (torn * alive * s.hero_light)[:, None]
 
     # --- the swarm, and the stepped edge it leaves ---
     if st["swarm"] < 5:

@@ -19,7 +19,7 @@ HOPS = (4.0, 3.5, 4.0, 4.4, 4.62, 4.4, 4.62, 4.62, 3.9, 3.0, 2.2, 1.4, 2.2, 3.0,
 
 def setup(cube):
     x, y, z = np.array(cube.xyz, np.float32).T
-    rail = np.abs(x) < 1.0
+    rail = np.abs(x) < 0.96
     way = np.where(rail, np.where(y > 0, np.abs(x), 5.2 - np.abs(x)), 2.6 - (y + 1.3))
     front = z > 0.98
     side = np.abs(z) <= 0.98
@@ -35,7 +35,7 @@ def setup(cube):
 def bird(e, c, puff, pale=0.0):
     """Colours for lights ``e`` metres ahead of a bird's middle: tail, body, lemon cheek, white head."""
     out = np.zeros((len(e), 3), np.float32)
-    k = 1 + 0.25 * puff
+    k = 1.3 + 0.35 * puff
     e = e / k
     paint = lambda a, b, col, much: out.__setitem__((e > a) & (e <= b), col * much)
     paint(-1.05, -0.40, c["deep"], 0.9)
@@ -76,8 +76,10 @@ def render(f, rgb):
     m["rock"] = ease(m["rock"], float(n % 2), 0.1)
 
     # --- the cage, behind: bars that rock from one set to the other with the beat
-    bars = (m["count"][rest] + 0.5 * m["rock"]) % 1.0 < 0.34
-    rgb[rest[bars]] += c["blush"] * np.float32((0.22 + 0.45 * ear.rumble * go) * alive)
+    bars = (m["count"][rest] + 0.5 * m["rock"]) % 1.0 < 0.18
+    rgb[rest[bars]] += c["blush"] * np.float32((0.10 + (0.40 + 0.35 * panic) * ear.rumble * go) * alive)
+    fore = (m["count"][front] + 0.5 * m["rock"]) % 1.0 < 0.20                 # the near bars, behind the birds
+    rgb[front[fore]] += c["blush"] * np.float32((0.16 + 0.55 * ear.rumble * go) * alive)
     # and the perch, which bounces
     way, x = m["way"][front], m["x"][front]
     floor = m["y"][front] < -1.05
@@ -87,9 +89,12 @@ def render(f, rgb):
     m["pace"] += beats * np.pi / 2
     m["swing"] = ease(m["swing"], 0.46 if panic else 0.0, 0.5)
     tilt = m["swing"] * np.sin(m["pace"])
-    gap = np.abs(m["x"] * np.cos(tilt) + (1.3 - m["y"]) * np.sin(tilt)) - 0.07 - 0.10 * m["tap"]
+    gap = np.abs(m["x"] * np.cos(tilt) + (1.3 - m["y"]) * np.sin(tilt)) - 0.11 - 0.12 * m["tap"]
     pane = np.flatnonzero((gap < 0) & (m["z"] > -0.9))
     rgb[pane] = c["silver"] * np.float32((0.75 + 0.35 * m["tap"]) * alive)
+    if s.since < 12:                                       # knocked off its hook: the front jolts lemon and settles
+        jolt = np.abs(m["way"][front] - 1.3 * s.since) < 0.55 * np.exp(-s.since / 5)
+        rgb[front[jolt]] = c["lemon"] * np.float32(1.1 * alive)
 
     # --- where the bird goes
     if panic:
@@ -116,8 +121,9 @@ def render(f, rgb):
         ahead = (m["lap"] - ring + LAP / 2) % LAP - LAP / 2
         look = bird(ahead, c, m["puff"])
         trail = (-ahead - 1.05) % LAP                      # feathers left in the air behind it
-        loose = (trail < 3.4) & (trail % 0.34 < 0.15)
-        look += c["blue"] * (loose * np.clip(1 - trail / 3.6, 0, 1) * 0.9)[:, None]
+        long = 7.5 if s.since < 16 else 4.6
+        loose = (trail < long) & (trail % 0.40 < 0.26)
+        look += c["blue"] * (loose * (1 - 0.7 * trail / long))[:, None]
         if chase:
             other = (ahead + LAP) % LAP - LAP / 2
             pal = bird(other, c, m["puff"], 1.0)
