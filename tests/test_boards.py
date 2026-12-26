@@ -52,20 +52,31 @@ def test_every_spot_is_clear_of_the_ground_and_cabinets(spot):
     assert out[2] < 0 < out[1] if spot == "trees" else out[2] > 0.9
 
 
-def test_the_tree_boards_lie_back_on_the_ground_far_behind_the_cube():
+def test_the_tree_boards_lean_on_the_far_side_of_the_big_log():
     stage = load_stage(CubeConfig())
     size, spots = load_boards(stage)
-    log = deadwood(stage.hill)[:, :3]
+    dead = deadwood(stage.hill)
+    log = dead[(dead[:, 9] == 1) & (dead[:, 0] > 0), :3]
     wood = build_woodland(stage)[0][:, :3]
     for board in spots["trees"]:
         out = board.rot[:, 2]
-        assert out[2] < 0 and out[1] > 0.7  # away from the cube, and more up than along
-        assert -5.8 < board.center[2] < -5  # far behind the cube
+        assert out[2] < -0.5 and out[1] > 0.6  # away from the cube, and up
         for solid in (log, wood):
             near = np.abs((solid - board.center) @ board.rot)
-            assert not (near < [size[0] / 2, size[1] / 2, 0.04]).all(axis=1).any()
-        lowest = board.center[1] - np.abs(board.rot[1]) @ [size[0] / 2, size[1] / 2, 0.02]
-        assert -0.05 < lowest - float(stage.hill.height(board.center[0], board.center[2])) < 0.2
+            assert not (near < [size[0] / 2, size[1] / 2, 0.02]).all(axis=1).any()
+        moved = np.abs((log - board.center - [0, 0, 0.05]) @ board.rot)  # 5 cm further and it's in the log
+        assert (moved < [size[0] / 2, size[1] / 2, 0.02]).all(axis=1).any()
+        corners = board.center + np.array([[-1, -1], [1, -1]]) * size / 2 @ board.rot[:, :2].T
+        gap = corners[:, 1] - stage.hill.height(corners[:, 0], corners[:, 2])
+        assert (gap > 0).all() and gap.min() < 0.15  # its foot is on the ground
+
+
+def test_the_tree_boards_look_toward_the_trunks_on_their_own_side():
+    left, right = load_boards(load_stage(CubeConfig()))[1]["trees"]
+    assert left.center[0] < right.center[0] and left.rot[0, 2] < -0.1 and right.rot[0, 2] > 0.1
+    for board, (x, z) in ((left, (-1.45, -6.1)), (right, (5.79, -5.4))):
+        up_the_trunk = np.array([x, 2.0, z]) - board.center
+        assert up_the_trunk @ board.rot[:, 2] > 0.7 * np.linalg.norm(up_the_trunk)
 
 
 def test_mesh_has_one_lit_face_per_board_looking_outwards():

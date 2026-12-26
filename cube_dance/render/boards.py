@@ -51,7 +51,7 @@ class BoardView:
             return {"u_wash": (0.0, 0.0, 0.0)}
         a, b = (tuple(map(float, x.center)) for x in boards)
         return {"u_wash": tuple(map(float, self.look.mean)), "u_wash_a": a, "u_wash_b": b,
-                "u_wash_dir": tuple(map(float, boards[0].rot[:, 2]))}
+                **{f"u_wash_dir_{k}": tuple(map(float, x.rot[:, 2])) for k, x in zip("ab", boards)}}
 
     def render(self, view, proj) -> None:
         if self.spot not in self.vaos:

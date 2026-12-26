@@ -45,11 +45,12 @@ def cylinder(p0, p1, radius: float, sides: int = 6) -> tuple[np.ndarray, np.ndar
     return np.array(pos, np.float32), np.array(nrm, np.float32)
 
 
-def build_arm(start, length: float, width: float) -> tuple[np.ndarray, np.ndarray]:
-    """A straight box-truss arm running +z from ``start`` (its section's centre)."""
-    start, w = np.asarray(start, dtype=float), width / 2.0
-    ring = [np.array([x, y, 0.0]) for x, y in ((-w, -w), (w, -w), (w, w), (-w, w))]
-    zs = [np.array([0.0, 0.0, z]) for z in np.linspace(0.0, length, max(2, round(length / 0.33)) + 1)]
+def build_arm(start, length: float, width: float, out=(0.0, 0.0, 1.0)) -> tuple[np.ndarray, np.ndarray]:
+    """A straight, level box-truss arm running along ``out`` from ``start`` (its section's centre)."""
+    start, w, out = np.asarray(start, dtype=float), width / 2.0, np.asarray(out, dtype=float)
+    side = np.cross([0.0, 1.0, 0.0], out)
+    ring = [side * x + [0.0, y, 0.0] for x, y in ((-w, -w), (w, -w), (w, w), (-w, w))]
+    zs = [out * z for z in np.linspace(0.0, length, max(2, round(length / 0.33)) + 1)]
     tubes = [cylinder(start + r, start + r + zs[-1], 0.022) for r in ring]
     for i in range(4):
         a, b = ring[i], ring[(i + 1) % 4]

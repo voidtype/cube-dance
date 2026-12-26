@@ -70,9 +70,9 @@ leds_per_m = 60.0             # 25 LEDs on the diagonal and 18 on a side fit thi
 # front panel (the speaker arms bolt on there); only the two rear top corners have 3.
 [vertices]
 1 = { corner = 1, clad = ["left", "right"] }         # front bottom left
-2 = { corner = 3, clad = ["left", "top"] }           # front top left
+2 = { corner = 3, clad = ["right", "top"] }          # front top left: the arm is on its outer side
 3 = { corner = 5, clad = ["left", "right"] }         # front bottom right
-4 = { corner = 7, clad = ["right", "top"] }          # front top right
+4 = { corner = 7, clad = ["left", "top"] }           # front top right: the same
 5 = { corner = 4, clad = ["left", "right"] }         # rear bottom right
 6 = { corner = 6, clad = ["left", "right", "top"] }  # rear top right
 7 = { corner = 0, clad = ["left", "right"] }         # rear bottom left

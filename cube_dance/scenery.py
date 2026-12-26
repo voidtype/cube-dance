@@ -181,8 +181,8 @@ def build_speakers(cfg: CubeConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]
         )
     for mesh in (build_dj_gear(stage), build_tripods(stage)):
         parts.append(np.split(mesh, 3, axis=1))
-    for start, length, width in stage.arms:
-        parts.append(_colored(*build_arm(start, length, width), ALUMINIUM))
+    for arm in stage.arms:
+        parts.append(_colored(*build_arm(*arm), ALUMINIUM))
     return tuple(np.concatenate(x, axis=0) for x in zip(*parts))
 
 

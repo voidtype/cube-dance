@@ -450,8 +450,8 @@ moderngl-window flags pass through, e.g. `uv run cube-dance --window glfw --vsyn
 
 ## The real cube: LEDs, wiring and stage
 
-Both previews show two hung KW153 mains with one forward-facing KS118 on the ground
-beneath each. Two more KW153s face the DJ from telescoping tripods with shot bags
+Both previews show two KW153 mains hung from arms on either side of the cube, turned in
+a little, with two KS118 subs side by side on the ground in the middle. Two more KW153s face the DJ from telescoping tripods with shot bags
 on the ground beside the cube. Two players and a mixer sit on a level table on the
 stage. The table dimensions, tripod positions and heights are visual estimates in
 `[booth]`. This scenery has no effect on audio routing or LED output.
@@ -520,7 +520,7 @@ MadMapper: 170 RGB pixels per universe, last two channels unused.
 
 ### The LED boards
 
-Luke's two extra boards (15 strips of 60 WS2812Bs each) lean back on the ground 4 m behind the cube, shining up into the trees. `T` moves them to the
+Luke's two extra boards (15 strips of 60 WS2812Bs each) lean on the far side of the fallen log behind the cube, each shining up into its own clump of trees. `T` moves them to the
 ends of the speaker arms, the crowd side of the DJ's foldbacks, in front of the subs, then off. `--boards truss` starts with them there. Positions and size
 are in `cube_dance/stage.toml`. The size is an estimate from a photo.
 

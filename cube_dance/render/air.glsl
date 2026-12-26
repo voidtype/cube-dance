@@ -11,11 +11,12 @@ uniform sampler2D u_noise;
 uniform vec3 u_wash;
 uniform vec3 u_wash_a;
 uniform vec3 u_wash_b;
-uniform vec3 u_wash_dir;
+uniform vec3 u_wash_dir_a;
+uniform vec3 u_wash_dir_b;
 vec3 boardLight(vec3 world) {
     vec3 a = world - u_wash_a, b = world - u_wash_b;
-    float near = max(0., dot(normalize(a), u_wash_dir)) / (1. + .055*dot(a, a))
-               + max(0., dot(normalize(b), u_wash_dir)) / (1. + .055*dot(b, b));
+    float near = max(0., dot(normalize(a), u_wash_dir_a)) / (1. + .055*dot(a, a))
+               + max(0., dot(normalize(b), u_wash_dir_b)) / (1. + .055*dot(b, b));
     return u_wash * near;
 }
 

@@ -76,7 +76,7 @@ class Tripod:
 class Stage:
     ground_y: float
     boxes: tuple[Box, ...]
-    arms: tuple[tuple[np.ndarray, float, float], ...]  # (start, length, width), along +z
+    arms: tuple[tuple[np.ndarray, float, float, np.ndarray], ...]  # (start, length, width, direction)
     hill: Hill
     stump: dict | None = None
     tripods: tuple[Tripod, ...] = ()
@@ -142,6 +142,8 @@ def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) ->
         a = math.radians(s.get("tilt", 0.0))
         rot = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
         face = np.array(s["crowd_face"], dtype=float)
+        t = -math.copysign(math.radians(s.get("turn_in", 0.0)), face[0])  # toward the middle of the crowd
+        rot = np.array([[math.cos(t), 0, math.sin(t)], [0, 1, 0], [-math.sin(t), 0, math.cos(t)]]) @ rot
         if s.get("ground"):
             face[1] += ground
         center = face - rot[:, 2] * size[2] / 2
@@ -154,7 +156,7 @@ def load_stage(cfg: CubeConfig | None = None, path: str | Path | None = None) ->
             rot = rot @ np.diag([-1.0, 1.0, -1.0])  # half a turn about its vertical
         cabinet(s["name"], s["model"], center, size, rot)
 
-    arms = tuple((np.array(m["from"], dtype=float), float(m["length"]), float(m["width"]))
+    arms = tuple((np.array(m["from"], dtype=float), float(m["length"]), float(m["width"]), np.array(m["out"], dtype=float))
                  for m in data.get("arm", []))
     return Stage(ground, tuple(boxes), arms, hill, data.get("stump"), tuple(tripods), data.get("sky"), data.get("board"),
                  "boards" in data)

@@ -54,7 +54,8 @@ def test_only_rear_top_corners_have_three_faces(model):
         assert len(normals) == (3 if y > 0 and z < 0 else 2)
         assert not any(n[1] < 0 for n in normals)            # nothing faces the ground
         if y > 0 and z > 0:
-            assert not any(n[2] > 0 for n in normals)        # speaker arm side is bare
+            assert not any(n[0] * x > 0 for n in normals)    # speaker arm side is bare
+            assert any(n[2] > 0 for n in normals)            # and the crowd sees a panel
         for n in normals:
             assert np.dot(n, (x, y, z)) > 0                  # all face outward
 
@@ -153,9 +154,17 @@ def test_stage_layout():
     subs = [b for b in speakers if b.model == "KS118"]
     assert len(tops) == 2 and len(subs) == 2 and len(st.arms) == 2
     crowd = lambda b: b.center[2] + abs(b.rot[2, 2]) * b.size[2] / 2
-    assert np.ptp([crowd(b) for b in tops + subs]) < 1e-6           # all in one plane
+    assert np.ptp([crowd(b) for b in subs]) < 1e-6
     assert all(b.rot[1, 2] < 0 < b.rot[2, 2] for b in tops)      # tilted down at the crowd
-    assert sorted(b.center[0] for b in subs) == sorted(b.center[0] for b in tops)
+    for top, (start, length, width, out) in zip(tops, st.arms):
+        reach = np.abs(top.rot) @ top.size / 2
+        side = np.sign(top.center[0])
+        assert side * out[0] == 1 and top.rot[0, 2] * side < 0    # beside the cube, turned in
+        assert side * top.center[0] - reach[0] > cfg.half + 0.3   # clear of it
+        assert side * top.center[0] < side * start[0] + length    # and still under the arm
+        assert top.center[1] + reach[1] < start[1] - width / 2 + 1e-6
+        assert abs(top.center[2] - start[2]) < width / 2
+    assert 0 < np.ptp([b.center[0] for b in subs]) - subs[0].size[0] < 0.1  # nearly touching
     assert subs[0].center[0] < 0 < subs[1].center[0]
     for sub, footprint in zip(subs, st.sub_footprints):
         np.testing.assert_allclose(sub.rot[:, 2], [0, 0, 1])

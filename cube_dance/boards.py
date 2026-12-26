@@ -36,14 +36,17 @@ def load_boards(stage: Stage, path=None) -> tuple[np.ndarray, dict[str, tuple[Bo
     size, spots = np.array(data["size"], dtype=float), {}
     for name, spot in data["spot"].items():
         a, away = math.radians(spot.get("tilt", 0.0)), spot.get("facing", "crowd") == "trees"
-        out = np.array([0.0, math.sin(a), math.cos(a) * (-1 if away else 1)])  # tilt looks up
-        up = np.array([0.0, math.cos(a), math.sin(a) * (1 if away else -1)])
-        right = np.cross(up, out)
-        along, across = (up, -right) if spot.get("upright") else (right, up)
         reach = size[0] if spot.get("upright") else size[1]
         boards = []
         for side in (-1, 1):
-            x, y, z = side * spot["x"], spot.get("y"), spot["z"]
+            t = side * math.radians(spot.get("turn_out", 0.0))
+            way = np.array([math.sin(t), 0.0, math.cos(t) * (-1 if away else 1)])  # where it looks, seen from above
+            out = math.cos(a) * way + [0.0, math.sin(a), 0.0]  # tilt looks up
+            up = np.array([0.0, math.cos(a), 0.0]) - math.sin(a) * way
+            right = np.cross(up, out)
+            along, across = (up, -right) if spot.get("upright") else (right, up)
+            x, z = spot.get("left" if side < 0 else "right") or (side * spot["x"], spot["z"])
+            y = spot.get("y")
             if y is None:  # stands on the ground
                 step = np.array([-0.5, 0, 0.5])  # the ground slopes both ways
                 wide = size[1] if spot.get("upright") else size[0]
