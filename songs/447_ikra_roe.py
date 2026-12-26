@@ -23,11 +23,12 @@ def setup(cube):
     g = Place(cube)
     xyz = np.array(cube.xyz, np.float32)
     # Pack beads along the frame, never closer than a bead apart, thickest in the corners
-    spots = []
+    spots, free = [], g.arm < 0.78
     for i in cube.rng.permutation(cube.n):
-        if g.arm[i] < 0.78 and all(np.abs(xyz[i] - p).max() > 0.17 for p in spots):
-            if not spots or np.min(np.linalg.norm(np.array(spots) - xyz[i], axis=1)) > 0.25:
-                spots.append(xyz[i])
+        if free[i]:
+            away = np.abs(xyz - xyz[i])
+            free &= (away.max(axis=1) > 0.17) & (np.linalg.norm(away, axis=1) > 0.25)
+            spots.append(xyz[i])
     spots = np.array(spots, np.float32)
     far = np.stack([np.linalg.norm(xyz - p, axis=1) for p in spots], 1)
     bead = far.argmin(axis=1)

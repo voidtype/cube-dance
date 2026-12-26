@@ -84,9 +84,10 @@ def render(f, rgb):
     # --- the folds, painted once along their depth and then laid on the frame --------------
     buzz = k["buzz"] * ear.rumble
     paint = np.zeros((len(D), 3), np.float32)
-    thick = 0.95 if not copies else 0.5
-    flesh = (D > gap) & (D < gap + thick)
-    paint += c["deep"] * (flesh * (0.42 if not copies else 0.30))[:, None]
+    burst = float(np.clip(1 - s.since / 6, 0, 1)) if copies else 0.0      # the drop: raw flesh to the root, draining
+    thick = 0.70 if not copies else 0.5 + 1.9 * burst
+    flesh = (D > gap) & (D < gap + thick) & ((D * 5 - 2 * st["clock"]) % 1 < 0.72)
+    paint += (c["deep"] * (0.34 if not copies else 0.45) + c["flesh"] * 0.8 * burst) * flesh[:, None]
     for v in st["waves"]:                      # the wet ripple that each slap sends out through the flesh
         crest = np.abs(D - 2.5 * v) < 0.11 + 0.06 * v
         paint += c["flesh"] * (crest * (1 - v / 1.4) * (0.35 + 0.65 * drive))[:, None]
@@ -94,10 +95,10 @@ def render(f, rgb):
         lit = int(st["clock"] * 3) % 3
         for i in range(5, -1, -1):
             at = st["past"][2 * i] * 0.55 + 0.36 * i + 0.05 * st["jolt"][i] * buzz
-            line = np.abs(D - at) < 0.075
-            paint[line] = TINTS[i] * (1.0 if i % 3 == lit else 0.42)
+            line = np.abs(D - at) < 0.10
+            paint[line] = TINTS[i] * (1.0 if i % 3 == lit else 0.55)
     else:
-        paint[np.abs(D - gap - 0.05) < 0.07] = c["pearl"] * (0.75 + 0.25 * ear.thump)
+        paint[np.abs(D - gap - 0.05) < 0.07] = c["pearl"] * (0.60 + 0.25 * ear.thump)
     if st["shut"] < 0.3:                       # shut: one hard bright line where they meet
         paint[np.abs(D) < 0.13] = c["pearl"]
 
@@ -116,14 +117,18 @@ def render(f, rgb):
     spit = (d < max(gap, 0.25) - 0.04) & (toss < 0.40 * ear.air)
     look[spit] = c["air"] * (0.9 * min(1.0, k["hiss"]) * alive * s.hero_light)
     if copies:                                 # the strobe's far wall
-        rgb[back] += lay(back, 0.40 * alive * s.light)[0]
+        rgb[back] += lay(back, 0.70 * alive * s.light)[0]
+        z = st["z"][throat]                    # and the same six moments as rings going down the throat
+        for i in range(6):
+            ring = np.abs(z - 0.80 + 0.32 * i - 0.10 * st["jolt"][i] * buzz) < 0.075
+            rgb[throat] += TINTS[i] * (ring * (0.95 if i % 3 == lit else 0.30) * alive * s.light)[:, None]
     # --- the puff of air down the throat ---------------------------------------------------
     z = st["z"][throat]
     for v in st["puffs"]:
         ring = np.abs(z - (1.1 - 2.4 * v)) < 0.13 + 0.08 * v
         rgb[throat] += c["air"] * (ring * (1 - 0.6 * v) * (0.4 + 0.6 * drive) * alive * s.light)[:, None]
     # the windpipe's own rings, barely there, crawling with the bass
-    pipe = (z + 0.25 * st["clock"]) % 0.5 < 0.13
+    pipe = ((z + 0.25 * st["clock"]) % 0.5 < 0.05) & (not copies)
     rgb[throat] += c["deep"] * (pipe * (np.abs(z) < 0.95) * (0.18 + 0.5 * ear.rumble * drive) * alive * s.light)[:, None]
     rgb[front] = look
     f.light("slap", c["flesh"], 0.3 + 0.7 * ear.thump)

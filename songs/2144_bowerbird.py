@@ -9,10 +9,10 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "02 Jungle Love (Original Mix)", "artist": "", "bpm": 124.04, "seconds": 420}
-SWATCHES = {"straw": "#ffb52e", "dry": "#b85a10", "bird": "#4a12e8", "sheen": "#b48cff",
+SWATCHES = {"straw": "#ffb52e", "dry": "#b85a10", "bird": "#7a10ff", "sheen": "#ff8cf0",
             "blue": "#0a4dff", "ice": "#6fd0ff", "she": "#58e020"}
 #        peg   cap   feather tile  ring  peg
-WIDE = (0.09, 0.26, 0.42, 0.20, 0.24, 0.09)
+WIDE = (0.07, 0.15, 0.26, 0.13, 0.17, 0.07)
 
 
 def setup(cube):
@@ -26,11 +26,11 @@ def setup(cube):
     # How far up the wall and in over the top each light is: floor 0, top corner 1, middle 1.5
     climb = np.where((np.abs(y) > 0.7) & (y > 0), 1 + (1 - np.abs(x)) / 2, (y + 1) / 2)
     climb = np.where((y < -0.7) & (np.abs(x) < 0.7), -1.0, climb)
-    slant = climb * 11 + 1.6 * np.where(np.abs(x) > 0.9, 1, 0) + 1.1 * z + 0.6 * p.lane
+    slant = climb * 6.5 + 1.6 * np.where(np.abs(x) > 0.9, 1, 0) + 1.1 * z + 0.6 * p.lane
     return {"score": Score(), "hero": Hero("stab", 330, 1500), "q": q.astype(np.float32),
             "front": np.flatnonzero(front), "back": np.flatnonzero(back),
-            "lane": np.flatnonzero(side & (y < -0.7)), "z": z, "x": x, "y": y,
-            "climb": climb, "slant": slant, "depth": np.where(front, 1.0, np.where(back, 0.30, 0.0)),
+            "lane": np.flatnonzero(side & (y < -0.7)), "z": z,
+            "climb": climb[front].astype(np.float32), "slant": slant[front].astype(np.float32),
             "slot": np.array([1.0, 3.0, 2.5, 1.5, 3.5, 2.0]), "at": np.array([1.0, 3.0, 2.5, 1.5, 3.5, 2.0]),
             "pop": np.zeros(6), "rng": cube.rng, "bird": 0.5, "goal": 0.5, "hop": 9.0, "face": 1.0,
             "rustle": 9.0, "sway": 0.0, "she": 0.0, "turn": 0, "wall": 0.4, "march": 0.0, "glow": 0.0}
@@ -49,8 +49,9 @@ def render(f, rgb):
         st["pop"][:] = 0
         st["at"][:] = st["slot"]
         st.update(hop=9.0, rustle=9.0, she=0.0, glow=0.0)
-    ease = lambda n: 1 - np.exp(-beats / n)
+    ease = lambda n: float(1 - np.exp(-beats / n))
     alive = min(1.0, 3 * f.energy)
+    level = float(h.level)
     busy = max(s.drive, s.storm)
     # dance, fetch, fuss, she steps in. The drop goes straight to her.
     scene = (3, 0, 1, 2)[s.scene % 4] if s.drops else 0
@@ -65,11 +66,11 @@ def render(f, rgb):
     st["sway"] += beats * (0.10 + 0.5 * ear.rumble * busy) * st["face"]
     climb = st["climb"]
     stalk = (st["slant"] + st["sway"]) % 1.0
-    straw = (stalk < 0.34) * (climb > 0.02) * (climb < st["wall"]) * st["depth"]
-    wave = np.clip(1 - np.abs(climb - 1.7 * st["rustle"]) / 0.24, 0, 1) * (stalk < 0.62) * st["depth"] * busy
-    dim = (0.42 + 0.12 * ear.rumble) * (1 - 0.35 * she) * (0.35 + 0.65 * alive)
-    rgb += c["dry"] * (straw * dim * np.clip(1.4 - climb, 0.3, 1))[:, None]
-    rgb += c["straw"] * (straw * dim * np.clip(climb, 0, 1) * 0.8 + 0.85 * wave)[:, None]
+    straw = (stalk < 0.38) * (climb > 0.02) * (climb < st["wall"])
+    wave = np.clip(1 - np.abs(climb - 1.7 * st["rustle"]) / 0.24, 0, 1) * (stalk < 0.62) * busy
+    dim = (0.62 + 0.25 * ear.rumble) * (1 - 0.35 * she) * (0.35 + 0.65 * alive)
+    bower = c["dry"] * (straw * dim * np.clip(1.4 - climb, 0.3, 1))[:, None]
+    bower += c["straw"] * (straw * dim * np.clip(climb, 0, 1) * 0.85 + 0.95 * wave)[:, None]
 
     # --- a path of pegs comes to the front along the floor, a step a beat -------------
     if ear.beat and busy > 0.4:
@@ -97,7 +98,7 @@ def render(f, rgb):
     front, back = st["front"], st["back"]
     q = st["q"][front]
     out = np.zeros((len(front), 3), np.float32)
-    fan = 0.20 + 0.17 * np.exp(-st["hop"] / 0.45) * busy  # his wings go out as he lands
+    fan = float(0.24 + 0.20 * np.exp(-st["hop"] / 0.45) * busy)  # his wings go out as he lands
     for hue, tip, at, on in ((c["bird"], c["sheen"], st["bird"], 1.0),
                              (c["she"], c["straw"], (3.0 - st["bird"]) % 4, she)):
         if on < 0.02:
@@ -110,13 +111,13 @@ def render(f, rgb):
         out *= (1 - 0.95 * body * on)[:, None]
         out_add = hue * (body * feather * 0.95)[:, None] + tip * (0.7 * shine * body + (d < 0.055))[:, None]
         # it hides the straw behind it
-        rgb[front] *= (1 - body * on)[:, None]
+        bower *= (1 - body * on)[:, None]
         out += out_add * (on * (0.35 + 0.65 * alive))
 
     # --- the blue things ----------------------------------------------------------------
     pop, slot, at = st["pop"], st["slot"], st["at"]
     if h.note and busy > 0.2 or ear.beat and ear.beats % 4 == 0 and busy > 0.4:
-        i, j = st["rng"].choice(6, 2, replace=False)
+        i, j = st["rng"].choice(6 if scene > 1 else 3, 2, replace=False)
         slot[i], slot[j] = slot[j], slot[i]
         pop[[i, j]] = 1.0
     if ear.kick and busy > 0.4:
@@ -127,10 +128,11 @@ def render(f, rgb):
     st["glow"] += (she - st["glow"]) * ease(1.0)
     blue = np.zeros(len(front), np.float32)
     ice = np.zeros(len(front), np.float32)
-    count = 6 if s.drops else min(6, 3 + s.opened // 8)
+    count = (3, 4, 6, 6)[scene] if s.drops else 3
     for i in range(count):
-        w = WIDE[i] * (1 + 0.45 * pop[i] + 0.45 * st["glow"])
-        g = _gap(q, at[i])
+        swell = float(pop[i])
+        w = WIDE[i] * (1 + 0.5 * swell + 0.4 * st["glow"])
+        g = _gap(q, float(at[i]))
         d = np.abs(g)
         there = d < w
         if i == 2:      # a feather, tapering, with barbs
@@ -141,14 +143,14 @@ def render(f, rgb):
             shape = there * (d > 0.62 * w)
         else:           # a peg or a cap
             shape = there * 1.0
-        blue = np.maximum(blue, shape * (0.7 + 0.5 * pop[i]))
-        ice = np.maximum(ice, shape * (0.75 * pop[i] + 0.35 * st["glow"]))
+        blue = np.maximum(blue, shape * (0.8 + 0.4 * swell))
+        ice = np.maximum(ice, shape * (0.55 * max(0.0, swell - 0.35) + 0.30 * st["glow"]))
     seen = blue > 0.01
-    rgb[front] *= (1 - 0.95 * seen)[:, None]
+    bower *= (1 - 0.95 * seen)[:, None]
     out *= (1 - 0.7 * seen)[:, None]
-    out += (c["blue"] * blue[:, None] + c["ice"] * (ice * (0.5 + 0.5 * h.level))[:, None]) * (0.35 + 0.65 * alive)
+    out += (c["blue"] * blue[:, None] + c["ice"] * (ice * (0.5 + 0.5 * level))[:, None]) * (0.35 + 0.65 * alive)
     rgb *= s.light
-    rgb[front] += out * s.hero_light
+    rgb[front] += bower * s.light + out * s.hero_light
     # and at the back of the bower, a faint copy of the biggest three
     if st["glow"] > 0.05:
         far = np.zeros(len(back), np.float32)

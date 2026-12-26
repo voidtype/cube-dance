@@ -1,7 +1,7 @@
 """Soup on platform two. The front of the cube is a red lacquer bowl: floor, lower posts and a hot rim at
 waist height, full of amber broth that jumps with the kick. Every chord slurps cream noodles up the posts and
 the broth sinks a notch, while a brass second hand ticks round the front and a train waits along the top with
-its windows lit. Each phrase the slurping doubles. At the drop the bowl is slapped upside down, its rim on the
+its windows lit. Each phrase the slurping doubles, left post and right post by turns. At the drop the bowl is slapped upside down, its rim on the
 floor, and the train goes: lit carriages tear round the top with one noodle still hanging out of the last door.
 Later it dives down the front like a roller coaster, then an express passes it the other way.
 """
@@ -72,9 +72,9 @@ def render(f, rgb):
     # Slurp. On the chords, and twice as often each phrase, on the beat
     whole = int(np.floor(st["clock"] * 2))
     pulse, st["tick"] = whole != st["tick"], whole
-    every = (4, 2, 2, 1)[(s.opened // 32) % 4] if not storm else 2
+    every = (4, 2, 2, 1)[(s.opened // 32) % 4] if not storm else 4 if s.scene % 2 else 2
     due = pulse and s.drive > 0.5 and whole % every == 0
-    if (h.note or due) and alive > 0.3 and st["strand"].min() > 0.22:
+    if (h.note or due) and alive > 0.3 and st["strand"].min() > (0.45 if every == 1 or storm else 0.9):
         k = st["next"]
         st["strand"][k], st["which"][k] = 0.0, k % 2
         st["next"] = (k + 1) % STRANDS
@@ -89,15 +89,15 @@ def render(f, rgb):
     kick = st["kick"] * (0.35 + 0.65 * s.drive)
     face = st["face"]
     if not storm:
-        shell = (y < RIM) * (0.5 + 0.25 * kick) * face
-        rim = np.clip(1.6 - np.abs(y - RIM) / 0.05, 0, 1) * face
-        top = -0.95 + (RIM + 0.80) * st["level"] + 0.16 * kick
+        shell = (y < RIM) * (0.35 + 0.45 * kick) * np.maximum(st["front"], (kick - 0.3) * (y < -0.6))
+        rim = np.clip(1.6 - np.abs(y - RIM) / 0.05, 0, 1) * face  # the lip shows all the way round
+        top = -0.95 + 0.62 * st["level"] + 0.30 * kick
         soup = (y < top) * (st["floor"] < 0.5) * st["front"]
         rgb += (shell * (1 - 0.85 * soup) * alive * (0.45 + 0.55 * hold))[:, None] * c["lacquer"]
-        rgb += (soup * alive * (0.55 + 0.45 * kick) * (0.3 + 0.7 * hold))[:, None] * c["broth"]
+        rgb += (soup * alive * (0.42 + 0.58 * kick) * (0.3 + 0.7 * hold))[:, None] * c["broth"]
         rgb += (rim * alive * (0.7 + 0.3 * kick))[:, None] * (0.8 * c["lacquer"] + 0.2 * c["noodle"])
     else:
-        lip = st["floor"] * np.maximum(st["front"], kick) * (0.45 + 0.55 * kick)
+        lip = st["floor"] * np.maximum(st["front"], kick) * (0.25 + 0.75 * kick)
         flip = (y > -1 + 0.95 * st["slap"]) * (y < -1 + 1.9 * st["slap"]) * st["post"]
         rgb += ((lip * face + flip) * alive)[:, None] * c["lacquer"]
 
@@ -140,12 +140,12 @@ def render(f, rgb):
     draw = np.zeros(len(y), np.float32)
     start = RIM - 0.1 if not storm else -1.0
     for age, w in zip(st["strand"], st["which"]):
-        if age > 2.6:
+        if age > 2.2:
             continue
-        nose = start + 1.5 * min(1.6, age) ** 0.8  # up it goes, then the tail follows it
-        tail = start + 1.9 * max(0.0, age - 0.7)
-        both = 1.0 if s.drive > 0.6 else np.where(st["side"] == w, 1.0, 0.0)
-        draw = np.maximum(draw, (y < nose) * (y > tail) * both * (1 - 0.25 * age))
+        nose = start + 1.9 * age ** 0.85  # up it goes, all its length behind it, and off the top
+        tail = nose - 0.7
+        both = 1.0 if storm and s.scene % 2 == 0 else np.where(st["side"] == w, 1.0, 0.0)
+        draw = np.maximum(draw, (y < nose) * (y > max(tail, start)) * both * (1 - 0.15 * age))
     strand = draw * st["post"] * (0.62 + 0.38 * st["wave"]) * alive * (0.75 + 0.25 * h.level) * s.hero_light
     rgb *= (1 - 0.8 * np.minimum(1, strand))[:, None]
     rgb += strand[:, None] * c["noodle"]

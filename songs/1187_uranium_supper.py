@@ -15,9 +15,9 @@ def _china():
     """Three pieces from foot to top: how bright the glass is, and where it can hold wine."""
     v = (np.arange(128) + 0.5) / 128
     pick = lambda *parts: np.select([v < top for top, _ in parts], [b for _, b in parts], 0.0)
-    goblet = pick((.08, 1.0), (.42, .16), (.92, .55), (1, 1.5))
-    decanter = pick((.05, 1.0), (.55, .55), (.78, .16), (.84, 1.0), (.90, 0), (1, 1.5))
-    dome = pick((.07, 1.0), (.48, .16), (.56, 1.3), (.93, .75), (1, 1.5))
+    goblet = pick((.08, 1.0), (.42, .30), (.92, .55), (1, 1.5))
+    decanter = pick((.05, 1.0), (.55, .55), (.78, .30), (.84, 1.0), (.90, 0), (1, 1.5))
+    dome = pick((.07, 1.0), (.48, .30), (.56, 1.3), (.93, .75), (1, 1.5))
     dome = np.where((v > .56) & (v < .93) & (v * 13.5 % 1 < 0.45), 0.0, dome)
     wine = [(v > a) & (v < b) for a, b in ((.42, .92), (.05, .55), (.56, .93))]
     fill = [np.clip((v - a) / (b - a), 0, 1) for a, b in ((.42, .92), (.05, .55), (.56, .93))]
@@ -50,9 +50,10 @@ def render(f, rgb):
     def ease(name, to, beats):
         m[name] = m[name] + (to - m[name]) * (1 - np.exp(-step / beats))
 
-    ease("busy", float(s.drive > 0.45), 0.6)
+    # Half-time drums leave long gaps, so the beat has to be gone for a while before it counts as gone
+    ease("busy", float(max(ear.drive, s.drive) > 0.45), 0.6 if max(ear.drive, s.drive) > 0.45 else 5.0)
     busy = m["busy"]
-    lifted = s.drops > 0 and (s.drive > 0.4 or s.since < 24)  # from the drop on, nobody needs the lamp
+    lifted = s.drops > 0 and (busy > 0.3 or s.since < 24)  # from the drop on, nobody needs the lamp
     ease("own", float(lifted), 0.15 if lifted else 3.0)
     ease("float", float(lifted), 0.5 if lifted else 3.0)
     scene = s.scene % 4 if lifted else -1
@@ -63,11 +64,11 @@ def render(f, rgb):
         m["ph"] = 0.0
         if scene == 2 and m["n"] % 2 == 0:  # pass the port: every piece goes one place on
             m["what"] = m["what"][-1:] + m["what"][:-1]
-    if ear.kick and s.drive > 0.3:
+    if ear.kick and busy > 0.4:
         m["fly"] = 1.9  # thrown up, and it falls back
     m["hop"] = max(0.0, m["hop"] + m["fly"] * step)
     m["fly"] = m["fly"] - 7.0 * step if m["hop"] > 0 else 0.0
-    if ear.snap and s.drive > 0.3 and m["clink"] < 0.35:
+    if ear.snap and busy > 0.4 and m["clink"] < 0.35:
         m["clink"] = 1.0
         d = m["dishes"]
         m["dishes"] = (d << 1 | d >> 7) & 255
@@ -85,7 +86,7 @@ def render(f, rgb):
             m["what"][far] = (m["what"][far] + 1) % 3
             m["what"][far + 2] = (m["what"][far + 2] + 2) % 3
     lamp = 1 - m["own"]
-    two = s.opened > 48 and busy > 0.5
+    two = ear.beats > 24 and busy > 0.5
 
     def beam(i):
         """Hard-edged, wider the further it is from the lamp under the table."""
@@ -105,17 +106,17 @@ def render(f, rgb):
     own, up = m["own"], m["float"]
     tall = 1.35 - 0.42 * up
     beat = np.exp(-m["ph"] / 0.4)
-    glow = 0.55 + 0.30 * beat + 0.35 * m["clink"]
+    glow = (0.62 + 0.33 * beat + 0.35 * m["clink"]) * (1 + 0.35 * own)
     for k, i in enumerate(m["posts"]):
         y, kind = g.y[i], m["what"][k]
         table = -1.02 + 0.74 * up
         base = table + 0.30 * m["hop"] + up * (0.16 + m["lift"][k])
         v = (y - base) / tall
-        light = np.where(beam(i), 1.0, 0.20 * busy) * lamp + own
+        light = np.where(beam(i), 1.0, (0.60 if two else 0.20) * busy) * lamp + own
         if up > 0.3:  # what's below the table is its reflection, sinking as it rises
             under = y < table
             v = np.where(under, (2 * table - y - base) / tall, v)
-            light = light * np.where(under, 0.42, 1.0)
+            light = light * np.where(under, 0.60, 1.0)
         on = (v >= 0) & (v < 1)
         j = np.clip(v * 128, 0, 127).astype(int)
         body = m["glass"][kind][j] * on * light
@@ -123,15 +124,19 @@ def render(f, rgb):
         far = 0.6 if k > 1 else 1.0
         rim = m["glass"][kind][j] > 1.2
         rgb[i] += np.where(rim[:, None], c["glass"] + (c["ring"] - c["glass"]) * m["clink"], c["glass"]) * (body * glow * far)[:, None]
-        rgb[i[wine]] = c["wine"] * (light[wine] * (0.65 + 0.35 * beat) * far)[:, None]
+        rgb[i[wine]] = c["wine"] * (light[wine] * (0.75 + 0.35 * beat) * far)[:, None]
 
     # --- dishes along the top edge, reshuffled by the snare ---
     i = m["shelf"]
     slot = (g.x[i] + 1) * 4
     k = np.clip(slot, 0, 7).astype(int)
     dish = ((m["dishes"] >> k) & 1).astype(bool) & (np.abs(slot - k - 0.5) < 0.36)
-    light = np.where(beam(i), 0.8, 0.0) * lamp + own * 0.85
+    light = np.where(beam(i), 0.8, 0.35 * two) * lamp + own * 0.85
     rgb[i] += (c["deep"] + (c["glass"] - c["deep"]) * (0.25 + 0.75 * m["clink"])) * (dish * light * glow * (0.35 + 0.65 * busy))[:, None]
+    if own > 0.05:  # lit by itself, the set turns out to run all the way back
+        i = m["sides"]
+        slot = (g.z[i] + 1) * 4 - m["swing"] * 0.8
+        rgb[i] += c["glass"] * ((np.abs(slot % 1 - 0.5) < 0.30) * own * (0.40 + 0.35 * beat))[:, None]
     # The clink itself runs along the side rails and is gone
     if m["clink"] > 0.12 and busy > 0.4:
         i = m["sides"]
@@ -146,7 +151,7 @@ def render(f, rgb):
             rgb[i[off < 0.10]] = c["ring"] * (0.8 * lamp)
     if own > 0.05:
         fold = np.abs((g.x[i] * 3 + m["swing"] * 0.6) % 1 - 0.5) < 0.12 + 0.22 * m["level"]
-        rgb[i] += c["lamp"] * (fold * own * (0.45 + 0.4 * beat))[:, None]
+        rgb[i] += c["lamp"] * (fold * own * (0.65 + 0.45 * beat))[:, None]
     rgb *= alive * s.light
 
     # --- the eerie notes: a dish that rings, where the pitch puts it ---

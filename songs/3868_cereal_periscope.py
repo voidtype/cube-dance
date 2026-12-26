@@ -11,6 +11,7 @@ API = 1
 SONG = {"title": "Coki - DIY (Dubstep Mix)", "artist": "", "bpm": 140.11, "seconds": 157}
 SWATCHES = {"card": "#a8501a", "ray": "#10e6cf", "mirror": "#eaf6ff", "iris": "#1450ff",
             "rim": "#58b4ff", "white": "#ffe9dc"}
+LOUD = 0.10  # softer than this and the ray is thin
 
 
 def setup(cube):
@@ -24,6 +25,7 @@ def setup(cube):
                         np.where(x < 0, 1 + (1 - y) / 2, 3 + (y + 1) / 2)).astype(np.float32)
 
     xyz = np.asarray(cube.xyz, np.float32)
+    x, y, z = (v.astype(np.float32) for v in (x, y, z))
     fx, fy = x[front], y[front]
     outer = np.where(rail, np.abs(y), np.abs(x)) > 0.9
     return {"score": Score(), "hero": Hero("bass", 45, 260), "front": np.flatnonzero(front),
@@ -32,7 +34,7 @@ def setup(cube):
             "post": p.post | (p.corner & (np.abs(x) > 0.7)), "isfront": front,
             "floor": np.flatnonzero(~front & (y < -0.7)), "fibre": cube.rng.random(48).astype(np.float32),
             "flip": 0, "wob": 0.0, "speed": 0.0, "phase": 0.0, "mirror": 0.0, "pulses": [], "eye": 0.0,
-            "lid": 0.0, "look": np.zeros(2), "gaze": np.zeros(2), "blink": 9.0, "wide": 0.0, "snaps": 0}
+            "lid": 0.0, "look": np.zeros(2), "gaze": np.zeros(2), "blink": 9.0, "wide": 0.0, "snaps": 0, "loud": 0.0}
 
 
 def render(f, rgb):
@@ -43,9 +45,17 @@ def render(f, rgb):
     if f.discontinuity:
         st["pulses"].clear()
         st.update(eye=0.0, lid=0.0, blink=9.0, mirror=0.0, wob=0.0, speed=0.0, wide=0.0)
-    ease = lambda n: 1 - np.exp(-beats / n)
+    ease = lambda n: float(1 - np.exp(-beats / n))
     alive = 0.35 + 0.65 * min(1.0, 3 * f.energy)
     busy = max(s.drive, s.storm)
+    # A thin ray while the song is hushed
+    wave = f.audio.wave
+    if wave is not None and len(wave) > 32:
+        loud = float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean()))
+        st["loud"] += (loud - st["loud"]) * ease(3.0)
+    else:
+        st["loud"] = 0.3
+    busy *= min(1.0, max(0.0, (st["loud"] - LOUD) / 0.05)) if s.since > 16 else 1.0
     st["wide"] += (busy - st["wide"]) * ease(0.5)
     wide = st["wide"]
     front, fx, fy = st["front"], st["fx"], st["fy"]
@@ -117,8 +127,8 @@ def render(f, rgb):
         look, gaze = st["look"], st["gaze"]
         if ear.beat and ear.beats % 2 == 0:
             side = 1 if ear.beats % 4 else -1
-            look[:] = (0.50 * side, (0.0, 0.32, -0.32, 0.0)[ear.beats // 4 % 4])
-        gaze += (look + [0.28 * wob, 0] - gaze) * ease(0.18)
+            look[:] = (0.31 * side, (0.0, 0.22, -0.22, 0.0)[ear.beats // 4 % 4])
+        gaze += (look + [0.13 * wob, 0] - gaze) * ease(0.18)
         yaw, pitch = gaze
         ahead = np.array([np.sin(yaw) * np.cos(pitch), np.sin(pitch), np.cos(yaw) * np.cos(pitch)], np.float32)
         right = np.array([np.cos(yaw), 0, -np.sin(yaw)], np.float32)
@@ -127,18 +137,18 @@ def render(f, rgb):
         off = np.degrees(np.arccos(np.clip(aim @ ahead, -1, 1)))
         spoke = np.arctan2(aim @ above, aim @ right) / 6.2832 % 1.0
         fibre = st["fibre"][(spoke * 48).astype(int) % 48]
-        pupil = 31 + 7 * ear.thump + 4 * h.level  # it opens on the kick
-        blue = (off > pupil) * (off < 62)
-        ring = np.clip(1 - np.abs(off - pupil - 2.5) / 3.0, 0, 1) + 0.7 * np.clip(1 - np.abs(off - 61) / 2.5, 0, 1)
-        white = (off >= 65) * (off < 84)
+        pupil = 25 + 8 * ear.thump + 3 * float(h.level)  # it opens on the kick
+        blue = (off > pupil) * (off < 66)
+        ring = np.clip(1 - np.abs(off - pupil - 2.5) / 3.0, 0, 1) + 0.7 * np.clip(1 - np.abs(off - 65) / 2.5, 0, 1)
+        white = (off >= 69) * (off < 86)
         # lids: it opens from the bottom up, and blinks from both ends
         open_ = np.clip((s.since - 1.5) / 1.5, 0, 1) if s.since < 4 else 1.0
         shut = np.clip(1 - np.abs(st["blink"] - 0.35) / 0.35, 0, 1)
         up = st["y"]
         seen = (up < -1.1 + 2.3 * open_) & (np.abs(up) < 1.15 - 1.15 * shut)
         k = seen * eye
-        rgb += c["iris"] * (blue * k * (0.35 + 0.65 * fibre) * (0.65 + 0.35 * h.level))[:, None]
-        rgb += c["rim"] * (ring * blue * k * (0.7 + 0.3 * ear.thump))[:, None]
+        rgb += c["iris"] * (blue * k * (0.45 + 0.75 * fibre) * (0.8 + 0.4 * h.level))[:, None]
+        rgb += c["rim"] * ((ring + 0.22 * fibre) * blue * k * (0.75 + 0.35 * ear.thump))[:, None]
         rgb += c["white"] * (white * k * 0.42)[:, None]
         lash = np.clip(1.5 - np.abs(np.abs(up) - 1.15 + 1.15 * shut) / 0.06, 0, 1) * (shut > 0.05) * st["isfront"]
         rgb += c["ray"] * (lash * eye)[:, None]

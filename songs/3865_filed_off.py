@@ -10,13 +10,14 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "Shadient - Erode", "artist": "", "bpm": 150.0, "seconds": 214}
 SWATCHES = {"brass": "#c98a1e", "struck": "#ffe0a0", "file": "#6f9cff", "filing": "#ff5a08",
-            "acid": "#3dff14", "fume": "#d8ff4a"}
+            "acid": "#1eff0a", "fume": "#a6ff00"}
 # Two rows of five marks for each figure: what shows of 7 0 4 1 8 2 6 3 on a two-row rail
 FIGURES = np.array([[[1, 1, 1, 1, 1], [0, 0, 0, 1, 1]], [[1, 1, 0, 1, 1], [1, 1, 0, 1, 1]],
                     [[1, 0, 0, 1, 1], [1, 1, 1, 1, 1]], [[0, 0, 1, 1, 0], [0, 0, 1, 1, 0]],
                     [[1, 1, 1, 1, 1], [1, 0, 1, 0, 1]], [[1, 1, 1, 0, 0], [0, 0, 1, 1, 1]],
                     [[1, 1, 0, 0, 0], [1, 1, 1, 1, 1]], [[1, 0, 1, 0, 1], [1, 1, 1, 1, 1]]], np.float32)
-SPARKS = 22
+SPARKS = 16
+LOUD = 0.12  # softer than this and only one rail is worked on
 
 
 def setup(cube):
@@ -34,11 +35,13 @@ def setup(cube):
     side = np.where(front & (axis != 2), side, 4)
     post = np.where(axis == 1, np.where(p.z > 0, np.where(p.x > 0, 1, 0), np.where(p.x > 0, 2, 3)), 9)
     rng = cube.rng
-    return {"score": Score(), "hero": Hero("bass", 45, 300), "u": u, "row": row, "ink": ink, "side": side,
-            "cell": (u * 8).astype(int), "rim": 0.45 + 1.1 * np.abs(part - 0.5) * 2, "front": np.flatnonzero(front),
+    u, ink = u.astype(np.float32), ink.astype(np.float32)
+    return {"score": Score(), "hero": Hero("bass", 45, 300), "loud": 0.0, "u": u, "row": row, "ink": ink, "side": side,
+            "cell": (u * 8).astype(int), "rim": (0.45 + 1.1 * np.abs(part - 0.5) * 2).astype(np.float32), "front": np.flatnonzero(front),
             "fx": p.x[front].astype(np.float32), "fy": p.y[front].astype(np.float32), "isfront": front,
-            "x": p.x, "y": p.y, "z": p.z, "axis": axis, "post": post, "grain": p.grain, "rng": rng,
-            "corner": p.corner & front, "left": np.ones(p.n), "flash": np.zeros(8), "stamp": 0, "stroke": 0.0,
+            "deep": (1 - p.y + 0.35 * np.sin(7 * p.x + 3 * p.z) + 0.7 * (p.z < 0.7)).astype(np.float32),  # fingers
+            "axis": axis, "post": post, "grain": p.grain, "rng": rng,
+            "corner": p.corner & front, "left": np.ones(p.n, np.float32), "flash": np.zeros(8), "stamp": 0, "stroke": 0.0,
             "wide": 0.0, "acid": 0.0, "run": 0.0, "hiss": 0.0, "burn": 0, "burning": 0.0, "snare": 0.0,
             "sx": np.zeros(SPARKS), "sy": np.full(SPARKS, -9.0), "sv": np.zeros(SPARKS), "life": np.zeros(SPARKS),
             "next": 0, "owed": 0.0, "splash": 9.0, "sat": 0.0}
@@ -53,13 +56,24 @@ def render(f, rgb):
         st["left"][:] = 1.0
         st["life"][:] = st["flash"][:] = 0
         st.update(wide=0.0, acid=0.0, run=0.0, burning=0.0, splash=9.0)
-    ease = lambda n: 1 - np.exp(-beats / n)
+    ease = lambda n: float(1 - np.exp(-beats / n))
     alive = 0.3 + 0.7 * min(1.0, 3 * f.energy)
     busy = max(s.drive, s.storm)
-    st["wide"] += (busy - st["wide"]) * ease(1.0)
+    # One rail while the song is hushed. Two at a time once it has weight.
+    wave = f.audio.wave
+    if wave is not None and len(wave) > 32:
+        loud = float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean()))
+        st["loud"] += (loud - st["loud"]) * ease(3.0)
+    else:
+        st["loud"] = 0.3
+    size = min(1.0, max(0.0, (st["loud"] - LOUD) / 0.05)) if s.since > 16 else 1.0
+    busy = busy * (0.3 + 0.7 * size)
+    st["wide"] += (busy * size - st["wide"]) * ease(1.0)
     wide = st["wide"]
     u, side, left = st["u"], st["side"], st["left"]
-    shown = np.array([1.0, wide, wide, wide, 0.0])[side]
+    pair = (ear.beats // 16) % 2 if wide > 0.4 else 0
+    other = 0.55 * wide
+    shown = np.array([other, wide, other, wide, 0.0] if pair else [1.0, other, wide, other, 0.0], np.float32)[side]
 
     # --- stamping: every kick strikes two figures back into the steel -------------------
     flash = st["flash"]
@@ -75,29 +89,32 @@ def render(f, rgb):
     st["splash"] += beats
 
     # --- the file: two of them once the beat is on, sawing against each other -------------
-    growl = h.level if h.on or busy > 0.3 else 0.4 * h.level
+    growl = float(h.level) if h.on or busy > 0.3 else 0.4 * float(h.level)
     st["stroke"] += beats * np.pi * (0.22 + (0.5 + 0.7 * busy) * growl)
-    at = 0.5 + 0.44 * np.sin(st["stroke"])
-    way = np.cos(st["stroke"])
-    pair = (ear.beats // 16) % 2 if busy > 0.4 else 0
+    at = float(0.5 + 0.44 * np.sin(st["stroke"]))
+    way = float(np.cos(st["stroke"]))
     on = (side == pair) | ((side == pair + 2) & (wide > 0.4))
     there = np.where(side == pair, at, 1 - at)
     off = np.abs(u - there)
-    reach = 0.13 + 0.07 * growl
+    reach = (0.13 + 0.07 * growl) * (1 - 0.45 * st["acid"])
     under = on & (off < reach)
-    left[under] -= beats * 1.7 * (0.15 + growl) * st["rim"][under]
+    left[under] -= beats * 1.2 * (0.15 + growl) * st["rim"][under]
     np.clip(left, 0, 1, out=left)
 
     brass = st["ink"] * (left > 0.12) * left * shown
     acid = st["acid"]
-    metal = (0.42 + 0.25 * ear.rumble) * alive * (1 - 0.7 * acid)
-    rgb += c["brass"] * (brass * metal * 1.2)[:, None]
+    metal = (0.60 + 0.35 * ear.rumble) * alive * (1 - 0.92 * acid)
+    # light by colour, mixed once at the end: brass, struck, file, acid, fume
+    gold = brass * metal * 1.2
     hit = flash[st["cell"]] * st["ink"] * shown
-    rgb += c["struck"] * (hit * (0.95 - 0.3 * acid) * (0.4 + 0.6 * busy))[:, None]
+    hit = hit * ((1.0 - 0.35 * acid) * (0.4 + 0.6 * busy))
+    struck, fume = hit * (1 - acid), hit * acid
     # the blow also rings through the rails that run back from the front
     ring = (side == 4) & (st["axis"] == 2)
-    rgb += c["brass"] * (ring * flash[7 - st["cell"]] * busy * 0.9)[:, None]
-    rgb += c["file"] * (st["corner"] * st["snare"] * busy * 0.85)[:, None]
+    ring = ring * flash[7 - st["cell"]] * busy * 0.9
+    gold += ring * (1 - acid)
+    crack = st["corner"] * (float(st["snare"]) * busy * 0.9)
+    steel, green = crack * (1 - acid), (ring + crack) * acid
 
     # --- acid, on the drop and after ----------------------------------------------------
     goal = (0.35 + 0.65 * busy) if s.drops else 0.0
@@ -109,14 +126,13 @@ def render(f, rgb):
         st["run"] += beats * 0.55
     if acid > 0.02:
         st["hiss"] += beats * (0.8 + 1.6 * ear.air)
-        x, y, z = st["x"], st["y"], st["z"]
-        deep = 1 - y + 0.35 * np.sin(7 * x + 3 * z) + 0.7 * (z < 0.7)  # it runs down in fingers
+        deep = st["deep"]
         wet = np.clip((st["run"] * 1.5 - deep) * 6, 0, 1)
         fizz = np.clip(1.5 * np.sin(6.283 * (st["grain"] + st["hiss"] * (0.5 + st["grain"]))) - 0.7, 0, 1)
         front = st["isfront"]
-        rgb += c["acid"] * (wet * fizz * acid * np.where(front, 0.7, 0.35) * (0.5 + 0.5 * h.level))[:, None]
+        green += wet * fizz * np.where(front, 0.85, 0.30) * (acid * (0.5 + 0.5 * float(h.level)))
         lip = np.clip(1 - np.abs(st["run"] * 1.5 - deep) / 0.16, 0, 1) * (st["run"] < 2.5)
-        rgb += c["fume"] * (lip * acid)[:, None]
+        fume += lip * acid
         # the number again, four figures to a side, swimming
         swim = u + 0.045 * np.sin(5 * u + 1.7 * st["hiss"]) + 0.05 * growl * way
         swim = (swim + 0.25 * (s.scene % 2) * (ear.beats % 4)) % 1.0
@@ -129,22 +145,23 @@ def render(f, rgb):
         # the posts take turns, the front pair twice as often as the back
         post, hot = st["post"], (0, 1, 1, 0)[st["burn"]]
         flare = (post == hot) + 0.8 * (post == (3, 2)[hot]) * (st["burn"] % 2)
-        rails = np.where(post == 9, front * 0.42, front * 0.30)
+        rails = np.where(post == 9, front * 0.45, front * 0.12)
         glow = big * wet * acid * (rails * (0.7 + 0.6 * ear.thump) + flare * (0.25 + 0.75 * st["burning"]))
-        rgb += (c["acid"] * 0.85 + c["fume"] * 0.25) * glow[:, None]
-        rgb += c["fume"] * (big * wet * flare * st["burning"] ** 2 * 0.6 * acid)[:, None]
+        green += 0.9 * glow
+        fume += 0.15 * glow + big * wet * flare * (float(st["burning"]) ** 2 * 0.5 * acid)
 
     # --- the file itself and what flies off it ---------------------------------------------
     teeth = (u * 34 - 1.5 * st["stroke"]) % 1.0 < 0.55
     bite = under * alive * (0.35 + 0.75 * growl)
-    rgb *= (1 - 0.9 * under)[:, None]
-    rgb += c["file"] * (bite * teeth)[:, None]
+    keep = 1 - 0.9 * under
+    light = np.stack((gold * keep, struck * keep, steel * keep + bite * teeth, green * keep, fume * keep), 1)
+    rgb += light.astype(np.float32) @ np.stack([c[k] for k in ("brass", "struck", "file", "acid", "fume")])
     ahead = np.where(side == pair, (u - there) * np.sign(way), (there - u) * np.sign(way))
     lead = on * np.clip(1 - np.abs(ahead - reach) / 0.035, 0, 1)
     rgb += c["filing"] * (lead * alive * (0.2 + 1.1 * growl))[:, None]
 
     life, sx, sy, sv = st["life"], st["sx"], st["sy"], st["sv"]
-    st["owed"] += beats * growl * (2.0 + 8.0 * busy) + (4.0 * busy if ear.snap else 0.0)
+    st["owed"] += beats * growl * (2.0 + 6.0 * busy) + (4.0 * busy if ear.snap else 0.0)
     while st["owed"] >= 1:
         st["owed"] -= 1
         i = st["next"] = (st["next"] + 1) % SPARKS

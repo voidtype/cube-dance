@@ -1,14 +1,14 @@
 """A water bear riding a space rock. A tumbling brown boulder fills the cube, lit only where the frame cuts it, and
 a plump pale body on stubby legs plods round the crowd's face, claws catching on each hat; every bump makes it tuck
-in. At the drop the rock is smashed: rust splinters fly out of the front on the kick and snare, and the bear is a
-hard amber barrel, tumbling end over end from corner to corner, unhurt. Eight bars on, its legs pop out and it
+in. At the drop the rock is smashed: for eight beats red splinters pour out of the front without a break, and the
+bear is a solid amber barrel with white hoops, longer than an edge, rolling round through the lot unhurt. Eight bars on, its legs pop out and it
 gallops over a fresh rock. The second drop has two barrels that chase each other through the wreck."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, turned
 
 API = 1
 SONG = {"title": "Asteroids (Noisia Remix)", "artist": "Noisia & Prolix", "bpm": 172, "seconds": 252}
-SWATCHES = {"rock": "#7a3a12", "rust": "#ff4a08", "jelly": "#a9d6c8", "claw": "#ffffff", "amber": "#ffb000"}
+SWATCHES = {"rock": "#7a3a12", "rust": "#ff4a08", "jelly": "#c0f0e0", "claw": "#ffffff", "amber": "#ffa800", "ember": "#d81400"}
 
 
 def setup(cube):
@@ -26,7 +26,21 @@ def setup(cube):
             "burst": burst.astype(np.float32), "pace": (0.7 + 0.6 * cube.rng.random(128))[piece],
             "chip": cube.rng.random(128)[piece],
             "pos": 0.4, "tuck": 0.0, "hit": 0.0, "crack": 0.0, "step": 0, "air": 0.0, "hat": 9.0,
-            "yaw": 0.5, "roll": 0.3, "spin": 0.0, "waves": [], "kick": 0.0}
+            "yaw": 0.5, "roll": 0.3, "spin": 0.0, "waves": [], "kick": 0.0, "which": 1}
+
+
+def chorus(f, s):
+    """Which drop this is, from the deck if it knows, so a jump into the middle of the song is right too."""
+    song = f.track
+    if song is None or not song.phrases or song.elapsed is None:
+        return s.drops
+    n, was = 0, ""
+    for part in song.phrases:
+        if part.time > song.elapsed + 0.3:
+            break
+        n += part.kind == "chorus" and was != "chorus"
+        was = part.kind
+    return max(1, n)
 
 
 def block(p, x, y, z):
@@ -63,6 +77,9 @@ def render(f, rgb):
     fresh = np.exp(-s.since / 24)
     smashed = s.drops > 0 and (drive > 0.5 or s.since < 16)
     barrel = smashed and s.scene % 2 == 0
+    if s.drop:
+        m["which"] = chorus(f, s)
+    first = barrel and m["which"] == 1
     m["spin"] += beats * (0.22 + 0.25 * m["hit"])
 
     hot = m["hot"]  # everything rust coloured, painted in one go
@@ -90,14 +107,28 @@ def render(f, rgb):
         mine = m["chip"] < 0.42 if wave[1] else m["chip"] > 0.58  # snare's pieces, or the kick's
         gone = m["burst"] - (1.15 + 0.85 * wave[0]) * m["pace"]
         shard = np.clip(1.6 - np.abs(gone + 0.12) / 0.20, 0, 1) * mine
-        hot += shard * float(np.exp(-wave[0] / 1.3) * power * 1.25)
+        if not (first and s.since < 8):
+            hot += shard * float(np.exp(-wave[0] / 1.3) * power * 1.25)
+    if first and s.since < 8:  # the rock keeps coming apart, at full strength
+        out = (m["burst"] / m["pace"] - 1.1 * s.since) % 1.3
+        hot += (out < 0.62) * (m["chip"] < 0.75) * (0.85 + 0.35 * m["hit"])
     m["waves"] = [w for w in m["waves"] if w[0] < 3.5]
-    rgb += c["rust"] * (hot * m["deep"])[:, None]
+    rgb += (c["ember"] if first else c["rust"]) * (hot * m["deep"])[:, None]
 
     # --- the bear ------------------------------------------------------------------------
     speed = 0.42 if barrel else 0.09 + 0.16 * drive * (1 + smashed)
     m["pos"] = (m["pos"] + beats * speed * (1 + 0.6 * m["hit"] * barrel)) % 4
-    if barrel:
+    if first:  # one long barrel lying along the frame, hoops running round it as it rolls
+        near, part = m["near"], rgb[m["near"]]
+        d = (m["near_lap"] - m["pos"] + 2) % 4 - 2
+        solid = np.clip((0.75 - np.abs(d)) * 25, 0, 1) * m["near_front"]
+        clear = np.clip((0.87 - np.abs(d)) * 25, 0, 1)  # black round it, so it stands out
+        hoop = (np.abs((d + 0.5 * m["spin"]) % 0.5 - 0.25) < 0.055) | (np.abs(d) > 0.69)
+        part *= (1 - clear)[:, None]
+        part += c["amber"] * (solid * ~hoop * alive)[:, None]
+        part += c["claw"] * (solid * hoop * alive * (0.8 + 0.2 * m["crack"]))[:, None]
+        rgb[near] = part
+    elif barrel:
         near, part = m["near"], rgb[m["near"]]
         for k in range(2 if s.drops >= 2 else 1):
             pos = m["pos"] + 2 * k
@@ -113,14 +144,14 @@ def render(f, rgb):
             part += c["claw"] * (solid * hoop * (0.55 + 0.45 * m["crack"]))[:, None]
         rgb[near] = part
     else:
-        length = (1.05 + 0.5 * smashed) * (1 - 0.35 * m["tuck"])
+        length = (1.45 + 0.25 * smashed) * (1 - 0.35 * m["tuck"])
         near_, side = m["near"], m["near_front"]
         part = rgb[near_]
         d = (m["near_lap"] - m["pos"] + 2) % 4 - 2
         near = np.clip((length / 2 - np.abs(d)) * 25, 0, 1) * side
-        fold = 0.55 + 0.45 * np.cos(2 * np.pi * d / (length / 4))
+        fold = 0.68 + 0.32 * np.cos(2 * np.pi * d / (length / 4))
         part *= (1 - 0.95 * near)[:, None]
-        part += c["jelly"] * (near * fold * (0.50 + 0.35 * m["tuck"] + 0.15 * h.level) * max(alive, 0.2) * hush)[:, None]
+        part += c["jelly"] * (near * fold * (0.80 + 0.20 * m["tuck"] + 0.10 * h.level) * max(alive, 0.2) * hush)[:, None]
         for k in range(4):  # four pairs of legs, every other one stepping ahead
             foot = (k - 1.5) * length / 4 + 0.075 * (1 if (k + m["step"]) % 2 else -1) * (1 - m["tuck"])
             claw = np.clip(1.6 - np.abs(d - foot) / 0.035, 0, 1) * side

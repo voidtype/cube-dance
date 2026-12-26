@@ -1,9 +1,9 @@
 """Arcade invaders, landing. Rows of blocky green creatures cling to the frame, two chords tall:
 the outer chord is the body, the inner one the legs, which swap on every step. Before a drop they
-shuffle right, shuffle left and come down a notch, faster and faster, while single white shots climb the
+shuffle right, shuffle left and come down a notch, faster and faster, while long white shots climb the
 front posts and burst one of them. On the drop they hit the ground: every bass note eats a square bite
-out of the hot orange floor. Then a red saucer patrols the top and pulls the front posts up in its beam,
-and then the whole front face is one huge invader, with corners for eyes and a floor for a jaw.
+out of the hot orange floor. The second drop goes dark for four beats and then a red saucer has the whole front in
+its beam, and the last does the same but the front face is one huge invader, with corners for eyes and a floor for a jaw.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -30,7 +30,22 @@ def setup(cube):
             "outer": outer, "tall": tall, "top": level & (g.y > 0), "floor": level & (g.y < 0),
             "front": front, "weight": weight, "slot": slot, "right": g.x > 0,
             "order": cube.rng.permutation(BITES), "eaten": np.zeros(BITES, np.float32), "crunch": np.zeros(BITES),
-            "bite": 0, "shots": [], "pops": [], "gun": 0, "kick": 0.0, "bass": 0.0, "fall": 9.0, "power": 0.0}
+            "bite": 0, "shots": [], "pops": [], "gun": 0, "kick": 0.0, "bass": 0.0, "fall": 9.0, "power": 0.0,
+            "crowd": np.where(front, 1.0, np.where(back, 0.45, 0.75)).astype(np.float32), "which": 0}
+
+
+def chorus(f, s):
+    """Which drop this is, from the deck if it knows, so a jump into the middle of the song is right too."""
+    song = f.track
+    if song is None or not song.phrases or song.elapsed is None:
+        return s.drops
+    n, was = 0, ""
+    for part in song.phrases:
+        if part.time > song.elapsed + 0.3:
+            break
+        n += part.kind == "chorus" and was != "chorus"
+        was = part.kind
+    return max(1, n)
 
 
 def add(rgb, amount, tone):
@@ -61,13 +76,15 @@ def render(f, rgb):
     # --- the march: one step every two beats, then every beat, then every half
     if landed:
         step, down = 2 * n + half, n // 2
-        scene = (s.scene + (s.drops > 1) * 2) % 4
+        if st["fall"] < 0.5:
+            st["which"] = chorus(f, s)
+        scene = (s.scene + (2, 0, 1, 3)[st["which"] % 4]) % 4
         low = 1.4 - 5.5 * st["fall"] if st["fall"] < 0.6 else -1.4
     else:
         b = n % 32
         step = b // 2 if b < 16 else b - 8 if b < 24 else 16 + 2 * (b - 24) + half
         down, scene = step // 4, -1
-        low = 1.05 - 0.26 * (step // 4)
+        low = 0.74 - 0.21 * (step // 4)  # there's a row along the top from the start
     hop = (step // 2 if landed else step) % 8
     hop = min(hop, 8 - hop)
     pose = step % 2
@@ -79,16 +96,16 @@ def render(f, rgb):
     climb = (stack >= 2) | (stack == 1) & (st["outer"] == bool(pose))
     ranks = np.where(st["tall"], climb, crew) & (g.y > low)
     if not landed:
-        ranks &= ~st["floor"] | (low < -0.75)
-    body = ranks * st["weight"] * alive
+        ranks &= ~st["floor"] | (low < -0.70)
+    body = ranks * (st["weight"] if landed else st["crowd"]) * alive
     if scene == 2:  # room for the big one
         body = body * ~st["front"] * st["tall"]
-    glow = 0.50 + 0.22 * st["kick"] + 0.28 * st["bass"] if landed else 0.36 + 0.24 * st["kick"]
+    glow = 0.50 + 0.22 * st["kick"] + 0.28 * st["bass"] if landed else 0.62 + 0.30 * st["kick"]
     rows = ((g.y + 1) * 1.6).astype(int) % 2 == down % 2
     other = c["toxin"] if s.drops % 2 == 0 else c["bile"]
     add(rgb, body * rows * glow, c["sick"])
     add(rgb, body * ~rows * glow * 0.9, other)
-    if st["fall"] < 0.6:  # the leading rank burns white as it falls
+    if st["fall"] < 0.6 and scene in (0, 3):  # the leading rank burns white as it falls
         add(rgb, (np.abs(g.y - low) < 0.16) * 1.0, c["shot"])
 
     # --- the ground, and the bites the bass takes out of it
@@ -121,6 +138,12 @@ def render(f, rgb):
         bars = ((g.y * 3 - 2 * p * 4) % 1.0) < 0.6
         rgb[beam] *= 0.1
         add(rgb, beam * bars * (0.6 + 0.4 * st["bass"]), c["saucer"])
+        if st["fall"] < 8:  # it arrives over everything at once, with white rungs racing up the beam
+            rgb[~st["front"]] *= 0.05
+            all_ = st["front"] & ~st["floor"]
+            rgb[all_] = c["saucer"]
+            rung = st["tall"] & st["front"] & ((g.y * 1.5 - 1.5 * st["fall"]) % 1.0 < 0.34)
+            rgb[rung | ship] = c["shot"]
 
     # --- one invader as big as the cube: eyes, jaw, and legs that stamp
     if scene == 2:
@@ -128,13 +151,16 @@ def render(f, rgb):
         blink = n % 16 == 15
         eye = front & (g.y > 0.50) & (np.abs(g.x) > 0.55)
         brow = front & st["top"] & ~st["outer"] & (np.abs(g.x) < 0.40)
-        add(rgb, eye * (0.12 if blink else 0.65 + 0.35 * st["kick"]), c["saucer"])
-        add(rgb, brow * (0.45 + 0.4 * st["bass"]), c["sick"])
+        add(rgb, eye * (0.12 if blink else 0.75 + 0.25 * st["kick"]), c["saucer"])
+        add(rgb, brow * (0.65 + 0.35 * st["bass"]), c["sick"])
         teeth = np.floor((g.x + 1) * 5) % 2 == n % 2
-        add(rgb, front * st["floor"] * np.where(st["outer"], teeth, ~teeth) * (0.45 + 0.55 * st["bass"]), c["shot"] * 0.9)
+        add(rgb, front * st["floor"] * np.where(st["outer"], teeth, ~teeth) * (0.60 + 0.40 * st["bass"]), c["shot"])
         stamp = st["right"] == bool(n % 2)
         leg = front & st["tall"] & (g.y < 0.25)
-        add(rgb, leg * np.where(stamp, g.y > -0.2, True) * (0.5 + 0.35 * st["kick"]), c["sick"])
+        add(rgb, leg * np.where(stamp, g.y > -0.2, True) * (0.65 + 0.35 * st["kick"]), c["sick"])
+        if st["fall"] < 8:  # it opens its mouth
+            jaw = front & st["floor"] & (np.abs(g.x) < 0.15 + 0.5 * st["fall"])
+            rgb[jaw] = c["shot"]
 
     # --- white shots climb the front posts, one on each snare
     if ear.snap and alive > 0.3 and (landed or not st["shots"]):
@@ -146,7 +172,7 @@ def render(f, rgb):
         if shot[0] > max(low + 0.2, 0.15 + 0.5 * shot[1]):
             st["pops"] = st["pops"][-3:] + [[0.0, shot[1], shot[0]]]
             shot[0] = 9.0
-        add(rgb, mine * (np.abs(g.y - shot[0]) < 0.13) * 1.1, c["shot"])
+        add(rgb, mine * (np.abs(g.y - shot[0]) < (0.13 if landed else 0.30)) * 1.1, c["shot"])
     st["shots"] = [x for x in st["shots"] if x[0] < 2]
     for pop in st["pops"]:
         pop[0] += beats
@@ -156,3 +182,5 @@ def render(f, rgb):
         add(rgb, mine * (np.abs(gap - 0.42 * pop[0]) < 0.07) * (1 - pop[0]), c["shot"])
     st["pops"] = [x for x in st["pops"] if x[0] < 0.95]
     rgb *= s.light
+    if landed and s.togo < 5:  # four dark beats, then the next one
+        rgb *= 0.08 + 0.92 * float(np.clip((s.togo - 4) / 1.0, 0, 1))

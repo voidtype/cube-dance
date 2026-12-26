@@ -1,19 +1,26 @@
-"""A slot-car track. Two cars with tiny headlights, one orange and one ice blue, whip round grooves in the
-edges and light up the slot studs just ahead of them. Every growl makes the orange one swerve into the
-other groove, and at each corner the tail swings out wide along the edge the track doesn't use. On the drop
-the orange car takes a bend too fast, leaves the rail and spins right across the cube, its headlights
-sweeping the frame inside the flat ring of its own skid, then slams down in the wrong groove and drives at the blue
-one head on. The next crash takes both cars off.
+"""A slot-car track, raced in front of the crowd. Two cars with tiny headlights, one orange and one ice blue, whip
+round grooves in the edges, lighting the slot studs ahead and leaving hot rubber behind; a second track runs the
+same race dimmer at the back. Every growl makes the orange one swerve into the other groove, the snare flashes the
+red and white kerbs, and at each corner the tail swings out wide along the edge the track doesn't use. On the drop
+the orange car takes a bend too fast, leaves the rail and spins right across the cube, its headlights sweeping the
+frame inside the flat ring of its own skid, then slams down in the wrong groove and drives at the blue one head on.
+The next crash takes both cars off.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, cone, inside, turned
+from cube_dance.songkit import Hero, Place, Score, turned
 
 API = 1
 SONG = {"title": "Swerve It", "artist": "Bou/Camo & Krooked/Mefjus/Mila Falls/P Money/D Double E", "bpm": 175,
         "seconds": 167}
 SWATCHES = {"orange": "#ff5a00", "ice": "#2f9dff", "lamp": "#fff0cf", "brake": "#ff0a18", "stud": "#5b6cff"}
-LOOPS = ((0, 1, 3, 7, 6, 4), (0, 1, 3, 2, 6, 7, 5, 4), (2, 3, 1, 5, 7, 6))
+LOOPS = ((1, 3, 7, 5), (1, 3, 7, 5, 4, 0), (3, 7, 5, 4, 6, 2))   # corners. All of them race along the front
+TWINS = (1, 1, 4)                                 # the way each one is mirrored for the second track
 AXES = (4, 2, 1)
+
+
+def deepest(cube, use):
+    """How far each light is from the nearest corner along the frame, for the stripes on the kerbs."""
+    return np.abs(np.abs(cube.xyz[use]) - 1.3).sum(axis=1)
 
 
 def setup(cube):
@@ -21,31 +28,39 @@ def setup(cube):
     side = np.sort(np.abs(p), axis=1)
     groove = (side[:, 1] > 1.15).astype(int)      # 0 the inside chords, 1 the outside ones
     tracks = []
-    for loop in LOOPS:
+    for loop, flip in zip(LOOPS, TWINS):
         n = len(loop)
         lap = np.full(cube.n, -99.0, np.float32)
+        far = np.zeros(cube.n, np.float32)
         spill = []
-        for j, a in enumerate(loop):
-            b, z = loop[(j + 1) % n], loop[j - 1]
-            idx, along = cube.route(a, b)
-            keep = ~cube.corners[idx]
-            lap[idx[keep]] = j + along[keep]
-            k = cube.corner[a]                    # round the bend: in along one axis, out along the other
-            on, off = AXES.index(a ^ b), AXES.index(a ^ z)
-            deep = np.abs(p[k] - cube.corner_xyz[a]) / 2.6
-            lap[k] = j + (deep[:, on] - deep[:, off]) * 0.9
-            third = 7 ^ (a ^ b) ^ (a ^ z)
-            idx, along = cube.route(a, a ^ third)
-            half = along < 0.62
-            spill.append((idx[half], along[half]))
+        for twin in (0, 1):
+            new = np.full(cube.n, -99.0, np.float32)
+            ring = [v ^ (flip * twin) for v in loop]
+            for j, a in enumerate(ring):
+                b, z = ring[(j + 1) % n], ring[j - 1]
+                idx, along = cube.route(a, b)
+                keep = ~cube.corners[idx]
+                new[idx[keep]] = j + along[keep]
+                k = cube.corner[a]                # round the bend: in along one axis, out along the other
+                on, off = AXES.index(a ^ b), AXES.index(a ^ z)
+                deep = np.abs(p[k] - cube.corner_xyz[a]) / 2.6
+                new[k] = j + (deep[:, on] - deep[:, off]) * 0.9
+                if not twin:
+                    idx, along = cube.route(a, a ^ 7 ^ (a ^ b) ^ (a ^ z))
+                    half = along < 0.62
+                    spill.append((idx[half], along[half]))
+            free = (lap < -50) & (new > -50)
+            lap[free], far[free] = new[free], 0.6 if twin else 1.0
         use = np.flatnonzero(lap > -50)
         lap = lap[use] % n
         stud = ((lap * 8) % 1.0 < 0.30) & ~cube.corners[use]
-        tracks.append((n, use, lap, groove[use], stud, spill, cube.corners[use]))
+        kerb = cube.corners[use] * far[use] * 0.9
+        red = np.floor(deepest(cube, use) * 14) % 2 == 0
+        tracks.append((n, use, lap, groove[use], stud, spill, far[use], kerb, red, cube.top[use]))
     return {"hero": Hero("stab", 260, 1900), "score": Score(), "at": at, "tracks": tracks, "loop": 0,
             "pos": np.array([0.0, 3.0]), "way": np.array([1.0, 1.0]), "lane": np.array([1.0, 0.0]),
-            "to": np.array([1, 0]), "kick": np.zeros(2), "skids": [], "fly": 99.0, "off": np.zeros(3),
-            "aim": np.zeros(3), "land": 9.0, "spin": 0.0, "both": False, "act": -1, "turn": 0, "spot": np.zeros(3)}
+            "to": np.array([1, 0]), "kick": np.zeros(2), "skids": [], "fly": 99.0, "off": np.zeros((2, 3)),
+            "aim": np.zeros((2, 3)), "land": 9.0, "spin": 0.0, "both": False, "act": -1, "turn": 0, "spot": np.zeros((2, 3))}
 
 
 def place(cube, loop, pos):
@@ -56,8 +71,10 @@ def place(cube, loop, pos):
 
 def crash(st, cube, both):
     st["fly"], st["both"] = 0.0, both
-    st["off"] = place(cube, st["loop"], st["pos"][0])
-    st["aim"] = -st["off"]
+    half = len(LOOPS[st["loop"]]) / 2             # it comes down on the far side of the track
+    for i in range(2):
+        st["off"][i] = place(cube, st["loop"], st["pos"][i])
+        st["aim"][i] = place(cube, st["loop"], st["pos"][i] + half)
 
 
 def render(f, rgb):
@@ -69,7 +86,10 @@ def render(f, rgb):
     if f.discontinuity:
         st["skids"], st["fly"], st["land"], st["act"] = [], 99.0, 9.0, -1
         st["way"][:] = 1.0
-    storm = s.storm if s.drops else 0.0
+    storm = max(s.storm, 0.9 * s.drive) if s.drops else 0.0      # flat out whenever the drums are
+    if s.togo < 8:                                # brakes on: the track goes dark before the bend
+        storm *= s.togo / 8
+    hold = np.clip(s.togo / 8, 0.25, 1)
 
     if s.drop:
         crash(st, cube, s.drops % 2 == 0)
@@ -82,7 +102,7 @@ def render(f, rgb):
             pos = st["pos"].copy()
             st["loop"] = (st["loop"] + 1) % len(LOOPS)
             st["pos"], st["skids"] = pos % len(LOOPS[st["loop"]]), []
-    n, use, lap, groove, stud, spill, bend = st["tracks"][st["loop"]]
+    n, use, lap, groove, stud, spill, far, kerb, red_kerb, high = st["tracks"][st["loop"]]
 
     # --- driving ------------------------------------------------------------------------------
     if h.note:
@@ -106,14 +126,18 @@ def render(f, rgb):
     st["pos"] %= n
 
     # --- the track: studs, seen only in somebody's headlights -----------------------------------
-    glow = np.full(len(use), 0.07 + 0.05 * ear.thump + 0.22 * storm ** 3 * ear.thump, np.float32)
-    out = np.zeros((len(use), 3), np.float32)
+    glow = np.full(len(use), 0.09 + 0.10 * ear.thump + 0.50 * storm ** 2 * ear.thump, np.float32)
+    glow *= far > 0.9                             # the kick lights the front track only
+    paint = np.zeros((5, len(use)), np.float32)   # orange, ice, lamp, brake, stud
     dim = 1 - 0.45 * h.shine
-    for i, (name, tail) in enumerate((("orange", 0.55 + 0.6 * h.level + 1.3 * storm ** 3), ("ice", 0.65 + 1.0 * storm ** 3))):
+    for i, (_, tail) in enumerate((("orange", 0.45 + 0.4 * h.level + 0.55 * storm ** 3), ("ice", 0.55 + 0.55 * storm ** 3))):
+        gap = ((lap - st["pos"][i]) * st["way"][i]) % n
+        ahead = np.where(gap > n / 2, gap - n, gap)
+        rubber = np.clip(1.25 - (n - gap) / 1.6, 0, 1) * (np.abs(groove - st["lane"][i]) < 0.5)
+        paint[i] += rubber * ((0.08 + 0.20 * storm) * hold * alive)
         if gone[i]:
             continue
-        ahead = ((lap - st["pos"][i]) * st["way"][i] + n / 2) % n - n / 2
-        mine = np.clip(1 - 1.6 * np.abs(groove - st["lane"][i]), 0.30 * storm ** 3, 1)
+        mine = np.clip(1 - 1.6 * np.abs(groove - st["lane"][i]), 0, 1)
         beam = np.clip(1 - ahead / 0.95, 0, 1) * (ahead > 0.05)
         glow += beam * 0.55
         behind = -ahead
@@ -121,12 +145,16 @@ def render(f, rgb):
         body = streak * np.clip(1 - behind / tail, 0, 1) ** (1.3 - 0.7 * storm) * mine
         nose = np.abs(ahead) < 0.055
         level = (0.75 + 0.45 * h.level) if i == 0 else 0.8 * dim
-        out += c[name] * (body * level * alive)[:, None]
-        out += c["lamp"] * (nose * (0.35 + 0.65 * mine) * alive * (1.0 if i == 0 else dim))[:, None]
+        paint[i] += body * (level * alive)
+        paint[2] += nose * (0.35 + 0.65 * mine) * (alive * (1.0 if i == 0 else dim))
         red = (np.abs(behind - tail) < 0.03) & (mine > 0.5)
-        out += c["brake"] * (red * alive * 0.8)[:, None]
-    out += c["stud"] * (glow * stud * alive * (1 - 0.6 * flying))[:, None]
-    rgb[use] += out
+        paint[3] += red * (alive * 0.8)
+    paint[4] += glow * stud * (alive * hold)
+    flag = kerb * (high == st["to"][1]) * (ear.crack * (0.25 + 0.75 * storm) * alive)   # the snare: kerbstones,
+    paint[3] += flag * red_kerb                                                       # the top bends, then the low
+    paint[2] += flag * ~red_kerb
+    inks = np.stack([c[k] for k in ("orange", "ice", "lamp", "brake", "stud")]).astype(np.float32)
+    rgb[use] += (paint * far).T @ inks
 
     # --- tails swinging out ----------------------------------------------------------------------
     for skid in st["skids"]:
@@ -143,35 +171,30 @@ def render(f, rgb):
         st["spin"] += beats * 2 * np.pi * (0.62 - 0.25 * t)
         for i in range(1 + st["both"]):
             sign = 1 - 2 * i
-            here = (st["off"] * (1 - t) + st["aim"] * t) * sign * 0.92
-            here = here + np.array([0, 0.9 * np.sin(np.pi * t), 0])
+            here = (st["off"][i] * (1 - t) + st["aim"][i] * t) * 0.92
+            here = here + np.array([0, 0.5 * sign * np.sin(np.pi * t), 0])
             turn = st["spin"] * sign + i * 1.6
             q = turned(cube.xyz, yaw=turn, pitch=np.pi / 2 - 0.25 * np.sin(turn * 0.5), at=here)
-            front = inside(cone(q, 0.62), 0.03)
+            wide, deep = np.hypot(q[:, 0], q[:, 2]), q[:, 1]
+            front = (deep > 0) & (wide < 0.45 * deep)
+            back = (deep < 0) & (wide < -0.28 * deep)
             blade = np.abs(q[:, 0]) < 0.17       # the skid it tears: a flat ring tumbling with it
-            q[:, 1] *= -1
-            back = inside(cone(q, 0.34), 0.03)
+            near = wide * wide + deep * deep < 0.1
             name = ("orange", "ice")[i]
-            near = np.linalg.norm(cube.xyz - here, axis=1)
-            rgb += (c[name] * 0.85 + c["lamp"] * 0.15) * (front * alive)[:, None]
-            rgb += c["brake"] * (back * alive)[:, None]
-            rgb += c[name] * (blade * alive * (0.75 + 0.35 * ear.thump))[:, None]
-            rgb += c["lamp"] * ((near < 0.32) * alive)[:, None]
+            rgb[front] += (c[name] * 0.85 + c["lamp"] * 0.15) * alive
+            rgb[back] += c["brake"] * alive
+            rgb[blade] += c[name] * (alive * (0.75 + 0.35 * ear.thump))
+            rgb[near] += c["lamp"] * alive
         st["fly"] += beats
         if st["fly"] >= 4.0:                      # down again: wrong groove, wrong way
             st["fly"], st["land"] = 99.0, 0.0
-            end = int(np.linalg.norm(cube.corner_xyz - st["aim"], axis=1).argmin())
-            loop = LOOPS[st["loop"]]
-            if end in loop:
-                st["pos"][0] = loop.index(end)
-            st["way"][0] = -st["way"][0]
-            if st["both"]:
-                st["way"][1] = -st["way"][1]
-                st["pos"][1] = (st["pos"][0] + len(loop) / 2) % len(loop)
+            for i in range(1 + st["both"]):
+                st["pos"][i] = (st["pos"][i] + n / 2) % n
+                st["way"][i] = -st["way"][i]
             st["to"][0] = st["to"][1]
-            st["spot"] = place(cube, st["loop"], st["pos"][0])
+            st["spot"] = st["aim"] if st["both"] else st["aim"][[0, 0]]
     if st["land"] < 2.0:                          # sparks fly along the frame from where it hit
-        far = np.linalg.norm(cube.xyz - st["spot"], axis=1)
+        far = np.minimum(*(np.linalg.norm(cube.xyz - spot, axis=1) for spot in st["spot"]))
         ring = np.abs(far - 0.2 - 1.5 * st["land"] ** 0.7)
         spark = (ring < 0.16) * (st["at"].grain > 0.45) * (1 - st["land"] / 2.0)
         rgb += c["lamp"] * (spark * alive)[:, None]

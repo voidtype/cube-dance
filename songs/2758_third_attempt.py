@@ -19,13 +19,15 @@ def setup(cube):
     flat = np.abs(y) > np.abs(x)
     loop = np.where(flat, np.where(y > 0, 1.5 + x / 2, 3.5 - x / 2), np.where(x < 0, 0.5 + y / 2, 2.5 - y / 2))
     return {"hero": Hero("voice"), "score": Score(), "at": at, "x": x, "y": y, "z": z, "loop": loop.astype(np.float32),
-            "front": z > 0.78, "back": z < -0.78, "floor": y < -0.8, "side": np.abs(z) <= 0.78,
-            "tall": np.abs(y) < 0.8, "clock": 0.0, "clap": 9.0, "claps": 0, "shift": 0, "splash": 9.0, "fast": False,
+            "front": z > 0.7, "back": z < -0.7, "floor": y < -0.7, "side": np.abs(z) <= 0.7,
+            "tall": np.abs(y) < 0.7, "clock": 0.0, "clap": 9.0, "claps": 0, "shift": 0, "splash": 9.0, "fast": False,
             "landed": -1, "shake": 0.0, "wobble": 0.0, "notch": 0, "quiet": 1.0}
 
 
 def add(rgb, amount, tone):
-    rgb += amount.astype(np.float32)[:, None] * tone
+    lit = np.flatnonzero(amount > 0.004)
+    if len(lit):
+        rgb[lit] += amount[lit].astype(np.float32)[:, None] * tone
 
 
 def block(gap, half):
@@ -72,10 +74,10 @@ def render(f, rgb):
     if clears and p > 0.86 and st["landed"] != turn:
         st["landed"], st["splash"], st["notch"] = turn, 0.0, st["notch"] + 1
     full = s.drive if fast else 0.0
-    swell = -0.98 + full * (0.22 + 0.45 * ear.rumble + 0.75 * ear.thump)
-    under = np.clip((swell - y) / 0.05, 0, 1)
+    swell = -0.98 + full * (0.12 + 0.25 * ear.rumble + 0.65 * ear.thump)
+    under = np.clip((swell - y) / 0.05, 0, 1) * ~st["back"]
     add(rgb, under * full * (0.22 + 0.6 * ear.thump) * alive, c["mat"])
-    crest = block(y - swell, 0.05) * st["tall"]
+    crest = block(y - swell, 0.05) * st["tall"] * ~st["back"]
     add(rgb, crest * full * (0.4 + 0.6 * ear.thump), c["shallow"])
     if st["splash"] < 2.5:  # he lands: rings of blue run out from where he fell
         k = st["splash"]
@@ -93,11 +95,11 @@ def render(f, rgb):
     if hit:
         st["clap"], st["claps"] = 0.0, st["claps"] + 1
     away = min(0.72, 0.09 + 0.75 * st["clap"])
-    glow = np.exp(-st["clap"] / 0.55)
+    glow = np.exp(-st["clap"] / 0.4)
     if glow > 0.03:
         hand = block(1 - at.arm - away, 0.12)
-        where = (y < 0.8) if fast else st["floor"]
-        add(rgb, hand * where * glow * (1.15 if fast else 0.8) * alive, c["white"])
+        where = ((y < 0.7) & ~st["back"]) if fast else st["floor"]
+        add(rgb, hand * where * glow * (1.0 if fast else 0.8) * alive, c["white"])
 
     # --- the pole
     if h.note:
@@ -126,11 +128,11 @@ def render(f, rgb):
     add(rgb, lit * stripe * power, c["white"])
     add(rgb, lit * (1 - stripe) * power, c["red"])
     if clears and fast:  # cranked up: a red notch on each post climbs with every jump he makes
-        notch = -0.7 + 0.22 * (st["notch"] % 8)
-        add(rgb, block(y - notch, 0.07) * st["tall"] * 0.8, c["red"])
+        notch = -0.35 + 0.15 * (st["notch"] % 8)
+        add(rgb, block(y - notch, 0.07) * st["tall"] * st["front"] * 0.8, c["red"])
     elif p > 0.74:  # the red flag dips on the far post
         dip = np.clip((p - 0.74) / 0.18, 0, 1)
-        flag = (x * mirror > 0.8) * st["front"] * block(y - (0.75 - 0.9 * dip), 0.32)
+        flag = (x * mirror < -0.8) * st["front"] * block(y - (0.75 - 0.9 * dip), 0.32)
         add(rgb, flag * (1 - np.clip((p - 0.92) / 0.08, 0, 1)) * alive, c["red"])
     rgb *= s.light * quiet
 
@@ -140,10 +142,11 @@ def render(f, rgb):
             continue
         mine = st[face]
         way = loop if flip < 0 else (3 - loop) % 4  # up the post he's come to, over, and down the other one
-        near = x * flip  # +1 at the post he runs in past, -1 at the one he goes up
+        near = -x * flip  # +1 at the post he runs in past, -1 at the one he goes up
         if p < 0.5:
             steps = p / 0.5 * 7
             deep = z if face == "front" else -z
+            feet = np.zeros_like(y)
             for back in range(4):
                 n = int(steps) - back
                 if n < 0:
@@ -153,13 +156,14 @@ def render(f, rgb):
                     foot = block(deep - (-0.66 + 0.66 * n), 0.24) * (near > 0.8) * st["floor"]
                 else:
                     foot = block(near - (0.75 - 0.5 * (n - 3)), 0.22) * st["floor"] * mine
-                add(rgb, foot * fade * 1.1 * alive * s.hero_light, c["runner"])
+                feet += foot * fade
+            add(rgb, feet * (1.1 * alive * s.hero_light), c["runner"])
         elif clears:  # over he goes
             head = -0.1 + (p - 0.5) / 0.42 * 4.0
             behind = head - way
             body = np.clip(behind / 0.04, 0, 1) * np.clip((1.25 - behind) / 0.06, 0, 1) * (way < 3.02) * mine
             add(rgb, body * (1.15 - 0.5 * np.clip(behind, 0, 1)) * bright * s.hero_light, c["runner"])
-            add(rgb, block(behind - 0.08, 0.09) * (way < 3.02) * mine * 0.6 * bright * s.hero_light, c["white"])
+            add(rgb, block(behind - 0.08, 0.09) * (way < 3.02) * mine * 0.2 * bright * s.hero_light, c["white"])
         else:  # up, clip, and down the way he came
             up = min((p - 0.5) / 0.2, 1.0) * 1.35
             up = up if p < 0.7 else 1.35 * (1 - min(1.0, (p - 0.7) / 0.2) ** 2)
