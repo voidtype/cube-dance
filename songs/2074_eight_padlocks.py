@@ -26,10 +26,16 @@ def setup(cube):
     return {
         "hero": Hero("voice", 320, 1100), "score": Score(), "at": at, "gap": gap, "near": near,
         "loop": (way == 1) | (way == rail), "others": others,
-        "along": [np.flatnonzero(np.abs(cube.xyz[:, [j for j in range(3) if j != a]]).min(axis=1) > 1.08) for a in range(3)],
+        "along": [np.flatnonzero(np.abs(cube.xyz[:, [j for j in range(3) if j != a]]).min(axis=1) > 0.94) for a in range(3)],
         "shut": np.ones(8), "sprung": np.full(8, 99.0), "clank": np.zeros(8),
         "from": 3, "to": 7, "step": 0.0, "tries": 0, "back": 0.0, "free": 0.0, "was": False, "sparks": [], "beat": 0.0,
     }
+
+
+def paint(rgb, tone, much):
+    """Add light only where there is some."""
+    lit = np.flatnonzero(much > 0.004)
+    rgb[lit] += tone * much[lit, None].astype(np.float32)
 
 
 def next_lock(s, rng):
@@ -69,18 +75,18 @@ def render(f, rgb):
     gap, near = st["gap"], st["near"]
     # --- the locks -----------------------------------------------------------------
     mine = shut[near]
-    lump = gap < 0.36
+    lump = at.corner
     rim = np.abs(gap - 0.335) < 0.035
     hit = clank[near]
-    rgb += c["gun"] * (mine * lump * (0.42 + 0.5 * hit) * alive)[:, None]
-    rgb += c["steel"] * (mine * (rim * (0.35 + 0.65 * hit) + st["loop"] * (np.abs(gap - 0.52) < 0.05) * (0.7 + 0.3 * hit)) * alive)[:, None]
+    paint(rgb, c["gun"], (mine * lump * (0.75 + 0.6 * hit) * alive))
+    paint(rgb, c["steel"], (mine * (rim * (0.35 + 0.65 * hit) + st["loop"] * ~at.corner * (np.abs(gap - 0.56) < 0.13) * (0.7 + 0.3 * hit)) * alive))
     # the slack frame between them, barely there
-    rgb += c["gun"] * ((at.arm > 0.52) * (at.arm < 0.92) * 0.13 * alive * (1 - free))[:, None]
+    paint(rgb, c["gun"], ((at.arm > 0.52) * (at.arm < 0.92) * 0.13 * alive * (1 - free)))
     # a sprung shackle: both its ends fly off down the edges
     gone = sprung[near]
     if (sprung < 2.2).any():
         fly = 0.45 + 1.0 * gone
-        rgb += c["cream"] * (st["loop"] * (np.abs(gap - fly) < 0.08) * np.clip(1.6 - gone, 0, 1))[:, None]
+        paint(rgb, c["cream"], (st["loop"] * (np.abs(gap - fly) < 0.13) * np.clip(1.6 - gone, 0, 1)))
     # kicks knock two locks across from each other
     if ear.beat and s.drive > 0.4 and not loose:
         k = (0, 5, 3, 6)[ear.beats % 4]
@@ -94,10 +100,10 @@ def render(f, rgb):
             fall += 0.9 * (b - 1.0) * (1.6 - b)
         body = np.abs(y - fall) < 0.27
         rest = np.clip(1.15 - b / 24, 0.35, 1)
-        rgb += c["gun"] * (at.post * body * free * (1.0 if b < 1 else 0.75 * rest))[:, None]
-        rgb += c["steel"] * (at.post * (np.abs(np.abs(y - fall) - 0.25) < 0.03) * free * rest)[:, None]
+        paint(rgb, c["gun"], ((at.post | at.corner) * body * free * (1.6 if b < 1 else 1.2 * rest)))
+        paint(rgb, c["steel"], (at.post * (np.abs(np.abs(y - fall) - 0.25) < 0.03) * free * rest))
         thud = np.exp(-max(0.0, b - 1.0) / 0.7) if b >= 0.97 else 0.0
-        rgb += c["peach"] * ((y < -1.15) * (gap > 0.3) * thud * 0.9)[:, None]
+        paint(rgb, c["peach"], ((y < -1.15) * (gap > 0.3) * thud * 0.9))
 
         # --- the frame, weightless ---------------------------------------------------
         axis = (1, 0, 1, 2)[s.scene % 4]
@@ -120,7 +126,7 @@ def render(f, rgb):
         # it bumps on the ceiling, softly
         far = f.cube.xyz[:, axis] * (1.0 if axis == 1 or not s.scene % 2 else -1.0)
         tap = np.exp(-np.square((sway - 1) / 0.10)) * shown
-        rgb += c["cream"] * ((far > 1.2) * (gap > 0.3) * tap * 0.55)[:, None]
+        paint(rgb, c["cream"], ((far > 1.2) * (gap > 0.3) * tap * 0.55))
 
     rgb *= s.light
 
@@ -144,12 +150,12 @@ def render(f, rgb):
         idx, along = f.cube.route(st["from"], st["to"])
         back = (there - along) * 2.6
         bit = (np.abs(back) < 0.09) * 1.0
-        teeth = ((back > 0.15) * (back < 0.52) * ((back * 8.2) % 1.0 < 0.5)) * 0.8
+        teeth = ((back > 0.15) * (back < 0.80) * ((back * 6.2) % 1.0 < 0.62)) * 1.0
         glow = (0.65 + 0.35 * h.shine) * (1 - free) * s.hero_light * alive
         rgb[idx] = np.maximum(rgb[idx], (c["cream"] * bit[:, None] + c["peach"] * teeth[:, None]) * glow)
         if walk >= 1:
             hole = (near == st["to"]) * (gap < 0.2)
-            rgb += c["peach"] * (hole * (0.35 + 0.65 * h.shine) * (1 - free) * s.hero_light)[:, None]
+            paint(rgb, c["peach"], (hole * (0.35 + 0.65 * h.shine) * (1 - free) * s.hero_light))
 
     # --- the voice, once it's free: every note lets a light go, up a post and away -------
     if free > 0.4:
@@ -161,6 +167,6 @@ def render(f, rgb):
             dot = at.post * (at.quarter == one[1]) * np.clip(1.6 - np.abs(y - rise) / 0.10, 0, 1)
             if rise > 1.2:  # and out along the top
                 dot = (y > 1.2) * (at.quarter == one[1]) * np.clip(1.6 - np.abs(gap - (rise - 1.2)) / 0.10, 0, 1)
-            rgb += c["cream"] * (dot * free * np.clip(2.6 - one[0], 0, 1) * s.hero_light * 1.2)[:, None]
+            paint(rgb, c["cream"], (dot * free * np.clip(2.6 - one[0], 0, 1) * s.hero_light * 1.2))
         st["sparks"] = [one for one in st["sparks"] if one[0] < 2.6]
     np.clip(rgb, 0, 1, out=rgb)

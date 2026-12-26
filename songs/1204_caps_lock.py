@@ -1,11 +1,13 @@
 """A tiny green lamp has come on at the top of the near post, and nobody has noticed.
 
-Small grey type runs politely along the floor, a few letters to each hit. Then a word comes out at
+Small grey type runs politely along the floor and the front's top, a few letters to each hit. Then a word comes out at
 double height, then the sentence: every growl of the bass types one bone-white slab, and the whole line is
 shoved along like a typewriter carriage to make room, so the slabs elbow round the corners with hard black
 gaps between them. The drop is a fist coming down through the frame. Every eight bars the fist lands
 again: lamp off, two beats of small grey letters, fist, and the shouting is back in another way: from both
 ends at once, or stuck on key repeat. In the second drop the slabs are planks taller than the cube.
+The machine works as hard as the drums: the bass types across the top of the front and down round its side, a grey
+carbon copy comes out at the back, the kick slams a key down under the lamp and the snare throws the carriage across.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -16,8 +18,9 @@ SWATCHES = {"lamp": "#00ff48", "type": "#93a0b0", "bone": "#fff0d2"}
 
 # The sentence goes round six edges, the outline of the two near sides. The near post is left for the lamp.
 LINE = (3, 7, 6, 4, 5, 1, 3)
-SMALL = ((1, 5), (5, 4), (0, 4), (0, 1), (2, 6))  # where the grey type runs
-CARET = 1.55  # how far round the line the typing happens
+SMALL = ((1, 5), (5, 4), (3, 7), (0, 1), (2, 6))  # where the grey type runs
+CARET = 0.92  # how far round the line the typing happens: the right end of the front's top
+COPY = ((2, 6, 0), (4, 0, 4), (0, 2, 5))  # the carbon copy at the back, and which part of the line each edge repeats
 
 
 def _letters(rng, t):
@@ -44,6 +47,12 @@ def setup(cube):
         p, sides = np.abs(cube.xyz[pix]), [j for j in range(3) if j != axis]
         second[pix[p[:, sides[0]] > 1.2]] = True  # the outer half of the bars, for double height
     line = np.flatnonzero(where >= 0)
+    copy = np.full(cube.n, -1.0, np.float32)
+    for a, b, k in COPY:
+        pix, t = cube.route(a, b)
+        mine = (t > 0.055) & (t < 0.945) | (copy[pix] < 0)
+        copy[pix[mine]] = k + t[mine]
+    carbon = np.flatnonzero(copy >= 0)
     small = []
     for a, b in SMALL:
         pix, t = cube.route(a, b)
@@ -57,7 +66,8 @@ def setup(cube):
     lamp = np.flatnonzero(g.post & (np.abs(cube.xyz[:, 1] - top[1]) < 0.055) & (g.x > 0) & (g.z > 0))
     return {
         "hero": Hero("bass", 50, 420), "score": Score(), "up": g.up, "line": line, "pos": where[line],
-        "outer": second[line], "small": small, "lamp": lamp, "glass": np.flatnonzero(cube.posts & (g.x > 0) & (g.z > 0)),
+        "outer": second[line], "small": small, "carbon": carbon, "copied": copy[carbon], "x": g.x.astype(np.float32),
+        "keys": np.flatnonzero(cube.posts & (g.x * g.z > 0)), "bass": 0.0, "key": 9.0, "carriage": 9.0, "lamp": lamp, "glass": np.flatnonzero(cube.posts & (g.x > 0) & (g.z > 0)),
         "wide": (g.x - g.z) / 2 + 0.12 * g.y, "typed": np.array([0.3, 0.0, 0.0, 0.0, 0.0]), "row": 0,
         "slabs": [], "slide": 0.0, "since": 9.0, "fist": 9.0, "hush": 9.0, "scene": 0, "erase": 0.0, "count": 0,
     }
@@ -71,7 +81,8 @@ def _shout(m, where, repeat, teeth, level):
     n_ = np.minimum(n, len(ends) - 1)
     gap = 0.045 if repeat else 0.075
     on = (n < len(ends)) & (ends[n_] - q > gap)
-    out = on * np.where(n == 0, 0.62 + 0.38 * level, np.where(n == 1, 0.60, np.where(n == 2, 0.42, 0.27)))
+    old = 0.27 + 0.45 * m["bass"]  # the bass keeps the ink of the older ones wet
+    out = on * np.where(n == 0, 0.62 + 0.38 * level, np.where(n == 1, max(old, 0.60), np.where(n == 2, max(old, 0.42), old)))
     if teeth:  # an open growl cuts teeth in the newest slab
         out = out * np.where((n == 0) & (q * 11 % 1 > 0.72), 0, 1)
     return out
@@ -83,12 +94,19 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         m["slabs"].clear(), m["typed"].fill(0.0)
-        m.update(slide=0.0, fist=9.0, hush=9.0, scene=0)
+        m.update(slide=0.0, fist=9.0, hush=9.0, scene=0, key=9.0, carriage=9.0)
     alive = min(1.0, 4 * f.energy)
     storm = float(np.clip((s.storm - 0.6) / 0.25, 0, 1))
     m["since"] += beats
     m["fist"] += beats
     m["hush"] += beats
+    m["key"] += beats
+    m["carriage"] += beats
+    m["bass"] += (ear.rumble * s.drive - m["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > m["bass"] else 0.14)))
+    if ear.kick and s.drive > 0.4 and m["key"] > 0.7:
+        m["key"] = 0.0
+    if ear.snap and s.drive > 0.4 and m["carriage"] > 1.6 and m["key"] > 0.2 and m["fist"] > 1:
+        m["carriage"] = 0.0
 
     # --- the fist on the key ------------------------------------------------------------
     if s.drop:
@@ -111,10 +129,10 @@ def render(f, rgb):
     # --- how loud the writing is: nothing, one word, a sentence, shouting ------------------
     caps = 0
     if s.drive > 0.5:
-        caps = 4 if storm > 0.5 else 1 if s.opened < 40 else 2 if s.opened < 104 else 3
+        caps = 4 if storm > 0.5 else 1 if s.opened < 20 else 2 if s.opened < 44 else 3
         if s.opened < 12 and not s.drops:
             caps = 0
-    room = {0: 0.0, 1: 0.8, 2: 1.9, 3: 2.6, 4: 3.3}[caps] * (0.6 if both else 1.0)
+    room = {0: 0.0, 1: 0.9, 2: 1.9, 3: 2.9, 4: 3.6}[caps] * (0.65 if both else 1.0)
     m["slide"] *= np.exp(-beats / 0.13)
     least = 0.23 if repeat else 0.45 if storm > 0.5 else 0.9
     strike = h.note or ear.kick and storm > 0.5 or repeat and (ear.beat or ear.snap)
@@ -138,17 +156,16 @@ def render(f, rgb):
         m["typed"][row] += 0.10 + 0.05 * ear.air
         if m["typed"][row] > 1.05:
             m["row"] = row = (row + 1) % len(m["small"])
-            m["typed"][row] = 0.0
-            m["typed"][(row + 2) % len(m["small"])] = 0.0  # the page rolls up behind it
+            m["typed"][row] = 0.0  # a full page stays up, and is typed over line by line
     grey = (0.95 if quiet else 0.80 if storm < 0.5 else 0.25) * (0.35 + 0.65 * alive)
     for (pix, t), upto in zip(m["small"], m["typed"]):
-        on = t < upto
+        on = (t < upto) | quiet  # the whole page at once, just before the fist
         fresh = on & (t > upto - 0.12)
         rgb[pix] += c["type"] * (grey * (on + 0.7 * fresh))[:, None]
 
     # --- upper case -------------------------------------------------------------------------
     if m["slabs"] and not quiet:
-        loud = 1.0 if storm > 0.5 else 0.62 if caps else 0.3
+        loud = 1.0 if storm > 0.5 else 0.72 if caps else 0.3
         teeth = h.pitch > 0.55 and storm > 0.5
         if giant:  # planks across the whole frame, shoved along by the same strokes
             x = m["wide"] + 1.2
@@ -171,10 +188,20 @@ def render(f, rgb):
             if both:
                 lit = np.maximum(lit, _shout(m, (m["pos"] - CARET - 0.06) % 6, repeat, teeth, h.level))
             lit = lit * (np.minimum(back, 6 - back) < room if both else back < room)
-            if caps and caps < 3:
+            if caps and caps < 2:
                 lit = lit * m["outer"]
+            if caps > 1:  # the carbon copy, a shorter piece of the same sentence
+                away = (CARET - m["copied"]) % 6
+                under = _shout(m, away, repeat, False, h.level) * (away < (2.9 if storm > 0.5 else 1.0 + 1.2 * m["bass"]))
+                rgb[m["carbon"]] = np.maximum(rgb[m["carbon"]], c["type"] * (np.minimum(under * 1.2, 0.8) * loud)[:, None])
             pix = m["line"]
             rgb[pix] = np.maximum(rgb[pix], c["bone"] * (lit * loud)[:, None])
+
+    # The snare throws the carriage: a hard grey upright crosses the whole machine from right to left
+    if m["carriage"] < 1.3 and not quiet:
+        spot = 1.1 - 2.2 * (m["carriage"] / 1.1)
+        hit = np.flatnonzero(np.abs(m["x"] - spot) < 0.15)
+        rgb[hit] = np.maximum(rgb[hit], (0.35 * c["bone"] + 0.65 * c["type"]) * (0.95 * s.drive * alive))
 
     # The key going down: a hard bar of light from the top to the floor in half a beat
     if m["fist"] < 0.75:
@@ -185,5 +212,11 @@ def render(f, rgb):
     # --- the lamp: always the only colour, with darkness kept round it -------------------------
     if not giant:
         rgb[m["glass"]] = 0
+    if m["key"] < 1.4 and not quiet:  # the kick: a key slammed down the posts, squashed on the floor and gone
+        top = 0.60 - 0.42 * min(1.0, m["key"] / 0.25)
+        tall = 0.26 * np.clip((1.4 - m["key"]) / 0.9, 0, 1)
+        y = m["up"][m["keys"]]
+        hit = m["keys"][(y < top + tall) & (y > top - 0.16)]
+        rgb[hit] = np.maximum(rgb[hit], c["bone"] * (0.95 * s.drive * alive * s.light))
     glow = (not quiet) * (0.75 + 0.25 * h.level) * max(s.hero_light, 0.35)
     rgb[m["lamp"]] = c["lamp"] * glow

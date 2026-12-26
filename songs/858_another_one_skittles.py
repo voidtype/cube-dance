@@ -5,6 +5,8 @@ nothing but dust, then they get up again. With no beat there's one survivor, who
 On the drop they all stand up at once, for a scythe: a tilted, tapering blade of cold blue that goes round the
 frame and mows them down in one sweep, and they rise behind it to be mown again. Between the sweeps the
 bass guns them down in pairs. The second drop has two blades and four giants, each as tall as its post.
+While the beat plays there's a crowd of small ones along the front rails, and every beat takes the next row of them; each kick
+fires blue tracers from the back of the cube to the front, and each clap sends dust boiling up the posts.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU, turned
@@ -25,7 +27,16 @@ def setup(cube):
     stand = [cube.route(c, c ^ 2) for c in range(8)]
     lie = [cube.route(c, after[c]) for c in range(8)]
     angle = np.array([np.arctan2(cube.corner_xyz[c][2], cube.corner_xyz[c][0]) for c in range(8)])
-    return {"hero": Hero("bass", 45, 230), "score": Score(), "at": Place(cube), "stand": stand, "lie": lie, "order": order,
+    at, p = Place(cube), np.clip(cube.xyz / 1.3, -1, 1).astype(np.float32)
+    row = np.flatnonzero((at.lane < 0.6) & (p[:, 2] > 0.74) & (np.abs(p[:, 1]) > 0.74) & (np.abs(p[:, 0]) < 0.84))
+    pin = np.abs(p[row, 0]) / 0.84 * 4                        # four small ones each side of the middle, on both rails
+    number = np.clip(pin.astype(int), 0, 3)
+    side = np.flatnonzero((at.lane < 0.6) & (np.abs(p[:, 0]) > 0.74) & (np.abs(p[:, 1]) > 0.74) & (p[:, 2] < 0.95))
+    poles = np.flatnonzero(at.post)
+    return {"row": row, "low": p[row, 1] < 0, "number": np.where(p[row, 1] > 0, 3 - number, number), "body": _figure(pin % 1, 0.88), "taken": 0, "took": 9.0,
+            "side": side, "deep": p[side, 2], "poles": poles, "tall": p[poles, 1], "speck": at.grain[poles],
+            "fired": 9.0, "clap": 9.0,
+            "hero": Hero("bass", 45, 230), "score": Score(), "at": at, "stand": stand, "lie": lie, "order": order,
             "after": after, "angle": angle, "xyz": cube.xyz.astype(np.float32), "fall": np.zeros(8), "down": np.zeros(8, bool),
             "flare": np.zeros(8), "ago": np.full(8, 99.0), "next": 0, "rest": 0.0, "blade": 0.0, "giant": 0.0,
             "lone": 0, "walk": 0.0, "hit": 0.0}
@@ -89,6 +100,28 @@ def render(f, rgb):
     st["fall"] = np.clip(st["fall"] + step, 0, 1)
     st["giant"] += ((twice and mowing) - st["giant"]) * (1 - np.exp(-beats / 0.3))
 
+    # --- the crowd of small ones, the tracers and the dust: as strong as the beat
+    go = s.drive * alive * (1.0 if storm > 0.5 else 0.72)
+    st["took"] += beats
+    st["fired"] = 0.0 if ear.kick else st["fired"] + beats
+    st["clap"] = 0.0 if ear.snap else st["clap"] + beats
+    if ear.beat and s.drive > 0.4:
+        st["taken"], st["took"] = (st["taken"] + 1) % 6, 0.0  # four rows, a beat of dust, and they're back
+    if go > 0.05:
+        n, k = st["number"], st["taken"]
+        body = st["body"] & (st["low"] | (storm > 0.5 and not mowing))       # one row in a verse, two in a chorus
+        rgb[st["row"][body & (n >= k)]] += c["bone"] * np.float32((0.62 + 0.25 * st["hit"]) * go)
+        just = body & (n == k - 1)                            # hit: a flash of white, then a heap of dust
+        rgb[st["row"][just]] += (c["bone"] * np.float32(1.1 * go * np.exp(-st["took"] / 0.25)) + c["dust"] * np.float32(0.8 * go * np.exp(-st["took"] / 1.5)))
+        if st["fired"] < 1.4:
+            behind = -1 + 2.4 * st["fired"] - st["deep"]
+            on = np.flatnonzero((behind > 0) & (behind < 0.6))
+            rgb[st["side"][on]] += np.outer((1 - behind[on] / 0.6) * go * 1.1, c["steel"]).astype(np.float32)
+            rgb[st["side"][np.abs(behind) < 0.09]] = c["edge"] * np.float32(go)
+        if st["clap"] < 1.4:                                  # a puff that climbs, thinning out
+            up = (np.abs(st["tall"] + 1 - 1.3 * st["clap"]) < 0.24) & (st["speck"] > 0.35 + 0.3 * st["clap"])
+            rgb[st["poles"][up]] += c["dust"] * np.float32(go * 1.2 * np.exp(-st["clap"] / 0.9))
+
     # --- the blade: a thin tilted sheet, only just behind its own edge, tapering to nothing
     if storm > 0.02 and mowing:
         q = turned(p, yaw=0.0, roll=0.42, pitch=0.25 * np.sin(TAU * s.since / 32))
@@ -100,14 +133,17 @@ def render(f, rgb):
             blade = np.abs(high - 0.1) < 0.55 * taper
             keen = (np.abs(high - 0.1 + 0.55 * taper) < 0.07) & (taper > 0)
             tip = (np.minimum(behind, TAU - behind) < 0.13)   # the edge that does the cutting, top to bottom
-            rgb += c["steel"] * (blade * (0.35 + 0.95 * taper) * storm)[:, None]
-            rgb += c["edge"] * ((keen * taper * 0.8 + tip * 1.1) * storm)[:, None]
+            on = np.flatnonzero(blade)
+            rgb[on] += c["steel"] * np.float32((0.35 + 0.95 * taper[on]) * storm)[:, None]
+            on = np.flatnonzero(keen | tip)
+            rgb[on] += c["edge"] * np.float32((keen[on] * taper[on] * 0.8 + tip[on] * 1.1) * storm)[:, None]
     rgb *= s.light
 
     # --- the figures
     light = alive * s.hero_light
     for who in range(8):
-        size = 0.44 * (1 - st["giant"]) if who & 2 else 0.44 + 0.52 * st["giant"]
+        tall = 0.33 + 0.09 * storm                            # they stand taller in the chorus
+        size = tall * (1 - st["giant"]) if who & 2 else tall + (0.96 - tall) * st["giant"]
         if size < 0.05:
             continue
         turn = st["fall"][who] ** 2 * np.pi / 2               # slow to tip, quick to land
@@ -119,8 +155,8 @@ def render(f, rgb):
             rgb[idx] = np.where(on[:, None], np.maximum(rgb[idx], c["bone"] * ((0.50 + 0.10 * st["hit"] + 0.5 * fresh) * light)), rgb[idx])
         idx, along = st["lie"][who]
         ago = st["ago"][who]
-        if flat > 0.05 and ago < 14:
-            heap = np.exp(-ago / 3.2)
+        if flat > 0.05 and ago < 5:
+            heap = np.exp(-ago / 1.7)
             on = _figure(along, (0.46 + 0.4 * st["giant"] * (who & 2 == 0)) * flat)
             tone = c["bone"] * (1.2 * fresh) + c["dust"] * (0.55 * heap * (1 - fresh))
             rgb[idx] += np.outer(on, tone * light).astype(np.float32)

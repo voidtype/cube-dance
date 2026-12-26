@@ -3,7 +3,9 @@ and every note is a breath that blows it bright and carries it on; more join as 
 At the drop they land in dry grass: thin white-hot rims eat outwards across the frame from exactly
 where the first two embers were, straw glowing faintly ahead of it, charred black with a few red crumbs behind.
 Each growl of the bass is a gust that makes the rim flare and lurch. When everything has burned, it
-catches again: as one front driven by the wind, as two fires that meet and starve each other, or as spot fires."""
+catches again: as one front driven by the wind, as two fires that meet and starve each other, or as spot fires.
+While the drums play there's a whole bed of coals round it: the bass heats it from the floor upwards, each kick is a breath
+of wind that goes right across and turns the coals white, and each snare sends streaks of sparks up all the posts."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -14,6 +16,15 @@ BASE = (0, 5, 1, 4)          # bottom corners, each across from the last
 KINDS = ((0, 1, 2, 3), (2, 3, 1, 0), (3, 2, 0, 1))
 
 
+def add(rgb, tone, much, where=None):
+    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
+    lit = np.flatnonzero(much > 0.004)
+    if lit.size:
+        spot, much = lit if where is None else where[lit], much[lit].astype(np.float32)
+        for k in range(3):
+            rgb[spot, k] += tone[k] * much
+
+
 def setup(cube):
     x, y, z = cube.xyz.T.astype(np.float32)
     rough = 0.20 * np.sin(2.3 * x + 1.1 * y) + 0.16 * np.sin(3.1 * z - 1.7 * x + 2) + 0.10 * np.sin(5 * y + 4 * z)
@@ -21,7 +32,12 @@ def setup(cube):
     for b in BASE:
         up, side = cube.route(b, b | 2), cube.route(b | 2, (b | 2) ^ (4 if b in (0, 5) else 1))
         paths.append((np.concatenate((up[0], side[0])), np.concatenate((up[1], side[1] + 1)).astype(np.float32)))
-    return {"growl": Hero("bass"), "tone": Hero("lead", 300, 1000), "score": Score(), "at": Place(cube),
+    lump = np.floor((x + 1.4) / 0.13) * 31 + np.floor((y + 1.4) / 0.13) * 57 + np.floor((z + 1.4) / 0.13) * 113
+    at = Place(cube)
+    post = np.flatnonzero(at.post)
+    return {"lump": (np.sin(lump * 12.9898) * 43758.5453 % 1.0).astype(np.float32), "x": (at.x + 0.35 * at.y * at.z).astype(np.float32),
+            "post": post, "rise": at.up[post].astype(np.float32), "strip": at.lane[post].astype(np.float32),
+            "winds": [], "way": 1, "spray": 9.0, "bass": 0.0, "growl": Hero("bass"), "tone": Hero("lead", 300, 1000), "score": Score(), "at": Place(cube),
             "rough": rough.astype(np.float32), "paths": paths, "along": np.array([0.05, 0.5, 0.2, 0.8]),
             "breath": np.zeros(4), "turn": 0, "fires": [], "surge": 0.0, "wait": 0.0, "lit": 0.0,
             "sparks": [], "crackle": 0.0}
@@ -42,9 +58,10 @@ def ignite(f, st, kind, where=None):
         i = int(rng.integers(8))
         spots = [corner[i], corner[i ^ 7]]
     elif kind == 3:
-        spots = list(xyz[rng.integers(0, f.cube.n, 4)])
+        front = np.flatnonzero(xyz[:, 2] > 1.0)          # two where the crowd is, two anywhere
+        spots = list(xyz[np.append(rng.choice(front, 2), rng.integers(0, f.cube.n, 2))])
     else:
-        spots = [corner[int(rng.integers(8))]]
+        spots = [corner[int(rng.integers(4)) * 2 + 1]]      # a front corner
     st["fires"] = [[(np.linalg.norm(xyz - p, axis=1) + 0.8 * st["rough"]).astype(np.float32), -0.05] for p in spots]
 
 
@@ -56,12 +73,35 @@ def render(f, rgb):
     tone.hear(f.audio, ear, f.dt, s.span)
     beats = f.dt / s.span
     if f.discontinuity:
-        st["fires"], st["sparks"], st["lit"] = [], [], 0.0
+        st["fires"], st["sparks"], st["lit"], st["winds"] = [], [], 0.0, []
     alive = min(1.0, 3 * f.energy)
     st["crackle"] += beats
     burning = s.storm > 0.45 or s.drops > 0 and s.drive > 0.6
     st["lit"] += (burning - st["lit"]) * (1 - np.exp(-beats / (0.05 if burning else 2.0)))
     flick = 0.55 + 0.45 * np.sin(6.283 * (g.grain * 7 + st["crackle"] * (0.6 + g.grain)))
+
+    # The bed of coals, as strong as the drums
+    go = s.drive * alive * (0.70 + 0.30 * s.storm)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.15)))
+    if ear.kick and go > 0.3:
+        st["way"] = -st["way"]
+        st["winds"] = st["winds"][-1:] + [[0.0, st["way"]]]
+    st["spray"] = 0.0 if ear.snap and go > 0.3 else st["spray"] + beats
+    if go > 0.05:
+        coals = st["lump"] < 0.42
+        warm = np.clip((0.05 + 0.80 * st["bass"] - g.up) * 5, 0, 1) * coals * (0.55 + 0.45 * flick)
+        add(rgb, c["coal"], warm * (0.45 + 0.55 * st["bass"]) * (1 - 0.35 * s.storm) * go)
+        for one in st["winds"]:
+            one[0] += beats
+            behind = 2.3 * one[0] - 0.1 - (1 + one[1] * st["x"])
+            gust = np.clip(behind * 9, 0, 1) * np.clip(1 - behind / 0.60, 0, 1) * coals
+            add(rgb, c["ember"], gust * 0.9 * go)
+            add(rgb, c["heart"], np.clip(gust * 2.5 - 1.6, 0, 1) * 0.6 * go)
+        st["winds"] = [one for one in st["winds"] if one[0] < 1.4]
+        if st["spray"] < 1.8:
+            behind = st["spray"] * (0.55 + 0.65 * st["strip"]) - 0.05 - st["rise"]
+            streak = np.clip(behind * 40, 0, 1) * np.clip(1 - behind / 0.26, 0, 1) * np.clip(1.8 - st["spray"], 0, 1)
+            add(rgb, c["heart"], streak * 0.9 * go, st["post"])
 
     # The fire
     if growl.note:
@@ -71,7 +111,7 @@ def render(f, rgb):
                           for (idx, way), at in zip(st["paths"][:2], st["along"])])
         st["wait"], st["surge"] = 0.0, 2.2      # it lands, and the grass goes up
         for fire in st["fires"]:
-            fire[1] = 0.6
+            fire[1] = 0.9
     if burning and not st["fires"]:
         st["wait"] += beats
         if ear.beat or st["wait"] > 2:
@@ -88,7 +128,7 @@ def render(f, rgb):
         burnt = np.clip(depth / 0.03, 0, 1)
         hot = min(1.0, st["surge"])
         rim = burnt * np.clip((0.17 + 0.13 * hot - behind) / 0.05, 0, 1)
-        flame = burnt * np.exp(-behind / (0.42 + 0.25 * hot)) * flick
+        flame = burnt * np.exp(-behind / (0.62 + 0.30 * hot)) * flick
         crumbs = burnt * (g.grain > 0.955) * np.exp(-behind / 1.3) * flick
         grass = (depth < 0) * np.clip(1 + depth / 0.8, 0, 1) ** 2 * (0.4 + 0.6 * flick)
         k = st["lit"] * alive

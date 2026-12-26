@@ -2,7 +2,10 @@
 corner and its ribs wind tighter with every wobble until it's nearly yellow. The drop touches it: five strips
 whip out along the frame and curl back into coils that flex with the bass, while black seeds in lime skins
 ricochet from corner to corner on the kicks. Then small pods swell and pop at other corners, one a bar, and in
-the breakdown a new pod grows from the next corner along, for the next touch."""
+the breakdown a new pod grows from the next corner along, for the next touch.
+While the drums play the whole plant is awake: vines wind up all four posts, as high and as fat as the bass; each
+kick cracks two green whips out of one front corner and its mirror behind; each snare splits a seam at the roof and
+rags of pink petal blow outwards along the beams. A twin pod ripens on the other front corner."""
 import numpy as np
 from cube_dance.songkit import Hero, Score, Walkers
 
@@ -41,9 +44,18 @@ def setup(cube):
         q = away[idx]
         pods.append((idx, np.hypot(q[:, 0], q[:, 2]), q[:, 1] * (-1 if k & 2 else 1), side[idx],
                      np.sqrt(np.square(q).sum(axis=1))))
+    up = p[:, 1]
+    tall = np.flatnonzero((np.abs(p[:, 0]) > 0.9) & (np.abs(p[:, 2]) > 0.9))
+    x, z = p[tall, 0], p[tall, 2]
+    twist = np.arctan2(np.abs(z) - 1.15, np.abs(x) - 1.15) / (2 * np.pi)
+    vine = (twist * np.sign(x * z) + 1.15 * (up[tall] + 1.3)).astype(np.float32)
+    seams = [np.minimum(*(np.abs(p - spot(k)).sum(axis=1) / EDGE for k in two)).astype(np.float32) for two in ((7, 2), (3, 6))]
     strips = {h: [lay(p, [spot(k ^ 7 ^ h) for k in way]) for way in STRIPS] for h in HOMES}
-    return {"hero": Hero("bass", 60, 330), "score": Score(), "pods": pods, "strips": strips,
-            "seeds": Walkers(cube, 9), "speed": np.zeros(9), "home": 7, "wind": 0.0, "ripe": 0.0, "size": 0.35,
+    return {"axes": tuple(p.T.copy()), "tall": tall, "climb": ((up[tall] + 1.35) / 2.7).astype(np.float32), "vine": vine, "seams": seams,
+            "ragged": (np.sin(p @ np.array([31.0, 23.0, 37.0], np.float32)) > -0.2),
+            "whips": [], "tears": [], "hand": 0, "seam": 0, "bass": 0.0, "grown": 0.0, "wound": 0.0,
+            "hero": Hero("bass", 60, 330), "score": Score(), "pods": pods, "strips": strips,
+            "seeds": Walkers(cube, 6), "speed": np.zeros(6), "home": 7, "wind": 0.0, "ripe": 0.0, "size": 0.35,
             "burst": 99.0, "lash": 99.0, "open": False, "bursts": 0, "small": 0, "pop": 9.0, "popped": 3, "bar": 0,
             "rest": 0.0, "press": 0.0}
 
@@ -52,6 +64,8 @@ def pod(rgb, st, c, k, size, tight, wobble, bright):
     """A ribbed capsule hanging at corner k. Hard outside, dark between the ribs."""
     idx, wide, drop, side, far = st["pods"][k]
     w, long = np.float32(0.42 + 1.05 * size), np.float32(0.55 + 1.25 * size)
+    part = np.flatnonzero((wide < w) & (np.abs(drop + 0.55 * long) < long))  # the rest of this corner is outside it
+    idx, wide, drop, side, far = idx[part], wide[part], drop[part], side[part], far[part]
     shell = np.sqrt((wide / w) ** 2 + ((drop + 0.55 * long) / long) ** 2)
     skin = np.clip((1 - shell) / 0.04, 0, 1)
     rib = (side * 5 + far * np.float32(1.2 + 4.2 * tight) - np.float32(st["wind"])) % 1.0
@@ -64,6 +78,52 @@ def pod(rgb, st, c, k, size, tight, wobble, bright):
     rgb[idx] += green * light[:, None]
 
 
+def thrash(f, rgb, st, c, s, beats, alive):
+    """The rest of the plant, as strong as the drums whether or not the pod has burst."""
+    ear = s.ear
+    goal = float(s.drive) * (1.0 if st["open"] else 0.25 + 0.40 * min(1.0, s.opened / 96))
+    st["grown"] += (goal - st["grown"]) * (1 - np.exp(-beats / (0.1 if st["burst"] < 0.5 else 1.0)))
+    go = float(st["grown"]) * alive
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.13)))
+    bass = float(st["bass"])
+    st["wound"] += beats * (0.10 + 0.55 * bass)
+    st["whips"] = [[k, v + beats] for k, v in st["whips"] if v < 1.7]
+    st["tears"] = [[k, v + beats] for k, v in st["tears"] if v < 1.8]
+    if go < 0.06:
+        return
+    # vines: a ribbon round every post, up from the ground with the bass
+    coil = (st["vine"] - np.float32(st["wound"])) % 1.0
+    high = (0.12 + 0.95 * bass) * min(1.0, 0.45 + go)
+    grown = (coil < 0.15 + 0.25 * bass * go) & (st["climb"] < high)
+    seen = st["tall"][grown]
+    lip = coil[grown] < 0.10
+    rgb[seen] += np.where(lip[:, None], 0.75 * c["lime"], (0.75 + 0.5 * bass) * c["leaf"]).astype(np.float32) * min(1.0, 1.5 * go)
+    # whips: the kick cracks two strips out of a front corner, and the same two behind it
+    if ear.kick and (not st["whips"] or st["whips"][-1][1] > 0.7):
+        st["hand"] += 1
+        front = (7, 3)[st["hand"] % 2]
+        st["whips"] += [[front, 0.0], [front ^ 1 ^ 4, 0.0]]
+    for k, age in st["whips"]:
+        far = 2.3 * (1 - np.exp(-age / 0.40))
+        for n in (st["hand"] % 2, 2):
+            idx, u = st["strips"][k][n]
+            gap = far - u
+            part = np.flatnonzero((gap > 0) & (gap < 0.35 + 0.50 * go))
+            idx, gap = idx[part], gap[part]
+            lash = np.clip(gap * 14, 0, 1) * (1 - gap / (0.35 + 0.50 * go)) * min(1.0, 1.7 - age)
+            tip = (gap > 0) & (gap < 0.10)
+            rgb[idx] = np.maximum(rgb[idx], c["lime"] * (0.95 * go * lash)[:, None] + c["pith"] * (tip * lash * go)[:, None])
+    # seams: the snare splits two opposite roof corners, and petals blow out of them
+    if ear.snap and (not st["tears"] or st["tears"][-1][1] > 0.7):
+        st["seam"] ^= 1
+        st["tears"].append([st["seam"], 0.0])
+    for k, age in st["tears"]:
+        gap = 0.18 + 0.95 * (1 - np.exp(-age / 0.45)) - st["seams"][k]
+        on = np.flatnonzero((gap > 0) & (gap < 0.50) & st["ragged"])
+        rag = np.clip(gap[on] * 16, 0, 1) * (1 - gap[on] / 0.55)
+        rgb[on] += c["petal"] * (rag * min(1.0, 1.8 - age) * min(1.0, 1.2 * go))[:, None]
+
+
 def render(f, rgb):
     st, c = f.state, f.colour
     h = st["hero"]
@@ -72,6 +132,7 @@ def render(f, rgb):
     alive = min(1.0, 4 * f.energy)
     if f.discontinuity:
         st.update(open=False, burst=99.0, lash=99.0, rest=0.0, ripe=0.0, size=0.35, bursts=0, home=7, pop=9.0)
+        st["whips"], st["tears"] = [], []
     st["burst"] += beats
     st["lash"] += beats
     st["pop"] += beats
@@ -92,8 +153,9 @@ def render(f, rgb):
         seeds.start[:], seeds.along[:] = st["home"], 0.0
         seeds.axis[:] = np.arange(seeds.count) % 3
     if st["open"] and s.calm > 5 and st["burst"] > 16:
-        st.update(open=False, size=0.0, ripe=0.0, home=HOMES[st["bursts"] % 4])  # a new one, on the next corner
+        st.update(open=False, size=0.0, ripe=0.0, home=HOMES[st["bursts"] % 2])  # a new one, on the other front corner
     home = st["home"]
+    thrash(f, rgb, st, c, s, beats, alive)
 
     if not st["open"]:
         # --- it hangs there, swells and winds itself up ---
@@ -115,6 +177,9 @@ def render(f, rgb):
         rgb *= s.light
         tremble = 0.05 * wobble * (1 + ripe) + 0.03 * ear.thump
         pod(rgb, st, c, home, st["size"] + tremble, ripe, wobble, alive * s.hero_light)
+        twin = min(1.0, s.opened / 48 - 0.4) * min(1.0, 2.5 * st["grown"])  # on the other front corner, once the drums are on
+        if twin > 0.05:
+            pod(rgb, st, c, home ^ 4, (st["size"] + tremble) * 0.85 * twin, ripe, wobble, alive * s.hero_light * 0.8)
         return
 
     # --- burst ---
@@ -138,13 +203,14 @@ def render(f, rgb):
     for n, (idx, u) in enumerate(st["strips"][home]):
         flex = wobble if n % 2 == st["bar"] % 2 else 0.35 * wobble
         tail = 1.72 * curl - 0.95 * flex * curl
-        on = (u < out) * (u > tail - 0.02)
+        on = np.flatnonzero((u < out) & (u > tail - 0.02))
+        idx, u = idx[on], u[on]
         # wound tighter the further it has curled, with clear gaps
         turns = (u * np.float32(1.5 + 5.5 * curl) - np.float32(st["wind"] * 0.5) + 0.2 * n) % 1.0 < 0.62
         edge = np.clip(1 - np.abs(u - tail) / 0.05, 0, 1) * curl + np.clip(1 - np.abs(u - out) / 0.08, 0, 1) * (1 - curl)
         tone = c["lime"] + (c["ripe"] - c["lime"]) * (1 - curl)
-        glow = on * turns * (0.42 + 0.68 * wobble + 0.4 * (1 - curl))
-        rgb[idx] = np.maximum(rgb[idx], tone * (glow * alive)[:, None] + c["pith"] * (edge * on * 0.8 * alive)[:, None])
+        glow = turns * (0.42 + 0.68 * wobble + 0.4 * (1 - curl))
+        rgb[idx] = np.maximum(rgb[idx], tone * (glow * alive)[:, None] + c["pith"] * (edge * 0.8 * alive)[:, None])
     if st["burst"] < 3:  # the empty husk, torn open
         idx, _, _, side, far = st["pods"][home]
         husk = (far < 0.35 + 0.9 * (1 - np.exp(-st["burst"] / 0.2))) * (far > 1.1 * (1 - np.exp(-st["burst"] / 0.5)))
@@ -163,9 +229,14 @@ def render(f, rgb):
     seeds = st["seeds"]
     st["speed"] *= np.exp(-beats / 0.45)
     seeds.move(np.minimum(st["speed"] * beats, 0.45))
-    near = seeds.light(0.34 * f.size).max(axis=1)
-    skin = (near > 0.02) * (near < 0.62)
-    rgb *= (near <= 0.02)[:, None]
+    x, y, z = st["axes"]
+    gap = np.full(len(x), 9.0, np.float32)
+    for a, b, d in seeds.at.astype(np.float32):  # to the nearest seed
+        dx, dy, dz = x - a, y - b, z - d
+        np.minimum(gap, dx * dx + dy * dy + dz * dz, out=gap)
+    near = np.clip(1.5 - np.sqrt(gap) * np.float32(1.5 / (0.34 * f.size)), 0, 1)
+    skin = np.flatnonzero((near > 0.02) & (near < 0.62))
+    rgb[near > 0.02] = 0
     fast = min(1.0, float(st["speed"].mean()) / 1.5)
-    rgb += (c["lime"] + (c["pith"] - c["lime"]) * fast) * (skin * (0.75 + 0.4 * fast) * alive)[:, None]
+    rgb[skin] += (c["lime"] + (c["pith"] - c["lime"]) * fast) * ((0.75 + 0.4 * fast) * alive)
     rgb *= s.light

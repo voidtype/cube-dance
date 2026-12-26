@@ -1,6 +1,6 @@
-"""A rowing eight, seen from the bank. Four white blades a side drop into the bottom rails on the beat,
+"""A rowing eight, seen from the bank, going right to left across the front. Four white blades a side drop into the bottom rails on the beat,
 sweep to the stern, then lift and glide back thin along the top while drips run down the posts. A red
-cox sits on the stern rail, and each sung note is a call that shoots up both gunwales to the bow.
+cox sits at the stern, up in the corner of the roof, and each sung note is a call that shoots up both gunwales to the bow.
 
 Before the first big stretch they paddle, one stroke in four beats. The drop is the start of the race:
 the rate doubles, the bow splits the water and blue bow waves surge past in lengths, faster while the
@@ -8,6 +8,9 @@ blades pull, breaking up the posts as they leave. Every eight bars the waves giv
 the blades leave behind, eight rings drifting astern. From the second drop a rival crew with amber
 blades rows across the other two sides, half a stroke behind. In a breakdown it's "easy all": blades
 held out level, drips falling, and each note rings out over still water.
+
+While the drums play it's rough: the bass lifts a chopping blue tide up all four posts, every kick throws a wash out
+from the middle of each side and up its posts, and every snare sends spray up two of them and over along the roof.
 """
 import numpy as np
 
@@ -34,10 +37,22 @@ def _crew(along, side, y):
 
 def setup(cube):
     g = Place(cube)
+    along = np.minimum(np.abs(g.x), np.abs(g.z))
+    # The wash: along the floor from the middle of a side, then up the post
+    wash = np.where(g.y < -0.72, along, np.where(g.post, 2.0 + 0.95 * g.y, 9.0)) + 0.16 * g.lane
+    # The spray: up from each foot and over along the roof, for two opposite posts and the other two
+    feet = [np.where(g.x * g.z * way > 0, (g.y + 1) / 2, 9.0) for way in (1, -1)]
+    spray = []
+    for foot, way in zip(feet, (1, -1)):
+        roof = g.y > 0.72
+        near = np.minimum(np.abs(g.x - 1) + np.abs(g.z - way), np.abs(g.x + 1) + np.abs(g.z + way)) / 2
+        spray.append((np.where(roof, 0.9 + near, foot) + 0.22 * (g.lane * 7 % 1)).astype(np.float32))
     low = np.flatnonzero(g.y < -0.72)
     post = np.flatnonzero(g.post & (np.abs(g.y) < 0.8))
     stern = np.flatnonzero((g.z > 0.72) & (g.y > 0.72))
-    return {"hero": Hero("voice", 280, 1300), "score": Score(), "at": g,
+    return {"wash": wash.astype(np.float32), "spray": spray, "bead": ((g.y * 9 + along * 9 + g.lane * 5) % 1 < 0.6),
+            "chop": (4 * along + 5 * g.lane).astype(np.float32), "washes": [], "sprays": [], "hand": 0, "bass": 0.0, "rough": 0.0,
+            "hero": Hero("voice", 280, 1300), "score": Score(), "at": g,
             "ours": _crew(g.z, g.x, g.y), "theirs": _crew(g.x, g.z, g.y),
             "low": low, "lx": g.x[low].astype(np.float32), "lz": g.z[low].astype(np.float32),
             "post": post, "py": g.y[post].astype(np.float32), "pz": g.z[post], "pq": g.quarter[post],
@@ -60,16 +75,18 @@ def _blades(rgb, crew, u, colour, bright, still):
         v = v * v * (3 - 2 * v)
         at = (0.17 - 0.34 * v) * (1 - still)
         gap = np.abs(b[:, None] - (SEATS + at)).min(axis=1)
-        rgb[high] += np.clip((0.034 - gap) / 0.012, 0, 1)[:, None] * colour * bright * 0.5
+        rgb[high] += np.clip((0.055 - gap) / 0.012, 0, 1)[:, None] * colour * bright * 0.7
 
 
 def render(f, rgb):
-    st, c, a = f.state, f.colour, f.audio
+    st, a = f.state, f.audio
+    c = {k: np.asarray(v, np.float32) for k, v in f.colour.items()}
     h = st["hero"]
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["calls"], st["rings"], st["drips"] = [], [], []
+        st["washes"], st["sprays"] = [], []
         st["wave"] = 9.0
     alive = min(1.0, 4 * f.energy)
     easy = s.calm > 3 or f.pad["easy all"].held
@@ -82,6 +99,7 @@ def render(f, rgb):
     st["u"] += step / st["len"]
     caught = s.drop
     if s.drop:
+        st["washes"], st["sprays"] = [0.0], [[0, 0.0], [1, 0.0]]
         st["u"], st["p"], st["len"], st["wave"] = 0.0, 0.0, 2.0, 0.0
         st["rings"] = []
     elif st["u"] >= 1:
@@ -113,10 +131,41 @@ def render(f, rgb):
         top = -1 + 1.25 * np.clip((hit - 0.55) / 0.45, 0, 1) ** 1.5
         rgb[st["post"]] += np.clip((top - st["py"]) / 0.03, 0, 1)[:, None] * blue * 0.7
         rgb[st["post"]] += np.clip(1 - np.abs(top - st["py"] - 0.03) / 0.05, 0, 1)[:, None] * foam * (hit > 0.6)[:, None] * 0.8
-    elif not racing:
+    elif puddles:  # the same swell, low and dark under the rings
+        lane = (lz - 0.9 * np.abs(lx) - st["sea"]) / 1.5 % 1.0
+        rgb[low] += np.clip((lane - 0.55) / 0.015, 0, 1)[:, None] * blue * 0.45
+    else:
         # Paddling or drifting: two long, slow glints on the low rails
         glint = np.clip((np.cos(np.pi * (lz - 0.35 * lx - st["sea"])) - 0.78) / 0.06, 0, 1)
         rgb[low] += glint[:, None] * blue * (0.42 if easy else 0.55) * alive
+
+    # --- rough water, as strong as the drums
+    goal = 0.0 if easy else s.drive * (1.0 if racing else 0.55)
+    st["rough"] += (goal - st["rough"]) * (1 - np.exp(-beats / (0.1 if s.drop else 1.0)))
+    go = float(st["rough"]) * alive
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.13)))
+    st["washes"] = [v + beats for v in st["washes"] if v < 1.9]
+    st["sprays"] = [[k, v + beats] for k, v in st["sprays"] if v < 1.7]
+    if go > 0.06:
+        if ear.kick and (not st["washes"] or st["washes"][-1] > 0.7):
+            st["washes"].append(0.0)
+        if ear.snap and (not st["sprays"] or st["sprays"][-1][1] > 0.7):
+            st["hand"] ^= 1
+            st["sprays"].append([st["hand"], 0.0])
+        tide = -0.95 + 1.2 * st["bass"] * min(1.0, 0.4 + go) + 0.16 * np.sin(st["chop"][st["post"]] - 5 * st["sea"])
+        under = tide - st["py"]
+        wet = np.flatnonzero(under > 0)
+        rgb[st["post"][wet]] += np.where((under[wet] < 0.07)[:, None], 0.55 * blue + 0.6 * foam, 0.55 * blue)
+        for v in st["washes"]:
+            behind = np.float32(2.1 * (1 - np.exp(-v / 0.55))) - st["wash"]
+            seen = np.flatnonzero((behind > 0) & (behind < 0.35 + 0.40 * go))
+            behind = behind[seen]
+            body = np.clip(behind * 14, 0, 1) * (1 - behind / (0.35 + 0.40 * go)) * min(1.0, 1.9 - v)
+            rgb[seen] += np.where((behind < 0.16)[:, None], foam, blue) * (body * min(1.0, 1.4 * go))[:, None]
+        for k, v in st["sprays"]:
+            top = 1.85 * go * np.sin(np.pi * min(1.0, 0.12 + v / 1.8))  # thrown up, hangs, falls back
+            seen = np.flatnonzero((st["spray"][k] < top) & (st["spray"][k] > top - 0.60) & st["bead"])
+            rgb[seen] += foam * (min(1.0, 1.7 - v) * 0.9 * min(1.0, 1.3 * go))
 
     # --- puddles: rings on the water, astern with the boat's own way on
     if caught and puddles:
@@ -147,15 +196,14 @@ def render(f, rgb):
         bead = np.clip(1.5 - np.abs(st["py"] - y) / 0.045, 0, 1) * ((q < 0) | (st["pq"] == q))
         rgb[st["post"]] += bead[:, None] * foam * 0.55 * alive
 
-    # --- the drop: the bow wave, two walls of water thrown open from the middle of the bow
+    # --- the drop: the bow wave, two walls of water thrown astern from the bow posts
     if st["wave"] < 4.5:
         g, w = st["at"], st["wave"]
-        reach = 0.15 + 0.75 * w  # how far the wall has run from the bow post, out and then astern
-        path = np.abs(g.x) + (g.z + 1)
-        lift = 1 - 0.42 * w
-        wall = np.clip((reach - path) / 0.03, 0, 1) * np.clip((path - reach + 0.75) / 0.03, 0, 1) * (g.y < lift)
-        crest = wall * np.clip((path - reach + 0.13) / 0.03, 0, 1)
-        rgb += ((wall - crest)[:, None] * blue + crest[:, None] * foam) * min(1.0, 4.5 - w)
+        reach = 0.55 + 0.80 * w  # how far the walls have run from the two bow posts, astern and across the bow
+        path = (1 - np.abs(g.x)) + (g.z + 1)
+        lift = 1.1 - 0.30 * w
+        wet = np.flatnonzero((path < reach) & (path > reach - 1.15) & (g.y < lift))
+        rgb[wet] += np.where((path[wet] > reach - 0.13)[:, None], foam, blue) * np.float32(min(1.0, 4.5 - w))
 
     # --- the rival crew, half a stroke behind
     if s.drops > 1 and racing:
@@ -172,7 +220,7 @@ def render(f, rgb):
     st["calls"] = [q + beats * 1.5 for q in st["calls"] if q < 2.5][-5:]
     shout = f.knob["call"] * s.hero_light * alive
     head = 0.10 + 0.13 * st["nod"]
-    rgb[st["stern"]] += np.clip((head - np.abs(st["sx"])) / 0.02, 0, 1)[:, None] * c["cox"] * (0.55 + 0.45 * st["nod"]) * shout
+    rgb[st["stern"]] += np.clip((head + 0.08 - np.abs(np.abs(st["sx"]) - 0.86)) / 0.02, 0, 1)[:, None] * c["cox"] * (0.55 + 0.45 * st["nod"]) * shout
     _, _, high, hz = st["ours"]
     for q in st["calls"]:
         back = (1 - hz) - q  # 0 at the head of the call, negative behind it

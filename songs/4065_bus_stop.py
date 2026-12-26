@@ -7,6 +7,9 @@ open from the middle, the queue hops in one by one, then the sign and the post, 
 drives round the frame itself: along the floor, looping the loop on the front face, and over the roof, a toot
 lighting the next window, with a party stop in between where the passengers bounce on the four posts.
 The second time there are two buses, chasing each other.
+While the beat plays the whole street parties: white road markings rush by along the floor and yellow hazard stripes jump
+up two posts on the kick, pink indicators drop down the other two on the snare, and a row of lit windows opens along the
+roof as wide as the bass.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
@@ -40,11 +43,51 @@ def setup(cube):
     far = np.linalg.norm(cube.xyz - corner, axis=1)
     sign = np.flatnonzero(far < 0.62)
     stem = np.flatnonzero((x > 1.24) & (z > 1.2) & (up > 0.03) & (far >= 0.62) & (far < 2.8))
-    return {"hero": Hero("lead", 300, 1300), "score": Score(), "roads": [(a, b.astype(np.float32), c) for a, b, c in roads],
+    walk = []
+    for part in (floor, roof):
+        u = round_[part].astype(np.float32)
+        walk.append((part, u, np.abs(u % 1 - 0.5), np.where(z[part] > 0, 1.0, 0.65).astype(np.float32)))
+    return {"walk": walk, "front": z > 0.9, "road": 0.0, "stomp": 0.0, "blink": 0.0, "blinks": 0, "stomps": 0, "bass": 0.0,
+            "hero": Hero("lead", 300, 1300), "score": Score(), "roads": [(a, b.astype(np.float32), c) for a, b, c in roads],
             "floor": floor, "fu": round_[floor].astype(np.float32), "fh": ((y[floor] + 1.33) / 0.36).astype(np.float32),
             "face": face, "fx": x[face], "fy": y[face], "posts": posts, "sign": sign, "far": far[sign], "stem": stem,
             "stem_up": up[stem], "lean": np.zeros(QUEUE), "n": 0, "toot": 0.0, "way": 0.0, "at": 0.0,
             "win": np.zeros(8), "party": np.zeros(4)}
+
+
+def street(f, rgb, s, q, much, front=True):
+    """Everybody else on the road, in whatever is still dark: as loud as the drums."""
+    c, ear, beats = f.colour, q.ear, f.dt / q.span
+    s["road"] += beats * (0.5 + 1.0 * ear.thump)
+    if ear.kick:
+        s["stomp"], s["stomps"] = 1.0, s["stomps"] + 1
+    if ear.snap:
+        s["blink"], s["blinks"] = 1.0, s["blinks"] + 1
+    s["stomp"] *= np.exp(-beats / 0.75)
+    s["blink"] *= np.exp(-beats / 0.75)
+    s["bass"] += (ear.rumble - s["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > s["bass"] else 0.12)))
+    go = q.drive * min(1.0, 3 * f.energy) * much
+    if q.drive < 0.3 or go < 0.02:
+        return
+    dark = rgb.max(axis=1) < 0.10
+    if not front:
+        dark &= ~s["front"]
+    if not q.drops:
+        dark &= s["front"]  # before the first bus, only the crowd's side of the street
+    k, u, mid, near = s["walk"][0]
+    mark = ((u * 5 + s["road"]) % 1 < 0.36) & dark[k]
+    rgb[k] += c["coconut"] * (mark * near * (0.24 + 0.50 * s["stomp"]) * go)[:, None].astype(np.float32)
+    k, u, mid, near = s["walk"][1]
+    pane = (mid < 0.02 + 0.38 * s["bass"]) & ((u * 8 + 0.2) % 1 < 0.60) & dark[k]
+    rgb[k] += c["turquoise"] * (pane * near * (0.28 + 0.55 * s["bass"]) * go)[:, None].astype(np.float32)
+    for n, (i, up) in enumerate(s["posts"]):
+        near = 1.0 if n < 2 else 0.65
+        if (n + s["stomps"]) % 2:
+            on = (up < 0.13 + 0.80 * s["stomp"]) & ((up * 7 - s["road"]) % 1 < 0.45) & dark[i]
+            rgb[i[on]] += c["sign"] * (near * (0.35 + 0.50 * s["stomp"]) * go)
+        if (n + s["blinks"]) % 2:
+            on = (up > 0.90 - 0.62 * s["blink"]) & dark[i] & (rgb[i].max(axis=1) < 0.10)
+            rgb[i[on]] += c["pink"] * (near * (0.35 + 0.60 * s["blink"]) * go)
 
 
 def render(f, rgb):
@@ -97,13 +140,14 @@ def render(f, rgb):
             nudge = 0.05 * ear.thump * ((ear.beats + i) % 2)
             u = 1.20 + 0.155 * i
             person(u, -(0.02 + nudge + (0.08 + 0.035 * i) * out), colours[i % 2], (0.30 + 0.85 * out) * hero)
+        street(f, rgb, s, q, 0.95 * q.light)
         return
 
     shut = 16.0
     if since < shut:
         # --- it pulls in, far too wide -------------------------------------------------
         k, x, y = s["face"], s["fx"], s["fy"]
-        t = min(1.0, since / 1.6)
+        t = min(1.0, since / 1.1)
         nose = 1.6 - 3.2 * (1 - (1 - t) ** 2)          # from the right, braking hard
         gone = max(0.0, since - 14.6) / 1.4
         rear = 1.6 - 3.4 * gone**2
@@ -116,6 +160,9 @@ def render(f, rgb):
         thump = 0.55 + 0.35 * ear.thump
         rgb[k] += c["turquoise"] * (body * high * pane * thump)[:, None]
         rgb[k] += c["sign"] * (body * ~high * np.where(low, 0.9, 0.62) * thump)[:, None]
+        if since < 1.2:                                  # what its lamps light up before it's there
+            beam = (x <= nose) * ((x * 3 + y * 3 + 2 * since) % 1 < 0.55) * np.clip(1.0 - 0.15 * (nose - x), 0, 1)
+            rgb[k] += c["lamp"] * (0.75 * beam * min(1.0, (1.2 - since) * 4))[:, None]
         if since < 3:                                    # the lamps, full in the face
             rgb[k] += c["lamp"] * ((np.abs(x - nose - 0.18) < 0.18) * 1.2 * np.clip(3 - since, 0, 1))[:, None]
         if door > 0.05:                                  # folded doors, and the light inside
@@ -139,6 +186,7 @@ def render(f, rgb):
         if s["toot"] > 0.05 and since > 3:               # it toots while it waits
             lamps = low & (np.abs(np.abs(x) - 1.18) < 0.17)
             rgb[k] = np.maximum(rgb[k], c["lamp"] * (lamps * s["toot"] * 1.1)[:, None])
+        street(f, rgb, s, q, 0.9, front=False)
         rgb *= alive
         return
 
@@ -157,6 +205,7 @@ def render(f, rgb):
         # and a dance floor of four tiles, two at a time
         tile = (np.floor(s["fu"] * 2 + ear.beats).astype(int) % 4 == 0) & (np.abs(s["fu"] * 2 % 1 - 0.5) < 0.42)
         rgb[s["floor"][tile]] += c["pink"] * (0.10 + 0.40 * ear.thump) * alive
+        street(f, rgb, s, q, 0.9)
         return
     road, u, wheels = s["roads"][(0, 1, 0, 2)[act]]
     s["at"] = (s["at"] - beats * (0.26 + 0.22 * ear.thump)) % 4  # it lurches with the kick
@@ -182,3 +231,4 @@ def render(f, rgb):
                 if past < 0.9:
                     end = np.abs(up - (0.78 if act == 0 else 0.22)) < 0.10
                     rgb[i[end]] += c["turquoise"] * (0.8 * (1 - past / 0.9) * alive)
+    street(f, rgb, s, q, 1.0)

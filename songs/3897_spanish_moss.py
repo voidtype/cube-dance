@@ -3,8 +3,9 @@ at the ends, with mauve dusk between the strands. The sub sways it, and both the
 light run down each strand late, so the tips answer after the bough. Every clear note is a drop of
 dew that slides down one strand. The drop is a gust: all the moss is torn sideways along the
 bough, the posts are bare for a moment, and there somebody stands with a lantern. The moss swings
-back and there's nobody. Each new gust finds the lantern somewhere else, and by the second drop
-there are two of them.
+back and there's nobody. Each new gust finds the lantern on the other front post, and by the second drop
+there are two of them. While the beat is on the swamp is awake: a ring runs over the black water and up the
+posts on every kick, a swarm of fireflies jumps on every snare, and the bass lifts the mauve mist up the posts.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -16,6 +17,15 @@ SWATCHES = {"moss": "#6fae7c", "silver": "#dcffe6", "bough": "#2c3a10", "dusk": 
 BINS = 180   # strands round the frame
 STEPS = 16   # memory of the sway, in steps per beat
 KEEP = 64
+
+
+def add(rgb, tone, much, where=None):
+    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
+    lit = np.flatnonzero(much > 0.004)
+    if lit.size:
+        spot, much = lit if where is None else where[lit], much[lit].astype(np.float32)
+        for k in range(3):
+            rgb[spot, k] += tone[k] * much
 
 
 def setup(cube):
@@ -31,7 +41,7 @@ def setup(cube):
         at += wide + int(rng.integers(1, 4))
     depth = np.clip(1.35 - y, 0, 2.7).astype(np.float32)
     top = y > 0.95
-    lane = np.zeros(cube.n)
+    lane = np.zeros(cube.n, np.float32)
     for part in cube.runs:
         lane[part] = rng.random()
     corner = np.array([[1, 1], [1, -1], [-1, 1], [-1, -1]])  # near, right, left, back
@@ -41,11 +51,17 @@ def setup(cube):
         post = np.flatnonzero((x * cx > 0.95) & (z * cz > 0.95))
         pool = np.flatnonzero((y < -0.95) & (near < 1.5))
         figure.append((post, y[post], pool, near[pool]))
-    return {"hero": Hero("lead", 330, 1300), "score": Score(), "at": Place(cube), "length": length,
+    spread = np.sqrt(np.square(x) * 0.5 + np.square(z - 1.3)) + np.clip(y + 1.25, 0, 3)  # over the water, then up
+    patch = np.floor((x + 1.4) / 0.21) * 31 + np.floor((y + 1.4) / 0.21) * 57 + np.floor((z + 1.4) / 0.21) * 113
+    return {"spread": spread.astype(np.float32), "patch": (np.sin(patch * 12.9898) * 43758.5453 % 1.0).astype(np.float32),
+            "more": np.maximum(np.roll(length, 1), np.roll(length, -2)) * 0.45, "rings": [], "swarm": 0, "flash": 9.0, "mist": 0.0,
+            "banks": (depth * 2.6 + 0.35 * np.sin(2 * np.arctan2(z, x))).astype(np.float32),
+            "swell": (0.18 * np.sin(12 * np.arctan2(z, x)) - 2.65 + depth).astype(np.float32),
+            "hero": Hero("lead", 330, 1300), "score": Score(), "at": Place(cube), "length": length,
             "angle": (np.degrees(np.arctan2(z, x)) % 360 / 360 * BINS).astype(np.float32), "depth": depth,
             "bend": depth ** 1.3, "late": np.minimum(KEEP - 1, depth * 1.0 * STEPS).astype(int), "top": top,
             "bough": y > 1.15, "low": y < -0.95, "x": x, "lane": lane, "figure": figure,
-            "sway": 0.0, "speed": 0.0, "side": 1, "past": np.zeros(KEEP), "glow": np.zeros(KEEP), "tick": 0.0,
+            "sway": 0.0, "speed": 0.0, "side": 1, "past": np.zeros(KEEP, np.float32), "glow": np.zeros(KEEP, np.float32), "tick": 0.0,
             "grown": 0.3, "gust": 0.0, "blow": 99.0, "wind": 1, "blown": 0.0, "gusts": 0, "scene": 0,
             "dew": [], "hang": np.flatnonzero((np.abs(x) > 0.95) & (np.abs(z) > 0.95)), "place": 0, "dusk": 0.0}
 
@@ -60,6 +76,7 @@ def render(f, rgb):
     if f.discontinuity:
         s["past"][:] = s["glow"][:] = 0
         s["dew"].clear()
+        s["rings"].clear()
         s.update(sway=0.0, speed=0.0, gust=0.0, blow=99.0, grown=0.3)
 
     # --- gusts: one on the drop, a new one every eight bars of it -----------------------------
@@ -100,33 +117,57 @@ def render(f, rgb):
     sky = np.clip((depth - 0.5) / 2.2, 0, 1) * s["dusk"] * alive * (1 - gust)
     strand = (s["angle"] + s["past"][late] * s["bend"] * 1.15) % BINS
     which = np.minimum(strand.astype(int), BINS - 1)
-    long = s["length"][which] * s["grown"] * (1 - 0.86 * gust)
+    go = m.drive * alive * (0.75 + 0.25 * storm)
+    full = np.maximum(s["length"], s["more"] * min(0.8, go))  # in the beat the moss is thicker
+    long = full[which] * s["grown"] * (1 - 0.86 * gust)
     hung = depth < long
-    rgb += c["dusk"] * (0.17 * sky * ~hung)[:, None]
+    add(rgb, c["dusk"], 0.17 * sky * ~hung)
+    # --- the swamp wakes up: mist on the bass, rings on the kick, fireflies on the snare ---------------
+    s["mist"] += (ear.rumble - s["mist"]) * (1 - np.exp(-dt / (0.05 if ear.rumble > s["mist"] else 0.25)))
+    still = 1 - 0.45 * gust
+    if go > 0.05:
+        over = np.float32(0.05 + 0.48 * s["mist"]) + s["swell"]
+        layer = (s["banks"] + np.float32(0.25 * s["blown"] % 1.0)) % 1.0 < 0.40  # it lies in banks
+        add(rgb, c["dusk"], np.clip(over * 9, 0, 1) * layer * ~hung * (0.30 + 0.40 * s["mist"]) * go * still)
+    if ear.kick and go > 0.3:
+        s["rings"] = s["rings"][-2:] + [0.0]
+    for k, age in enumerate(s["rings"]):
+        s["rings"][k] = age = age + beats
+        behind = 0.1 + 2.1 * age - s["spread"]
+        ring = np.clip(behind * 14, 0, 1) * np.clip(1.2 - behind / 0.24, 0, 1)
+        add(rgb, c["silver"] * 0.6 + c["moss"] * 0.4, ring * np.clip(1.7 - age, 0, 1) * 0.8 * go * still)
+    s["rings"] = [age for age in s["rings"] if age < 1.7]
+    s["flash"] += beats
+    if ear.snap and go > 0.3:
+        s["swarm"], s["flash"] = s["swarm"] + 1, 0.0
+    if s["flash"] < 2.5:
+        some = (s["patch"] + 0.381966 * s["swarm"]) % 1.0 < 0.12
+        add(rgb, c["lantern"] * 0.7 + c["wick"] * 0.3, some * np.exp(-s["flash"] / 0.9) * 0.9 * go * still)
     # --- the bough ------------------------------------------------------------------------------
-    rgb += c["bough"] * (0.48 * s["bough"] * alive)[:, None]
+    add(rgb, c["bough"], s["bough"] * np.float32(0.48 * alive))
 
     # --- the moss -------------------------------------------------------------------------------
     pulse = s["glow"][late]
     tip = hung & (depth > long - 0.13) & (long > 0.4)
-    body = hung * (0.15 + (0.12 + 0.62 * storm) * pulse) * (~s["bough"]) * (1 - 0.5 * h.shine * (1 - storm))
-    rgb += c["moss"] * (body * alive)[:, None]
-    rgb += c["silver"] * (tip * (0.18 + 0.62 * pulse) * alive * (1 - gust))[:, None]
+    body = hung * (0.15 + 0.13 * go + (0.12 + 0.62 * storm) * pulse) * (~s["bough"]) * (1 - 0.5 * h.shine * (1 - storm))
+    add(rgb, c["moss"], body * np.float32(alive))
+    add(rgb, c["silver"], tip * (0.18 + 0.62 * pulse) * np.float32(alive * (1 - gust)))
 
     # --- torn sideways along the bough --------------------------------------------------------------
     if gust > 0.02:
         flow = (s["x"] * 0.55 - s["blown"] * (0.7 + 0.5 * s["lane"]) + 7 * s["lane"]) % 1.0
         flow = flow if s["wind"] > 0 else 1 - flow
         streak = s["top"] * (flow > 0.42) * (0.25 + 0.95 * np.clip((flow - 0.42) / 0.58, 0, 1) ** 2)
-        rgb += (c["moss"] * 0.45 + c["silver"] * 0.55) * (streak * gust * alive)[:, None]
+        add(rgb, c["moss"] * 0.45 + c["silver"] * 0.55, streak * gust * alive)
+        water = s["low"] * (flow < 0.58) * (0.25 + 0.95 * np.clip(1 - flow / 0.58, 0, 1) ** 2)  # and the water runs the other way
+        add(rgb, c["dusk"] * 0.8 + c["silver"] * 0.2, water * gust * alive)
     rgb *= m.light
 
     # --- somebody, for as long as the posts are bare ---------------------------------------------------
-    seen = np.clip((s["blow"] - 0.5) * 4, 0, 1) * gust if s["blow"] < 5 else 0.0
+    seen = np.clip((s["blow"] - 0.1) * 6, 0, 1) * gust if s["blow"] < 5 else 0.0
     if seen > 0.02:
         n = s["gusts"] - 1
-        order = (0, 2, 1, 3)
-        who = [order[n % 4]] + ([order[(n + 2) % 4]] if m.drops > 1 else [])
+        who = [0, 2] if m.drops > 1 else [(0, 2)[n % 2]]  # always a front post, and later both
         for one in who:
             post, py, pool, near = s["figure"][one]
             lift = -0.42 + 0.05 * np.sin(s["blow"] * 1.6)

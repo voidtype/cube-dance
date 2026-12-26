@@ -4,6 +4,8 @@ swells off the metal. The roof's corrugations tick red with the heat. In the bre
 eye, while a thin blade of sun crosses the roof. At the drop it sheds its tail: that goes on thrashing in lime green
 round a corner of the floor while the lizard, now a stump, is already darting about the red-hot ceiling. The tail
 grows back when things calm down. At the next drop it throws two tails and bolts up and down the posts.
+The drums wake the big one: a giant ginger lizard wound round the front of the cube, a lunge for each kick, longer and
+fatter with the bass, while the roof burns over it and each snare flicks two yellow tongues along the floor and up the back.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
@@ -23,7 +25,20 @@ def setup(cube):
     along = np.where(np.abs(x) < 0.95, x, z)
     ridge = np.floor((along + 1.4) / 0.2).astype(int)
     metal = top & ((np.abs(x) < 0.95) | wide)
+    # The outline of the side the crowd sees (x is positive there, as the show is turned), 0 to 4 edges from the
+    # bottom left corner and round clockwise, for the big one
+    round_ = np.full(cube.n, -1.0, np.float32)
+    for k, (a, b) in enumerate(((5, 7), (7, 6), (6, 4), (4, 5))):
+        i, p = cube.route(a, b)
+        mine = (p > 0.055) & (p < 0.945) | (round_[i] < 0)
+        round_[i[mine]] = k + p[mine]
+    front = np.flatnonzero(round_ >= 0)
+    # Where a tongue goes: from both front corners along the floor to the back, then up
+    lick = np.flatnonzero((np.abs(z) > 0.95) & (x < 0.95) & ((y < -0.95) | (x < -0.95)))
+    far = np.where(x[lick] > -0.95, 0.95 - x[lick], 1.9 + y[lick] + 1.3) / 2.6
     return {
+        "front": front, "round": round_[front], "lick": lick, "far": far.astype(np.float32), "fork": np.abs(z[lick]) > 1.12,
+        "big": 1.0, "aim": 1.0, "turned": 1, "lunge": 9.0, "flick": 9.0, "bass": 0.0, "chin": 0.0,
         "hero": Hero("bass"), "score": Score(), "rng": np.random.default_rng(709),
         "roof": np.flatnonzero(metal), "tile": (ridge + 14 * ((x > 0) + 2 * (z > 0) + 4 * wide))[metal],
         "odd": (ridge[metal] % 2).astype(np.float32), "ticks": np.zeros(128, np.float32), "slant": ((x + 0.5 * z) / 2.0)[metal],
@@ -65,7 +80,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     beats = dt / s.span
     if f.discontinuity:
-        st.update(way=[4, 5, 7], h=1.12, goal=1.12, size=1.25, tail=0.0, ups=0)
+        st.update(way=[4, 5, 7], h=1.12, goal=1.12, size=1.25, tail=0.0, ups=0, lunge=9.0, flick=9.0)
     storming = s.storm > 0.5 and s.drops > 0
     basking = s.calm > 4 and s.since > 8
 
@@ -102,7 +117,8 @@ def render(f, rgb):
     st["size"] += (regrow - st["size"]) * (1 - np.exp(-beats / (10 if regrow > st["size"] else 0.2)))
     st["tail"] += ((1.0 if storming else 0.0) - st["tail"]) * (1 - np.exp(-beats / (0.2 if storming else 5)))
     st["bask"] += (basking - st["bask"]) * (1 - np.exp(-beats / 3))
-    st["roofhot"] += (storming - st["roofhot"]) * (1 - np.exp(-beats / (0.15 if storming else 4)))
+    hot = max(float(storming), 0.6 * s.drive * (s.opened >= 16))
+    st["roofhot"] += (hot - st["roofhot"]) * (1 - np.exp(-beats / (0.15 if storming else 4)))
 
     # --- the tin roof: ridges that tick with heat, and glow in a drop ---
     ridge = st["ticks"][st["tile"] % 128] * (0.35 + 0.25 * storming)
@@ -122,8 +138,40 @@ def render(f, rgb):
         st["whipped"] += (turn - st["whipped"]) * (1 - np.exp(-beats / 0.12))
         power = st["tail"] * (0.65 + 0.35 * h.level)
         tail(f, rgb, st["pivot"], st["whipped"], power, 0.08 + 0.34 * st["push"])
+        tail(f, rgb, FLOOR[(FLOOR.index(st["pivot"]) + 2) % 4], -st["whipped"], power, 0.08 + 0.34 * st["push"])
         if s.drops > 1 and s.drops % 2 == 0:
-            tail(f, rgb, FLOOR[(FLOOR.index(st["pivot"]) + 2) % 4], -st["whipped"], power, 0.08)
+            for more in (1, 3):
+                tail(f, rgb, FLOOR[(FLOOR.index(st["pivot"]) + more) % 4], st["whipped"], power, 0.30)
+
+    # --- the big one, awake as long as the drums are ---
+    go = s.drive * min(1.0, 4 * f.energy)
+    st["bass"] += (s.ear.rumble * s.drive - st["bass"]) * (1 - np.exp(-dt / (0.03 if s.ear.rumble > st["bass"] else 0.16)))
+    st["lunge"] += beats
+    st["flick"] += beats
+    st["chin"] *= np.exp(-beats / 0.35)
+    if (s.ear.kick or s.drop) and st["lunge"] > 0.6:
+        st["lunge"], st["chin"] = 0.0, 1.0
+        st["aim"] += 0.5 if not storming else 0.75
+    if s.ear.snap and not s.ear.kick and st["flick"] > 1.4:
+        st["flick"] = 0.0
+    st["big"] += (st["aim"] - st["big"]) * (1 - np.exp(-beats / 0.12))
+    if go > 0.08:
+        long = 1.05 + 0.90 * st["bass"] + 0.3 * storming
+        spot = st["round"] if s.scene % 2 == 0 else 4 - st["round"]  # it turns round every eight bars
+        gap = (st["big"] - spot) % 4
+        b = gap / long
+        on = np.flatnonzero(b < 1)
+        gap, b = gap[on], b[on]
+        light = np.where((gap * 5) % 1 < 0.34, 0.03, 1.0) * (1 - 0.45 * b) * (0.70 + 0.30 * st["chin"])
+        tint = c["ginger"] + (c["rust"] - c["ginger"]) * (0.8 * b[:, None])
+        chin = gap < 0.16 + 0.22 * st["chin"]
+        tint = np.where(chin[:, None], c["throat"], tint)
+        light = np.where(chin, 1.0, light) * go
+        paint(rgb, st["front"][on], light.astype(np.float32), tint)
+        if st["flick"] < 1.7:  # two tongues, forked: out along the floor and up the back, then in again
+            tip = 2.0 * np.sin(np.pi * min(1.0, st["flick"] / 1.6))
+            much = (st["far"] < tip) * (st["far"] > tip - 0.7) * (st["fork"] | (st["far"] < tip - 0.35))
+            paint(rgb, st["lick"], (much * go).astype(np.float32), c["throat"])
     rgb *= s.light
 
     # --- the lizard itself, always on top ---

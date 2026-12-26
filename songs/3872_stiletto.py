@@ -2,6 +2,8 @@
 first on each stab, twists on the off-beat, and picks its next spot, and every stab leaves a white star of
 cracks in the bottom square. At the drop the cracks join, the floor falls away in splinters, and the heels
 go on dancing over nothing. The second drop stands on its head: the heels stab up and bring down the roof.
+All the while the beat runs, the club round her is a chequered dance floor of cherry tiles: they swap on each kick,
+the bass fills them out, and each snare sends white cracks up the front posts.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -12,6 +14,15 @@ SWATCHES = {"cherry": "#e00026", "gloss": "#ffb4c4", "crack": "#f4f8ff", "lacque
 SPOTS = (0, 1, 5, 4)  # the feet of the posts, going round
 STEPS = (1, 2, 1, 3, 2, 1, 3, 3)  # how far round each step goes: a dance, not a lap
 SHARDS = 22
+
+
+def add(rgb, tone, much, where=None):
+    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
+    lit = np.flatnonzero(much > 0.004)
+    if lit.size:
+        spot, much = lit if where is None else where[lit], much[lit].astype(np.float32)
+        for k in range(3):
+            rgb[spot, k] += tone[k] * much
 
 
 def setup(cube):
@@ -32,9 +43,20 @@ def setup(cube):
                 strip = cube.xyz[way, 1] > np.median(cube.xyz[way, 1])
                 cracks[pivot, a] = way, u, (strip == high[piece]) & there[piece], piece, rng.random(40)[piece]
     x = cube.corner_xyz
+    flat = np.flatnonzero(np.abs(cube.xyz[:, 1]) > 1.05)
+    fx, fz = cube.xyz[flat, 0] / 0.52 + 2.5, cube.xyz[flat, 2] / 0.52 + 2.5
+    middle = np.where(np.abs(cube.xyz[flat, 0]) < np.abs(cube.xyz[flat, 2]), fx, fz) % 1.0
+    climbs = []
+    for foot in (5, 1, 0, 4):  # front right, front left, and the two behind
+        way, u = cube.route(foot, foot | 2)
+        piece = np.floor(u * 19).astype(int)
+        strip = np.cos(spikes[foot, 1][3]) > 0
+        climbs.append((way, u.astype(np.float32), (strip == (rng.random(40) < 0.5)[piece]) & (rng.random(40) > 0.08)[piece]))
     star = [np.flatnonzero(cube.diagonals & (at.near == k)) for k in range(8)]
     return {"hero": Hero("stab"), "score": Score(), "at": at, "spikes": spikes, "cracks": cracks, "star": star,
             "level_y": [cube.xyz[:, 1] < -0.93 * abs(x[0, 1]), cube.xyz[:, 1] > 0.93 * abs(x[0, 1])],
+            "flat": flat, "tile": (np.floor(fx) + np.floor(fz) + (cube.xyz[flat, 1] > 0)).astype(int) % 2, "from": np.abs(middle - 0.5) * 2,
+            "above": cube.xyz[flat, 1] > 0, "climbs": climbs, "swap": 0, "snap": 9.0, "bass": 0.0, "hand": 0,
             "legs": {}, "spot": 0, "count": 0, "turn": 0.0, "to": 0.0, "harm": np.full(8, 0.2), "hit": np.zeros(8),
             "wait": 9.0, "kick": 0.0, "whole": 1.0, "drops": 0, "rng": rng, "half": False, "dance": False,
             "sy": np.full(SHARDS, -1.0), "sv": np.zeros(SHARDS), "sp": np.zeros(SHARDS, int), "sa": np.zeros(SHARDS),
@@ -69,11 +91,14 @@ def render(f, rgb):
         st["spot"] = (st["spot"] + STEPS[st["count"] % 8]) % 4
         st["count"] += 1
         foot = SPOTS[st["spot"]]
+        pair = foot ^ 4 if foot & 1 else foot ^ 5  # her other heel is always on a front post
         new = [(foot | base, 1)]
         if part in (0, 3):
-            new.append(((foot ^ 5) | base, 1))
+            new.append((pair | base, 1))
         elif part == 1 and st["count"] % 2:  # a high kick: the spike swings out along the edge
-            new = [(foot | base, 0 if st["count"] % 4 == 1 else 2), ((foot ^ 5) | base, 1)]
+            new = [(foot | base, 0 if st["count"] % 4 == 1 else 2), (pair | base, 1)]
+        elif s.drive > 0.6:  # never alone while the beat's on
+            new.append((pair | base, 1))
         for leg in st["legs"].values():
             leg[1] = 0.0
         for key in new:
@@ -118,6 +143,26 @@ def render(f, rgb):
                     on = (jag | (s.since < 0.7)) & (luck > (s.since - 0.8) / 4)
                     power = 1.0
                 rgb[way[on]] = np.maximum(rgb[way[on]], c["crack"] * power * alive)
+    # --- the club: chequered tiles that swap on the kick, and cracks up the posts on the snare
+    go = s.drive * alive * (0.60 + 0.40 * storm)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.15)))
+    st["swap"] += ear.kick
+    st["snap"] += beats
+    if go > 0.05:
+        mine = st["tile"] == st["swap"] % 2
+        gone = st["above"] if roof else ~st["above"]  # no tiles where the floor has fallen away
+        there = np.where(gone, st["whole"], 1.0)
+        full = np.clip((0.42 + 0.20 * storm + 0.65 * st["bass"] - st["from"]) * 12, 0, 1)
+        add(rgb, c["cherry"], mine * full * there * (0.50 + 0.40 * st["kick"]) * go, st["flat"])
+        if ear.snap:
+            st["snap"], st["hand"] = 0.0, st["hand"] + 1
+        if st["snap"] < 1.4:
+            for k, (way, u, jag) in enumerate(st["climbs"]):
+                if k % 2 != st["hand"] % 2:
+                    continue  # one front post and one behind, then the others
+                head = 1.8 * st["snap"]
+                line = jag & ((1 - u if roof else u) < head)
+                add(rgb, c["crack"], line * np.clip(1.4 - st["snap"], 0, 1) * 0.8 * go, way)
     for k in np.flatnonzero(st["hit"] > 0.05):
         if st["whole"] > 0.02 or going:
             rgb[st["star"][k]] = c["crack"] * st["hit"][k] * alive

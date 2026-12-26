@@ -3,9 +3,12 @@ it in turn, a bite each beat: a lime one swings along the top rail, round the co
 hot orange one along the bottom rail and up it. Both land in the same dark notch, which gets deeper with
 every bite. Each chop in the tune throws a square cream chip out of the notch, along the frame and clean
 off the end of it. The drop is the last cut: the top half hops, hangs, and crashes to the floor, where the
-blow runs out along the rails and the cut piece stays lying, and the axes are straight into the next log, with chips flying in threes.
+blow runs out over the whole ground as a cream and orange ring, and the cut pieces stay stacked along the floor,
+one more with every log, and the axes are straight into the next log, with chips flying in threes.
 Every sixteen beats another log falls and the contest moves to the other front post. In the later drops, or a
-long one, two logs go at once in opposite corners. With the beat gone the axes hang at the top of the
+long one, two logs go at once in opposite corners. While the beat's on there are two at it on the front posts, taking
+turns; each kick is a blow that runs out over the ground and up the other posts, each snare splits off chips every way,
+and the bass drags long crosscut saws back and forth along the rails. With the beat gone the axes hang at the top of the
 swing and creep in as the drop comes near."""
 import numpy as np
 from cube_dance.songkit import Hero, Score, inside, skin
@@ -20,27 +23,44 @@ CUT = 16  # beats to a log
 
 def setup(cube):
     x, y, z = np.array(cube.xyz, np.float32).T
+    lane = np.zeros(cube.n)
+    for k, part in enumerate(cube.runs):
+        lane[part] = k * 0.381 % 1
     logs = []
     for px, pz in LOGS:
         dx, dz = np.abs(x - px), np.abs(z - pz)
-        post = np.hypot(dx, dz) < 0.17
+        post = (dx < 0.36) & (dz < 0.36)  # the whole width of it
         ways = []  # metres from the notch: up or down the log, then along a rail
         for top in (True, False):
             leg = (1.3 - NOTCH) if top else (1.3 + NOTCH)
             rise = (y - NOTCH) if top else (NOTCH - y)
-            level = (y > 1.17) if top else (y < -1.17)
+            level = (y > 0.95) if top else (y < -0.95)
             for along, off in ((dx, dz), (dz, dx)):
                 far = np.full(cube.n, 50.0, np.float32)
-                rail = level & (off < 0.17)
+                rail = level & (off < 0.36)
                 far[rail] = (leg + along)[rail]
-                near = post & (rise > 0) & ~(level & (along > 0.12))
+                near = post & (rise > 0) & ~(level & (along > 0.30))
                 far[near] = rise[near]
                 i = np.flatnonzero(far < 40)
                 ways.append((i, far[i]))
-        ground = np.where(y < -1.15, dx + dz, 50.0).astype(np.float32)
+        ground = np.where(y < -0.95, dx + dz, 50.0).astype(np.float32)
         i = np.flatnonzero(post)
-        logs.append({"i": i, "y": y[i], "ways": ways, "ground": ground})
-    return {"hero": Hero("stab", 300, 2000), "score": Score(), "logs": logs, "rng": cube.rng,
+        logs.append({"i": i, "y": y[i], "grain": np.where((y[i] * 2.6 + 0.8 * lane[i]) % 1 < 0.55, 1.0, 0.08).astype(np.float32), "ways": ways, "ground": ground})
+    # The blow: metres from the foot of the nearer front post, along the ground and up
+    foot = (np.minimum(np.abs(x - 1.3), np.abs(x + 1.3)) + np.abs(z - 1.3) + (y + 1.3)).astype(np.float32)
+    # The saws: the rails you can see, how far along each one, and which way it is pulled first
+    front = (z > 1.0) & (np.abs(y) > 1.0) & (np.abs(x) < 1.02)
+    side = (np.abs(x) > 1.0) & (np.abs(y) > 1.0) & (np.abs(z) < 1.02)
+    saw = np.flatnonzero(side)  # the front rails are busy enough with axes and cut wood
+    # Where the cut pieces are stacked: half a floor rail each, the front ones first
+    ends = np.abs(np.where(np.abs(z) > 0.95, x, z))
+    lying = (y < -0.95) & (ends > 0.07) & (ends < 0.92)
+    piles = [np.flatnonzero(lying & m) for m in (
+        (z > 0.95) & (x < 0), (z > 0.95) & (x > 0), (x < -0.95) & (z > 0), (x > 0.95) & (z > 0),
+        (x < -0.95) & (z < 0), (x > 0.95) & (z < 0), (z < -0.95) & (x < 0), (z < -0.95) & (x > 0))]
+    return {"piles": [(i, ends[i].astype(np.float32)) for i in piles], "stack": 0, "foot": foot, "saw": saw, "cut": (np.where(front, x, z)[saw] / 1.3).astype(np.float32),
+            "pull": np.where((y[saw] > 0) ^ side[saw], 1.0, -1.0).astype(np.float32), "jolt": 9.0, "stroke": 0.0, "bass": 0.0,
+            "hero": Hero("stab", 300, 2000), "score": Score(), "logs": logs, "rng": cube.rng,
             "log": 0, "depth": 0.0, "bites": 0, "clock": 0.0, "last": 0.0, "fell": 9.0, "old": 0, "bite": 9.0, "chips": [],
             "side": 0, "low": 0.0}
 
@@ -53,7 +73,7 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
         st["chips"].clear()
-        st.update(depth=0.0, fell=9.0, bite=9.0, last=float(a.beat))
+        st.update(stack=0, jolt=9.0, depth=0.0, fell=9.0, bite=9.0, last=float(a.beat))
     raging = s.storm > 0.7 and s.drops > 0
     pair = raging and (s.drops >= 2 or s.since > 32)
 
@@ -68,6 +88,7 @@ def render(f, rgb):
             st["bite"] = 0.0
             st["depth"] = min(1.0, st["depth"] + 1 / CUT) if raging else min(0.8, st["depth"] + 1 / 80)
     if s.drop or raging and wrapped and st["depth"] >= 1.0:
+        st["stack"] = min(8, st["stack"] + 2) if not s.drop else 2 if s.drops < 2 else 3
         st.update(old=st["log"], log=(st["log"] + 1) % 2, depth=0.0, fell=0.0, bite=0.0)
         for w in range(4):  # the last cut throws chips every way
             for late in (0.0, 0.35):
@@ -79,11 +100,15 @@ def render(f, rgb):
             st["chips"].append([-late, way, st["log"]])
             if pair:
                 st["chips"].append([-late, 3 - way, (st["log"] + 2) % 4])
-    st["chips"] = [[t + beats, w, n] for t, w, n in st["chips"] if t < 1.5][-22:]
+    go = s.drive * alive * (1.0 if s.drops else 0.65)
+    if ear.snap and go > 0.3:
+        for w in range(4):
+            st["chips"].append([-0.12 * (w % 2), w, st["log"] ^ (st["bites"] % 2)])
+    st["chips"] = [[t + beats, w, n] for t, w, n in st["chips"] if t < 1.0][-22:]
     st["low"] += (1 - s.drive - st["low"]) * (1 - np.exp(-beats / 2))
 
     fell = st["fell"]
-    falling = fell < 2.0 and s.drops > 0
+    falling = fell < 3.7 and s.drops > 0
     gap = 0.05 + 0.30 * st["depth"]
     hit = np.exp(-st["bite"] / 0.22)
     strong = 1.0 if raging else 0.42 + 0.20 * min(1.0, st["depth"] * 2)
@@ -92,7 +117,7 @@ def render(f, rgb):
     def standing(log, rise=1.0):
         """The log with its notch, growing out of the floor when it is new."""
         i, y = log["i"], log["y"]
-        wood = inside(y - (-1.35 + 2.7 * rise), 0.02) * (1 - inside(np.abs(y - NOTCH) - gap, 0.015))
+        wood = log["grain"] * inside(y - (-1.35 + 2.7 * rise), 0.02) * (1 - inside(np.abs(y - NOTCH) - gap, 0.015))
         lip = skin(np.abs(y - NOTCH) - gap - 0.05, 0.07) * hit
         rgb[i] += c["cream"] * ((wood * 0.95 * dim * strong + lip * 0.8) * alive)[:, None]
 
@@ -104,19 +129,32 @@ def render(f, rgb):
             swing = 2.5 * abs(np.sin(np.pi * phase)) ** 0.9
             hang = 2.7 - 1.3 * ear.lift + 0.04 * np.sin(20 * f.t) * ear.lift
             head = gap * 0.4 + swing * (1 - st["low"]) + hang * st["low"]
-            blade = inside(np.abs(far - head) - 0.28, 0.02)
-            shaft = (far > head + 0.28) * inside(far - head - 1.05, 0.02) * 0.30
+            blade = inside(np.abs(far - head - 0.25) - 0.55, 0.02) * (far > 0.05 + 0.45 * gap)
+            shaft = (far > head + 0.80) * inside(far - head - 1.25, 0.02) * 0.60 * (1 - st["low"])
             much = np.maximum(blade * (0.95 + 0.35 * np.exp(-swing * 4)), shaft) * (0.55 + 0.45 * strong) * alive
-            rgb[i] *= (1 - blade)[:, None]
-            rgb[i] += c[name] * much[:, None]
+            on = np.flatnonzero(much > 0.004)
+            i = i[on]
+            rgb[i] = rgb[i] * (1 - blade[on])[:, None] + c[name] * much[on, None]
 
-    if raging and (s.since > 2 or fell > 2):
-        # what was cut lies along the bottom rail until the next one lands on it
-        for k in (0, 2) if pair and s.since > 18 else (0,):
-            i, far = st["logs"][(st["old"] + k) % 4]["ways"][2]
-            fallen = inside(np.abs(far - 2.05) - 0.62, 0.02)
-            rgb[i] += c["cream"] * (fallen * 0.55 * dim * alive)[:, None]
-            rgb[i] += c["orange"] * (skin(np.abs(far - 2.05) - 0.62, 0.08) * hit * alive)[:, None]
+    # --- the ground: as strong as the drums
+    st["jolt"] = 0.0 if ear.kick else st["jolt"] + beats
+    st["stroke"] += beats
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-dt / (0.03 if ear.rumble > st["bass"] else 0.15)))
+    if go > 0.05:
+        slide = st["cut"] - 0.42 * np.sin(np.pi / 2 * st["stroke"]) * st["pull"]
+        teeth = (np.abs(slide) < 0.16 + 0.70 * st["bass"]) & (slide * 5 % 1 < 0.60)
+        rgb[st["saw"][teeth]] += c["bark"] * np.float32((0.6 + 0.9 * st["bass"]) * go)
+        if st["jolt"] < 1.3:
+            on = np.flatnonzero(np.abs(st["foot"] - 0.2 - 3.6 * st["jolt"]) < 0.27)
+            rgb[on] = np.maximum(rgb[on], c["orange"] * np.float32(go * (1.4 - st["jolt"])))
+
+    if s.calm > 12:
+        st["stack"] = 0  # swept up
+    for k, (i, ends) in enumerate(st["piles"][:max(0, st["stack"] - 2 * (fell < 1.45))] if s.drops else ()):
+        # what was cut lies stacked along the floor, end grain showing, and jumps with each bite
+        grain = np.where((ends * 4.8) % 1 < 0.52, 0.95, 0.06)
+        tone = c["cream"] * (0.72 + 0.28 * hit) + c["orange"] * 0.25 * hit
+        rgb[i] = np.maximum(rgb[i], np.outer(grain * (dim * alive * (0.45 + 0.55 * s.drive)), tone))
     if falling:
         # the top half hops, hangs, and comes down on the floor
         for log in [st["logs"][st["old"]]] + ([st["logs"][(st["old"] + 2) % 4]] if pair and s.since > 3 else []):
@@ -125,17 +163,24 @@ def render(f, rgb):
             foot = NOTCH + 0.25 + up
             top = inside(foot - y, 0.02) * inside(y - foot - 1.0, 0.02)
             stump = inside(y - NOTCH + 0.30, 0.02) * (0.5 if fell < 1.45 else 0.0)
-            rgb[i] += c["cream"] * (np.maximum(top, stump) * 1.1 * alive)[:, None]
+            if fell < 1.5:
+                rgb[i] += c["cream"] * (np.maximum(top, stump) * 1.1 * alive)[:, None]
             if fell > 1.4:  # crash
-                run = (fell - 1.4) * 5.5
-                ring = inside(np.abs(log["ground"] - run) - 0.32, 0.03) * (1 - 0.6 * (fell - 1.4) / 0.6)
-                rgb += c["cream"] * (ring * alive)[:, None]
-                rgb += c["orange"] * (inside(log["ground"] - run + 0.32, 0.03) * 0.45 * (2.0 - fell) / 0.6 * alive)[:, None]
+                run = (fell - 1.4) * 2.7  # two beats to cross the whole floor
+                fade = min(1.0, (3.7 - fell) / 0.5)
+                behind = run - log["ground"]
+                ring = (behind > 0) & (behind < 0.75)
+                rgb *= (1 - 0.9 * ring * fade)[:, None]
+                rgb += np.outer(ring * (fade * alive), c["cream"])
+                rgb += np.outer(((behind >= 0.75) & (behind < 2.0)) * (0.85 * fade * alive), c["orange"])
     new = min(1.0, max(0.0, fell - 0.9) / 0.5) if s.drops else 1.0
     if new > 0.01:
         standing(st["logs"][st["log"]], new)
         if pair:
             standing(st["logs"][(st["log"] + 2) % 4], new)
+    if fell > 2 or not s.drops:  # the other front post is always at it too
+        standing(st["logs"][st["log"] ^ 1], min(1.0, (fell - 2) / 0.6) if s.drops else 1.0)
+        axes(st["logs"][st["log"] ^ 1], 1)
     axes(st["logs"][st["log"]], 0)
     if pair:
         axes(st["logs"][(st["log"] + 2) % 4], 1)
@@ -146,6 +191,5 @@ def render(f, rgb):
         if t < 0:
             continue
         i, far = st["logs"][n]["ways"][w]
-        fly = inside(np.abs(far - 0.25 - 3.3 * t) - 0.21, 0.02)
-        rgb[i] *= (1 - fly)[:, None]
-        rgb[i] += c["cream"] * (fly * 1.2 * min(1.0, alive + 0.2) * s.hero_light)[:, None]
+        on = np.abs(far - 0.25 - 3.3 * t) < 0.21
+        rgb[i[on]] = c["cream"] * np.float32(1.2 * min(1.0, alive + 0.2) * s.hero_light)

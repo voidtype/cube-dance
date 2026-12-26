@@ -7,6 +7,9 @@ fourth bar ends in a stutter. Each half of the cube only exists while the knob i
 two play changes every eight bars: stacks, a record turning on each side wall that's scratched by the
 throw, blocks fired along the roof, corners alone. Then the fader is stood up on the nearest post
 and they fight over top and bottom instead of left and right, and after that the ends are swapped.
+From the first beat to the last both of them keep playing in the other's gaps: each kick drives blue blocks in from the
+left along the roof and floor, each snare amber blocks in from the right, till they collide, and the bass opens a wedge of
+record turning on the front face.
 """
 
 import numpy as np
@@ -29,6 +32,11 @@ def setup(cube):
     ends = [np.asarray(cube.corner[i]) for i in (1, 5, 7)]
     wall = np.abs(x) > .94  # both side walls, each a square of posts and rails
     return {"hero": Hero("bass"), "score": Score(), "at": at, "x": x, "y": y, "z": z, "wall": wall,
+            "lanes": [(i, q[i], np.where(z[i] > 0, 1.0, 0.65).astype(np.float32)) for i, q in
+                      ((np.flatnonzero((np.abs(y) > .9) & (np.abs(z) > .9) & (np.abs(x) < 1.02)), x),
+                       (np.flatnonzero(at.post & (np.abs(y) < 1.02)), y))],
+            "face": np.flatnonzero((z > .9) & (at.post | at.corner)), "round": (np.arctan2(y, x) / TAU).astype(np.float32),
+            "blue": 0.0, "gold": 0.0, "bass": 0.0, "turn": 0.0, "busy": 0.0,
             "post": np.asarray(cube.posts), "roof": (y > .9) & (np.abs(x) < 1.0) & ~at.corner,
             "corner": at.corner, "clock": (np.arctan2(y, z) / TAU).astype(np.float32),
             "fader": ((lying, along.astype(np.float32)), (standing, climb.astype(np.float32))), "ends": ends,
@@ -105,7 +113,7 @@ def render(f, rgb):
             tall = np.where(here, 1.36 - y, y + 1.36)
             # In the intro it's one post each. In the battle it's the whole side, joined up along its rails
             block = (st["z"] + 1.3) % .42 < .33
-            where = st["post"] | g.corner | st["wall"] & block if battle else (st["post"] | g.corner) & (st["z"] > 0)
+            where = st["post"] | g.corner | st["wall"] & block if battle or max(s.drive, st["busy"]) > .5 else (st["post"] | g.corner) & (st["z"] > 0)
         size = np.where(here, .35 + 2.1 * st["tops"], .35 + 2.1 * st["low"])
         size = np.ceil(size / .42) * .42
         shape = where & (tall < size) & (tall % .42 < .33)
@@ -132,6 +140,32 @@ def render(f, rgb):
         here = np.where(st["roof"], st["to"] > .5, here)
     warm = here != swapped
     rgb += c["amber"] * (amount * warm)[:, None] + c["ice"] * (amount * ~warm)[:, None]
+
+    # --- both of them at once, in whatever is still dark: as strong as the drums
+    # An intro can be all drums and no weight, so count the hits as well
+    st["busy"] = min(1.0, st["busy"] + .25) if ear.kick or ear.snap else st["busy"] * np.exp(-beats / 6)
+    go = max(s.drive, .85 * st["busy"]) * alive * (1.0 if battle else .85)
+    st["blue"] = 1.0 if ear.kick else st["blue"] * np.exp(-beats / .8)
+    st["gold"] = 1.0 if ear.snap else st["gold"] * np.exp(-beats / .8)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (.03 if ear.rumble > st["bass"] else .12)))
+    st["turn"] += beats * (.125 + .25 * st["bass"]) * (-1 if f.reverse else 1)
+    if go > .3:
+        dark = rgb.max(axis=1) < .10
+        left, right = (c["amber"], c["ice"]) if swapped else (c["ice"], c["amber"])
+        i, q, near = st["lanes"][int(upright)]
+        a, b = (np.ceil(2.1 * st[n] / .26) * .26 for n in ("blue", "gold"))
+        solid = ((q + 1.3) % .26 < .20) & dark[i]
+        if not s.drops:
+            solid &= near > .9  # before the drop only the crowd's side of it
+        ours = solid & (q + 1.3 < a) & ((st["blue"] >= st["gold"]) | (1.3 - q >= b))
+        theirs = solid & (1.3 - q < b) & ~ours
+        rgb[i] += left * (ours * near * (.40 + .45 * st["blue"]) * go)[:, None].astype(np.float32)
+        rgb[i] += right * (theirs * near * (.40 + .45 * st["gold"]) * go)[:, None].astype(np.float32)
+        i = st["face"]
+        wedge = ((st["round"][i] + st["turn"]) * 2 % 1 < .10 + .55 * st["bass"]) & dark[i]
+        much = wedge * (.30 + .50 * st["bass"]) * go
+        mine = (y[i] if upright else x[i]) < 0
+        rgb[i] += left * (much * mine)[:, None].astype(np.float32) + right * (much * ~mine)[:, None].astype(np.float32)
 
     rgb *= s.light
 

@@ -4,7 +4,9 @@ again, lurching at each word she sings. As the spin winds up the circle is dragg
 each turn. At the drop the porthole is gone: the white cabinet breaks loose and walks, swivelling on
 one foot after another, with the sock squashed on the glass as a big scarlet grin with two bright aqua eyes that
 widen with the voice. Every eight bars it goes into the spin, bands twisting down the whole drum with
-the sock flung out in a streak. Later drops walk the grin round to the other sides, in rising suds.
+the sock flung out in a streak. The second drop goes straight into the spin, in rising suds, and later the grin walks round to the other sides.
+While the drums play the whole drum shows behind the glass, bands of soap twisting away down it: each kick bangs a
+ring of light off the porthole to the back, each snare throws suds up the posts and the bass heaves the water.
 When the beat leaves, the water just slops from side to side and the sock floats on it."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside, skin
@@ -24,10 +26,16 @@ def setup(cube):
         i = np.flatnonzero(out > 1.17)
         sides.append((i, over[i], y[i]))
     front = sides[0][0]
+    grins = []  # the same faces, but every strip of their rails and posts
+    for out, over in ((z, x), (x, -z), (-z, -x), (-x, z)):
+        i = np.flatnonzero(out > 0.93)
+        grins.append((i, over[i], y[i]))
     rng = cube.rng
-    return {"hero": Hero("voice", 300, 1000), "score": Score(), "at": Place(cube), "p": p, "sides": sides,
+    return {"hero": Hero("voice", 300, 1000), "score": Score(), "at": Place(cube), "p": p, "sides": sides, "grins": grins,
             "front": front, "turn": (np.arctan2(x, -y) / TAU % 1.0).astype(np.float32),  # 0 at the bottom, a quarter at the right
             "fizz": rng.random(cube.n).astype(np.float32),
+            "bang": np.sqrt(x * x + y * y + np.square(1.3 - z)), "bangs": [], "throws": [], "bass": 0.0, "roll": 0.0,
+            "low": np.flatnonzero(y < -0.2), "sides_of": np.flatnonzero(z < 1.12), "posts": np.flatnonzero((np.abs(x) > 0.95) & (np.abs(z) > 0.95)),
             "spin": 0.0, "wind": 0.0, "lump": 0.05, "fall": 0.0, "push": 0.0, "splash": 0.0, "slop": 0.0,
             "foot": 0, "step": 9.0, "mouth": 0.0, "suds": 0.0, "since": 0}
 
@@ -40,10 +48,10 @@ def render(f, rgb):
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
-        st.update(wind=0.0, lump=0.05, fall=0.0, push=0.0, splash=0.0, step=9.0, suds=0.0)
+        st.update(wind=0.0, lump=0.05, fall=0.0, push=0.0, splash=0.0, step=9.0, suds=0.0, bangs=[], throws=[])
 
     raging = s.storm > 0.7 and s.drops > 0
-    walking = raging and s.scene % 2 == 0
+    walking = raging and (s.scene + (s.drops % 2 == 0)) % 2 == 0  # every other drop starts in the spin
     calm = 1 - s.drive
 
     # --- how far out of balance it is
@@ -89,10 +97,10 @@ def render(f, rgb):
         far = np.hypot(x[i] - cx, y[i] - cy)
         glass = inside(far - 1.60, 0.03)
         bands = (4 * turn[i] - 4 * st["spin"] + 0.10 * np.sin(6 * far)) % 1.0
-        bands = np.clip((0.42 - np.abs(bands - 0.42)) * 14, 0, 1)
+        bands = np.clip((0.24 - np.abs(bands - 0.42)) * 16, 0, 1)
         filled = np.clip(s.opened / 24 - 0.3, 0, 1) if not s.drops else 1.0
-        much = glass * bands * (0.34 + 0.40 * ear.rumble) * filled * max(s.drive, 0.25)
-        much += skin(far - 1.60, 0.12) * (0.55 + 0.45 * ear.thump * s.drive)
+        much = glass * bands * (0.70 + 0.30 * ear.rumble) * filled * max(s.drive, 0.25)
+        much += skin(far - 1.60, 0.15) * (0.80 + 0.40 * ear.thump * s.drive)
         rgb[i] += soap(i, much * alive)
         # the water, when the machine rests
         if calm > 0.05:
@@ -110,8 +118,9 @@ def render(f, rgb):
         many = 3 if s.drops % 2 else 4
         twist = 0.10 * z * (1 if s.drops % 2 else -1)
         bands = (many * (turn + twist - 1.1 * st["spin"])) % 1.0
-        much = np.clip((0.17 - np.abs(bands - 0.2)) * 16, 0, 1) * (0.42 + 0.35 * ear.thump)
-        rgb += soap(slice(None), much * alive)
+        much = np.clip((0.13 - np.abs(bands - 0.2)) * 16, 0, 1) * (0.65 + 0.35 * ear.thump)
+        on = np.flatnonzero(much)
+        rgb[on] += soap(on, much[on] * alive)
 
     # --- it walks: the cabinet swivels on one foot, and is only lit where it still meets the frame
     if s.drop:
@@ -125,38 +134,72 @@ def render(f, rgb):
     if walking:
         fx, fz = FEET[st["foot"] % 4]
         side = 1 if st["foot"] % 2 else -1
-        yaw = side * (0.07 + 0.30 * min(1.0, st["step"]) ** 1.3)
+        yaw = side * (0.15 + 0.26 * min(1.0, st["step"]) ** 1.3)
         a, b = np.cos(yaw), np.sin(yaw)
         dx, dz = x - fx, z - fz
         off = np.stack((np.abs(np.abs(a * dx - b * dz + fx) - 1.3), np.abs(np.abs(y - 0.05 * min(1.0, st["step"])) - 1.3),
                         np.abs(np.abs(b * dx + a * dz + fz) - 1.3)))
         off.partition(1, axis=0)
-        box = inside(off[1] - 0.12, 0.03)
-        rgb += c["white"] * (box * (0.45 + 0.55 * np.exp(-st["step"] / 0.5)) * alive)[:, None]
+        box = inside(off[1] - 0.22, 0.03)
+        rgb += c["white"] * (box * (0.55 + 0.45 * np.exp(-st["step"] / 0.5)) * alive)[:, None]
         foot = np.hypot(np.hypot(dx, dz), y + 1.3)
         rgb += c["white"] * (inside(foot - 0.45) * np.exp(-st["step"] / 0.3) * alive)[:, None]
 
     # --- suds climb the back of it in the later drops
-    st["suds"] += ((0.9 if raging and s.drops >= 2 else 0.0) - st["suds"]) * (1 - np.exp(-beats / 12))
+    st["suds"] += ((0.9 if raging and s.drops >= 2 else 0.0) - st["suds"]) * (1 - np.exp(-beats / (0.5 if raging else 6)))
     if st["suds"] > 0.03:
         height = -1.3 + 2.0 * st["suds"]
-        blob = np.sin(5.1 * x + 2.2 * z + TAU * st["spin"]) * np.sin(4.3 * z - 5.7 * y + 9 * st["spin"])
-        foam = (y < height) * (blob > 0.55) * (0.35 + 0.65 * st["fizz"])
-        rgb += c["aqua"] * (foam * 0.38 * alive)[:, None]
+        k = np.flatnonzero(y < height)
+        blob = np.sin(5.1 * x[k] + 2.2 * z[k] + TAU * st["spin"]) * np.sin(4.3 * z[k] - 5.7 * y[k] + 9 * st["spin"])
+        foam = (blob > 0.66) * (0.35 + 0.65 * st["fizz"][k])
+        rgb[k] += c["aqua"] * (foam * 0.60 * alive)[:, None]
 
-    hush = 1 - 0.45 * h.shine
+    # --- the drums and the bass, for as long as they play
+    go = s.drive * alive * (1.0 if raging else 0.62)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-beats / (0.06 if ear.rumble > st["bass"] else 0.25)))
+    if go > 0.1:
+        if not raging:  # the drum behind the glass
+            k = st["sides_of"]
+            st["roll"] += way * beats * (0.10 + 0.10 * raging + 0.10 * wind)
+            bands = (3 * (turn[k] + 0.13 * z[k] - st["roll"])) % 1.0
+            grown = min(1.0, 0.3 + s.opened / 32)
+            much = np.clip((0.09 - np.abs(bands - 0.2)) * 24, 0, 1) * ((0.22 + 0.50 * st["bass"]) * go * grown)
+            on = np.flatnonzero(much > 0.01)
+            rgb[k[on]] += soap(k[on], much[on])
+        if ear.kick:
+            st["bangs"] = st["bangs"][-1:] + [0.0]
+        if ear.snap:
+            st["throws"] = st["throws"][-1:] + [0.0]
+        for a in st["bangs"]:  # off the rim of the glass, out to its corners and away down the drum
+            behind = 1.35 + 2.4 * a - st["bang"]
+            shell = np.clip(behind * 12, 0, 1) * np.clip(1 - behind / 0.28, 0, 1) * np.clip(1.4 - a, 0, 1)
+            on = np.flatnonzero(shell)
+            rgb[on] += c["pearl"] * (shell[on] * go)[:, None]
+        k = st["posts"]
+        for a in st["throws"]:  # suds, up and down again, some strips higher than others
+            top = -1.3 + (1.5 + 1.1 * g.lane[k]) * np.sin(min(1.0, a / 1.5) * np.pi) ** 0.7
+            behind = top - y[k]
+            foam = np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.5, 0, 1) * (0.45 + 0.55 * st["fizz"][k])
+            rgb[k] += c["aqua"] * (foam * 1.1 * np.clip(3 - 2 * a, 0, 1) * go)[:, None]
+        k = st["low"]
+        deep = -1.32 + 0.16 * np.sin(TAU * st["roll"] * 2 + 1.8 * x[k] + 1.1 * z[k]) + 0.75 * st["bass"] - y[k]
+        rgb[k] += c["aqua"] * (skin(deep, 0.12) * (0.35 + 0.65 * st["bass"]) * go)[:, None]
+    st["bangs"] = [a + beats for a in st["bangs"] if a < 1.4]
+    st["throws"] = [a + beats for a in st["throws"] if a < 1.5]
+
+    hush = 1 - 0.30 * h.shine
     rgb *= hush * s.light
 
     # --- the sock itself, always on top
     show = alive * s.hero_light
-    if walking:
-        j, over, up = st["sides"][face]
+    for one in ((0, face) if face else (0,)) if walking else ():  # one always faces the crowd
+        j, over, up = st["grins"][one]
         m = st["mouth"]
-        grin = (up < -1.12) | (np.abs(over) > 1.12) & (up < -0.95 + 0.85 * m)
-        eyes = (up > 1.12) & (np.abs(np.abs(over) - 0.62) < 0.13 + 0.17 * m)
+        grin = (up < -0.93) | (np.abs(over) > 0.93) & (up < -0.95 + 1.15 * m * (one == 0))
+        eyes = (up > 0.93) & (np.abs(np.abs(over) - 0.62) < 0.13 + 0.17 * m)
         rgb[j] *= (1 - 0.92 * (grin | eyes))[:, None]
         rgb[j] += c["sock"] * (grin * (0.75 + 0.35 * m) * show)[:, None] + c["aqua"] * (1.25 * eyes * show)[:, None]
-    else:
+    if not walking:
         flung = raging
         j = np.arange(len(x)) if flung else i
         behind = (st["lump"] - turn[j] + 0.5) % 1.0 - 0.5

@@ -2,7 +2,9 @@
 floor of the cube along a teal waterline, comes close to one sandy corner and is drawn off again. Each note of the
 tune is the lamp in the scrap. In the breakdown the tide climbs and stands the bottle up in the corner post.
 The drop pulls the cork: the scrap unrolls both ways as one thin line of lamplight right round the frame, and every
-note writes a word on it. Later the sea takes over, and the second drop is an answer: a whole fleet of bottles."""
+note writes a word on it. Later the sea takes over, and the second drop is an answer: a whole fleet of bottles.
+As long as the drums play the sea is up: each kick sends a breaker up all four posts, each snare throws spray along
+the top edges from the front, and the bass lifts the swell over the floor."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -27,7 +29,14 @@ def thread(cube, order, reach, out):
 
 def setup(cube):
     a, b = [5, 7, 3, 2, 6, 4, 0, 1], [1, 3, 7, 6, 2, 0, 4, 5]
-    return {"xyz": np.ascontiguousarray(cube.xyz, np.float32), "hero": Hero("lead", 330, 1150), "score": Score(), 
+    at = Place(cube)
+    x, y, z = cube.xyz.T
+    posts = np.flatnonzero((np.abs(x) > 0.95) & (np.abs(z) > 0.95))
+    roof = np.flatnonzero(y > 0.95)
+    return {"swell": np.stack([way(1.7 * x + 1.1 * z) for way in (np.sin, np.cos)] + [way(2.9 * z - 1.3 * x) for way in (np.sin, np.cos)], 1).astype(np.float32),
+            "posts": posts, "tall": (y[posts] + 0.22 * at.lane[posts] + 0.10 * np.sin(2.0 * x[posts] + z[posts])).astype(np.float32),
+            "roof": roof, "out": (np.abs(x[roof]) + (1.3 - z[roof]) + 0.35 * at.lane[roof]).astype(np.float32),
+            "drops": at.grain[roof], "breakers": [], "spray": [], "bass": 0.0, "roll": 0.0, "xyz": np.ascontiguousarray(cube.xyz, np.float32), "hero": Hero("lead", 330, 1150), "score": Score(), 
             "line": [thread(cube, w, 0.075, 1.31) for w in (a, b)], "band": [thread(cube, w, 0.29, 1.16) for w in (a, b)],
             "ring": cube.corner_xyz[[1, 5, 4, 0]] * (1.16 / 1.3), "u": 0.2, "phase": 0.0, "wave": 0.0, "level": -1.16,
             "stand": 0.0, "spin": 0.0, "words": [], "pen": 0, "sail": 0.0, "lamps": np.zeros(6), "next": 0, "race": 0.0}
@@ -49,7 +58,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats, x, y, z = s.ear, dt / s.span, *st["xyz"].T
     if f.discontinuity:
-        st["words"].clear()
+        st["words"].clear(), st["breakers"].clear(), st["spray"].clear()
         st["lamps"][:] = 0
     alive = min(1.0, 3 * f.energy)
     raging = s.storm > 0.4
@@ -68,13 +77,35 @@ def render(f, rgb):
     ease("level", (-1.16 + 1.25 * calm) if act != 1 else -0.62, 6.0 if act != 1 else 1.5)
     rough = 0.10 + 0.05 * s.drive + 0.30 * (act == 1)
     w = st["wave"]
-    top = st["level"] + 0.10 * ear.thump * s.drive + rough * (0.65 * np.sin(1.7 * x + 1.1 * z - 2.1 * w) + 0.35 * np.sin(2.9 * z - 1.3 * x + 1.3 * w))
+    go = s.drive * alive * (1.0 if raging else 0.8)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-beats / (0.08 if ear.rumble > st["bass"] else 0.35)))
+    top = st["level"] + 0.55 * st["bass"] * go + 0.10 * ear.thump * s.drive + rough * (st["swell"] @ np.array([0.65 * np.cos(2.1 * w), -0.65 * np.sin(2.1 * w), 0.35 * np.cos(1.3 * w), 0.35 * np.sin(1.3 * w)], np.float32))
     deep = top - y
     foam = np.clip(1.5 - np.abs(deep) / 0.045, 0, 1)
     wet = np.clip(deep * 20, 0, 1) * np.clip(1 - deep / 0.55, 0, 1)
-    sea = alive * (0.35 if act in (0, 2, 3) else 1.0)
-    water = wet * (0.42 * sea)
+    sea = alive * (0.35 + 0.45 * s.drive if act in (0, 2, 3) else 1.0)
+    water = wet * ((0.42 + 0.7 * st["bass"] * go) * sea)
     crest = foam * ((0.45 + 0.45 * ear.thump * s.drive) * sea)
+    if calm > 0:  # the tide that lifts the bottle fills the street below it, in slow bands of light
+        band = st["swell"][:, 2] * np.cos(1.3 * w) + st["swell"][:, 3] * np.sin(1.3 * w) + 0.6 * np.sin(5.0 * y + 1.6 * w)
+        water = np.maximum(water, (deep > 0) * np.clip(band * 5, 0, 1) * (0.62 * calm * alive))
+    # Breakers up the posts on the kick, spray along the roof on the snare
+    if go > 0.1:
+        if ear.kick:
+            st["breakers"] = st["breakers"][-1:] + [0.0]
+        if ear.snap:
+            st["spray"] = st["spray"][-1:] + [0.0]
+        for a in st["breakers"]:
+            behind = -1.35 + 2.5 * (1 - (1 - min(1.0, a / 1.5)) ** 2) - st["tall"]
+            fade = np.clip((1.9 - a) * 1.6, 0, 1) * go
+            water[st["posts"]] += np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.8, 0, 1) * 1.3 * fade
+            crest[st["posts"]] += np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.32, 0, 1) * 0.9 * fade
+        for a in st["spray"]:
+            behind = 2.7 * a - st["out"]
+            fly = np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.55, 0, 1) * (0.25 + 0.75 * (st["drops"] > 0.4))
+            crest[st["roof"]] += fly * (0.8 * go * np.clip(1.8 - a, 0, 1))
+    st["breakers"] = [a + beats for a in st["breakers"] if a < 1.9]
+    st["spray"] = [a + beats for a in st["spray"] if a < 1.8]
     # The bottle: nearly ashore, then off again. In a storm it races round.
     st["phase"] += beats / 16
     st["race"] += beats * 0.5

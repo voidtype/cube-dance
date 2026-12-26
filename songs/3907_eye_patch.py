@@ -26,19 +26,25 @@ def _path(cube, stops, start):
 
 
 def _splinters(cube, corner, rng):
-    """Eight sets of four flat blades through a corner, hard-sided and wider the further they get."""
+    """Eight sets of five flat blades through a corner, hard-sided and wider the further they get."""
     d = cube.xyz - corner
     far = np.sqrt((d * d).sum(axis=1))
     away = d / np.maximum(far, 1e-3)[:, None]
     sets = np.zeros((SETS, cube.n), np.float32)
     for one in sets:
-        for blade in range(4):
+        for blade in range(5):
             v = rng.normal(size=3)
             while np.abs(v / np.linalg.norm(v)).min() < 0.2:  # never lying along an edge
                 v = rng.normal(size=3)
             v /= np.linalg.norm(v)
-            one[:] = np.maximum(one, np.clip((0.045 - np.abs(away @ v)) * 90, 0, 1) * (1.0 if blade < 2 else 0.6))
+            one[:] = np.maximum(one, np.clip((0.085 - np.abs(away @ v)) * 90, 0, 1) * (1.0 if blade < 3 else 0.6))
     return far.astype(np.float32), sets
+
+
+def _add(rgb, colour, light):
+    """Add a colour only where there's light, which is most often not many places."""
+    lit = np.flatnonzero(light)
+    rgb[lit] += np.multiply.outer(np.asarray(light)[lit].astype(np.float32), np.asarray(colour, np.float32))
 
 
 def setup(cube):
@@ -97,40 +103,40 @@ def render(f, rgb):
         st["eye_set"], st["eye_shot"] = (st["eye_set"] + 3) % SETS, 0.0
 
     # --- velvet: a dark brown nap along the far rails ---------------------------------
-    rgb += c["velvet"] * (st["back"] * (0.16 + 0.20 * (g.lane > 0.5)) * alive)[:, None]
+    _add(rgb, c["velvet"], st["back"] * (0.16 + 0.20 * (g.lane > 0.5)) * alive)
 
     # --- the strap and the patch -------------------------------------------------------
     flip = st["flip"]
     lift = 1.7 * flip
     hole = st["gem_far"] if flip < 0.02 else np.sqrt(np.square(xyz - PATCH - np.array([0, lift, -0.5 * flip], np.float32)).sum(axis=1))
     strap = np.abs(st["strap"] - lift) < 0.055
-    rgb += c["leather"] * (strap * 0.75 * alive * (1 - flip))[:, None]
+    _add(rgb, c["leather"], strap * 0.75 * alive * (1 - flip))
 
     # --- the gold rope chain, a U of links on the front that swings on the bass -------------
     swing = np.sin(2 * np.pi * st["swing"]) * (0.10 + 0.10 * ear.rumble)
     pendant = None
     if scene in (1, 3):
         links = ((st["side"] + swing) * 11 % 1.0 < 0.56) * (st["chain"] < 1.05 + 0.10 * ear.thump)
-        rgb += c["gold"] * (links * (0.50 + 0.5 * ear.thump))[:, None]
+        _add(rgb, c["gold"], links * (0.50 + 0.5 * ear.thump))
         if scene == 3:  # the big one: a second loop round the floor, and a heavy pendant going round
             loop = ((st["back_ring"] - swing) * 11 % 1.0 < 0.56) * (st["ring"] < 9) * (st["chain"] > 0.6)
-            rgb += c["leather"] * (loop * (0.55 + 0.45 * ear.thump))[:, None]
+            _add(rgb, c["leather"], loop * (0.55 + 0.45 * ear.thump))
             pendant = (0.5 + st["swing"]) % 4
             near = np.abs((st["ring"] - pendant + 2) % 4 - 2) * (st["ring"] < 9) + 9.0 * (st["ring"] > 9)
-            rgb += c["ice"] * ((near < 0.13) * 1.0)[:, None]
+            _add(rgb, c["ice"], (near < 0.13) * 1.0)
     elif scene < 0:  # in the verse only the pendant shows, in time with the kick
-        rgb += c["gold"] * ((np.abs(st["side"] - 1.5 - 1.6 * swing) < 0.06) * ear.thump * alive)[:, None]
+        _add(rgb, c["gold"], (np.abs(st["side"] - 1.5 - 1.6 * swing) < 0.06) * ear.thump * alive)
 
     # --- the diamond's splinters ----------------------------------------------------------
     if gem:
         reach = 0.3 + 14 * st["shot"]
-        glint = np.where(st["shot"] < 0.5, 1.0, max(0.35, 1.0 - 0.45 * (st["shot"] - 0.5)))
+        glint = np.where(st["shot"] < 0.5, 1.0, max(0.45, 1.0 - 0.35 * (st["shot"] - 0.5)))
         rays = st["gem_sets"][st["set"]] * (st["gem_far"] < reach) * glint
-        rgb += (c["ice"] * 0.75 + c["facet"] * 0.25) * (rays * k["splinters"] * (0.6 if scene == 2 else 1.0))[:, None]
+        _add(rgb, (c["ice"] * 0.75 + c["facet"] * 0.25), rays * k["splinters"] * (0.6 if scene == 2 else 1.0))
         if scene == 4:  # the good eye wears one as well, and answers on the kick
             reach = 0.3 + 14 * st["eye_shot"]
             rays = st["eye_sets"][st["eye_set"]] * (st["eye_far"] < reach) * max(0.3, 1 - 0.5 * st["eye_shot"])
-            rgb += c["gold"] * (rays * k["splinters"] * 0.9)[:, None]
+            _add(rgb, c["gold"], rays * k["splinters"] * 0.9)
     if scene == 2:  # the staring match: a hard gold look, swept over the far side
         st["sweep"] += beats / 8
         a = 2 * np.pi * st["sweep"]
@@ -138,7 +144,7 @@ def render(f, rgb):
         look /= np.linalg.norm(look)
         d = xyz - np.array([1.3, 1.3, 1.3], np.float32)
         beam = (d @ look.astype(np.float32)) > st["eye_far"] * (0.955 - 0.02 * h.level)
-        rgb += c["gold"] * (beam * (0.65 + 0.35 * h.level))[:, None]
+        _add(rgb, c["gold"], beam * (0.65 + 0.35 * h.level))
 
     # --- the words: hard dashes on their way to be swallowed ----------------------------
     keep, newest = [], None
@@ -152,7 +158,7 @@ def render(f, rgb):
         newest = word
         if not gem:
             dash = np.abs(u - word[0]) < word[2]
-            rgb += c["honey"] * (dash * s.hero_light * alive * (1.0 if word is st["words"][-1] else 0.6))[:, None]
+            _add(rgb, c["honey"], dash * s.hero_light * alive * (1.0 if word is st["words"][-1] else 0.6))
     st["words"] = keep
     rgb *= s.light
 
@@ -160,11 +166,11 @@ def render(f, rgb):
     if flip < 0.95:
         rgb *= np.clip((hole - 0.50) * 30, 0, 1)[:, None]
         rim = np.abs(hole - 0.54 - 0.06 * st["gulp"]) < 0.045
-        rgb += c["leather"] * (rim * (0.75 + 0.6 * st["gulp"]) * alive * s.light)[:, None]
+        _add(rgb, c["leather"], rim * (0.75 + 0.6 * st["gulp"]) * alive * s.light)
     if gem:  # and the cut stone itself: whole facets on or off, changing with every hit
         facet = (g.lane * 7.3 + st["cut"] * 0.381) % 1.0
-        stone = (st["gem_far"] < 0.52) * np.where(facet > 0.45, 1.0, 0.22)
-        rgb += (c["ice"] * (0.75 + 0.25 * ear.crack)) * (stone * s.light)[:, None]
+        stone = (st["gem_far"] < 0.75) * np.where(facet > 0.35, 1.0, 0.22)
+        _add(rgb, (c["ice"] * (0.75 + 0.25 * ear.crack)), stone * s.light)
 
     # --- the eye, last ----------------------------------------------------------------------
     if pendant is not None:
@@ -198,6 +204,6 @@ def render(f, rgb):
     level = k["eye"] * alive * s.hero_light
     hide = (st["wide"] < 0.85) * (st["deep"] > -0.75) * (0.9 - 0.4 * (scene == 4))
     rgb *= (1 - hide)[:, None]
-    rgb += c["gold"] * (glow * level * (1 - 0.95 * (ball * (iris < 0.25) * (1 - slit))))[:, None]
-    rgb += c["honey"] * (ring * level * (0.85 + 0.35 * h.level) + slit * ball * 0.5 * level)[:, None]
-    rgb += c["leather"] * (lid * 0.22 * level)[:, None]
+    _add(rgb, c["gold"], glow * level * (1 - 0.95 * (ball * (iris < 0.25) * (1 - slit))))
+    _add(rgb, c["honey"], ring * level * (0.85 + 0.35 * h.level) + slit * ball * 0.5 * level)
+    _add(rgb, c["leather"], lid * 0.22 * level)

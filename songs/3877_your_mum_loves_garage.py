@@ -3,6 +3,8 @@ note of the bass, with its thin red flex running back to a socket on one post. I
 kicks from the lads' room upstairs shake more specks down the posts. In the quiet she stops and the headlight only blinks as her foot taps.
 On the drop she kicks it into reverse: every crumb blasts out over the walls and the headlight's a square club lamp,
 swinging round the room. The time after that there's a second lamp facing the first, and the crumbs go both ways.
+While the beat plays the front of the house joins in: each kick is a blue thud out of the two speakers upstairs, each snare
+blows a row of crumbs out from under her and up the walls, and the bass whips the red flex up the posts and over the top.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score, turned
@@ -40,9 +42,30 @@ def setup(cube):
     high = [r for r in cube.runs if not cube.corners[r.start] and p[r, 1].mean() > -0.8]
     pick = rng.integers(0, len(high), MANY)
     posts = [cube.route(a, a ^ 2) for a in (2, 3, 6, 7)]
-    return {"hero": Hero("bass", 45, 240), "score": Score(), "xyz": cube.xyz.astype(np.float32), "low": low,
+    # The lads' speakers: how far each light is from the nearer front top corner, in edges
+    thud = np.min([np.linalg.norm(p - np.array(q, np.float32), axis=1) for q in ((-1, 1, 1), (1, 1, 1))], axis=0) / 2
+    # The blown crumbs: out along the front from its middle, then up the walls and back along the skirting
+    ahead, floor = p[:, 2] > 0.74, p[:, 1] < -0.74
+    blow = np.where(ahead & floor, np.abs(p[:, 0]), np.where(ahead & (np.abs(p[:, 0]) > 0.74), 2 + p[:, 1], np.where(floor & (np.abs(p[:, 0]) > 0.74), 2 - p[:, 2], 9.0)))
+    gust = np.flatnonzero((blow < 3) & (blow * 7 % 1 < 0.55))
+    # The whip: strips side by side, so the flex can snake across them
+    whip, sideways, along = [], [], []
+    for a, b in ((1, 3), (5, 7), (3, 7)):
+        pixels, t = cube.route(a, b)
+        plain = ~cube.corners[pixels]
+        pixels, t = pixels[plain], t[plain]
+        strips = np.unique(run[pixels])
+        order = sorted(strips, key=lambda r: float(cube.xyz[pixels[run[pixels] == r]].mean(axis=0) @ np.array((1.0, 0.7, -0.6))))
+        rank = {r: 2 * i / max(1, len(order) - 1) - 1 for i, r in enumerate(order)}
+        whip.append(pixels)
+        sideways.append([rank[r] for r in run[pixels]])
+        along.append(t if a != 3 else 1 + np.minimum(t, 1 - t))
+    return {"thud": thud.astype(np.float32), "gust": gust, "blow": blow[gust].astype(np.float32), "whip": np.concatenate(whip),
+            "sideways": np.concatenate(sideways).astype(np.float32), "along": np.concatenate(along).astype(np.float32),
+            "boom": 9.0, "puff": 9.0, "bass": 0.0, "clock": 0.0,
+            "hero": Hero("bass", 45, 240), "score": Score(), "xyz": cube.xyz.astype(np.float32), "low": low,
             "round": round_.astype(np.float32), "cell": (round_ * ROWS).astype(int) % (4 * ROWS),
-            "speck": (round_ * ROWS % 1 < 0.34), "flex": flex, "lead": lead, "rng": rng,
+            "speck": (round_ * ROWS % 1 < 0.48), "flex": flex, "lead": lead, "rng": rng,
             "socket": post[up[keep] > 0.46], "corner": cube.corner, "posts": posts,
             "start": np.array([high[k].start for k in pick]), "length": np.array([high[k].stop - high[k].start for k in pick]),
             "spot": rng.random(MANY) * 100, "push": np.zeros(MANY), "left": np.ones(4 * ROWS), "falls": [],
@@ -64,6 +87,7 @@ def render(f, rgb):
         st["falls"].clear()
         st["left"][:] = 1
         st["blast"] = 99.0
+        st["boom"] = st["puff"] = 9.0
     b = 0.0 if f.freeze else f.dt / s.span
     way = -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
@@ -81,6 +105,26 @@ def render(f, rgb):
     st["club"] += (wild - st["club"]) * (1 - np.exp(-b / (0.05 if wild else 1.0)))
     st["bump"] = max(st["bump"] * np.exp(-b / 0.3), float(ear.kick))
     st["tap"] = max(st["tap"] * np.exp(-b / 0.22), float(ear.beat or h.note and still))
+
+    # --- the whole house, as loud as the beat ---
+    go = max(s.drive, 0.6) * alive * (1.0 if s.drops else 0.8)
+    st["clock"] += way * b
+    st["boom"] = 0.0 if ear.kick else st["boom"] + b
+    st["puff"] = 0.0 if ear.snap else st["puff"] + b
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.16)))
+    if go > 0.05:
+        snake = np.sin(2 * np.pi * (1.4 * st["along"] - 0.5 * st["clock"]))
+        on = (np.abs(st["sideways"] - snake) < 0.55) & (st["along"] < 0.40 + 1.20 * st["bass"])
+        rgb[st["whip"][on]] += c["flex"] * np.float32((0.45 + 0.55 * st["bass"]) * go)
+        if st["puff"] < 1.3:
+            behind = 2.6 * st["puff"] - st["blow"]
+            on = (behind > 0) & (behind < 1.0)
+            rgb[st["gust"][on]] += c["crumb"] * np.float32(go * 1.1 * min(1.0, 1.5 - st["puff"]))
+        cone = st["thud"] < 0.20 + 0.10 * st["bass"]  # the speakers themselves, always there
+        rgb[cone] += c["upstairs"] * np.float32((0.35 + 0.45 * st["bass"]) * go)
+        if st["boom"] < 1.0:
+            on = np.flatnonzero(np.abs(st["thud"] - 0.10 - 0.62 * st["boom"]) < 0.16)
+            rgb[on] = c["upstairs"] * np.float32(go * 1.2 * (1.1 - st["boom"]))
 
     # --- crumbs in their rows, and more of them from upstairs ---
     if ear.kick and not wild and len(st["falls"]) < 7:

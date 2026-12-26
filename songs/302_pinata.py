@@ -4,6 +4,9 @@ and misses. The drop connects: the block bursts into eight chunks that fly into 
 rattle down the posts, bounce, and pile up along the floor. Later it's strung up again and chased round
 the frame, split open at the waist on every kick; wrapped sweets hop along the rails; and at the
 second drop there are two of them.
+And the fiesta never stops while the drums do their thing: towers of coloured boxes are thrown up all four posts by the
+kick, the snare claps a ring of confetti out of the middle of the front, and paper flags unroll along the roof, as many
+as the bass is loud.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -30,7 +33,19 @@ def setup(cube):
     lap = (at.around[rail] * 24).astype(np.float32)  # 24 wrapped sweets to a lap
     floor = cube.xyz[rail, 1] < -1.05
     cell = np.floor((along + 1.3) / 0.13).astype(int) + 20 * at.edge[rail]
-    return {"hero": Hero("stab", 320, 2000), "score": Score(), "at": at, "posts": posts,
+    # Flags under the roof: teeth of paper, their colours in turn along each side
+    mid = np.where(np.abs(at.x) < np.abs(at.z), at.x, at.z)
+    roof = np.flatnonzero((at.up > 0.86) & ~at.post)
+    flag = (mid[roof] + 1) * 5
+    tooth = np.abs(flag % 1 - 0.5) * 2 < 0.25 + 0.75 * (at.up[roof] - 0.86) / 0.14
+    roof, flag = roof[tooth], flag[tooth]
+    boxes = [(idx, np.floor((y[:, 0] + 1.34) / 0.27).astype(int), (y[:, 0] + 1.34) / 0.27 % 1 < 0.80) for idx, y in posts]
+    near = np.where(at.z > 0, 1.0, 0.7).astype(np.float32)
+    bit = np.floor((cube.xyz + 1.5) / 0.15).astype(int) @ (1, 25, 625)  # confetti comes in pieces you can see
+    return {"roof": roof, "flag": flag.astype(int), "flag_at": np.abs(mid[roof]).astype(np.float32), "boxes": boxes, "near": near,
+            "ring": (np.linalg.norm(cube.xyz - (0, 0, 1.3), axis=1) / 1.3).astype(np.float32), "speckle": np.flatnonzero(rng.random(16000)[bit] > 0.52),
+            "dye": rng.integers(0, 5, 16000)[bit], "tower": 0.0, "towers": 0, "claps": [], "bass": 0.0,
+            "hero": Hero("stab", 320, 2000), "score": Score(), "at": at, "posts": posts,
             "rail": rail, "lap": lap, "floor": floor, "chance": rng.random(400)[cell], "kind": rng.integers(0, 5, 400)[cell],
             "gap": np.abs(((along + 1.3) / 0.13) % 1 - 0.5), "corner": np.asarray(cube.corner_xyz, np.float32),
             "eighth": [(i, cube.xyz[i].astype(np.float32)) for i in
@@ -136,6 +151,31 @@ def render(f, rgb):
         if live.any():
             dot = np.clip(2.2 - np.abs(y - st["y"][post][live]) / 0.06, 0, 1)
             rgb[idx] += (dot @ sweet[st["tint"][post][live]]) * (1.1 * alive)
+
+    # --- the fiesta: as loud as the drums, before the chorus as well as in it ---
+    go = s.drive * alive
+    if ear.kick:
+        st["tower"], st["towers"] = 1.0, st["towers"] + 1
+    st["tower"] *= np.exp(-beats / 0.8)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["bass"] else 0.12)))
+    if ear.snap:
+        st["claps"] = st["claps"][-1:] + [0.0]
+    if go > 0.3:
+        i = st["roof"]
+        out = st["flag_at"] < 0.05 + 0.70 * st["bass"]
+        light = out * st["near"][i] * (0.35 + 0.50 * st["bass"]) * go
+        rgb[i] = np.maximum(rgb[i], sweet[(st["flag"] + st["towers"] // 4) % 5] * light[:, None].astype(np.float32))
+        for post, (idx, cell, solid) in enumerate(st["boxes"]):
+            tall = 8.5 * st["tower"] * (1.0 if (post + st["towers"]) % 2 else 0.6)  # two high, two low, and swap
+            light = solid * (cell < tall) * (0.35 + 0.45 * st["tower"]) * go * (1.0 if post < 2 else 0.7)
+            rgb[idx] = np.maximum(rgb[idx], sweet[(cell + post + st["towers"]) % 5] * light[:, None].astype(np.float32))
+        i = st["speckle"]
+        for age in st["claps"]:
+            behind = 0.75 + 1.7 * age - st["ring"][i]
+            light = np.clip(behind * 10, 0, 1) * np.clip(1 - behind / 0.5, 0, 1) * min(1.0, 1.6 - age) * go
+            lit = np.flatnonzero(light > 0.02)
+            rgb[i[lit]] = np.maximum(rgb[i[lit]], sweet[st["dye"][i[lit]]] * light[lit, None].astype(np.float32))
+    st["claps"] = [age + beats for age in st["claps"] if age + beats < 1.5]
 
     # --- the pinata ---
     glow = alive * (0.62 + 0.38 * st["split"])

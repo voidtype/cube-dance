@@ -3,8 +3,10 @@ band stands at a front corner and never moves, blinks or fades with anything. Ev
 pair of sour lemon headlights that comes at it along the floor and bursts into glass. In the
 breakdown the glass hangs in the air and hazard lights blink across the road. The drop sends
 something enormous, which folds in half round the post while shock lines tear up the other three
-uprights. Later comes a wrecking ball and a pile-up. The second drop starts with the ball, in brake
-red. Before each drop everything goes black except the white band.
+uprights. Later comes a wrecking ball and a pile-up. The second drop starts with the ball, and
+everything that comes from then on is brake red. While the drums play it's rush hour: each kick sends a wall of headlights down both roads at it, each snare
+cracks the other three uprights and throws glass, and the lines on the road stream past as long as the bass is loud.
+Before each drop everything goes black except the white band.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, ball, inside, skin
@@ -35,14 +37,16 @@ def setup(cube):
         "others": (at.post | at.corner) & ~column & (np.abs(side_x - 1.3) > 0.85) & (np.abs(side_z - 1.3) > 0.85),
         "roads": [cube.route(a, b) for a, b in ROADS],
         "far": (np.linalg.norm(cube.xyz - cube.corner_xyz[0], axis=1) < 0.42),
+        "road_i": np.flatnonzero((cube.xyz[:, 1] < -0.95) & ~column), "roof_i": np.flatnonzero((cube.xyz[:, 1] > 0.95) & ~column),
+        "gate_i": np.flatnonzero(at.post & (cube.xyz[:, 0] < -0.95) & (cube.xyz[:, 2] > 0.95)), "walls": [], "cracks": [], "bass": 0.0, "stream": 0.0,
         "xyz": cube.xyz.astype(np.float32),
         "clock": 0.0, "cars": [], "bursts": [], "shock": 99.0, "road": 0, "wait": 0.0, "pile": 0.0,
-        "drift": 0.0, "last": 0, "was": -1,
+        "drift": 0.0, "last": 0, "four": 0, "was": -1,
     }
 
 
 def crash(st, power, high=False):
-    st["bursts"] = st["bursts"][-4:] + [[0.0, power, high]]
+    st["bursts"] = st["bursts"][-2:] + [[0.0, power, high]]
 
 
 def render(f, rgb):
@@ -51,14 +55,14 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st["cars"].clear(), st["bursts"].clear()
-        st.update(clock=0.0, shock=99.0, pile=0.0, last=0)
+        st["cars"].clear(), st["bursts"].clear(), st["walls"].clear(), st["cracks"].clear()
+        st.update(clock=0.0, shock=99.0, pile=0.0, last=0, four=0)
     st["clock"] += beats
     if ear.beat:
         st["clock"] += 0.5 * (round(st["clock"]) - st["clock"])
     if s.drop:
         st["cars"].clear()
-        st.update(clock=0.0, shock=0.0, pile=0.0, last=0)
+        st.update(clock=0.0, shock=0.0, pile=0.0, last=0, four=0)
         crash(st, 1.6)
     st["shock"] += beats
     st["wait"] -= beats
@@ -72,13 +76,13 @@ def render(f, rgb):
     # --- what comes at it -------------------------------------------------------
     push = raging and (ear.kick or ear.snap) and (scene == 1 or st["wait"] < -1.5)  # the drums drive too
     if (h.note or push) and st["wait"] <= 0:
-        lanes = 4 if scene == 1 else 2
-        st["road"] = (st["road"] + 1) % lanes
+        st["road"] = (st["road"] + 1) % 2
         st["wait"] = 0.45 if raging else 0.9
         pace = 1.0 if raging else min(0.8, 0.34 + 0.12 * (s.opened // 32))  # harder each phrase
-        st["cars"].append([st["road"], 0.0, pace, 0.65 + 0.35 * h.level])
+        for road in range(4) if scene == 1 else (st["road"],):  # rush hour uses every road at once
+            st["cars"].append([road, 0.0, pace, 0.75 + 0.25 * h.level])
     going = []
-    for car in st["cars"][-8:]:
+    for car in st["cars"][-12:]:
         car[1] += beats * car[2] * (0.6 + 0.9 * car[1])
         if car[1] < 0.88:
             going.append(car)
@@ -92,25 +96,29 @@ def render(f, rgb):
         st["shock"] = 0.0
         crash(st, 1.4)
     st["last"] = int(st["clock"] // 8)
+    if raging and int(st["clock"] // 4) != st["four"] and st["shock"] > 1:  # and the frame feels it every bar
+        st["shock"] = 0.0
+    st["four"] = int(st["clock"] // 4)
+    if raging and s.since < 4:  # the street lights up in one go, then lets go
+        rgb[st["road_i"]] += thing * (0.9 * np.exp(-s.since / 1.3))
 
     if scene == 0:
-        if beat8 > 5.5:  # it fills the street
-            back, fold, thick = 3.6 * (1 - ((beat8 - 5.5) / 2.5) ** 2), 0.0, 0.13
+        if beat8 > 6.0:  # it fills the street
+            back, fold, thick = 3.6 * (1 - ((beat8 - 6.0) / 2.0) ** 2), 0.0, 0.22
             lit = skin(st["deep"] - back, thick)
         else:
             fold = min(1.0, beat8 / 0.7)
             fold = 1 - (1 - fold) ** 3
-            lit = inside(np.abs(st["deep"] - 0.05 - fold * st["wide"]) - 0.17, 0.02)
+            lit = inside(np.abs(st["deep"] - 0.05 - fold * st["wide"]) - 0.24, 0.02)
             pleat = (st["wide"] * 2.6 + g.up * 0.9 + 0.12 * beat8) % 1.0  # crumpled like a bonnet
-            lit = lit * (pleat < 0.62 - 0.07 * beat8)
-            lit = lit * np.clip(4.6 - beat8, 0, 1)
+            lit = lit * (pleat < 0.66 - 0.02 * beat8)  # and stays there, whole, until the next one comes
         rgb += (lit * clear)[:, None] * thing
     elif scene == 3:  # a wrecking ball, swung in from the far side
         swing = np.cos(beat8 / 8 * 2 * np.pi)  # 1 as it hits
         reach = 1.0 - swing  # 0 as it hits, 2 at the top of its swing
-        centre = (0.1 - 1.25 * reach, 0.12 + 0.35 * reach**2, 0.1 - 1.25 * reach)
+        centre = (0.1 - 0.85 * reach, 0.12 + 0.18 * reach**2, 0.6 - 0.45 * reach)  # never out of sight, even at the top
         d = ball(st["xyz"] - np.array(centre, np.float32), 1.70)
-        rgb += (inside(np.abs(d) - 0.14, 0.02) * clear)[:, None] * thing
+        rgb += (inside(np.abs(d) - 0.20, 0.02) * clear)[:, None] * thing
     elif scene == 2:  # the pile-up: wrecks stack back along both floors
         if st["was"] != 2:
             st["pile"] = 0.0
@@ -131,6 +139,37 @@ def render(f, rgb):
         top = age * 0.75
         crack = (torn < top) & (torn > top - 0.42 * np.exp(-age * 0.5)) & st["others"]
         rgb += (crack * np.clip(1.6 - age * 0.45, 0, 1))[:, None] * c["band"] * 0.9
+
+    # --- rush hour: as hard as the drums, before the chorus as well as in it ---------
+    go = s.drive * min(1, 3 * f.energy) * (1.0 if raging else 0.75)
+    st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-beats / (0.06 if ear.rumble > st["bass"] else 0.25)))
+    if go > 0.1:
+        st["stream"] += beats * (0.7 + 0.5 * raging)
+        for where, much in ((st["road_i"], 1.0), (st["roof_i"], 0.8 if raging else 0.5)):
+            if much:
+                line = (st["deep"][where] + 1.1 * st["stream"] + 0.13 * (g.lane[where] > 0.5)) % 0.62
+                rgb[where] += ((line < 0.07 + 0.22 * st["bass"]) * (0.22 + 0.6 * st["bass"]) * much * go)[:, None] * thing
+        gate = st["gate_i"]  # and the traffic overhead comes down the other front post to the road
+        line = (2.6 * g.up[gate] + 1.1 * st["stream"] + 0.31 * (g.lane[gate] > 0.5)) % 0.62
+        rgb[gate] += ((line < 0.10 + 0.24 * st["bass"]) * (0.25 + 0.65 * st["bass"]) * go)[:, None] * thing
+        if ear.kick:
+            st["walls"] = st["walls"][-1:] + [0.0]
+        if ear.snap:
+            st["cracks"] = st["cracks"][-1:] + [0.0]
+            crash(st, 0.9)
+        for a in st["walls"]:
+            front = 3.7 * (1 - min(1.0, a / 1.1) ** 1.5)  # faster the nearer it gets, then it's gone round the post
+            behind = st["deep"] - front
+            lit = np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.65, 0, 1) * np.clip((1.5 - a) * 3, 0, 1)
+            on = np.flatnonzero(lit)
+            rgb[on] += (lit * clear * go)[on, None] * thing
+        for a in st["cracks"]:
+            behind = 1.9 * a + 0.1 - (g.up + 0.25 * g.lane)
+            lit = np.clip(behind * 20, 0, 1) * np.clip(1 - behind / 0.5, 0, 1) * st["others"] * np.clip(1.5 - a, 0, 1)
+            on = np.flatnonzero(lit)
+            rgb[on] += (lit[on] * go)[:, None] * (c["glass"] * 0.6 + 0.4)
+    st["walls"] = [a + beats for a in st["walls"] if a < 1.5]
+    st["cracks"] = [a + beats for a in st["cracks"] if a < 1.3]
 
     # --- a breakdown: hazard lights over the road, and glass that forgot to fall ----
     hush = np.clip((s.calm - 3) / 5, 0, 1) * (1 - s.storm) * min(1, 4 * f.energy)
@@ -161,8 +200,8 @@ def render(f, rgb):
         idx, along = st["roads"][road]
         ahead = along - along_now
         lamp = (np.abs(ahead) < 0.045) | (np.abs(ahead + 0.13) < 0.045)
-        beam = np.where((ahead > 0) & (ahead < 0.34), 0.30 * (1 - ahead / 0.34), 0)
-        rgb[idx] = np.maximum(rgb[idx], (np.maximum(lamp, beam) * clear[idx] * power * s.hero_light)[:, None] * c["lemon"])
+        beam = np.where((ahead > 0) & (ahead < 0.70), 0.60 * (1 - ahead / 0.75), 0)
+        rgb[idx] = np.maximum(rgb[idx], (np.maximum(lamp, beam) * clear[idx] * power * s.hero_light)[:, None] * thing)
     # --- and the bollard, which doesn't care ---------------------------------------------
     rgb *= clear[:, None]
     rgb += (st["bollard"] * 0.55 * (0.15 + 0.85 * s.light))[:, None] * c["steel"]

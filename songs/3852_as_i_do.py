@@ -2,7 +2,9 @@
 snare, and a tiny tangerine dot leaps from each to the next: along the floor at first, then up a post, over the top
 and down the other side, only just making it. In the breakdown the snow falls and the dot waits. At the drop the big
 boots stop and the dot stamps once by itself: the print is the whole floor, and snow is thrown up all four posts.
-Then the dot is the giant. Each snare it stamps a whole face, floor, wall, ceiling, wall, with treads that open to the growl."""
+Then the dot is the giant. Each snare it stamps a whole face, floor, wall, ceiling, wall, with treads that open to the growl.
+As long as the beat is on, the sole of the other boot stands against the front of the cube: its cobalt treads open as wide as
+the bass, march on at every snare, and each kick bumps loose snow up all four posts."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -30,7 +32,10 @@ def setup(cube):
             a, b = b, a
         tread = (a * 1.9 + 0.55 * np.abs(b)) % 1.0         # chevrons, like the sole of a boot
         faces.append((deep, np.abs(tread - 0.5) * 2))
-    return {"hero": Hero("bass", 45, 260), "score": Score(), "y": p[:, 1], "gaps": np.asarray(g.gaps, np.float32) * 2.6,
+    front = np.flatnonzero(p[:, 2] > 0.72)
+    post = np.flatnonzero(g.post)
+    return {"front": front, "tread": 2.3 * p[front, 1] + 1.7 * np.abs(p[front, 0]), "posts": post, "tall": p[post, 1],
+            "loose": np.asarray(g.grain)[post] > 0.42, "march": 0.0, "to": 0.0, "bump": 9.0, "bass": 0.0, "hero": Hero("bass", 45, 260), "score": Score(), "y": p[:, 1], "gaps": np.asarray(g.gaps, np.float32) * 2.6,
             "grain": np.asarray(g.grain), "lane": np.asarray(g.lane), "faces": faces, "post": np.asarray(g.post),
             "gap": 9.0, "prints": [], "steps": 0, "path": [0, 1], "leg": 1.0, "fast": 1.0, "here": 0,
             "stamp": None, "count": 0, "fall": 0.0, "landed": 9.0}
@@ -63,7 +68,7 @@ def render(f, rgb):
     beats = min(0.5, f.dt / s.span)
     y = st["y"]
     if f.discontinuity:
-        st.update(prints=[], stamp=None, gap=9.0, steps=0)
+        st.update(prints=[], stamp=None, gap=9.0, steps=0, bump=9.0)
     alive = min(1.0, 4 * f.energy)
     heard = f.energy > 0.1
     storm = s.drops > 0 and (s.storm > 0.5 or s.since < 32)
@@ -86,18 +91,18 @@ def render(f, rgb):
             st["prints"] = st["prints"][-2:] + [[0.0, to]]
             leap(st, to, stage == 1, 1.3 if stage == 0 else 2.4)
         # The snow: loose bright specks on the floor, never a wash
-        speck = (y < -0.72) & (st["grain"] > 0.72)
+        speck = (y < -0.72) & (st["grain"] > 0.60)
         snow = speck * (0.30 + 0.35 * s.ear.air)
         for one in st["prints"]:
             one[0] += beats
             age, k = one
             r = st["gaps"][:, k]
             low = y < -0.45
-            boot = low & (r < 1.12) & ~((r > 0.56) & (r < 0.72))    # a heel, a gap, a sole
-            snow = np.where(low & (r < 1.2), 0, snow)
+            boot = low & (r < 1.45) & ~((r > 0.56) & (r < 0.72))    # a heel, a gap, a sole
+            snow = np.where(low & (r < 1.5), 0, snow)
             fade = np.clip((9 - age) / 4, 0, 1)
             paint(rgb, c["cobalt"], boot * (fade * alive * (0.62 + 0.6 * np.exp(-age / 0.5))))
-            puff = np.abs(r - 1.2 - 0.5 * min(1.0, age / 0.6)) < 0.05
+            puff = np.abs(r - 1.5 - 0.5 * min(1.0, age / 0.6)) < 0.07
             paint(rgb, c["snow"], puff * (alive * np.exp(-age / 0.5)))
         st["prints"] = [one for one in st["prints"] if one[0] < 9]
         paint(rgb, c["snow"], snow * alive)
@@ -143,6 +148,28 @@ def render(f, rgb):
             loose = (deep > brim) & (deep < front) & (st["grain"] > 0.55 + 0.45 * np.clip((front - deep) / 0.6, 0, 1))
             paint(rgb, c["snow"], loose * (alive * np.exp(-age / (2.0 if whole else 0.8)) * 1.1))
             paint(rgb, c["snow"], (np.abs(deep - front) < 0.05) * (alive * np.exp(-age / (1.6 if whole else 0.5))))
+    # --- the other boot, against the front, and the snow that jumps: as strong as the beat -------------
+    go = s.drive * alive * (1.0 if storm else 0.55 * min(1.0, s.opened / 16))
+    st["bass"] += (s.ear.rumble * s.drive - st["bass"]) * (1 - np.exp(-f.dt / (0.03 if s.ear.rumble > st["bass"] else 0.14)))
+    st["bump"] += beats
+    if s.ear.kick and st["bump"] > 0.7:
+        st["bump"] = 0.0
+    if s.ear.snap and st["to"] - st["march"] < 0.2:
+        st["to"] += 0.5
+    st["march"] += (st["to"] - st["march"]) * (1 - np.exp(-beats / 0.12))
+    if go > 0.05:
+        open_ = 0.20 + 0.32 * st["bass"] + 0.14 * h.level * h.shine
+        cut = (st["tread"] - st["march"]) % 1.0
+        sole = np.flatnonzero(cut < open_)
+        where = st["front"][sole]
+        edge = cut[sole] > open_ - 0.09  # packed snow along the edge of each tread
+        rgb[where] = np.maximum(rgb[where], c["cobalt"] * ((0.75 + 0.35 * s.ear.thump) * go))
+        rgb[where[edge]] = c["snow"] * (0.95 * go)
+        if st["bump"] < 1.2:
+            top = -1.0 + 1.5 * np.sin(np.pi * st["bump"] / 1.2)
+            much = st["loose"] * (st["tall"] < top) * (st["tall"] > top - 0.75)
+            where = st["posts"][np.flatnonzero(much)]
+            rgb[where] = np.maximum(rgb[where], c["snow"] * (0.95 * go))
     rgb *= s.light
 
     # --- the dot, always on top
