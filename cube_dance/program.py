@@ -177,6 +177,20 @@ class Frame:
         return lk.drop_in(max_ahead_s=max_ahead_s, pre_s=pre_s, post_s=post_s) if lk is not None else None
 
 
+def turned(model, quarters: int):
+    """Which light each light copies when a picture goes ``quarters`` of the way round, clockwise from above.
+
+    The cube is the same from every side but for a few corner panels, which take the nearest light there is.
+    """
+    from scipy.spatial import cKDTree
+
+    angle = math.pi / 2 * (quarters % 4)
+    back = np.round([[math.cos(angle), 0, -math.sin(angle)], [0, 1, 0], [math.sin(angle), 0, math.cos(angle)]])
+    # Which way a light faces counts too, so the outside of a beam doesn't take from its inside
+    where = np.hstack((np.asarray(model.positions), 0.2 * np.asarray(model.normal)))
+    return cKDTree(where).query(np.hstack((where[:, :3] @ back, where[:, 3:] @ back)))[1]
+
+
 def _spec(ns, key, cls):
     values = dict(ns.get(key, {}))
     if not all(isinstance(k, str) and k.strip() and isinstance(v, cls) for k, v in values.items()):
@@ -203,6 +217,10 @@ class Program:
         for name, spec in self.pads.items():
             if spec.swatch is not None and spec.swatch not in self.swatches:
                 raise ValueError(f"{name} refers to undeclared swatch {spec.swatch!r}")
+        quarters = ns.get("TURN", 0)
+        if quarters not in (0, 1, 2, 3):
+            raise ValueError("TURN is 0, 1, 2 or 3 quarter turns")
+        self.turn = turned(engine.model, quarters) if quarters else None
         self.cube = Cube(engine.model)
         self.state = ns.get("setup", lambda cube: {})(self.cube)
         self.buttons = {k: PadState() for k in self.pads}
@@ -270,6 +288,8 @@ class Program:
             self.draw(frame, out)
             if out.shape != (self.cube.n, 3) or out.dtype != np.float32 or not np.isfinite(out).all():
                 raise ValueError("render must write finite RGB into the supplied (N,3) float32 array")
+            if self.turn is not None:
+                out[:] = out[self.turn]
             if vp.mono:
                 out[:] = out.max(axis=1, keepdims=True)
             self.lights = frame.lights

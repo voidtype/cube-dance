@@ -166,11 +166,18 @@ def test_stage_layout():
         assert abs(top.center[2] - start[2]) < width / 2
     assert 0 < np.ptp([b.center[0] for b in subs]) - subs[0].size[0] < 0.1  # nearly touching
     assert subs[0].center[0] < 0 < subs[1].center[0]
-    for sub, footprint in zip(subs, st.sub_footprints):
+    deck, table = (next(b for b in st.boxes if b.name == n) for n in ("stage", "DJ table"))
+    legs = [b for b in st.boxes if " leg " in b.name]
+    for sub in subs:
         np.testing.assert_allclose(sub.rot[:, 2], [0, 0, 1])
-        assert sub.center[1] - sub.size[1]/2 == pytest.approx(st.ground_y)
-        np.testing.assert_allclose(footprint[:2], sub.center[[0, 2]])
-        np.testing.assert_allclose(footprint[2:], sub.size[[0, 2]] / 2)
+        low, high = sub.center - sub.size / 2, sub.center + sub.size / 2
+        assert low[1] == pytest.approx(deck.center[1] + deck.size[1] / 2)  # standing on the deck
+        assert high[1] < table.center[1] - table.size[1] / 2 - 0.1         # under the table
+        assert low[2] > table.center[2] - table.size[2] / 2                # clear of the DJ's feet
+        assert high[2] < deck.center[2] + deck.size[2] / 2                 # and not over the edge
+        for leg in legs:
+            assert ((leg.center + leg.size / 2 < low) | (leg.center - leg.size / 2 > high)).any()
+    assert not np.any(st.sub_footprints)  # none on the ground
 
 
 def test_decks_sit_on_level_table_inside_cube():

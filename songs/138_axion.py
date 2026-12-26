@@ -25,6 +25,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, inside, skin
 
 API = 1
+TURN = 1  # its best side faces the crowd
 SONG = {"title": "01 - Axion (KOAN Sound remix)", "artist": "", "bpm": 140, "seconds": 201}
 SWATCHES = {"field": "#5a12ff", "crest": "#ff1fb4", "ice": "#b9c8ff", "photon": "#a8ff2e"}
 KNOBS = {"field": Knob(1.0, 0, 1.6), "ripples": Knob(1.0, 0.2, 1.6), "wake": Knob(1.0, 0, 1.5)}

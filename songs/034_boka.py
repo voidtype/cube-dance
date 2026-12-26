@@ -20,6 +20,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import TAU, Hero, Place, Score, ball, box, inside, turned
 
 API = 1
+TURN = 2  # its best side faces the crowd
 SONG = {"title": "Boka", "artist": "Surusinghe", "bpm": 146, "seconds": 264}
 SWATCHES = {"red": "#ff1a0a", "blue": "#00a8ff", "yellow": "#ffc400", "brass": "#ff7a10",
             "steel": "#2438ff", "spark": "#fff2d8"}

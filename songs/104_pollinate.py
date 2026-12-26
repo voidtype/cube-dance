@@ -21,6 +21,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+TURN = 1  # its best side faces the crowd
 SONG = {"title": "21. InsideInfo - Pollinate", "artist": "", "bpm": 172.01, "seconds": 336}
 SWATCHES = {"pollen": "#ff9a00", "petal": "#ff0a6c", "iris": "#7a12ff", "bee": "#ffd21a", "wing": "#b8f4ff",
             "leaf": "#08a02c", "ultraviolet": "#3a14ff"}

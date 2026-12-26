@@ -66,18 +66,17 @@ tilt = 10
 turn_in = 10
 hang_from = 1.0
 
-# Side by side on the ground in the middle, so their bass adds up evenly across the crowd.
+# Side by side on the deck under the DJ table: nothing in front of the cube, and the bass
+# still comes from the middle. y is the deck's top plus half a cabinet.
 [[speaker]]
 name = "KS118 left"
 model = "KS118"
-crowd_face = [-0.28, 0.32, 2.25]
-ground = true
+crowd_face = [-0.28, -0.68, 0.96]
 facing = "crowd"
 [[speaker]]
 name = "KS118 right"
 model = "KS118"
-crowd_face = [0.28, 0.32, 2.25]
-ground = true
+crowd_face = [0.28, -0.68, 0.96]
 facing = "crowd"
 
 # Luke's extra LED boards, one each side: 15 strips of 60 LEDs. Size is an estimate from a
@@ -104,9 +103,9 @@ x = 1.96
 y = 0.31
 z = 0.03
 upright = true
-[boards.spot.subs]       # on the ground, 40 cm in front of the subs
+[boards.spot.subs]       # on the ground in front of the cube, where the subs used to be
 x = 0.54
-z = 2.75
+z = 1.85
 tilt = 20
 
 # Approximate booth dimensions. Z is the table centre, height is measured

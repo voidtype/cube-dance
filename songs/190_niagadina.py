@@ -16,6 +16,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, Walkers, skin
 
 API = 1
+TURN = 2  # its best side faces the crowd
 SONG = {"title": "Niagadina", "artist": "Rodriguez Jr.", "bpm": 125, "seconds": 416}
 SWATCHES = {"worm": "#18ffd8", "silk": "#0090b8", "water": "#5a86ff", "foam": "#cfe4ff",
             "pool": "#1028c8", "lamp": "#ff9a1c", "ember": "#ff4a08"}

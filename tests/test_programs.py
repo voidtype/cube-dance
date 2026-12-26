@@ -209,3 +209,22 @@ def test_consecutive_edits_restore_a_playable_deck():
     bridge.step(4.0)
     assert bridge.preset == "deep"
     assert np.isfinite(bridge.out).all()
+
+
+@pytest.mark.parametrize("quarters, side", [(0, (0, 0, -1)), (1, (1, 0, 0)), (2, (0, 0, 1)), (3, (-1, 0, 0))])
+def test_a_program_can_turn_its_best_side_to_the_crowd(quarters, side):
+    from cube_dance.hardware.model import build_hardware_model
+    from cube_dance.visuals.engine.mixer import DeckMixer
+
+    model = build_hardware_model()
+    code = f"API = 1\nTURN = {quarters}\ndef render(f, rgb):\n    rgb[(f.cube.normals[:, 2] < -.5) & (f.cube.xyz[:, 2] < -1.2)] = 1\n"
+    mixer = DeckMixer(model)
+    mixer.load_code(0, code, "back")
+    mixer.volumes = [1, 0, 0, 0]
+    quiet = Features(buckets_l=np.zeros(8), buckets_r=np.zeros(8), events=[], wave=np.zeros((96, 2), np.float32))
+    for i in range(3):
+        mixer.update(model, i / 60, quiet)
+    lit = model.colors.max(axis=1) > 0.3
+    outside = (np.asarray(model.normal) @ side > 0.5) & (model.positions @ side > 1.2)
+    assert outside.sum() > 1000 and lit[outside].mean() > 0.97
+    assert lit[~outside].mean() < 0.05

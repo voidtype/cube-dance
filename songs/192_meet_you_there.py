@@ -16,6 +16,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Score, inside
 
 API = 1
+TURN = 1  # its best side faces the crowd
 SONG = {"title": "Meet You There", "artist": "Ta-ku", "bpm": 178, "seconds": 177}
 SWATCHES = {"amber": "#ff7a12", "sea": "#00d9a0", "rose": "#ff3f78", "sun": "#ffd27a", "night": "#2418a8"}
 KNOBS = {"beams": Knob(1.0, 0, 1.5), "trail": Knob(0.8, 0, 1.3)}

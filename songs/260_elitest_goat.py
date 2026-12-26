@@ -14,6 +14,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+TURN = 2  # its best side faces the crowd
 SONG = {"title": "Elitest G.O.A.T. - The Prodigy Acid Thunder Mix", "artist": "Sleaford Mods/The Prodigy/Aldous Harding",
         "bpm": 166.0, "seconds": 270}
 SWATCHES = {"acid": "#7dff00", "hot": "#f2ffb0", "eye": "#ff9a00", "iron": "#ff2a08", "tongue": "#ff1f6b"}

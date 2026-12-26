@@ -16,6 +16,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, Walkers, box, inside, skin, turned
 
 API = 1
+TURN = 3  # its best side faces the crowd
 SONG = {"title": "Livin' On A Prayer", "artist": "Bon Jovi", "bpm": 122.69, "seconds": 249}
 SWATCHES = {"arc": "#cfe6ff", "seam": "#ff6a10", "ember": "#8c0a04", "tommy": "#ffa01e",
             "gina": "#ff1f62", "harbour": "#06566e", "steel": "#1f7fa8", "dawn": "#7a3cff"}

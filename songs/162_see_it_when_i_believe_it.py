@@ -17,6 +17,7 @@ import numpy as np
 from cube_dance.songkit import Hero, Score, inside, skin
 
 API = 1
+TURN = 2  # its best side faces the crowd
 SONG = {"title": "See It When I Believe It", "artist": "Mat Zo", "bpm": 125, "seconds": 449}
 SWATCHES = {"sun": "#ff8400", "diamond": "#fff0dc", "limb": "#5a2cff", "flame": "#f0123c",
             "copper": "#e62a06", "ozone": "#12e0c8"}

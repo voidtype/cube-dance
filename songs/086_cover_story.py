@@ -10,6 +10,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, ball, box, cone, inside, skin, turned
 
 API = 1
+TURN = 3  # its best side faces the crowd
 SONG = {"title": "Cover Story", "artist": "Cyantific/Matrix", "bpm": 174, "seconds": 396}
 SWATCHES = {"torch": "#FFB04A", "string": "#FF0A12", "flash": "#FFF2DC", "sepia": "#A8480E",
             "blinds": "#2C50B0", "negative": "#00B8B0"}

@@ -18,6 +18,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+TURN = 1  # its best side faces the crowd
 SONG = {"title": "What's Luv? (feat. Ja-Rule & Ashanti)", "artist": "Fat Joe/Ja Rule/Ashanti",
         "bpm": 187.9, "seconds": 267}
 SWATCHES = {"plum": "#6a0a78", "him": "#ff1f58", "her": "#ffb48a", "street": "#ff8a12"}

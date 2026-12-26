@@ -89,6 +89,9 @@ Say which song a program is for with a plain `SONG` dictionary. Only `title` is 
 SONG = {"title": "Night Swim (Late Remix)", "artist": "Luke", "bpm": 124, "seconds": 312}
 ```
 
+The crowd stands at the front, where `z` is positive. If a show looks best from another side, `TURN = 1`, `2` or `3` turns the whole
+picture that many quarters clockwise, seen from above. `TURN = 2` brings the back to the front.
+
 Put these programs in a folder and start the desktop app with it:
 
 ```bash

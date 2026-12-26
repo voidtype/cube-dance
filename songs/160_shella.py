@@ -18,6 +18,7 @@ from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score, inside, skin, slab, turned
 
 API = 1
+TURN = 3  # its best side faces the crowd
 SONG = {"title": "Shella (Halogenix Remix)", "artist": "Chimpo, Kings Of The Rollers", "bpm": 175, "seconds": 239}
 SWATCHES = {"magenta": "#ff0a8c", "gold": "#ffae18", "plum": "#5a0cc8", "coral": "#ff3a28", "blush": "#ffd0e4"}
 KNOBS = {"fan": Knob(1.0, 0.4, 1.4), "sway": Knob(1.0, 0.0, 1.8), "bangles": Knob(1.0, 0.0, 1.5)}
