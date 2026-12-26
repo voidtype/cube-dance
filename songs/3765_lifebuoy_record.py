@@ -23,13 +23,20 @@ def setup(cube):
     mine = np.flatnonzero(near < 0.42)  # her post
     lines = np.flatnonzero((near < 0.42) & ~np.asarray(cube.corners))
     lines = lines[near[lines] < near[lines].min() + 0.02]
+    cables = []  # one strip on the outside of each post, for the winch
+    for a in (-1.3, 1.3):
+        for b in (-1.3, 1.3):
+            gap = np.hypot(x - a, z - b) + 9 * np.asarray(cube.corners)
+            cables.append(np.flatnonzero(gap < gap.min() + 0.02))
+    cables = np.concatenate(cables)
+    legs = np.flatnonzero((np.abs(x) > 1.0) & (np.abs(z) > 1.0))
     wet = np.flatnonzero(y < -0.45)
     turn = np.arctan2(z, x)
     lane = np.zeros(cube.n, np.float32)
     for part, v in zip(cube.runs, cube.rng.random(len(cube.runs))):
         lane[part] = v
     return {"hero": Hero("voice", 300, 1300), "score": Score(), "x": x, "y": y, "z": z, "turn": turn.astype(np.float32),
-            "label": label, "rim": rim, "mine": mine, "my": y[mine], "lines": lines, "ly": y[lines],
+            "cables": cables, "cy": y[cables], "legs": legs, "label": label, "rim": rim, "mine": mine, "my": y[mine], "lines": lines, "ly": y[lines],
             "strand": (np.arctan2(z[mine] - 1.3, x[mine] - 1.3)).astype(np.float32),
             "wet": wet, "wy": y[wet], "wt": turn[wet], "wx": x[wet], "wz": z[wet],
             "lane": lane,
@@ -90,27 +97,35 @@ def render(f, rgb):
         for high, way, lean in decks:
             roll = np.pi / 4 * now * way
             level = high + lean * (s["x"] * np.cos(roll) + s["z"] * np.sin(roll))
-            i = np.flatnonzero(np.abs(y - level) < 0.115)
+            if lean == 0 or cycle < 32:  # four silver lines haul it up to the roof
+                j = s["cables"][(s["cy"] > high) if way > 0 else (s["cy"] < high)]
+                rgb[j] += c["silver"] * (0.62 * m.storm * (0.7 + 0.3 * ear.thump))
+            off = level - y
+            i = np.flatnonzero(np.abs(off) < 0.27)
             # Light catches two wedges of the grooves as it turns
             shine = np.cos(2 * (s["turn"][i] - way * s["spin"])) > 0.35
-            silver = np.where(s["rim"][i], 0.50 + 0.50 * shine, 0.42 * shine) * ~s["label"][i]
-            ruby = s["label"][i] * (0.70 + 0.30 * ear.thump)
+            silver = np.where(s["rim"][i], 0.62 + 0.38 * shine, 0.45 * shine) * ~s["label"][i]
+            ruby = s["label"][i] * (0.75 + 0.25 * ear.thump)
+            if abs(high) < 0.98:  # up on the posts only its side is seen: silver, a dark groove, ruby
+                silver = silver * (off[i] < 0.03)
+                ruby = np.maximum(ruby, (off[i] > 0.10) * 0.95)
             power = m.storm * (0.85 + 0.15 * ear.thump)
             rgb[i] = (silver * power)[:, None] * c["silver"] + (ruby * power)[:, None] * c["ruby"]
             if lean == 0 and cycle < 24 and way > 0:
                 # The sea pours off it, faster while it's still close
                 below = high - y
-                j = np.flatnonzero((below > 0.115) & (np.abs(s["x"]) > 1.1) & (np.abs(s["z"]) > 1.1))
+                j = np.flatnonzero((below[s["legs"]] > 0.27))
+                j = s["legs"][j]
                 run = (y[j] + 1.1 * now + s["lane"][j]) % 0.8
                 wetness = np.clip(1 - below[j] / 1.9, 0, 1) * np.clip((24 - cycle) / 8, 0, 1)
-                rgb[j] += ((run < 0.34) * wetness * 0.85 * m.storm)[:, None] * c["foam"]
+                rgb[j] += ((run < 0.42) * wetness * m.storm)[:, None] * c["foam"]
         splash = np.clip(1 - m.since / 3, 0, 1)
         if splash > 0:  # a crown of spray thrown up each post
             top = -1.2 + 1.9 * np.sin(np.pi * min(1.0, 0.12 + m.since / 3))
-            j = np.flatnonzero((np.abs(s["x"]) > 1.1) & (np.abs(s["z"]) > 1.1) & (np.abs(y - top + 0.4 * s["lane"]) < 0.16))
+            j = s["legs"][np.abs(y[s["legs"]] - top + 0.4 * s["lane"][s["legs"]]) < 0.26]
             rgb[j] += c["foam"] * splash
         # She rides on top of it, in the corner
-        want = s["deck"] + 0.30 + tip * 1.3 * (np.cos(np.pi / 4 * now) + np.sin(np.pi / 4 * now))
+        want = s["deck"] + 0.46 + tip * 1.3 * (np.cos(np.pi / 4 * now) + np.sin(np.pi / 4 * now))
         want = min(want, 1.24)
         s["dot"] += (want - s["dot"]) * (1 - np.exp(-beats / 0.12))
     else:

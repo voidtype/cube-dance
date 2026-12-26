@@ -4,6 +4,8 @@ the rope show it running, each word gives it a tug, and stars come out whenever 
 jams: both hang level and shake, hot pink, on a rope that hums between them. Later in the drop it lets go and they
 seesaw, then whirl round the cube like a bolas. In the second drop the rope is wound all the
 way in, moon over sun on one corner, an eclipse with its light running out along the frame. The third is a tug of war.
+While the drums play neither can sit still: each kick throws long rays off the sun right across the cube, each snare
+throws cold ones back off the moon, and the bass runs a knotted pink rope round the floor, longer the louder it is.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside, skin
@@ -43,6 +45,8 @@ def setup(cube):
     at = Place(cube)
     return {"hero": Hero("voice", 350, 1300), "score": Score(), "at": at, "p": p, "square": np.square(p).sum(axis=1), "rigs": [rig(p, at, r) for r in RIGS],
             "day": 0.0, "height": 2.0, "speed": 0.0, "tug": 0.0, "kick": 0.0, "words": [], "spin": 0.0, "hum": 0.0,
+            "sun": np.array([-1.2, 1.0, 1.2], np.float32), "moon": np.array([1.2, -1.0, 1.2], np.float32), "rays": [], "bass": 0.0,
+            "run": 0.0, "floor": p[:, 1] < -1.0, "middle": np.minimum(np.abs(p[:, 0]), np.abs(p[:, 2])), "long": 0.10 + 0.34 * at.lane,
             "side": 1.0, "star": at.grain, "eclipse": np.linalg.norm(p - np.array([1.2, 1.2, 1.2], np.float32), axis=1)}
 
 
@@ -54,6 +58,7 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity or s.drop:
         v["words"].clear()
+        v["rays"].clear()
     v["kick"] = max(ear.thump, v["kick"] * np.exp(-beats / 0.4))
     v["tug"] *= np.exp(-beats / 0.5)
     if h.note:
@@ -81,6 +86,7 @@ def render(f, rgb):
         arm = np.array([np.cos(a), lean * np.cos(a) + 0.45 * np.sin(a / 2), np.sin(a)], np.float32)
         arm = arm * (1.25 / np.abs(arm[[0, 2]]).max())
         to_sun, to_moon = away(arm), away(-arm)
+        v["sun"], v["moon"] = arm, -arm
         add(inside(to_sun - 0.62 - 0.12 * kick), c["sun"])
         add(skin(to_moon - 0.55 - 0.12 * tug, 0.13), c["moon"] * 1.2)
         for k in (1, 2, 3, 4):  # where they've just been, in pink
@@ -92,6 +98,7 @@ def render(f, rgb):
     elif scene == 0 and act == 1:
         # Eclipse: the moon sits in front of the sun on the near top corner
         far = v["eclipse"]
+        v["sun"], v["moon"] = np.array([1.2, 1.2, 1.2], np.float32), np.array([-1.2, -1.2, 1.2], np.float32)
         hole = 0.50 + 0.05 * tug
         add(inside(np.abs(far - hole - 0.18 - 0.08 * kick) - 0.13 - 0.06 * kick), c["sun"])
         add(skin(far - hole + 0.05, 0.06), c["moon"])
@@ -125,6 +132,7 @@ def render(f, rgb):
         sun = np.array([posts[0][0] * 1.2, high - 1.3, posts[0][1] * 1.2], np.float32)
         moon = np.array([posts[-1][0] * 1.2, 1.3 - high, posts[-1][1] * 1.2], np.float32)
         to_sun, to_moon = away(sun), away(moon)
+        v["sun"], v["moon"] = sun, moon
         start, end = high, high + r["long"]
         rope = (along > start) & (along < end)
         if scene < 0:
@@ -138,8 +146,8 @@ def render(f, rgb):
             add(r["strand"] * rope * knots * alive * (0.55 + 0.4 * kick), c["ember"] * 0.5 + c["pink"] * 0.4)
             for w in v["words"]:  # a word runs down the rope from the moon to the sun
                 add(rope * inside(np.abs(along - end + 2.4 * w) - 0.17) * np.exp(-w / 3) * alive, c["pink"])
-            add(inside(to_sun - 0.46 - 0.08 * kick) * alive, c["sun"] * (1 - 0.35 * low) + c["ember"] * 0.35 * low)
-            add(skin(to_moon - 0.38 - 0.10 * tug, 0.12) * alive, c["moon"] * 1.2)
+            add(inside(to_sun - 0.50 - 0.18 * kick * s.drive) * alive, c["sun"] * (1 - 0.35 * low) + c["ember"] * 0.35 * low)
+            add(skin(to_moon - 0.44 - 0.14 * tug, 0.16) * alive, c["moon"] * 1.2)
         else:
             # The rope hums: still at the ends, wild between, and the shake runs out from the jam in the middle
             middle = (along - start) / r["long"]
@@ -161,6 +169,24 @@ def render(f, rgb):
             if blow > 0.05:
                 near = np.minimum(to_sun, to_moon)
                 add(((near - 1.2 * s.since) % 0.8 < 0.24) * (near > 0.8) * ~r["all"] * blow, c["pink"])
+    # The drums, as long as they play: rays off the sun on the kick, off the moon on the snare
+    go = s.drive * alive * (1.0 if storm else 0.72)
+    if go > 0.1:
+        if ear.kick:
+            v["rays"] = v["rays"][-3:] + [[0.0, 0, v["sun"].copy()]]
+        if ear.snap:
+            v["rays"] = v["rays"][-3:] + [[0.0, 1, v["moon"].copy()]]
+        hot = c["pink"] if scene == 0 and act != 1 else c["sun"] * 0.6 + c["ember"] * 0.4
+        for ray in v["rays"]:
+            behind = 0.55 + 2.3 * ray[0] - away(ray[2])
+            shape = np.clip(behind * 14, 0, 1) * (behind < v["long"])
+            add(shape * np.clip(1.4 - ray[0], 0, 1) * go, c["moon"] * 1.1 + 0.06 if ray[1] else hot)
+        # and the bass on the floor, out from the middle of every side
+        v["run"] += beats * (0.5 + 0.5 * storm)
+        rope = v["floor"] * (v["middle"] < 0.15 + 1.25 * v["bass"]) * ((v["middle"] - 0.36 * v["run"]) % 0.36 < 0.17)
+        add(rope * (0.4 + 0.6 * v["bass"]) * go, c["pink"])
+    v["rays"] = [[a + beats, w, there] for a, w, there in v["rays"] if a < 1.4]
+    v["bass"] += (ear.rumble - v["bass"]) * (1 - np.exp(-beats / (0.08 if ear.rumble > v["bass"] else 0.3)))
     rgb *= s.light
     # The last thing left before a drop: the very end of the rope, a dot of sun on its way to the middle
     wait = (1 - s.light) * s.hero_light

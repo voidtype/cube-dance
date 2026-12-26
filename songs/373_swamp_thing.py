@@ -3,7 +3,9 @@ it: the line heaves up post by post as the hump goes by, and two pale eyes open 
 beneath it whenever the bass growls. At the drop it stands up. Water falls off it in hard sheets,
 dripping olive weed hangs from the roof and the eyes glare out along the top rail. Then it wades,
 goes back under and hunts, or throws vines round the frame. The second time there are two of them,
-grown over with foxfire.
+grown over with foxfire. All the while the drums play the swamp boils: each kick heaves a surge of mud from
+the middle of the floor up the posts, each snare lashes a wet vine right round the roof, weed swinging off it,
+and the bass opens the ribs of the thing on every post.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -33,9 +35,17 @@ def setup(cube):
     feet = np.stack([np.abs(cube.xyz[:, 0] - cube.corner_xyz[c][0]) + np.abs(cube.xyz[:, 2] - cube.corner_xyz[c][2])
                      for c in FEET], 1).astype(np.float32)
     clump = (0.5 + 0.5 * np.sin(9 * g.up + 23 * size) * np.sin(31 * size + 17 * u)).astype(np.float32)
-    return {"hero": Hero("bass"), "score": Score(), "at": g, "u": u.astype(np.float32), "size": size, "part": (u % 1).astype(np.float32), "y": g.up.astype(np.float32),
+    part = (u % 1).astype(np.float32)
+    mid = 2 * np.abs(part - 0.5)  # 0 in the middle of a side, 1 at a post
+    # The way a surge goes: out along the floor, up the posts, in along the roof
+    climb = np.where(g.up < 0.1, mid, np.where(g.up > 0.9, 4 - mid, 1 + 2 * g.up)).astype(np.float32)
+    ribs = np.flatnonzero(upright & (np.sin(g.up * 75 + 4 * mid) > -0.35))
+    whip = np.flatnonzero(g.up > 0.48)  # as far down as a lashed strand can swing
+    return {"hero": Hero("bass"), "climb": climb, "whip": whip, "whip_u": u[whip].astype(np.float32),
+            "droop": (g.up[whip] > 0.90 - 0.42 * size[whip]).astype(np.float32), "crowd": np.where(g.z > 0, 1.0, 0.6).astype(np.float32),
+            "ribs": ribs, "rib_y": np.abs(g.up[ribs] - 0.5).astype(np.float32), "surges": [], "lashes": [], "lash": 0, "growl": 0.0, "score": Score(), "at": g, "u": u.astype(np.float32), "size": size, "part": (u % 1).astype(np.float32), "y": g.up.astype(np.float32),
             "upright": upright.astype(np.float32), "floor": floor.astype(np.float32), "roof": roof.astype(np.float32),
-            "feet": feet, "clump": clump, "swim": 0.4, "look": 0.5, "face": 0.5, "level": 0.30, "stand": 0.0, "drip": 0.0,
+            "feet": feet, "clump": clump, "swim": 0.4, "pace": 0.0, "look": 0.5, "face": 0.5, "level": 0.30, "stand": 0.0, "drip": 0.0,
             "open": 0.0, "step": [9.0] * 4, "vines": [], "heave": 0.0, "last": 0}
 
 
@@ -52,6 +62,7 @@ def render(f, rgb):
     level_, thump, drive = float(h.level), float(ear.thump), float(s.drive)
     if f.discontinuity:
         st["vines"].clear()
+        st["surges"], st["lashes"] = [], []
         st.update(stand=0.0, step=[9.0] * 4, level=0.30)
     alive = min(1.0, 3 * f.energy)
 
@@ -61,7 +72,9 @@ def render(f, rgb):
 
     def add(tone, amount):
         lit = np.flatnonzero(amount > 0.004)
-        rgb[lit] += tone * amount[lit][:, None].astype(np.float32)
+        amount = amount[lit].astype(np.float32)
+        for k in range(3):
+            rgb[lit, k] += tone[k] * amount
 
     song = f.track if f.track and f.track.phrase else None
     chorus = bool(song and song.phrase.kind == "chorus" and s.drops and f.energy > 0.3)
@@ -85,18 +98,22 @@ def render(f, rgb):
     st["swim"] = (st["swim"] + beats * (0.5 if scene == 2 else 0.125 + 0.10 * drive)) % 4
     calm_level = 0.24 + 0.08 * (drive < 0.5) + 0.22 * float(ear.lift) * (drive < 0.5)
     level = ease("level", 0.58 if scene == 2 else 0.05 if stand > 0.5 else calm_level, 1.5)
+    if scene == -1:  # while it waits it paces up and down in front of the crowd
+        st["pace"] += beats * (0.22 + 0.10 * drive)
+        there = 0.5 + 0.66 * np.sin(st["pace"])
+        st["swim"] = float((st["swim"] + ((there - st["swim"] + 2) % 4 - 2) * (1 - np.exp(-beats / 1.5))) % 4)
     gap = ring_gap(u, st["swim"])
     if twin:
         gap = np.minimum(gap, ring_gap(u, st["swim"] + 2))
     hump = np.clip(1.15 - gap / 0.62, 0, 1)
     hump = hump * hump * (3 - 2 * hump)
     wake = np.sin(gap * 14 - 5) * np.clip(1.5 - gap, 0, 1) * (gap > 0.6)
-    tall = (0.30 + 0.22 * st["heave"] + 0.10 * (scene == 2)) * (1 - stand)
+    tall = (0.30 + 0.22 * st["heave"] + 0.10 * (scene == 2) + 0.16 * (scene == -1)) * (1 - stand)
     top = level + hump * tall + 0.025 * wake * (1 - stand) + 0.02 * thump * drive
     deep = top - y
     wet = (deep > 0) * st["upright"]
     line = (np.abs(deep - 0.018) < 0.022) * st["upright"]
-    murk = wet * (deep < (0.55 if scene == 2 else 0.34)) * (st["clump"] > 0.52 - 0.25 * hump) * ((0.50 if scene == 2 else 0.20) + 0.5 * hump * (0.4 + 0.6 * st["heave"]))
+    murk = wet * (deep < (0.55 if scene == 2 else 0.34)) * (st["clump"] > 0.52 - 0.25 * hump) * ((0.50 if scene == 2 else 0.20 + 0.22 * st["crowd"] * (scene == -1)) + 0.5 * hump * (0.4 + 0.6 * st["heave"]))
     add(weed, murk * alive)
     add(c["scum"], line * alive * (0.55 + 0.45 * hump + 0.3 * thump * drive))
     # Scum drifting on the floor square
@@ -174,11 +191,42 @@ def render(f, rgb):
             rgb[idx] += (c["foxfire"] if twin else c["scum"]) * (np.abs(behind - 0.03) < 0.04)[:, None]
     st["vines"] = [v for v in st["vines"] if v[0] < 15]
 
-    # A breakdown has only marsh lights: two that wander over the roof square
-    if s.calm > 6 and not storm:
+    # --- the swamp boils: as strong as the drums, whatever the scene ----------------------
+    go = drive * alive * (1.0 if s.drops else min(1.0, s.opened / 24)) if drive > 0.3 else 0.0
+    st["growl"] += (float(ear.rumble) - st["growl"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > st["growl"] else 0.12)))
+    if go:  # its ribs, as far open as the bass is loud
+        reach = 0.04 + 0.34 * st["growl"]
+        much = (st["rib_y"] < reach) * (0.30 + 0.50 * st["growl"]) * go * (1.0 if scene != 0 else 0.7)
+        rgb[st["ribs"]] += (c["weed"] if twin else c["bog"]) * (much * st["crowd"][st["ribs"]])[:, None].astype(np.float32)
+        if ear.kick:
+            st["surges"] = st["surges"][-1:] + [0.0]
+        if ear.snap:
+            st["lash"] += 1
+            st["lashes"] = st["lashes"][-1:] + [[0.0, st["lash"] % 2]]
+    for k, age in enumerate(st["surges"]):
+        st["surges"][k] = age + beats
+        behind = 3.6 * age ** 0.8 - st["climb"]
+        body = np.clip(behind * 9, 0, 1) * np.clip(1 - behind / 1.0, 0, 1) * st["crowd"]
+        fade = go * min(1.0, 1.9 - age)
+        add(weed, body * (0.55 + 0.45 * st["size"]) * 1.1 * fade)
+        add(c["scum"], body * (behind < 0.22) * 0.9 * fade)
+    st["surges"] = [age for age in st["surges"] if age < 1.8]
+    for one in st["lashes"]:
+        one[0] += beats
+        round_ = (1 - st["whip_u"]) % 4 if one[1] else st["whip_u"]  # from one front post to the other, then on round the back
+        behind = 3.4 * one[0] ** 0.7 - round_
+        wet = np.clip(behind * 12, 0, 1) * np.clip(1 - behind / 1.4, 0, 1) * st["droop"]
+        fade = go * min(1.0, 1.7 - one[0])
+        lit = np.flatnonzero(wet > 0.01)
+        tone = np.where((behind[lit] < 0.15)[:, None], c["foam"], 0.8 * (c["foxfire"] if twin else c["scum"]))
+        rgb[st["whip"][lit]] += tone.astype(np.float32) * (wet[lit, None] * fade)
+    st["lashes"] = [one for one in st["lashes"] if one[0] < 1.6]
+
+    # A breakdown has only marsh lights: two that wander along the roof over the crowd
+    if not storm and (s.calm > 6 or drive < 0.5):
         for k in (0, 1):
-            spot = np.clip(1.5 - ring_gap(u, 0.6 * np.sin(f.t * 0.21 + 2 * k) + 1.9 * k + f.t * 0.05) / 0.06, 0, 1)
-            add(c["foxfire"], spot * st["roof"] * alive * (0.45 + 0.35 * float(np.sin(f.t * 1.7 + 3 * k))))
+            spot = np.clip(1.5 - ring_gap(u, 0.5 + 0.42 * np.sin(f.t * (0.31 + 0.13 * k) + 2.4 * k)) / 0.10, 0, 1)
+            add(c["foxfire"], spot * st["roof"] * alive * s.light * (0.60 + 0.35 * float(np.sin(f.t * 1.7 + 3 * k))))
     rgb *= (1 - 0.35 * h.shine) * s.light
 
     # --- the eyes ------------------------------------------------------------------------

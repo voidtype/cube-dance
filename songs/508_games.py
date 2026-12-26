@@ -5,6 +5,8 @@ the balls are racked round the top corner and one long cue is drawn back along t
 The drop is the break: the pack flies apart along every edge into every pocket. Then come trick shots down the dotted
 line, and a train of balls clicking round the frame. On the second drop two racks break at once, on green cloth that
 is lit for the first time, and the black eight rolls through it as a hole in the light.
+While the drums play the front of the cube is a table of its own: each kick shoots two big balls out of a pocket, both ways
+round to the far one, each snare cracks a white ring out of two pockets at once, and the bass fills the cushions with green.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside
@@ -37,7 +39,18 @@ def setup(cube):
     routes = {(a, a ^ b): cube.route(a, a ^ b) for a in range(8) for b in BITS}
     routes = {k: (i, d.astype(np.float32), p[i]) for k, (i, d) in routes.items()}
     cloth = np.flatnonzero((p[:, 1] < -1.05) & ((np.abs(p[:, 0]) < 1.05) | (np.abs(p[:, 2]) < 1.05)))
-    return {"cloth": cloth, "hero": Hero("lead", 380, 1200), "score": Score(), "at": Place(cube), "p": p, "routes": routes,
+    # The front is a table stood on end: how far round it each light is, a whole number at each pocket
+    front = np.flatnonzero(p[:, 2] > 0.95)
+    x, y = np.clip(p[front, 0] / 1.3, -1, 1), np.clip(p[front, 1] / 1.3, -1, 1)
+    round_ = np.select([y >= np.abs(x), x > np.abs(y), y <= -np.abs(x)], [(x + 1) / 2, 1 + (1 - y) / 2, 2 + (1 - x) / 2], 3 + (1 + y) / 2) % 4
+    at = Place(cube)
+    side = (np.abs(p[:, 0]) > 0.95) & (np.abs(p[:, 1]) > 0.95) & (p[:, 2] <= 0.95) & (p[:, 2] > -0.95)
+    rail = np.flatnonzero(((p[:, 2] > 0.95) | side) & (at.lane < 0.36) & ~at.corner)
+    pockets = [np.minimum(*(np.linalg.norm(p - np.float32(1.25) * np.array(q, np.float32), axis=1) for q in two)).astype(np.float32)
+               for two in (((-1, 1, 1), (1, -1, 1)), ((1, 1, 1), (-1, -1, 1)))]
+    return {"front": front, "round": round_.astype(np.float32), "rail": rail, "mid": (1 - at.arm[rail]).astype(np.float32),
+            "deep": p[rail, 2] <= 0.95, "pockets": pockets, "shots": [], "shot": 0, "cracks": [], "crack": 0, "bass": 0.0,
+            "cloth": cloth, "hero": Hero("lead", 380, 1200), "score": Score(), "at": at, "p": p, "routes": routes,
             "corners": np.asarray(cube.corner_xyz, np.float32) * 0.92, "rng": cube.rng, "balls": [Ball(3, 0, 0.3, 0)],
             "sparks": [], "drops_in": [], "kick": 0.0, "hit": 0.0, "train": 0.0, "goal": 0.0}
 
@@ -82,7 +95,7 @@ def render(f, rgb):
     v["hit"] = 1.0 if h.note else v["hit"] * np.exp(-beats / 0.7)
     if f.discontinuity:
         balls[:] = [Ball(3, 0, 0.3, 0)]
-        v["sparks"].clear(), v["drops_in"].clear()
+        v["sparks"].clear(), v["drops_in"].clear(), v["shots"].clear(), v["cracks"].clear()
     second = s.drops >= 2
     if s.drop:  # the break
         balls[:] = [Ball(RACK, 0, 1.1, 0)]
@@ -133,6 +146,36 @@ def render(f, rgb):
     table = (1.0 if not racked else np.clip((s.togo - 19) / 3, 0, 1)) * alive
     if second and storm:  # the cloth is lit, all along the floor rails
         rgb[v["cloth"]] += c["cloth"] * (0.8 + 0.2 * v["kick"])
+
+    # --- the big table: as hard as the drums, in the chorus or not
+    busy = s.drive * (0.35 * alive + 0.65 * table) * (1.0 if s.drops else 0.6)
+    v["bass"] += (ear.rumble - v["bass"]) * (1 - np.exp(-f.dt / (0.03 if ear.rumble > v["bass"] else 0.15)))
+    if ear.kick and busy > 0.15:
+        v["shot"] += 1
+        v["shots"] = v["shots"][-2:] + [[(v["shot"] * (1 if s.scene % 2 else 3)) % 4, 0.0, 1 + v["shot"] % 2]]
+    if ear.snap and busy > 0.15:
+        v["crack"] ^= 1
+        v["cracks"] = v["cracks"][-1:] + [[v["crack"], 0.0]]
+    if busy > 0.04:
+        full = 0.10 + 0.80 * v["bass"]  # cushions fill from the middle of each rail
+        on = v["mid"] < full * np.where(v["deep"], 0.45 if storm else 0.25, 1.0)
+        rgb[v["rail"][on]] += c["green"] * np.float32((0.30 + 0.45 * v["bass"]) * busy)
+        for x in v["cracks"]:
+            x[1] += beats
+            near = v["pockets"][x[0]]
+            on = np.flatnonzero(np.abs(near - 0.25 - 2.0 * x[1]) < 0.16)
+            rgb[on] = (c["ivory"] if x[1] < 0.45 else c["chalk"]) * np.float32(busy * np.clip(1.5 - x[1], 0, 1))
+        for x in v["shots"]:
+            x[1] += beats
+            far = 2 * (1 - (1 - min(1.0, x[1] / 1.5)) ** 2)
+            behind = far - np.abs((v["round"] - x[0] + 2) % 4 - 2)  # the same both ways round
+            gone = busy * float(np.clip((2.1 - x[1]) / 0.6, 0, 1))
+            on = np.flatnonzero((behind > -0.12) & (behind < 0.58))
+            behind = behind[on]
+            shine = (1 - behind / 0.65) * gone
+            rgb[v["front"][on]] = np.where((behind < 0.12)[:, None], c["ivory"] * gone, shine[:, None] * paint[x[2]])
+    v["shots"] = [x for x in v["shots"] if x[1] < 2.1]
+    v["cracks"] = [x for x in v["cracks"] if x[1] < 1.5]
     if scene == 2:
         # The train: nine balls round the closed ring. Each kick knocks them on by one, front ball first
         if ear.kick:

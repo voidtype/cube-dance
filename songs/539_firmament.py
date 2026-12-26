@@ -1,45 +1,50 @@
-"""The fixed stars on a turning dome. One pole star sits still in a far top corner and ice-white points wheel round
-it, each in its own lane of the sky, so they curve across the frame instead of following it. The shutter is open:
-behind them they drag long-exposure arcs of indigo, longer the longer the music rests. Every lead note sets one star
-off, and its arc with it. At the drop the pole itself swings over your head to the opposite corner, the stars
-with it at once, and the arcs come bending after. Later the shutter opens and shuts every bar, the two halves of the
-sky turn against each other, and the axis wobbles like a spinning top."""
+"""The fixed stars on a turning dome. One pole star burns still in a top front corner and the rest wheel round it with
+the shutter open, dragging long star trails through whole edges of the cube: one trail close round the pole, two on the
+sky's equator, one far down. A lead note runs white along one trail. At the drop the pole snaps across the front to
+the opposite corner, and thick arcs of ice and violet already stand on all four posts, rolling away from it. Each drop
+holds more sky than the last, and in the last one a second pole star burns where the first one was."""
 import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
 CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Firmament (Extended Mix)", "artist": "Funkin Matt", "bpm": 132.0, "seconds": 401}
-SWATCHES = {"ice": "#dcefff", "indigo": "#2410e0", "violet": "#7a1cf0", "deep": "#0560f0"}
-LANES = 11
-FIRST, STEP = 0.40, 0.235  # radians from the pole to the first lane, and between lanes
-START = np.array([1, 1, -1], np.float32) / np.sqrt(3)  # the pole star's corner
-OVER = np.array([1, 1, 2], np.float32) / np.sqrt(6)  # it swings this way, by the near corner
+SWATCHES = {"ice": "#dcefff", "indigo": "#4a26ff", "violet": "#9a2cff", "deep": "#1474ff"}
+START = np.array([1, 1, -1], np.float32) / np.sqrt(3)  # the pole star's corner, at the front once it's turned
+OVER = np.array([2, -1, 1], np.float32) / np.sqrt(6)  # it swings this way, down across the front
 AXLE = np.cross(START, OVER).astype(np.float32)
+SWING = float(np.arccos(-1 / 3))  # as far as the opposite corner of the front
+EDGE = np.array([0.20, 1.19, 1.95, 2.94], np.float32)  # three belts of sky, in radians from the pole
+STARS = np.array([1, 2, 1], np.float32)  # how many trails in each belt
+WAY = np.array([1, 1, -1], np.float32)
+LEAN = np.array([1.5, 0.0, -1.5], np.float32)  # so that a trail also runs outward along the edges it crosses
 
 
 def setup(cube):
     way = cube.xyz / np.linalg.norm(cube.xyz, axis=1, keepdims=True)
-    # Each light in terms of the swing: turning the pole only mixes the first two of these
+    # Each light in terms of the swing: moving the pole only mixes the first two of these
+    x, _, z = cube.xyz.T
     return {"hero": Hero("lead", 350, 1100), "score": Score(),
             "p": (way @ START).astype(np.float32), "q": (way @ OVER).astype(np.float32), "e": (way @ AXLE).astype(np.float32),
-            "home": (cube.rng.permutation(LANES) * 2.399 % (2 * np.pi)).astype(np.float32),
-            "twins": np.array([1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1], np.float32),  # the wide lanes have two stars
-            "order": np.array([4, 1, 7, 2, 9, 5, 0, 8, 3, 10, 6]),
-            "rot": 0.0, "goal": 0.0, "at": 0.0, "lag": 0.0, "tail": 0.2, "flare": np.zeros(LANES, np.float32),
-            "notes": 0, "pole": 0.0, "clock": 0.0, "shown": np.zeros(LANES, np.float32)}
+            "post": np.flatnonzero((np.abs(x) > 0.85) & (np.abs(z) > 0.85)), "near": (x > 0)[(np.abs(x) > 0.85) & (np.abs(z) > 0.85)],
+            "rot": 0.0, "goal": 0.0, "lag": 0.0, "tail": 0.2, "flare": np.zeros(4, np.float32),
+            "notes": 0, "pole": 0.0, "clock": 99.0, "size": 0}
 
 
 def sky(st, a):
-    """For a pole swung by a: how far each light is from it, its lane, how far off the lane's middle, and its bearing."""
+    """For a pole swung by a: how far each light is from it, and its bearing."""
     ca, sa = np.float32(np.cos(a)), np.float32(np.sin(a))
-    up = ca * st["p"] + sa * st["q"]
-    far = np.arccos(np.clip(up, -1, 1))
-    lane = np.rint((far - FIRST) / STEP).astype(np.int32)
-    off = np.abs(far - FIRST - lane * np.float32(STEP))
-    off[(lane < 0) | (lane >= LANES)] = 9.0
-    bearing = np.arctan2(ca * st["q"] - sa * st["p"], st["e"])
-    return far, np.clip(lane, 0, LANES - 1), off, bearing
+    far = np.arccos(np.clip(ca * st["p"] + sa * st["q"], -1, 1))
+    return far, np.arctan2(ca * st["q"] - sa * st["p"], st["e"])
+
+
+def which_drop(f, heard):
+    """How many drops the song has had. The deck knows even if we joined halfway."""
+    song = f.track
+    if not song or not song.phrases or song.elapsed is None:
+        return heard
+    kinds = [""] + [p.kind for p in song.phrases]
+    return sum(p.kind == "chorus" != was and p.time <= song.elapsed + 0.3 for was, p in zip(kinds, song.phrases))
 
 
 def render(f, rgb):
@@ -48,87 +53,86 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         st["flare"][:] = 0
-        st.update(at=st["goal"], lag=st["goal"], tail=0.2, clock=0.0)
+        st.update(lag=st["goal"], tail=0.2, clock=99.0)
     alive = 0.35 + 0.65 * min(1.0, 3 * f.energy)
-    way = -1.0 if f.reverse else 1.0
     if s.drop:
-        st["goal"] += np.pi  # to the opposite corner
-        st["clock"] = 0.0
-        st["pole"] = 1.0
-    st["clock"] += beats
-    party = s.storm > 0.45
-    late = s.drops >= 2
-    act = (s.scene + (2 if late else 0)) % 4 if party else -1
+        st["goal"] = SWING - st["goal"]  # to the opposite corner, at once
+        st.update(clock=0.0, pole=1.0, size=min(3, max(1, which_drop(f, s.drops))))
+    st["clock"] = min(999.0, st["clock"] + beats)
+    clock, size = st["clock"], st["size"]
+    party = s.storm > 0.45 and size > 0
+    fresh = clock < 8
+    st["lag"] += (st["goal"] - st["lag"]) * (1 - np.exp(-beats / 0.45))  # the trails whip after it
 
-    # The stars follow the pole at once. The arcs are heavier.
-    st["at"] += (st["goal"] - st["at"]) * (1 - np.exp(-beats / 0.9))
-    st["lag"] += (st["goal"] - st["lag"]) * (1 - np.exp(-beats / 3.2))
-    wobble = 0.0
-    if act == 3:
-        k = st["clock"] % 32
-        wobble = 0.38 * np.sin(2 * np.pi * k / 8) * min(1.0, k / 4, (32 - k) / 4)
-
-    # How fast it turns: a slow clock drive that each kick nudges on
-    pace = {-1: 0.07, 0: 0.36, 1: 0.55, 2: 0.30, 3: 0.24}[act]
-    st["rot"] = (st["rot"] + way * beats * pace * (0.7 + 0.9 * ear.thump * s.drive)) % (200 * np.pi)
-    # How long the shutter has been open
-    if act == 1:
-        bar = st["clock"] % 4
-        tail = 0.12 + 2.3 * min(1.0, bar / 3.3) ** 1.2
-        st["tail"] += (tail - st["tail"]) * (1 - np.exp(-beats / 0.12))
+    # --- how fast it turns, and how long the shutter has been open, as a share of the whole circle
+    act = s.scene % 3 if party else -1
+    pace = (0.62, 0.45, 0.80)[act] if party else 0.12 + 0.30 * s.drive
+    st["rot"] = (st["rot"] + (-1.0 if f.reverse else 1.0) * beats * pace * (0.7 + 0.9 * ear.thump * s.drive)) % (40 * np.pi)
+    if fresh:
+        goal = 0.16 + 0.05 * size
+    elif party:
+        goal = 0.24 + 0.02 * size
+        if act == 1:  # the shutter opens and shuts every two bars
+            goal = 0.12 + 0.26 * min(1.0, clock % 8 / 6.5)
     else:
-        tail = {0: 1.75, 2: 1.25, 3: 1.5}.get(act, 0.30 + 2.2 * min(1.0, s.calm / 48) + 0.35 * min(1.0, s.opened / 96))
-        st["tail"] += (tail - st["tail"]) * (1 - np.exp(-beats / 2.0))
-    # Which stars are out: more each eight bars, only a few in a breakdown
-    count = LANES if party else 5 if s.drive < 0.5 else min(LANES, 3 + 2 * (s.opened // 32))
-    wanted = np.zeros(LANES, np.float32)
-    wanted[st["order"][:count]] = 1
-    st["shown"] += (wanted - st["shown"]) * (1 - np.exp(-beats / (0.3 if party else 2.0)))
-    st["flare"] *= np.exp(-beats / 0.55)
-    st["pole"] *= np.exp(-beats / 0.8)
+        goal = 0.31 if s.drive < 0.5 else 0.25 + 0.06 * min(1.0, s.opened / 64)
+    st["tail"] += (goal - st["tail"]) * (1 - np.exp(-beats / (0.1 if fresh else 0.5 if party else 1.5)))
+
+    st["flare"] *= np.exp(-beats / 0.6)
+    st["pole"] *= np.exp(-beats / 1.2)
     if h.note:
         st["notes"] += 1
-        st["flare"][st["order"][st["notes"] % count]] = 1.0
-        st["pole"] = max(st["pole"], 0.7)
+        st["flare"][(1, 0, 2, 3)[st["notes"] % 4]] = 1.0
+        st["pole"] = max(st["pole"], 0.6)
 
-    spin = np.full(LANES, st["rot"], np.float32)
-    side = np.ones(LANES, np.float32)
-    if act == 2:  # the southern half goes the other way
-        side[LANES // 2 + 1:] = -1
-    turn = 2 * np.pi / st["twins"]
+    # --- the trails ---------------------------------------------------------------------------------
+    far, bearing = sky(st, st["lag"])
+    lane = (far > EDGE[1]).astype(np.int8) + (far > EDGE[2])
+    inside = (far > EDGE[0]) & (far < EDGE[3]) & (np.abs(far - EDGE[1]) > 0.035) & (np.abs(far - EDGE[2]) > 0.035)
+    turn = 2 * np.pi / STARS
+    raw = WAY[lane] * (st["rot"] * (0.8, 1.0, 1.25)[act] * 1.0 - bearing) + LEAN[lane] * far
+    gone = raw % turn[lane]  # how far back along the trail, 0 at its star
+    second = (lane == 1) & (raw % (2 * np.pi) >= np.pi)
+    trail = np.where(lane == 0, 0, np.where(lane == 2, 3, np.where(second, 2, 1)))
+    room = st["tail"] * turn[lane]
+    back = gone / room
+    on = np.flatnonzero(inside & (back < 1))
+    back, gone, trail = back[on], gone[on], trail[on]
+    push = (0.72 + 0.28 * ear.thump + 0.12 * size * fresh) if party else 0.62 + 0.20 * ear.thump * s.drive
+    paint = np.stack((c["violet"], c["indigo"], c["violet"], c["deep"]))[trail]
+    hot = np.maximum(st["flare"][trail] * 0.8, np.clip((0.34 - gone) * 9, 0, 1) * 0.95)[:, None]  # its star leads the way
+    power = (1 - 0.55 * back) * push * alive
+    rgb[on] += (paint * (1 - hot) + c["ice"] * hot) * power[:, None]
 
-    def behind(lane, bearing):
-        """How far back along its lane each light is from the star ahead of it."""
-        gap = side[lane] * (st["home"][lane] - bearing) + spin[lane]
-        return gap % turn[lane]
+    # --- the drop: thick arcs round the new pole, standing on the posts from the first beat ------------
+    if party:
+        post = st["post"]
+        ring = (far[post] / 0.62 - 0.22 * clock) % 1
+        ice = ring < 0.5
+        gap = ring % 0.5 > 0.31 + 0.05 * size  # black between the arcs, less of it each time
+        hold = float(np.clip((9 - clock) / 2, 0, 1))
+        full = 0.62 + 0.14 * size
+        level = np.where(ice, full * hold + (1 - hold) * 0.72 * st["near"], full * hold)
+        level = np.where(gap, 0.0, level)
+        tone = np.where(ice[:, None], c["ice"] * hold + c["violet"] * (1 - hold), c["violet"])
+        rgb[post] = np.maximum(rgb[post], tone * (level * (0.85 + 0.15 * ear.thump) * alive)[:, None])
 
-    far, lane, off, bearing = sky(st, st["at"] + wobble)
-    gone = behind(lane, bearing)
-    if abs(st["at"] - st["lag"]) > 0.02 or wobble:
-        _, lane2, off2, bearing2 = sky(st, st["lag"] + 0.55 * wobble)
-        gone2 = behind(lane2, bearing2)
-    else:
-        lane2, off2, gone2 = lane, off, gone
+    # Dark only for the last beats before a drop, the pole star last
+    lamp = 1.0 if clock < 8 else min(1.0, 2.2 * np.sqrt(s.light))
+    rgb *= float(lamp)
 
-    # --- the arcs ---------------------------------------------------------------------------------
-    room = np.minimum(st["tail"], turn * 0.80)
-    fade = np.clip(1 - gone2 / room[lane2], 0, 1)
-    thick = 0.050 + 0.022 * ear.thump * s.drive * party
-    arc = np.clip((thick - off2) * 70, 0, 1) * np.minimum(1, fade * 6) * (0.30 + 0.70 * fade) * st["shown"][lane2]
-    strength = alive * ((0.62 + 0.25 * ear.thump) if party else 0.42)
-    cool = c["deep"] if late else c["violet"]
-    tint = np.where((np.arange(LANES) % 3 == 1)[:, None], cool, c["indigo"]).astype(np.float32)
-    hot = (0.75 * st["flare"])[:, None]  # a note runs white down the whole arc
-    tint = (tint * (1 - hot) + c["ice"] * hot) * (strength * (1 + 0.5 * hot))
-    rgb += tint[lane2] * arc[:, None]
-    rgb *= s.light
-
-    # --- the stars, and the one that never moves ---------------------------------------------------
-    reach = 0.075 + 0.035 * st["flare"][lane]
-    near = np.minimum(gone, turn[lane] - gone) * np.sin(np.clip(FIRST + lane * STEP, 0.2, 2.94))
-    star = np.clip((reach - np.maximum(near, off)) * 60, 0, 1) * st["shown"][lane]
-    star *= alive * (0.62 + 0.5 * st["flare"][lane]) * s.hero_light
-    size = 0.135 + 0.05 * st["pole"]
-    pole = np.clip((size - far) * 40, 0, 1) * (0.55 + 0.45 * max(st["pole"], h.level)) * (0.35 + 0.65 * s.hero_light)
-    halo = np.clip(1 - np.abs(far - 0.13 - 0.30 * (1 - st["pole"])) * 34, 0, 1) * st["pole"] * 0.6 * s.hero_light
-    rgb += c["ice"] * (star + (pole + halo) * alive)[:, None]
+    # --- the one that never turns ----------------------------------------------------------------------
+    keep = 0.35 + 0.65 * s.hero_light
+    for k, at in enumerate((st["goal"], SWING - st["goal"])):
+        ca, sa = np.cos(at), np.sin(at)
+        gap = 1 - (np.float32(ca) * st["p"] + np.float32(sa) * st["q"])  # small near it
+        if k and not (party and size == 3):
+            if party:  # the corner it left stays dark. Only the last drop has a second pole star
+                rgb[gap < 1 - np.cos(0.34)] = 0
+            break
+        reach = 1 - np.cos(0.17 + 0.09 * st["pole"])
+        dot = np.flatnonzero(gap < reach)
+        halo = np.flatnonzero((gap >= reach) & (gap < 1 - np.cos(0.32 + 0.09 * st["pole"])))
+        rgb[halo] *= 0.1  # a little night round it
+        rgb[dot] = c["ice"] * float((0.70 + 0.30 * max(st["pole"], h.level)) * keep * alive)
+    np.clip(rgb, 0, 1, out=rgb)
