@@ -335,11 +335,18 @@ class CubeWindow(mglw.WindowConfig):
 
         if type(self).record_auto:
             self._toggle_recording()
+        # What only some shows need, or the first of them would stop the lights while it loads
+        import scipy.spatial  # noqa: F401
+
+        from . import songkit  # noqa: F401
+
         self._master = threading.Thread(target=self._keep_time, name="cube-master", daemon=True)
         self._beat_at = time.perf_counter()
         self._master.start()
         if os.environ.get("CUBE_DANCE_RESTARTS"):  # only when something will start it again
             threading.Thread(target=self._watch_master, name="cube-watch", daemon=True).start()
+        if self.link is not None and isinstance(self.visual, DeckMixer):
+            threading.Thread(target=self._get_ready, name="cube-ready", daemon=True).start()
         # The library is a million small things that never go away. Looking through them again
         # and again to free memory stops everything for a moment, so leave them out of it.
         gc.collect()
@@ -1154,6 +1161,34 @@ class CubeWindow(mglw.WindowConfig):
                        or self.songs and self.songs.best(**details))
             was = self._mapped[deck.number] = (key, choices, yes)
         return was[2]
+
+    def _get_ready(self) -> None:
+        """Build the shows for the songs on the decks before they're heard, on a thread of its own.
+
+        Some take a quarter of a second, and the lights would wait. If one isn't built in time,
+        or a song turns out to have another look, it loads the usual way.
+        """
+        tried: dict = {}  # deck: the song and show last built for it
+        while not self._stop.wait(0.5):
+            try:
+                for deck in getattr(self._link_now, "decks", ()):
+                    if deck.title not in ("", "Unknown track"):
+                        self._get_deck_ready(deck, tried)
+            except Exception as exc:  # it only saves time: loading it for real says what's wrong
+                print(f"[songs] couldn't get a show ready: {exc!r}")
+                self._stop.wait(5)
+
+    def _get_deck_ready(self, deck, tried: dict) -> None:
+        known = deck.elapsed is not None and deck.remaining is not None
+        song = (deck.title, deck.artist, round(deck.bpm or 0), known, id(self.songs), id(self.profiles.current))
+        if tried.get(deck.number) == song:
+            return
+        tried[deck.number] = song  # even if it fails: once is enough
+        details = dict(title=deck.title, artist=deck.artist, bpm=deck.bpm,
+                       duration_s=deck.elapsed + deck.remaining if known else None)
+        match = self.profiles.current.programs.best(**details) or (self.songs.best(**details) if self.songs else None)
+        if match and match[0].path and match[0].name not in self.visual.preset_name:
+            self.visual.prepare(match[0].path.read_text(encoding="utf-8"), match[0].name)
 
     def _load_song_program(self, deck: int, details, songs=None) -> bool:
         """Load the program made for this song, if there is one. True if it's now showing."""

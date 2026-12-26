@@ -200,3 +200,55 @@ def test_song_lines_are_found_without_reading_the_whole_file(tmp_path):
         path.write_text(text, encoding="utf-8")
         if title:
             assert songmatch.read_song(path).title == title
+
+
+SHOW = '''API = 1
+SONG = {"title": "Next Up"}
+def setup(cube):
+    return {"luck": cube.rng.random(cube.n)}
+def render(f, rgb):
+    rgb[:] = f.state["luck"][:, None]
+'''
+
+
+def test_the_next_song_is_built_before_its_heard(tmp_path):
+    from cube_dance.dj_link import Deck
+    from cube_dance.hardware.model import build_hardware_model
+    from cube_dance.visuals.base import Features
+    from cube_dance.visuals.engine.mixer import DeckMixer
+
+    (tmp_path / "next.py").write_text(SHOW, encoding="utf-8")
+    model = build_hardware_model()
+    window = object.__new__(CubeWindow)
+    window.visual, window.songs = DeckMixer(model), songmatch.SongPrograms(tmp_path)
+    window.profiles = SimpleNamespace(current=SimpleNamespace(programs=songmatch.SongPrograms(None)))
+    deck, tried = Deck(2, "Next Up", "", "CUED", False, 128., None, None), {}
+    window._get_deck_ready(deck, tried)
+    built = window.visual._ready["next"][1]
+    window._get_deck_ready(deck, tried)
+    assert window.visual._ready["next"][1] is built  # only once
+    window.visual.load_code(0, SHOW, "next", trial=False)
+    assert window.visual.decks[0] is built and not window.visual._ready
+    features = Features(level=.5, buckets_l=np.ones(8, np.float32), buckets_r=np.ones(8, np.float32))
+    pictures = []
+    for _ in range(2):  # the second one is built on the spot, and looks the same
+        window.visual._last_t = None
+        window.visual.update(model, 0., features)
+        pictures.append(model.colors.copy())
+        window.visual.load_code(0, SHOW, "next", trial=False)
+    assert pictures[0].max() > 0 and np.array_equal(*pictures)
+    window._get_deck_ready(deck, {})
+    assert not window.visual._ready  # it's already showing
+
+
+def test_a_show_edited_since_it_was_built_is_built_again():
+    from cube_dance.hardware.model import build_hardware_model
+    from cube_dance.visuals.engine.mixer import DeckMixer
+
+    mixer = DeckMixer(build_hardware_model())
+    for k in range(6):
+        mixer.prepare(SHOW, f"show{k}")
+    assert list(mixer._ready) == ["show2", "show3", "show4", "show5"]
+    old = mixer._ready["show5"][1]
+    mixer.load_code(0, SHOW + "\n# new\n", "show5", trial=False)
+    assert mixer.decks[0] is not old

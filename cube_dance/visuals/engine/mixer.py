@@ -37,6 +37,7 @@ class DeckMixer:
         self._fallback = {}
         self.safe_at = {}  # when a broken look was last swapped for the safe one
         self._awaiting_frame = set()
+        self._ready = {}  # name: (source, engine), built ahead of time
         self.model = model
         self.n_buckets = n_buckets
         self.vparams = vparams or VisualParams()
@@ -80,21 +81,33 @@ class DeckMixer:
         self.preset_name[i] = name
         self.preset_index[i] = presets.PRESET_ORDER.index(name) if name in presets.PRESET_ORDER else 0
 
+    def _builder(self, source, name):
+        from ...program import install, program_namespace
+
+        namespace = program_namespace(source, name)
+        return lambda: install(VisualEngine(self.model, self.n_buckets, self.vparams), namespace)
+
+    def prepare(self, source, name) -> None:
+        """Build a program now, from any thread, so that ``load_code`` has it at once. Keeps the last few."""
+        engine = self._builder(source, name)()
+        self._ready.pop(name, None)
+        self._ready[name] = source, engine
+        for old in list(self._ready)[:-4]:
+            self._ready.pop(old, None)
+
     def load_code(self, i, source, name, trial=True):
         """Try a trusted file away from the current deck before swapping.
 
         ``trial=False`` skips the test frames, which halves the hitch when a checked program
         loads mid-show. A bad first frame still puts the old look back.
         """
-        from ...program import program_namespace, install
         from ..base import Features
 
-        namespace = program_namespace(source, name)
-
-        def build():
-            eng = VisualEngine(self.model, self.n_buckets, self.vparams)
-            return install(eng, namespace)
-
+        ready = self._ready.pop(name, None)
+        if trial or ready is None or ready[0] != source:
+            build = self._builder(source, name)
+        else:
+            build = lambda: ready[1]
         if trial:
             probe = build()
             out = np.zeros_like(self._scratch)
