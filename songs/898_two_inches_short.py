@@ -45,7 +45,7 @@ def _rope(st, middle, tall, waves, phase, coil):
     line = middle + tall * np.sin(6.2832 * (waves * r + phase))
     gap = np.abs(st["y"] - line)
     slope = np.abs(np.cos(6.2832 * (waves * r + phase)))
-    body = np.clip((0.13 + 0.10 * slope - gap) * 25, 0, 1)
+    body = np.clip((0.22 + 0.16 * slope - gap) * 25, 0, 1)
     curls = (r * coil + st["y"] * 1.5) % 1 < 0.62
     return body, curls
 
@@ -113,15 +113,15 @@ def render(f, rgb):
     if on > 0.02:
         st["swing"] += beats * (0.25 if scene != 2 else 0.125)
         st["run"] += beats * 0.5
-        turn = np.cos(np.pi * st["beat"])  # up on one beat, down on the next
+        turn = np.clip(1.7 * np.cos(np.pi * st["beat"]), -1, 1)  # up on one beat, down on the next
         up = min(1.0, st["spark"] / 1.5) if s.since < 8 else 1.0
-        tall = (0.55 + 0.45 * st["kick"]) * up
+        tall = (0.85 + 0.35 * st["kick"]) * up
         if scene == 0:
-            ropes = [(0.0, tall * turn, 2, 0.0)]
+            ropes = [(0.0, tall * turn, 2, 0.25)]  # crests on the posts, so they trade places
         elif scene == 1:
-            ropes = [(0.0, 0.95 * up, 1, st["swing"])]
+            ropes = [(0.0, 1.15 * up, 1, st["swing"])]
         elif scene == 2:
-            ropes = [(-0.45, 0.35 * tall, 3, st["swing"]), (0.75, 0.25 * tall, 3, -st["swing"])]
+            ropes = [(-0.75, 0.45 * tall, 3, st["swing"]), (0.75, 0.45 * tall, 3, -st["swing"])]
         else:
             ropes = [(0.2 * turn, tall, 2, st["swing"])]
         if two and scene != 2:
@@ -130,7 +130,7 @@ def render(f, rgb):
         pulse = np.clip(1 - ((st["round"] * 2 - st["run"]) % 1) * 5, 0, 1)
         for k, (m, a, w, p) in enumerate(ropes):
             body, curls = _rope(st, m, a, w, p, 36)
-            coil = c["cable"] * (0.62 + 0.35 * st["kick"]) if k == 0 else c["brass"] * (0.45 + 0.25 * st["kick"])
+            coil = c["cable"] * (0.72 + 0.35 * st["kick"]) if k == 0 else c["brass"] * (0.45 + 0.25 * st["kick"])
             level = on * alive * s.light
             rgb += coil * (body * curls * level)[:, None]
             rgb += c["spark"] * (body * pulse * 0.9 * level)[:, None]

@@ -93,7 +93,7 @@ def render(f, rgb):
     # --- the sinking
     if ship > 0.02:
         d = v["bow"]  # metres towards the bow corner, about -2.4 to 2.4
-        two = s.drops >= 2
+        two = s.drops >= 1
         if act == 0:
             # 28 beats to go under. Each bass note knocks her down a little further
             v["water"] = min(1.0, v["water"] + beats / 34 * (0.75 + 0.9 * v["jolt"]))
@@ -140,7 +140,7 @@ def render(f, rgb):
         knock[0] += beats
         if knock[0] < 4:
             far = at.gaps[:, 5] * 2.6
-            if s.drops >= 2:
+            if s.drops >= 1:
                 far = np.minimum(far, at.gaps[:, 0] * 2.6)
             add(inside(np.abs(far - 1.25 * knock[0]) - 0.11) * np.exp(-knock[0] / 3) * ship, c["bone"])
     rgb *= max(s.light, 0.0)

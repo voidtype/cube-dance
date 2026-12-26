@@ -37,7 +37,7 @@ def setup(cube):
     alone = np.minimum(gap[:, REAL], 9)
     return {"hero": Hero("voice"), "score": Score(), "at": Place(cube), "floor": floor, "top": top, "posts": posts,
             "tall": [y[p] for p in posts], "utop": u[top].astype(np.float32), "near": near,
-            "gap": gap[np.arange(len(floor)), near], "cushion": y[floor] < -1.15, "T": np.full(4, SITTING), "V": np.zeros(4),
+            "gap": gap[np.arange(len(floor)), near], "cushion": y[floor] < -1.0, "T": np.full(4, SITTING), "V": np.zeros(4),
             "alone": alone, "shut": np.zeros(12), "clap": np.zeros(12), "heads": np.arange(8) * LAP / 8 + 0.68, "speed": np.zeros(8),
             "elbow": 0.0, "say": 0.0, "talker": 0, "count": 0, "nod": 0.0, "real": SITTING, "realv": 0.0, "breath": 0.0}
 
@@ -72,7 +72,7 @@ def render(f, rgb):
         st["T"][:], st["V"][:], st["shut"][:] = SITTING, 0, 0
         st["real"], st["realv"] = SITTING, 0.0
     party = s.storm > 0.62 and s.drops > 0
-    scene = (s.scene + 1 + (s.drops - 1) % 2) % 3 if party else -1  # every other chorus begins with the wave
+    scene = (s.scene + (s.drops - 1) % 2) % 3 if party else -1  # every other chorus begins with the wave
     st["breath"] += beats
     st["nod"] *= np.exp(-beats / 0.3)
     st["say"] *= np.exp(-beats / 0.35)

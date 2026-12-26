@@ -29,7 +29,10 @@ def setup(cube):
     g, p = Place(cube), cube.xyz.astype(np.float32)
     high = np.flatnonzero(p[:, 1] > 0.75)
     return {"hero": Hero("voice", 300, 950), "score": Score(), "at": g, "p": p, "high": high, "ph": p[high],
-            "sq": np.square(p).sum(axis=1), "wool": (0.86 + 0.28 * g.grain).astype(np.float32),
+            "all": np.column_stack((p, np.ones(cube.n), np.square(p).sum(axis=1))).astype(np.float32),
+            "low": np.flatnonzero(p[:, 1] < -0.9), "ground": p[:, 1] < -1.2,
+            "posts": [np.flatnonzero(np.hypot(p[:, 0] - x, p[:, 2] - z) < 0.42) for x, z in TURNS[[2, 0, 3, 1]]],
+            "wool": (0.86 + 0.28 * g.grain).astype(np.float32),
             "clock": 0.0, "hops": 0, "bar": -1, "puff": 0.0, "bubbles": [], "post": 0, "drift": 0.0,
             "gate": 1.0, "land": 0.0, "heap": 0.0,
             "spread": np.arange(FLOCK) * 4 / FLOCK, "tall": 0.75 + 0.25 * cube.rng.random(FLOCK)}
@@ -63,8 +66,7 @@ def render(f, rgb):
         d["land"] = 1.0
 
     # --- night ---------------------------------------------------------------------
-    low = np.clip(-0.9 - p[:, 1], 0, 0.1) * 10
-    rgb += c["navy"] * (low * alive * (0.20 + 0.12 * ear.rumble))[:, None]
+    rgb[d["low"]] = c["navy"] * (alive * (0.24 + 0.14 * ear.rumble))
 
     # --- the file of sheep along the top, one over the gate each bar ----------------------
     every = 2 if scene == 1 else 4
@@ -125,15 +127,15 @@ def render(f, rgb):
         y = -1.05 + 2.25 * d["tall"] * jump
         at = np.column_stack((xz[:, 0], y, xz[:, 1])).astype(np.float32)
         size = (0.40 + 0.07 * d["puff"] + 0.05 * (phase < 0.1)).astype(np.float32)
-        gap = d["sq"][:, None] + np.square(at).sum(axis=1) - 2 * (p @ at.T)
-        near = (gap / (size * size)).min(axis=1)
+        # squared distance to each ball, in ball sizes, all in one go
+        sums = np.vstack((-2 * at.T, np.square(at).sum(axis=1), np.ones(FLOCK))) / (size * size)
+        near = (d["all"] @ sums.astype(np.float32)).min(axis=1)
         ball = near < d["wool"]
         core = np.clip(1.2 - near, 0, 1)
-        amount = ball * d["heap"] * alive
-        rgb += c["cream"] * (amount * (0.62 + 0.25 * d["land"]))[:, None]
-        rgb += c["wool"] * (amount * core * (0.10 + 0.45 * d["puff"]))[:, None]
-        # the ground gives under them
-        rgb += c["grass"] * ((p[:, 1] < -1.2) * ~ball * d["heap"] * alive * (0.18 + 0.5 * d["land"]))[:, None]
+        amount = ball * np.float32(d["heap"] * alive)
+        grass = (d["ground"] & ~ball) * np.float32(d["heap"] * alive * (0.16 + 0.5 * d["land"]))
+        paint = np.stack((amount * np.float32(0.66 + 0.24 * d["land"]), amount * core * np.float32(0.10 + 0.45 * d["puff"]), grass), 1)
+        rgb += paint @ np.array([c["cream"], c["wool"], c["grass"]], np.float32)
 
     # --- the gate: three white bars, or loose and floating off round the top -------------------------
     if heap:
@@ -144,14 +146,14 @@ def render(f, rgb):
     gx, gz = ring(1.5 + drift)
     up = 0.05 * np.sin(drift * 9)
     fade = np.clip(1.7 - 0.8 * drift, 0, 1) * (1 if not calm else 0.8)
-    side = p[:, 0] - gx if int(1.5 + drift) % 2 else p[:, 2] - gz
-    near = (np.abs(p[:, 0] - gx) < 0.36) & (np.abs(p[:, 2] - gz) < 0.36) & (p[:, 1] > 0.9)
-    lean = side + (p[:, 1] - 1.15) * min(1.0, drift * 1.6) + up
-    bars = near * (np.abs(np.abs(lean) - 0.15) < 0.035) + near * (np.abs(lean) < 0.03)
+    ph, idx = d["ph"], d["high"]
+    side = ph[:, 0] - gx if int(1.5 + drift) % 2 else ph[:, 2] - gz
+    near = (np.abs(ph[:, 0] - gx) < 0.36) & (np.abs(ph[:, 2] - gz) < 0.36) & (ph[:, 1] > 0.9)
+    lean = np.abs(side + (ph[:, 1] - 1.15) * min(1.0, drift * 1.6) + up)
+    bars = near & ((np.abs(lean - 0.15) < 0.035) | (lean < 0.03))
     glow = min(1.0, 0.72 + 0.28 * clear + 0.3 * d["land"] * heap)
-    gate = bars * fade * glow * alive
-    rgb *= (1 - 0.9 * near * (bars == 0) * fade * (np.abs(lean) < 0.24) * (1 - 0.8 * clear) * (not heap))[:, None]
-    rgb += c["gate"] * gate[:, None]
+    keep = 1 - 0.9 * (near & ~bars & (lean < 0.24)) * fade * (1 - 0.8 * clear) * (not heap)
+    rgb[idx] = rgb[idx] * keep[:, None] + c["gate"] * (bars * fade * glow * alive)[:, None]
     rgb *= s.light
 
     # --- each sung note lets a bubble of sleep rise up a post, growing as it goes -----------------
@@ -162,7 +164,6 @@ def render(f, rgb):
         b[1] += beats * (0.32 if calm else 0.5)
     d["bubbles"] = [b for b in d["bubbles"] if b[1] < 0.95]
     for post, y in d["bubbles"]:
-        x, z = TURNS[(2, 0, 3, 1)[post]]
-        size = 0.05 + 0.07 * (y + 1)
-        dot = (np.abs(p[:, 1] - y) < size) & (np.abs(p[:, 0] - x) < 0.3) & (np.abs(p[:, 2] - z) < 0.3)
-        rgb += c["sleep"] * (dot * np.clip(4 * (0.97 - y), 0, 1) * (0.55 if raging else 0.95) * s.hero_light)[:, None]
+        idx = d["posts"][post]
+        idx = idx[np.abs(p[idx, 1] - y) < 0.05 + 0.07 * (y + 1)]
+        rgb[idx] += c["sleep"] * (np.clip(4 * (0.97 - y), 0, 1) * (0.7 if raging else 0.95) * s.hero_light)

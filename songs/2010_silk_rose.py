@@ -1,9 +1,10 @@
 """He doesn't love you: a silk rose stands beside a real one. Two green stems are neighbouring posts, two red blooms
 sit on top. Every sung syllable opens another petal on the live rose, which leans after a small gold sun walking past
 them both, blushes, tires and droops at dusk; the silk one stays the same flawless scarlet and never once turns.
-The drop holds a flame to them. It climbs the silk stem, the perfect petals shrivel into black beads that drip off the
-wire, and the live rose throws deep crimson petals right across the cube. Six bars on, and straight away at
-the next drop, the live one has won: it's a briar that climbs edge by edge round the frame, and it flowers in a new corner every two bars."""
+When the bottom falls out of the track there's one bare stem left. On the beat it comes back a rose the size of the cube
+bursts open from that corner, crimson with gold lips, over the floor and the far side. The first time a flame then
+climbs the silk stem and its petals shrivel into black beads. After that the live one has won: it's a briar that climbs
+edge by edge round the frame, each landing blooms out of a different corner, and it flowers in a new one every two bars."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU
 
@@ -15,42 +16,63 @@ SWATCHES = {"silk": "#FF1220", "blush": "#FF5C78", "crimson": "#C00028", "dusk":
 SILK, LIVE = 7, 6                       # neighbours on top of two posts
 SUNWAY = (3, 7, 5, 1)                   # the sun goes round this square, right past the silk one
 BRIAR = (4, 6, 7, 3, 2, 0, 1, 5, 4)     # the way the briar climbs
+BURSTS = (6, 1, 3, 4, 2, 5)              # the corner each landing blooms from
 
 
-class Turn:
-    """Hears the track step up to full weight. This song has no map on the deck, so the ear has to do it."""
+class Land:
+    """Hears the weight of the track arrive. There's no map of this song on the deck, so the ear has to do it.
 
-    def __init__(self, step=1.4):
-        self.step = step
+    ``drop`` is True on the frame it lands, ``drops`` counts them, ``since`` is beats since, ``count`` whole beats
+    since, ``storm`` 0-1 while the weight lasts, ``cut`` the light left while the bottom has just fallen out, and
+    ``turn`` picks a new version of the drop each time. It carries on over jumps, so a cue never repeats itself.
+    """
+
+    def __init__(self, leap=1.35, rest=40, floor=0.62, hold=1.0, box=16, keep=0.45, least=0.02):
+        self.leap, self.rest, self.floor, self.hold, self.box = leap, rest, floor, hold, box
+        self.keep, self.least, self.turn = keep, least, -1
         self.clear()
 
     def clear(self):
-        self.fast = self.slow = self.wide = self.full = 1e-3
-        self.since, self.drops, self.heard = 999.0, 0, 0.0
+        self.past, self.clock, self.top, self.now, self.wide, self.low, self.gap = [], 0.0, 1e-3, 0.0, 0.0, 0.0, 0.0
+        self.since, self.quiet, self.drops, self.count, self.storm, self.hush, self.cut = 999.0, 0.0, 0, 0, 0.0, 0.0, 1.0
         self.drop = self.heavy = False
-        self.storm = 0.0
 
     def follow(self, f, s):
-        beats = f.dt / s.span
         if f.discontinuity:
             self.clear()
-        wave = f.audio.wave
-        loud = f.audio.bass * 0.3 if wave is None or len(wave) < 16 else \
-            float(np.sqrt(np.mean(np.square(np.asarray(wave).mean(axis=1)))))
-        self.fast += (loud - self.fast) * (1 - np.exp(-beats / 0.8))
-        self.wide += (loud - self.wide) * (1 - np.exp(-beats / 3))
-        self.slow += (loud - self.slow) * (1 - np.exp(-beats / np.clip(self.heard, 1, 13)))
-        self.full = max(self.wide, self.full * np.exp(-beats / 4000))
-        self.heard = self.heard + beats if loud > 0.004 else 0.0
+        beats, wave, self.drop = f.dt / s.span, f.audio.wave, False
+        x = f.audio.bass * 0.3
+        if wave is not None and len(wave) >= 64:  # only the bottom end
+            total = np.cumsum(np.asarray(wave, np.float32).mean(axis=1))
+            x = float(np.sqrt(np.square((total[self.box:] - total[:-self.box]) / self.box).mean()))
+        self.clock += beats
         self.since = min(999.0, self.since + beats)
-        up = self.heard > 24 and self.fast > self.step * self.slow and self.fast > 0.86 * self.full and s.ear.rumble > 0.45
-        self.drop = bool(self.since > 40 and f.audio.beat < 0.5 and up)
-        if self.drop:
-            self.since, self.heavy = 0.0, True
+        self.past.append((self.clock, x))
+        while self.past[0][0] < self.clock - 14:
+            self.past.pop(0)
+        self.now = max(v for at, v in self.past if at > self.clock - 1.1)  # the loudest hit of the last beat
+        before = max((v for at, v in self.past if at < self.clock - 0.6), default=9.0)
+        self.top = max(self.now, self.top * np.exp(-beats / 1500))
+        back = self.gap > 0 and x > 0.8 * self.top  # straight back in after a gap
+        leapt = x > self.leap * before and x > self.floor * self.top
+        if self.clock > 24 and self.since > self.rest and x > self.least and (back or leapt):
+            self.drop = self.heavy = True
+            self.since, self.count, self.low = 0.0, 0, 0.0
             self.drops += 1
-        elif self.since > 12:
-            self.heavy = self.drops > 0 and self.wide > (0.60 if self.heavy else 0.78) * self.full
-        self.storm += (self.heavy - self.storm) * (1 - np.exp(-beats / (0.3 if self.heavy else 3)))
+            self.turn += 1
+        self.wide += (self.now - self.wide) * (1 - np.exp(-beats / 2))
+        if self.since > 10:
+            self.heavy = self.heavy and self.wide > self.keep * self.top
+        self.quiet = 0.0 if self.heavy else self.quiet + beats
+        self.count += s.ear.beat and self.since > 0.5
+        self.storm += (self.heavy - self.storm) * (1 - np.exp(-beats / (0.05 if self.heavy else 3)))
+        self.low = self.low + beats if self.since > 8 and self.now < 0.55 * before else 0.0
+        gone = self.low > self.hold and f.energy > 0.02
+        self.gap = 2.0 if gone else self.gap - beats
+        self.hush += (gone - self.hush) * (1 - np.exp(-beats / (0.15 if gone else 0.4)))
+        if self.drop:
+            self.hush = 0.0
+        self.cut = 1 - 0.94 * self.hush * float(np.clip(2 - self.low / 8, 0, 1))
         return self
 
 
@@ -61,7 +83,7 @@ def setup(cube):
     for k, (idx, along) in enumerate(path):
         way[idx] = np.minimum(way[idx], k + along)
     side = at.post & (at.x > 0)
-    return {"hero": Hero("voice", 260, 1300), "score": Score(), "turn": Turn(1.4), "at": at, "way": way,
+    return {"hero": Hero("voice", 260, 1300), "score": Score(fade=False), "turn": Land(1.35, hold=0.5), "at": at, "way": way,
             "silkpost": side & (at.z > 0), "livepost": side & (at.z < 0),
             "corner": np.asarray(cube.corner_xyz, np.float32), "xyz": np.asarray(cube.xyz, np.float32),
             "thorn": (way * 9) % 1.0 < 0.22, "open": 0.35, "sun": 0.0, "lean": np.zeros(3, np.float32),
@@ -88,10 +110,10 @@ def render(f, rgb):
     if f.discontinuity:
         st["sap"], st["shells"], st["beads"] = [], [], []
         st["burn"] = st["grow"] = 0.0
-    won = tn.storm > 0.25 and (tn.drops >= 2 or 24 < tn.since < 999)
+    won = tn.storm > 0.25 and (tn.turn % 3 != 0 or tn.since > 24)
     if tn.drop:
         st["burn"], st["grow"], st["bloom"] = 0.0, 0.0, 0
-        st["shells"] = [[0.0, 1.0]]
+        st["shells"] = []
         st["beads"] = []
 
     # --- the sun walks the front square, an edge every eight beats ------------------------------
@@ -104,16 +126,16 @@ def render(f, rgb):
     rgb += c["sun"] * (np.clip((0.17 - far) / 0.04, 0, 1) * 0.9 + np.clip(1 - far / 0.5, 0, 1) ** 2 * 0.25)[:, None]
 
     # --- stems. Sap climbs the live one on each beat, the silk one is only wire ------------------
-    silk_here = max(0.0, 1 - st["burn"] / 6) if tn.since < 64 else 1.0
+    silk_here = (max(0.0, 1 - st["burn"] / 6) if tn.since < 64 else 1.0) * (1 - tn.hush)
     if won:
         silk_here = 0.0
-    rgb[st["silkpost"]] += c["stem"] * (0.16 * silk_here)
-    rgb[st["livepost"]] += c["stem"] * 0.26
+    rgb[st["silkpost"]] += c["stem"] * (0.50 * silk_here)
+    rgb[st["livepost"]] += c["stem"] * 0.62
     if ear.beat and s.drive > 0.4:
         st["sap"].append(0.0)
     st["sap"] = [v + beats * 0.45 for v in st["sap"] if v < 1.1][-4:]
     for v in st["sap"]:
-        rgb[st["livepost"]] += (c["stem"] * 1.6 * np.clip(1 - np.abs(g.up[st["livepost"]] - v) / 0.07, 0, 1)[:, None])
+        rgb[st["livepost"]] += (c["stem"] * 2.2 * np.clip(1 - np.abs(g.up[st["livepost"]] - v) / 0.07, 0, 1)[:, None])
 
     # --- the drop: a flame up the silk stem, petals into beads -----------------------------------
     burning = tn.since < 24 and not won
@@ -141,7 +163,7 @@ def render(f, rgb):
         st["grow"] = min(8.0, st["grow"] + beats / 4)
         head = st["grow"]
         drawn = st["way"] < head
-        rgb += c["stem"] * (drawn * (0.10 + 0.9 * st["thorn"] * (0.35 + 0.65 * ear.thump)))[:, None]
+        rgb += c["stem"] * (drawn * (0.30 + 0.9 * st["thorn"] * (0.35 + 0.65 * ear.thump)))[:, None]
         rgb += c["sun"] * (np.clip(1 - np.abs(st["way"] - head) / 0.07, 0, 1) * (head < 8))[:, None]
         if ear.beat and int(tn.since + 0.5) % 8 == 0:
             st["bloom"] += 1
@@ -170,14 +192,17 @@ def render(f, rgb):
             w = np.clip((0.15 + 0.06 * r - np.abs(away - cup)) / 0.03, 0, 1) * shell[1] * max(0.0, 1.25 - r / 4.0)
             rgb += (c["crimson"] + (c["silk"] - c["crimson"]) * 0.5 * shell[1]) * w[:, None]
         st["shells"] = [v for v in st["shells"] if v[0] < 4.4][-4:]
-    rgb *= s.light
+    if tn.hush > 0.01:                  # one bare stem is all that's left
+        keep = np.full(g.n, 1 - tn.hush, np.float32)
+        keep[st["livepost"]] = 1
+        rgb *= keep[:, None]
 
     # --- the two blooms, last. The silk one never changes; the live one lives --------------------
     if silk_here > 0.01:
         size = 0.62 * (0.35 + 0.65 * silk_here)
         idx, w = petals(xyz, st["corner"][SILK], size, 0.0)
         shade = c["silk"] * silk_here ** 0.5
-        rgb[idx] = shade * (w * 0.85 * s.hero_light)[:, None]
+        rgb[idx] = shade * (w * 0.85 * (1 - tn.hush))[:, None]
     if not won:
         st["tired"] += (np.clip((s.calm - 6) / 24, 0, 1) - st["tired"]) * (1 - np.exp(-beats / 3))
         tired = st["tired"] * (1 - 0.6 * h.level)
@@ -191,4 +216,20 @@ def render(f, rgb):
         mix = np.clip(0.75 * high + 0.3 * h.level - 0.8 * tn.storm - tired, 0, 1)
         shade = c["crimson"] + (c["blush"] - c["crimson"]) * mix
         shade = shade + (c["dusk"] - shade) * min(0.75, 0.8 * tired)
-        rgb[idx] = shade * (w * (0.6 + 0.6 * h.shine + 0.35 * st["fresh"]) * s.hero_light)[:, None]
+        rgb[idx] = shade * (w * (0.6 + 0.6 * h.shine + 0.35 * st["fresh"]) * (1 - tn.hush))[:, None]
+
+    # --- the landing: a rose as big as the cube, open on the beat, then closing back to its corner --------
+    if tn.since < 14 and tn.heavy:
+        root = st["corner"][BURSTS[tn.turn % 6]]
+        size = 0.9 + 3.2 * min(1.0, tn.since / 0.8) ** 0.7
+        size = size - 3.0 * np.clip((tn.since - 5) / 9, 0, 1) ** 1.5
+        away = np.sqrt(np.square(xyz - root).sum(axis=1))
+        angle = np.arctan2(xyz[:, 1] - root[1], xyz[:, 0] - root[0] + 0.7 * (xyz[:, 2] - root[2])) / TAU
+        wound = (away / 0.85 - 2 * angle - 0.12 * tn.since) % 1.0      # petals wound round each other
+        on = away < size
+        rgb *= np.where(on, 0.0, 0.5)[:, None]
+        petal = on * (wound < 0.62) * (0.40 + 0.60 * (wound / 0.62) ** 2) * (0.85 + 0.15 * ear.thump)
+        lip = on * (wound > 0.50) * (wound < 0.62)
+        near = np.clip(1 - away / 3.2, 0, 1)[:, None]
+        rgb += (c["silk"] + (c["crimson"] - c["silk"]) * near) * (petal * (1 - 0.8 * lip))[:, None]
+        rgb += c["sun"] * (lip * 1.0)[:, None]

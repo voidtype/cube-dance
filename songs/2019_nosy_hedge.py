@@ -33,7 +33,7 @@ def setup(cube):
     leaf = (1.9 * (x + 1.1 * y + z) + 0.05 * np.sin(23 * (x - y + z)) + 7 * g.lane) % 1.0
     return {"hero": Hero("voice", 300, 1200), "score": Score(), "at": g, "x": x, "y": y, "z": z, "bed": gap.argmin(axis=1), "gap": gap.min(axis=1).astype(np.float32), "bud": np.full(len(spots), 9.0),
             "crop": 0, "jump": 0, "shot": 9.0,
-            "along": along, "side": side, "roof": y > 0.9, "clump": leaf < 0.44, "leaf": leaf.astype(np.float32),
+            "along": along, "side": side, "roof": y > 0.9, "clump": (leaf < 0.44) | g.post, "body": g.post | g.corner | (g.up < 0.14) & (np.abs(np.abs(along) - 0.62) < 0.40) | (g.up > 0.95) & (np.abs(along) > 0.5), "leaf": leaf.astype(np.float32),
             "wall": np.full(4, -0.55), "where": 0, "open": 0.0, "look": 0.0, "goal": 0.0, "moved": 9.0, "said": 0,
             "snip": 9.0, "act": -1, "wild": False, "tick": 0, "flash": 0.0, "bump": 0.0, "stare": 0.0, "blink": 9.0}
 
@@ -73,9 +73,9 @@ def jungle(f, rgb, m, s, shape, b, alive):
         side = (0, 1)[int(s.since // 16) % 2]
         inside = (m["side"] == side) & (np.abs(m["along"]) < 1.05 * part) & ~g.post
         green = green & ~inside
-    leaf = m["leaf"]
+    # solid blocks of box hedge, not dashes: whole posts, fat clumps on the floor, a clipped edge on the roof
     level = alive * k["hedge"] * (0.95 + 0.35 * m["bump"])
-    rgb += c["leaf"] * (green * (leaf < 0.70) * level)[:, None]
+    rgb += c["leaf"] * ((green & m["body"]) * level)[:, None]
     if m["shot"] < 1.2:  # the growing edge
         rgb += c["trim"] * ((np.abs(y - top) < 0.10) * 1.1)[:, None]
     if part:  # flowers grow thick inside it

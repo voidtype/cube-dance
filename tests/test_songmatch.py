@@ -150,3 +150,12 @@ def test_score_lands_drops_on_the_beat_and_fades_before_them():
 
 def test_a_guest_in_the_artist_part_does_not_hide_the_song(folder):
     assert plain("BCee Feat. Ad-Apt - Heartache") != plain("BCee Feat. Someone - Lost & Found")
+
+
+def test_one_song_listed_under_two_names_gives_each_name_its_own_show(tmp_path):
+    long = dict(title="03. Oskar Fane & Mina - Low Tide", artist="", bpm=172, seconds=234)
+    short = dict(title="Low Tide", artist="Oskar Fane/Mina", bpm=172, seconds=234)
+    for name, song in (("a_short", short), ("b_long", long)):
+        (tmp_path / f"{name}.py").write_text(CODE.format(song=song), encoding="utf-8")
+    for want, song in (("a_short", short), ("b_long", long)):
+        assert best(tmp_path, title=song["title"], artist=song["artist"], bpm=172, duration_s=234) == want

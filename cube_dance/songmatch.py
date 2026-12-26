@@ -237,5 +237,7 @@ class SongPrograms:
         if not title or not self.programs:
             return None
         scores = {i: self.score(i, title, artist, bpm, duration_s) for i in self._possible(title, artist)}
-        top = max(scores, key=scores.__getitem__, default=None)
+        # The same song can be in a library twice under two names: on a tie, the exact name wins
+        named = lambda i: (self.programs[i].title == title, self.programs[i].artist == artist)
+        top = max(scores, key=lambda i: (round(scores[i], 6), *named(i)), default=None)
         return (self.programs[top], scores[top]) if top is not None and scores[top] >= self.enough else None

@@ -32,8 +32,8 @@ def setup(cube):
     mortar = (ring * 7 + 0.5 * row) % 1.0
     post = [cube.route(c, c + 2) for c in RING]
     return {
-        "hero": Hero("lead", 300, 1400), "score": Score(), "xyz": cube.xyz.astype(np.float32), "y": y,
-        "ring": ring, "brick": (rail * (np.abs(mortar - 0.5) < 0.38)).astype(np.float32), "low": y < 0, "post": post,
+        "hero": Hero("lead", 300, 1400), "score": Score(), "xyz": cube.xyz.astype(np.float32),
+        "brick": [np.flatnonzero(rail & (np.abs(mortar - 0.5) < 0.38) & half) for half in (y < 0, y >= 0)], "post": post,
         "corner": np.asarray(cube.corner_xyz), "block": np.zeros(8), "coins": [], "walk": 0.0, "slot": 0,
         "hit": -1, "flow": 0.0, "trail": [], "bump": 0.0, "torch": 0.0,
     }
@@ -66,10 +66,10 @@ def through(st, clock):
 
 
 def figure(st, rgb, at, size, skin, core, much):
-    d = np.sqrt(np.square(st["xyz"] - at.astype(np.float32)).sum(axis=1))
-    rgb += np.outer(np.clip((size - d) / 0.03, 0, 1) * much, skin)
-    rgb += np.outer(np.clip((size * 0.45 - d) / 0.03, 0, 1) * much * 0.8, core)
-    return d
+    idx = np.flatnonzero(np.abs(st["xyz"][:, 0] - at[0]) < size)
+    d = st["xyz"][idx] - at.astype(np.float32)
+    d = np.sqrt(np.einsum("ij,ij->i", d, d))
+    rgb[idx] += np.outer(np.clip((size - d) / 0.03, 0, 1) * much, skin) + np.outer(np.clip((size * 0.45 - d) / 0.03, 0, 1) * much * 0.8, core)
 
 
 def render(f, rgb):
@@ -96,7 +96,7 @@ def render(f, rgb):
     st["block"] *= np.exp(-beats / 0.7)
     st["flow"] += beats * (0.6 + 1.2 * ear.rumble)
     st["torch"] += (calm - st["torch"]) * (1 - np.exp(-beats / 1.0))
-    y, walk = st["y"], st["walk"]
+    walk = st["walk"]
 
     # --- where he is ---
     inside = -1
@@ -130,7 +130,7 @@ def render(f, rgb):
     st["coins"] = st["coins"][-10:]
 
     # --- the bricks: under his feet, brightest where he lands ---
-    ground = ~st["low"] if storm else st["low"]
+    ground = st["brick"][int(storm)]
     if scene == 3:
         k = walk % 8
         for i, (idx, u) in enumerate(st["post"]):
@@ -140,9 +140,10 @@ def render(f, rgb):
         idx, u = st["post"][3]
         rgb[idx] += c["shine"] * ((u > 0.952) * 0.8 * (k > 5.5))[:, None]
     base = 0.13 * (1 - st["torch"]) + 0.05 * st["bump"]
-    near = np.clip(1 - np.sqrt(np.square(st["xyz"] - him.astype(np.float32)).sum(axis=1)) / 0.95, 0, 1)
     if scene != 1:
-        rgb += np.outer(st["brick"] * ground * alive * (base + near * (0.55 + 0.45 * st["bump"])), c["brick"])
+        d = st["xyz"][ground] - him.astype(np.float32)
+        near = np.clip(1 - np.sqrt(np.einsum("ij,ij->i", d, d)) / 0.95, 0, 1)
+        rgb[ground] += np.outer(alive * (base + near * (0.55 + 0.45 * st["bump"])), c["brick"])
 
     # --- the pipes ---
     if storm:
@@ -187,9 +188,7 @@ def render(f, rgb):
             continue
         left.append(coin)
         idx, u = f.cube.route(a, b)
-        at = start + pace * age * 0.36 if pace and start < 0.5 else (age / 1.8 if pace and start > 0.5 else start + 0.0)
-        if pace and start == 0.5:
-            at = 0.10 + age * 0.5
+        at = start if not pace else 0.10 + age * 0.5 if start == 0.5 else age / pace
         turn = abs(np.cos(np.pi * age * 1.5))  # spinning: wide, then edge on
         d = np.abs(u - at)
         fade = min(1.0, (life - age) / 0.5) * alive * s.hero_light

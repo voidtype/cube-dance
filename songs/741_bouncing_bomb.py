@@ -37,7 +37,7 @@ def setup(cube):
     return {"hero": Hero("stab", 300, 2000), "score": Score(fade=False), "fuses": fuses, "x": x, "y": y, "z": z,
             "pairs": [np.minimum(g.gaps[:, j], g.gaps[:, j ^ 7]).astype(np.float32) for j in range(4)], "bells": [], "n": 0,
             "post": g.post, "stand": g.post | g.corner, "up": g.up.astype(np.float32), "kerb": kerb, "kerb_at": (x[kerb], z[kerb]),
-            "pos": 0.0, "clock": 0.0, "beat": 0, "sum": 0.0, "had": 1e-3, "bars": np.zeros(16), "first": 0, "dark": 0.0, "bang": 99.0, "ripples": [], "street": (g.lane < 0.25) & ~g.post}
+            "pos": 0.0, "clock": 0.0, "beat": 0, "sum": 0.0, "had": 1e-3, "bars": np.zeros(16), "first": 0, "dark": 0.0, "bang": 99.0, "bangs": 0, "ripples": [], "street": (g.lane < 0.25) & ~g.post}
 
 
 def ring(u):
@@ -104,13 +104,14 @@ def render(f, rgb):
         accent(f, st, count, beats)
         count = max(0, count - st["first"])
     whole = count + min(max(part, 0.0), 0.999)
-    was, pos, cycle = st["pos"], whole % ROUND, int(whole // ROUND)
+    was, pos = st["pos"], whole % ROUND
     st["pos"] = pos
     st["bang"] += beats
     if (s.drop or was > 28 and pos < 4) and alive > 0.4 or f.pad["bang"].pressed:
         st["bang"] = 0.0
+        st["bangs"] += 1
     bang = st["bang"]
-    kind = 3 if s.drops >= 2 and s.since < 34 else cycle % 4
+    kind = 3 if s.drops >= 2 and s.since < 34 else (0, 1, 3, 2)[st["bangs"] % 4]
     fuse_only = pos >= 28 and bang > 2
     st["dark"] += (fuse_only - st["dark"]) * (1 - np.exp(-beats / 0.25)) if bang > 0 else -st["dark"]
 
@@ -119,7 +120,7 @@ def render(f, rgb):
     blue, orange, brass, white = (np.zeros(n, np.float32) for _ in range(4))
 
     # The street: a few dim blue strips, there so that something black can pass in front of them
-    blue += st["street"] * float(alive * (0.18 + 0.16 * ear.thump * s.drive))
+    blue += st["street"] * float(alive * (0.15 + 0.13 * ear.thump * s.drive))
 
     # The horns: two opposite corners open like bells, and the pair changes with every stab
     if h.note:

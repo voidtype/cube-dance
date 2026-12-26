@@ -24,7 +24,7 @@ def setup(cube):
         "tap": np.hypot(g.x - 1, g.z + 1),  # how far each light is from the post it's poured down
         "floor": (g.y < -0.88), "speck": (lane * 7.0 + g.grain * 0.10) % 1.0, "rise": 0.5 + 0.8 * lane,
         "level": -1.0, "tx": 0.0, "tz": 0.0, "goal": -1.0, "gx": 0.0, "gz": 0.0, "fizz": 0.0, "swirl": 0.0,
-        "since": 0.0, "jump": 0.0, "rings": [], "bang": 0.0, "clink": 0.0, "pour": 0.0, "pour_on": 0.0, "n": 0,
+        "since": 0.0, "jump": 0.0, "rings": [], "bang": 0.0, "clink": 0.0, "pour": 0.0, "pour_on": 0.0, "n": 0, "weight": 0.0, "heavy": False,
         "race": np.full(4, 1.0), "pints": 0,
     }
 
@@ -48,7 +48,10 @@ def render(f, rgb):
         s["since"] = 0.0
         s["n"] += 1
     n, phase = s["n"], min(1.0, s["since"])
-    loud = m.drive > 0.5 and (m.opened > 32 or m.since < 900)
+    # This bass stops and starts, so judge the weight over a couple of bars
+    s["weight"] += (ear.drive - s["weight"]) * (1 - np.exp(-beats / 8))
+    s["heavy"] = s["weight"] > (0.13 if s["heavy"] else 0.4)
+    loud = s["heavy"] and (n >= 32 or m.since < 900)
     drunk = m.togo < 5 and m.drops == 0  # necked in one, just before the drop
     if m.drop or f.pad["slam"].pressed:
         s["n"] = n = 0
@@ -63,10 +66,8 @@ def render(f, rgb):
 
     # What's being done with the beer: a new thing every eight bars
     act = n // 32
-    if int(f.t * 0.5) != s.get('dbg'):
-        s['dbg'] = int(f.t * 0.5); print('DBG', round(f.t,1), 'open', m.opened, 'n', n, 'drive', round(m.drive,2), round(ear.drive,2), 'rage', m._raging, 'conf', round(getattr(f.audio,'beat_confidence',-1),2), 'goal', round(s['goal'],2), 'togo', round(m.togo), 'light', round(m.light,2), 'bass', round(h.level,2), 'jump', f.discontinuity)
     if not loud:
-        what = "swirl" if m.opened > 40 else "pour"
+        what = "swirl" if n > 40 else "pour"
     elif m.since < 900:
         what = ("slam", "race", "clink", "gulp", "rock")[act % 5]
     else:
@@ -81,7 +82,7 @@ def render(f, rgb):
         s["goal"], s["gx"], s["gz"] = 0.7 - 1.9 * lean, -1.5 * lean, -1.5 * lean
         what = "gulp"
     elif what == "pour":
-        s["goal"] = min(0.72, s["goal"] + beats / 44 * alive)
+        s["goal"] = min(0.72, s["goal"] + beats / 17 * alive)
         s["gx"] = s["gz"] = 0.0
     elif what == "swirl":
         s["swirl"] += beats / 16

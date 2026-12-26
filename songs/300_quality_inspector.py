@@ -27,8 +27,10 @@ def setup(cube):
     y, z = p[walls["right"], 1], p[walls["right"], 2]
     side = np.where(np.abs(y) > np.abs(z), np.where(y > 0, 0, 2), np.where(z > 0, 1, 3))
     outer = np.maximum(np.abs(y), np.abs(z)) > 0.93
+    bracket = np.minimum(np.abs(y), np.abs(z)) > 0.42  # like the corners of a viewfinder
+    rims = {k: np.sort(np.abs(p[i]), axis=1)[:, 1] > 0.93 for k, i in walls.items()}
     belt = np.flatnonzero((np.abs(p[:, 1]) > 0.74) & (p[:, 1] < 0) & (np.abs(p[:, 2]) > 0.74))
-    return {"hero": Hero("stab", 260, 1400), "score": Score(), "p": p, "walls": walls, "side": side, "outer": outer,
+    return {"hero": Hero("stab", 260, 1400), "score": Score(), "p": p, "walls": walls, "side": side, "outer": outer, "bracket": bracket, "rims": rims,
             "belt": belt, "count": 4, "at": 4.0, "wait": 9.0, "arrived": 9.0, "stamp": 9.0, "stamps": 0,
             "wobble": 0.0, "nudge": 0.0}
 
@@ -80,7 +82,7 @@ def render(f, rgb):
         a, b = CROOKED[n % 8]
         if a == b == 0:
             hit = np.exp(-age / 0.9)
-            tone = pink * (0.30 + 0.75 * hit) + white * (0.35 * np.exp(-age / 0.15))
+            tone = pink * (0.95 * hit) + white * (0.35 * np.exp(-age / 0.15))
             rgb[gauge] += tone * (moving * alive)
         else:
             if age < 0.4:  # it doesn't fit: only part of it is in the frame
@@ -101,7 +103,7 @@ def render(f, rgb):
         rgb += pink * (inside(off, 0.012) * (0.35 + 0.35 * h.level + 0.6 * st["nudge"]) * rest * alive * s.hero_light)[:, None]
     # --- the gauge ------------------------------------------------------------------------------
     sides = 4 if s.togo > 32 else int(np.ceil(s.togo / 8))  # four, three, two, one
-    show = st["outer"] & (st["side"] < sides)
+    show = st["outer"] & (st["side"] < sides) & (st["bracket"] | (rest > 0.5) | (s.togo < 32))
     last = st["side"] == sides - 1
     level = 0.22 + 0.10 * ear.thump * moving + (0.55 * (s.togo < 32) * last * np.exp(-(f.audio.beat % 1.0) / 0.4))
     rgb[gauge] = np.maximum(rgb[gauge], white * (show * level * alive)[:, None])
@@ -130,7 +132,8 @@ def stamping(f, rgb, st, s):
     idx, away = walls[wall], p[:, axis] * side  # 1 at the wall being stamped, -1 at the far one
     hit = np.exp(-age / 0.45)
     # The work: always there, blazing when it's struck
-    rgb[idx] += c["pink"] * (0.26 + 0.85 * hit) + c["white"] * (0.45 * np.exp(-age / 0.12))
+    rgb[idx] += c["pink"] * (1.05 * hit) + c["white"] * (0.45 * np.exp(-age / 0.12))
+    rgb[idx] = np.maximum(rgb[idx], c["pink"] * (0.42 * st["rims"][wall])[:, None])
     # The blow runs back through the frame as a hard pink ring
     ring = 1 - 2.3 * age / 0.9
     if ring > -1.1 and (first or n % 4 == 0):
@@ -143,7 +146,7 @@ def stamping(f, rgb, st, s):
     thick = 0.075 + 0.05 * hit
     rgb += c["white"] * (inside(np.abs(away - plate) - thick, 0.012) * (0.75 + 0.25 * hit) * s.hero_light)[:, None]
     if scene == 2:  # the finished half stays warm on the other side
-        rgb[walls[("right", "left")[n % 2]]] += c["pink"] * (0.40 * np.exp(-age / 1.2))
+        rgb[walls[("right", "left")[n % 2]]] += c["pink"] * (0.40 * np.exp(-age / 0.7))
     # Passed: a white tick of light on the corners of the gauge every fourth stamp
     if n % 4 == 3:
         q = p[idx]
