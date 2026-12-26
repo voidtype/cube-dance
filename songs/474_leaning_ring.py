@@ -3,7 +3,7 @@ hot blue-white ball in the middle of the cube, seen only where its skin reaches 
 that whips round it. A thin dusty rose ring leans round it like a gyroscope and cuts the posts at two
 heights as it tips and rights itself, and every note of the lead is a white-hot bead on that cut. Before
 the drop it wobbles like a top running down. At the drop it goes over end to end, again and again, and
-slings its dust out to the corners, where it piles up. The second drop has two rings, crossed like gimbals.
+slings its dust out to the corners, where it piles up. The second drop has two rings, rose and amber, crossed like gimbals.
 """
 import numpy as np
 
@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Gomeisa", "artist": "Ivy Lab", "bpm": 174, "seconds": 348}
-SWATCHES = {"core": "#e6f1ff", "blue": "#2f6dff", "rose": "#f0506e", "dust": "#a8324a"}
+SWATCHES = {"core": "#e6f1ff", "blue": "#2f6dff", "rose": "#f0506e", "dust": "#a8324a", "gimbal": "#ff8a3c"}
 
 
 def _clear(s):
@@ -97,7 +97,7 @@ def render(f, rgb):
 
     # --- the ring and the ghost of where it just was
     off = _off(s, n)
-    width = 0.055 + 0.035 * storm
+    width = 0.065 + 0.055 * storm
     ring = np.clip(1.7 - off / width, 0, 1)
     s["echo"] += beats
     if s["echo"] > 0.22:
@@ -110,7 +110,7 @@ def render(f, rgb):
     if storm > 0.3 and (second or scene == 1):  # the other gimbal
         m = _normal(s["lean"] + np.pi / 2, s["sway"] * 0.7, -0.6 * s["flip"])
         other = np.clip(1.7 - _off(s, m) / width, 0, 1)
-        rgb += c["blue"] * (other * 0.8 * storm * alive * s["near"])[:, None]
+        rgb += c["gimbal"] * (other * 0.9 * storm * alive * s["near"])[:, None]
         rgb += c["core"] * (np.minimum(ring, other) * storm * alive)[:, None]
 
     # --- dust flung out to the corners

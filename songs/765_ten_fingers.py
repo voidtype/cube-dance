@@ -1,6 +1,7 @@
 """Ten fingers on a wall. Each piano chord presses three short ivory bars into the top edge, placed by
 how high it sounds, and each bar drops a slim gold shadow that lands on the floor beneath and stays, so the
-riff writes itself round the foot of the cube. At the drop the hands jump an octave and all the shadows
+riff writes itself round the foot of the cube. Under it the kick knocks
+red felt hammers up the two front posts. At the drop the hands jump an octave and all the shadows
 stand up: each chord throws gold pillars up three of the posts, at three heights, with ivory tips. Then the
 piano turns over and they hang from the ceiling, and the second drop plays both hands against each other.
 In the long breakdown the light sinks, and the shadows on the floor stretch slowly up the four posts.
@@ -92,6 +93,12 @@ def render(f, rgb):
     # Felt: a thin red hammer line between the keys, on the kick
     felt = top * (np.abs(inn - 0.02) < 0.06) * ear.thump * s.drive
     rgb += c["felt"] * (felt * 0.8 * alive)[:, None]
+
+    # The hammers behind the front posts, struck by the kick until the pillars take over
+    knock = st["column"] * (st["post"] >= 2)
+    high = 0.30 + 0.32 * ear.thump
+    slat = knock * (up > 0.10) * (up < high) * ((up * 20) % 1.0 < 0.66)
+    rgb += c["felt"] * (slat * (0.45 + 0.55 * ear.thump + 0.4 * (high - up < 0.07)) * min(1.0, 1.4 * s.drive) * quiet * alive)[:, None]
 
     # --- the pillars ----------------------------------------------------------------------
     if stand > 0.02:

@@ -104,10 +104,10 @@ def render(f, rgb):
         v, vy = st["vent"], y[st["vent"]]
         ceiling = -1.0 + 1.9 * st["fume"] + 0.15 * ear.thump - 0.5 * st["puff"]
         slab = (vy * 0.62 - st["climb"] * st["slow"] + 5 * st["puff"]) % 1.0
-        on = (slab < 0.52) & (vy < ceiling) & (vy > lake + 0.05)
-        hot = on & (slab > 0.42)  # the leading edge glows
+        on = (slab < 0.52 + 0.16 * storm) & (vy < ceiling) & (vy > lake + 0.05)
+        hot = on & (slab > 0.42 + 0.16 * storm)  # the leading edge glows
         thin = 1.0 - 0.45 * np.clip((vy + 1) / 2, 0, 1)
-        rgb[v] += c["ochre"] * (on * thin * ((0.62 + 0.30 * ear.thump) * heard))[:, None]
+        rgb[v] += c["ochre"] * (on * thin * ((0.62 + 0.15 * storm + 0.30 * ear.thump) * heard))[:, None]
         rgb[v] += c["sulphur"] * (hot * (0.45 * heard))[:, None]
 
     def bird(off, wings, light, size=1.0):

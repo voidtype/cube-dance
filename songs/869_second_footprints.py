@@ -1,9 +1,9 @@
 """A hermit in a dark cave, and the night he isn't alone. You never see anyone, only footprints: sole,
-gap and heel, left then right, burning out behind each walker. One white pair goes round the cave floor
-by itself while water drips down the walls. In the breakdown a violet pair starts far behind him and gains
+gap and heel, left then right, burning out behind each walker. One white pair goes round the front of the cave,
+floor, wall, roof and wall, and every kick lights its old prints again while water drips down the walls. In the breakdown a violet pair starts far behind him and gains
 on him, a little closer every few beats, until they fall in step side by side. At the drop dozens of pairs
 pour down the walls and march round the floor, and the synth is the two of them, now giants, stamping
-round the roof. In the second drop the floor glows violet and the crowd crosses it as black prints.
+round the front. In the second drop the floor glows violet and the crowd crosses it as black prints.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -20,7 +20,8 @@ def setup(cube):
     side = np.where(np.abs(x) >= np.abs(z), np.where(x < 0, 0, 2), np.where(z > 0, 1, 3))
     along = np.choose(side, [(z + 1) / 2, (x + 1) / 2, (1 - z) / 2, (1 - x) / 2])
     u = ((side + along) % 4).astype(np.float32)
-    floor, top = y < -0.88, y > 0.88
+    face = z > 0.6  # the side the crowd sees gets every strip, the rest only the outer ones
+    floor, top = (y < -0.88) | face & (y < -0.6), (y > 0.88) | face & (y > 0.6)
     wall = ~floor & ~top
     # Left and right feet use the strips on either side of the middle of each edge
     lane = np.zeros(cube.n, bool)
@@ -30,7 +31,14 @@ def setup(cube):
         lane[part] = off[part] > np.median(off[part])
     lane[wall] = ((u[wall] + 0.5) % 1) > 0.5
 
-    def prints(way):
+    # A path round the front face: along the floor, up the right post, back over the top, down the left post
+    ax, ay = np.abs(x), np.abs(y)
+    v = np.choose(np.where(ay >= ax, np.where(y < 0, 0, 2), np.where(x > 0, 1, 3)),
+                  [(x + 1) / 2, 1 + (y + 1) / 2, 2 + (1 - x) / 2, 3 + (1 - y) / 2]) % 4
+    rim = np.maximum(ax, ay)
+    outer = rim > np.median(rim[face])
+
+    def prints(way, lane=lane):
         n = np.floor(way * PER).astype(int)
         part = way * PER - n
         sole = (np.abs(part - 0.40) < 0.27) | (np.abs(part - 0.86) < 0.075)
@@ -38,14 +46,15 @@ def setup(cube):
 
     ring, ring_on, ring_by = prints(u)
     down, down_on, down_by = prints((1 - y) / 2 * 0.999)
-    big = u * 2  # a giant's stride is half an edge
+    path, path_on, path_by = prints(v, outer)
+    big = v * 2  # a giant's stride is half an edge
     part = big % 1
     giant = (np.abs(part - 0.40) < 0.27) | (np.abs(part - 0.84) < 0.08)
     return {
         "hero": Hero("lead", 280, 1200), "score": Score(), "floor": floor, "top": top, "wall": wall,
         "ring": ring % (4 * PER), "ring_on": ring_on, "down": down, "down_on": down_on,
-        "ring_by": ring_by, "down_by": down_by, "h": (y + 1) / 2,
-        "giant": np.where(top & giant, big.astype(int) % 8, -1), "lane": lane, "side": side,
+        "face": face, "path": path % (4 * PER), "path_on": path_on, "path_by": path_by, "ring_by": ring_by, "down_by": down_by, "h": (y + 1) / 2,
+        "giant": np.where(face & giant, big.astype(int) % 8, -1), "lane": lane, "side": side,
         "reach": np.array([np.abs((u - k + 2) % 4 - 2) for k in range(4)]), "post": np.round(u).astype(int) % 4,
         "step": 0, "half": 0, "fresh": 0.0, "gap": 12.0, "company": 0.0, "leap": 0, "stamps": [], "drip": 9.0, "drip_at": 0, "since": 0.0,
     }
@@ -74,12 +83,12 @@ def render(f, rgb):
     # --- the cave: a drop of water now and then ------------------------------------
     quiet = alive * (1 - storm)
     g["drip"] += beats
-    if g["drip"] > 3.6 and stepped:
-        g["drip"], g["drip_at"] = 0.0, (g["drip_at"] + 1 + step % 2) % 4
+    if g["drip"] > 2.6 and stepped:
+        g["drip"], g["drip_at"] = 0.0, 2 if g["drip_at"] == 1 else 1  # the two front walls take turns
     if quiet > 0.05 and g["drip"] < 2.4:
         here = g["post"] == g["drip_at"]
         fall = 1 - g["drip"] ** 2 / 1.6
-        rgb += c["drip"] * ((g["wall"] & here & (np.abs(g["h"] - fall) < 0.05)) * quiet)[:, None]
+        rgb += c["drip"] * ((g["wall"] & here & (np.abs(g["h"] - fall) < 0.08)) * quiet)[:, None]
         if fall < 0:  # it lands, and the puddle opens
             ripple = np.abs(g["reach"][g["drip_at"]] - 0.9 * (g["drip"] - 1.26)) < 0.045
             rgb += c["drip"] * ((g["floor"] & ripple) * quiet * (2.4 - g["drip"]) * 0.7)[:, None]
@@ -95,19 +104,21 @@ def render(f, rgb):
         g["company"] = max(g["company"], 0.9)
     pace = step // 2 if storm < 0.3 else step
     if storm < 0.98:
-        lone = np.array([1.0, 0.8, 0.62, 0.48, 0.36, 0.26, 0.18, 0.12])
-        wide = g["floor"] & (g["ring_on"] | g["ring_by"])  # alone, a print is the whole width of the path
-        walk = wide if g["gap"] > 3 else g["floor"] & g["ring_on"]
-        old = (pace - g["ring"]) % laps
-        his = np.where(old < 8, lone[np.minimum(old, 7)], 0) * walk
-        old = (pace - int(round(g["gap"])) - g["ring"]) % laps
-        hers = np.where(old < 8, lone[np.minimum(old, 7)], 0) * g["floor"]
+        # The path behind him goes cold slowly, slower with a beat under him, and each kick lights it all again
+        far = 9 + int(round(7 * s.drive))
+        lone = np.append(np.maximum(0.88 ** np.arange(far), 0.2 + 0.75 * ear.thump * s.drive), 0)
+        lone[0] = 1.15
+        wide = g["face"] & (g["path_on"] | g["path_by"])  # alone, a print is the whole width of the path
+        walk = wide if g["gap"] > 3 else g["face"] & g["path_on"]
+        old = (pace - g["path"]) % laps
+        his = lone[np.minimum(old, far)] * walk
+        old = (pace - int(round(g["gap"])) - g["path"]) % laps
+        hers = lone[np.minimum(old, far)]
         if g["gap"] > 3:
             hers = hers * wide
-        else:  # beside him now: the same steps on the other strips, and an echo on the roof
-            old = (pace - g["ring"]) % laps
-            beside = lone[np.minimum(old, 7)] * (old < 8)
-            hers = beside * (g["floor"] & g["ring_by"] | g["top"] & g["ring_on"])
+        else:  # beside him now: the same steps on the other strips
+            old = (pace - g["path"]) % laps
+            hers = lone[np.minimum(old, far)] * (g["face"] & g["path_by"])
         glow = quiet * press * (0.95 + 0.4 * h.level) * s.hero_light
         rgb += c["white"] * (his * glow * 1.1)[:, None]
         rgb += (0.85 * c["violet"] + 0.15 * c["rose"]) * (hers * glow * g["company"] * 1.35)[:, None]
@@ -144,7 +155,7 @@ def render(f, rgb):
             crowd += march(laps - g["ring"], g["top"] & ring, ring_by, step, 4)
             crowd += march(PER - g["down"], wall & (g["post"] % 2 == (ear.beats // 8) % 2), wall_by, step)
         elif scene == 2:  # they crowd onto one side at a time, and stamp
-            near = g["side"] == (ear.beats // 4) % 4
+            near = g["side"] == (1, 2, 1, 0)[(ear.beats // 4) % 4]  # the front every other bar
             now = (ring & (g["floor"] | g["top"]) | wall) & near
             crowd += crew[(g["ring"] + g["down"] + 3 * (ring_by | wall_by)) % 4] * (now * (0.35 + 0.75 * ear.thump))[:, None]
             crowd += march(g["ring"], g["floor"] & ring & ~near, ring_by, step, 4)
@@ -157,10 +168,10 @@ def render(f, rgb):
         rgb += crowd * (storm * (0.85 + 0.35 * g["fresh"]) * (1 - 0.25 * h.shine))
     rgb *= s.light
 
-    # --- the synth: the two of them, stamping round the roof -------------------------------
+    # --- the synth: the two of them, stamping round the front ------------------------------
     if (h.note or s.drop) and storm > 0.3:
         g["leap"] += 1
-        g["stamps"] = g["stamps"][-3:] + [[g["leap"] * 3 % 8, 0.0, g["leap"] % 2]]
+        g["stamps"] = g["stamps"][-3:] + [[g["leap"] % 8, 0.0, g["leap"] % 2]]
     for one in g["stamps"]:
         one[1] += 0.0 if h.on and one is g["stamps"][-1] and one[1] > 0.12 else beats
         glow = np.exp(-one[1] / 0.4) * storm * s.hero_light * alive

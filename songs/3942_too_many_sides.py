@@ -1,10 +1,11 @@
 """Something with too many sides visits people who live in a flat world. It is a real four-dimensional solid,
 turning in four dimensions, and the cube shows the slice of it that is here now.
-In the intro only the floor can see it: violet marks arrive from nowhere along the bottom of the front, split in
-two, join and vanish, while the posts stay dark. At the drop the floor tilts up and the whole thing stands in the
+In the intro only the floor can see it: a violet slice slides along the bottom of the front, swells, shrinks and
+climbs the feet of the two front posts, over a deep blue ghost of the floor. At the drop the floor tilts up and the whole thing stands in the
 frame at once: copper and violet facets with hard white creases, sliding through each other. Each bass growl
 pushes it through the fourth direction so it turns inside out, each snare flicks it to a new angle, and every
-few bars it is a different solid. In the breakdown it sinks back through the floor.
+few bars it is a different solid. In the breakdown it sinks back through the floor. Two beats before the second
+drop it falls flat, then stands up again as another solid, bigger, with its colours swapped.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
@@ -28,7 +29,8 @@ def fresh(st):
 
 def setup(cube):
     st = {"hero": Hero("bass", 45, 260), "score": Score(fade=False), "p": np.array(cube.xyz, np.float32),
-          "floor": np.flatnonzero(cube.xyz[:, 1] < -1.08), "front": (0.6 + 0.4 * np.clip(cube.xyz[:, 2] / 1.0, -0.6, 1)).astype(np.float32)}
+          "floor": np.flatnonzero(cube.xyz[:, 1] < -1.08), "foot": (cube.xyz[:, 1] < -1.08) | (cube.xyz[:, 2] > 0.95) & (np.abs(cube.xyz[:, 0]) > 0.95),
+          "front": (0.6 + 0.4 * np.clip(cube.xyz[:, 2] / 1.0, -0.6, 1)).astype(np.float32)}
     fresh(st)
     return st
 
@@ -62,7 +64,9 @@ def render(f, rgb):
     loud = 0.3 if wave is None else float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean()))
     st["loud"] += (loud - st["loud"]) * ease(0.35)
     up = s.drop or s.ear.drive > 0.45 and st["loud"] > 0.18
-    st["rise"] += (up - st["rise"]) * ease(0.12 if up else 1.5)
+    sink = s.togo < 2 and not s.drop  # it falls flat just before it comes back
+    up = up and not sink
+    st["rise"] += (up - st["rise"]) * ease(0.12 if up else 0.2 if sink else 1.5)
     rise = st["rise"]
 
     # The bass pushes it through the fourth direction, the snare flicks it round
@@ -88,14 +92,20 @@ def render(f, rgb):
     if rise < 0.5:
         way = 0.95 * np.sin(1.4 * st["drift"]) + 0.35 * growl
         kind = 0 if s.drops == 0 else 2
-    q = st["p"] @ (m[:, :3].T / 1.3) + m[:, 3] * np.float32(way)
+    p = st["p"]
+    if rise < 0.5:                                  # the slice runs on from the floor up the front posts
+        p = p.copy()
+        p[:, 1] = -1.3 + 0.35 * (p[:, 1] + 1.3)
+    q = p @ (m[:, :3].T / 1.3) + m[:, 3] * np.float32(way)
 
     far, crease, odd = solid(kind, q)
     # It is always as big as it takes to cross this much of the frame, whichever way it lies
     if rise < 0.5:
-        share, seen = 0.42 + 0.40 * np.sin(1.4 * st["drift"]) + 0.2 * growl, far[st["floor"]]
+        share, seen = 0.52 + 0.22 * np.sin(1.4 * st["drift"]) + 0.2 * growl, far[st["floor"]]
     else:
         share, seen = 0.52 + 0.14 * s.ear.thump + 0.22 * growl, far
+        if s.drops > 1:                             # the second time it lands bigger
+            share += 0.16 * np.exp(-s.since / 10)
     k = int(np.clip(share, 0.04, 0.88) * (len(seen) - 1))
     size = float(np.partition(seen, k)[k])
     gap = far - size
@@ -106,7 +116,7 @@ def render(f, rgb):
     wall = np.clip(1.5 - np.abs(gap) / 0.032, 0, 1)
     beat = 0.45 + 0.55 * s.ear.thump
     swap = st["side"] > 0.5                         # inside out: the two colours change places
-    odd = odd.astype(bool) ^ swap
+    odd = odd.astype(bool) ^ swap ^ (s.drops > 1 and rise >= 0.5)
     main = np.where(odd[:, None], c["copper"], c["violet"])
     dim = np.where(odd[:, None], c["rust"], c["deep"])
     lit = within & shell
@@ -119,9 +129,10 @@ def render(f, rgb):
         rgb += stand * (shown * st["front"] * (0.3 + 0.7 * rise))[:, None]
     if rise < 0.98:
         # What the flat people see: the slice through their floor, thick and bright on the front
-        floor = st["p"][:, 1] < -1.08
+        climb = -0.82 + 0.16 * np.sin(2.3 * st["drift"]) + 0.24 * h.level
+        floor = st["foot"] & (st["p"][:, 1] < climb)
         mark = floor * np.maximum(within * 0.55, wall)
-        ghost = floor * 0.10
+        ghost = floor * 0.35
         flat = c["violet"] * mark[:, None] + c["crease"] * (floor * sharp * within * 0.8)[:, None] + c["deep"] * ghost[:, None]
-        rgb += flat * ((1 - rise) * (0.45 + 0.4 * h.level) * st["front"])[:, None]
+        rgb += flat * ((1 - rise) * (0.8 + 0.3 * h.level) * st["front"])[:, None]
     np.clip(rgb, 0, 1, out=rgb)

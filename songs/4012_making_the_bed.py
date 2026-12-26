@@ -2,8 +2,9 @@
 drum falls out: it balloons through the frame, hangs on the top square full of air and sinks down the
 posts to the floor, where one wrinkle is always left travelling. Two lavender hands tuck it, one small
 tug for every hit of the break, and it is never flat enough. When the bass goes missing for good the
-sheet is pinned to the roof and shrinks to a thread. Then somebody jumps in: the sheet snaps up round
-them as gathered walls, bouncing, with butter-yellow feathers falling over the front. From the second
+sheet is pinned to the roof and shrinks to a thread. Then somebody jumps in: on that
+beat the sheet snaps down all four posts in full white and the butter-yellow feathers burst at once, and it
+bounces on as gathered walls. From the second
 jump there are two of them, left and right bouncing against each other, and later twice as fast. Some feathers never get tidied away.
 """
 import numpy as np
@@ -40,14 +41,15 @@ def setup(cube):
     s["fold"] = np.where(np.sin(at.y * 17 + 2.0 * at.x) > 0.1, 1.0, 0.30).astype(np.float32)
     s["face"] = (0.30 + 0.70 * np.clip((at.z + 1) / 2, 0, 1) ** 1.5).astype(np.float32)
     s["crumbs"] = (at.grain > 0.90) & (at.y < -0.05) & (at.z > 0.6) & (np.sin(9 * at.y + 5 * at.x) > 0.55)
+    s["posts"] = [np.flatnonzero((at.x * k > 0.7) & (at.z > 0.7)) for k in (-1, 1)]
     # Parts of the sums that never change
     s["delay"] = 0.9 * (1 - at.z)
     s["dome"] = 0.50 * (1 - at.x**2)
     s["crease"], s["lean"], s["tilt"] = 5 * at.x, np.sin(9 * at.x), 4 * at.x + 3 * at.z
     s["low_front"] = np.flatnonzero((at.z > 0.6) & (at.y < -0.6))
     s["low_side"] = np.flatnonzero((np.abs(at.x) > 0.7) & (at.y < -0.6))
-    s["skirt"] = (s["fold"] * (at.y > -0.7) * s["face"]).astype(np.float32)
-    s["hang"] = (s["fold"] * s["face"]).astype(np.float32)
+    s["skirt"] = (s["fold"] * (at.y > -0.7) * s["face"] * np.where(at.z > 0.6, 1.0, 0.6)).astype(np.float32)
+    s["hang"] = (s["fold"] * s["face"] * np.where(at.z > 0.6, 1.0, 0.5)).astype(np.float32)
     s["share"] = np.clip(0.5 + 1.2 * at.x, 0, 1).astype(np.float32)
     _clear(s)
     return s
@@ -91,6 +93,7 @@ def render(f, rgb):
     s["loud"] = max(sub, s["loud"] * np.exp(-dt / 25), 1e-3)
     s["growl"] += (growl - s["growl"]) * (1 - np.exp(-dt / 3.0))
     s["heard"] += beats
+    score.drop = False
     s["since"] += beats
     s["cycle"] = (s["cycle"] + beats) % 16
     s["thump"] *= np.exp(-beats / 0.8)
@@ -98,7 +101,8 @@ def render(f, rgb):
         if s["gap"] > 5 and s["heard"] > 14:  # the weight lands: somebody jumps in
             s.update(jumping=True, since=0.0, top=0.0)
             s["jumps"] += 1
-            s["born"][:] = 0.35 * s["home"]
+            s["born"][:] = 0.4 + 0.3 * s["home"]  # already in the air
+            score.drop = True
         elif 2.9 < s["gap"] < 4.6:  # the hole in the drum pattern is where the sheet flies
             s["cycle"] = 5.0
         if s["gap"] > 0.3:
@@ -126,7 +130,10 @@ def render(f, rgb):
         height = np.minimum(height, 0.86) + (0.05 * s["thump"]) * s["lean"] * air
         off = at.y - height
         cloth = np.clip(1.6 - np.abs(off) / 0.10, 0, 1)
-        drape = (off < 0) * np.clip(1 + off / (0.25 + 0.55 * air), 0, 1) * air  # hanging folds
+        hung = np.maximum(air, 0.85 * lift)  # it hangs down the posts all the while it's up
+        long = 0.25 + 0.55 * air + 0.75 * lift
+        drape = (off < 0) * np.clip(1.25 + off / long, 0, 1) * hung  # hanging folds
+        hem = np.clip(1.6 - np.abs(off + long) / 0.06, 0, 1) * hung * s["face"]
         flat = np.clip(1 - 9 * lift, 0, 1)  # lying on the floor, dimmer, with its wrinkle
         glow = cloth * (1.0 - 0.72 * flat - 0.35 * np.clip((lift - 0.9) * 10, 0, 1))
         for part, line, way, much in ((s["low_front"], at.x, 1, 0.75), (s["low_side"], at.z, -1, 0.5)):
@@ -135,9 +142,10 @@ def render(f, rgb):
         if pinned > 0:  # held on the roof, and drawn in to one thread at the front
             keep = np.abs(at.x) < 1.05 - 1.0 * np.clip((s["gap"] - 4.8) / 3.8, 0, 1)
             glow *= 1 - pinned * (1 - keep * (at.z > 0.6))
-        glow *= s["face"] * bed * alive
+        glow *= s["face"] * bed * alive * (1 - 0.45 * pinned)
         rgb += c["cotton"] * glow[:, None]
-        rgb += c["shade"] * (drape * s["hang"] * 0.55 * (1 - pinned) * bed * alive)[:, None]
+        rgb += c["shade"] * (drape * s["hang"] * 0.75 * (1 - pinned) * bed * alive)[:, None]
+        rgb += c["cotton"] * (hem * 0.75 * (1 - pinned) * bed * alive)[:, None]
 
     # --- jumped in: gathered walls that bounce, with the feathers over them
     walls = -1.0
@@ -152,13 +160,18 @@ def render(f, rgb):
         snap = 1 - np.exp(-go / 0.25)
         walls = -1.0 + snap * (0.55 + 1.15 * bounce) + 0.10 * np.sin(s["tilt"] + (1.6 * go) % 6.28318)
         off = at.y - walls
-        hem = np.clip(1.7 - np.abs(off) / 0.08, 0, 1)
+        hem = np.clip(1.7 - np.abs(off) / 0.13, 0, 1)
         body = (off < 0) * s["skirt"]
         rgb += c["cotton"] * (hem * s["face"] * storm)[:, None]
-        rgb += c["shade"] * (body * (0.42 + 0.25 * ear.rumble) * storm)[:, None]
+        rgb += c["shade"] * (body * (0.62 + 0.30 * ear.rumble) * storm)[:, None]
         part = s["low_front"]  # where they land
         down = 1 - (bounce if np.ndim(bounce) == 0 else bounce[part])
         rgb[part] += c["cotton"] * np.reshape(0.8 * storm * down * np.ones(len(part)), (-1, 1))
+
+        if go < 4:  # the jump itself: the whole sheet comes down the posts at once
+            fell = 1.05 - 2.2 * min(1.0, go / 0.2)
+            white = (at.y > fell) * s["face"] * min(1.0, max(0.0, (4 - go) / 2.5))
+            np.maximum(rgb, c["cotton"] * white[:, None], out=rgb)
 
     # Feathers come up with every landing and take their time coming down
     if s["jumping"] and int(s["since"] / 4) != int((s["since"] - beats) / 4):
@@ -175,7 +188,9 @@ def render(f, rgb):
             place = 0.08 + 0.84 * s["home"][i] + 0.10 * sway
         idx, along = _near(s["legs"][k], place, 0.05)
         fade = min(1.0, age / 0.4) * np.clip((11 - age) / 4, 0, 1)
-        rgb[idx] += c["feather"] * (np.clip(1.6 - np.abs(along - place) / 0.030, 0, 1) * fade * 1.1)[:, None]
+        soft = np.clip(1.6 - np.abs(along - place) / 0.030, 0, 1) * fade
+        rgb[idx] *= (1 - soft)[:, None]  # yellow even against the white sheet
+        rgb[idx] += c["feather"] * (soft * 1.1)[:, None]
     if s["left"] > 0:  # some of them stay in the room
         rgb += c["feather"] * (s["crumbs"] * 0.35 * s["left"] * bed * alive)[:, None]
 
@@ -184,6 +199,15 @@ def render(f, rgb):
         s["side"] ^= 1
         s["tucks"] += 1
         s["hands"][s["side"]] = [0.0, s["tucks"] // 2]
+    if bed > 0.02 and pinned < 1:  # a hand on each front post holds the hem
+        grip = -0.45
+        if s["cycle"] > 2:
+            grip = 0.05 * np.sin(1.3 * s["cycle"]) + (0.0 if s["cycle"] < 7.5 else -0.45 * _smooth((s["cycle"] - 7.5) / 5))
+        for part, hand in zip(s["posts"], s["hands"]):
+            tug = max(0.0, np.sin(np.pi * min(1.0, hand[0] / 1.1)))
+            held = np.clip(1.6 - np.abs(at.y[part] - grip - 0.22 * tug) / 0.15, 0, 1) * bed * (1 - pinned) * alive
+            rgb[part] *= (1 - np.minimum(1, held))[:, None]
+            rgb[part] += c["hand"] * (held * (0.65 + 0.35 * tug))[:, None]
     front = s["cycle"]
     high = front > 2.6 and front < 7.5 or pinned > 0.5 or s["jumping"]
     low = not high and (front > 13 or front < 2)

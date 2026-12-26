@@ -4,6 +4,8 @@ the finger on the board: a warm yellow window that lights on one frame still sta
 and just before the drop, only one window is left. It turns out to be him: a side of the cube becomes a
 huge yellow grin, mouth along the bottom rail and curling up the posts, eyes in the corners, and every flat
 frame springs up with the same grin. The second time the grin hangs upside down from the top, with teeth.
+The crowd's side is the front row: anyone knocked flat there laughs back on the beat, the finger always points
+there and the grin always opens there, while a second one goes round the other sides.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -49,10 +51,11 @@ def setup(cube):
             eye = np.hypot(l - 0.86, h - 0.80)
             big.append((idx, path.astype(np.float32), eye.astype(np.float32), h.astype(np.float32),
                         (off[idx] * 1.0).astype(np.float32)))
-    return {"hero": Hero("lead", 340, 760), "score": Score(), "at": at, "tile": tile, "u": u, "real": real,
+    front = where[:, 2] > 1.0
+    return {"front": front, "near": np.append(front, False)[tile], "hero": Hero("lead", 340, 760), "score": Score(), "at": at, "tile": tile, "u": u, "real": real,
             "ends": real & ends, "sides": real & outer & ~ends, "small": small, "where": where, "big": big,
             "up": np.ones(TILES, bool), "flat": np.zeros(TILES), "wait": np.zeros(TILES), "pick": 12,
-            "glow": np.zeros(TILES + 1), "asked": 0, "mood": np.zeros(TILES), "open": 0.0, "side": 0,
+            "glow": np.zeros(TILES + 1), "asked": 0, "mood": np.zeros(TILES), "open": 0.0, "side": 1,
             "blink": 0.0, "rest": 0, "odd": rng.random((8, TILES)), "chew": 0.0, "bounce": np.zeros(2)}
 
 
@@ -96,8 +99,7 @@ def render(f, rgb):
 
     # --- the questions -----------------------------------------------------------------------
     if s.drop:
-        st["open"], st["side"] = 0.0, int(np.abs(st["where"][st["pick"]] @ np.array(
-            [[0, 0, 1], [1, 0, 0], [0, 0, -1], [-1, 0, 0]]).T - 1.2).argmin())
+        st["open"], st["side"] = 0.45, 1
         far = np.linalg.norm(st["where"] - st["where"][st["pick"]], axis=1)
         st["up"][:] = True
         st["flat"][:] = 1.0
@@ -107,7 +109,7 @@ def render(f, rgb):
         if ear.beats % (8 if party else 4) == 0:
             ask(st, rng)
         if party and ear.beats % 4 == 0:
-            st["side"] = (st["side"] + (1 if s.scene % 2 == 0 else 2)) % 4
+            st["side"] = (st["side"] + s.scene % 2) % 3 + 1
             st["open"] = 0.25
     if s.calm > 6 and s.calm - beats <= 6 or s.togo < 8 and st["up"].sum() > 1:
         st["wait"] = np.where(st["up"], rng.random(TILES) * 4, st["wait"])
@@ -130,52 +132,65 @@ def render(f, rgb):
         st["bounce"][ear.beats % 2] = 1.0
     knock = 0.65 + 0.35 * st["bounce"][tile % 2]
     calm = 1 - 0.55 * (s.drive < 0.4)
+    hush = float(np.clip((s.togo - 7) / 6, 0, 1))   # the front row shuts up before the drop
+    near, jump = st["near"], st["bounce"][(tile // ROW + tile) % 2]
+    busy = float(np.clip(1.5 * s.drive - 0.4, 0, 1)) * hush
     board = (1 - storm) * alive * calm
     rgb += c["brick"] * ((st["ends"] & (shown | (u < 0.05))) * knock * (0.10 + 0.90 * shown) * board)[:, None]
-    rgb += c["cream"] * (st["sides"] & shown)[:, None] * (0.34 * board)
+    rgb += c["cream"] * ((st["sides"] & shown) * (0.34 + near * busy * (0.12 + 0.45 * jump)) * board)[:, None]
+    # In the front row whoever is ruled out laughs back, left and right halves in turn
+    out = st["small"] & near & ~shown
+    rgb += c["blush"] * (out * (0.16 + 0.95 * jump) * busy * (1 - storm) * alive)[:, None]
+    # and every other frame there jumps as one solid block on each beat
+    rgb += c["blush"] * (st["real"] * near * (0.05 + 0.75 * jump) * busy * (1 - storm) * alive)[:, None]
     rgb += c["cream"] * (lip * (0.9 * alive * (0.4 + 0.6 * (1 - storm))))[:, None]
 
     # everyone who was flat has the same face now, laughing in two halves
     if storm > 0.02:
         jig = st["bounce"][(tile // ROW + tile) % 2]
-        laugh = (0.16 + 0.55 * jig) * storm * alive
+        laugh = (0.16 + 0.55 * jig + near * (0.10 + 0.25 * jig)) * storm * alive
         crowd = shown & st["small"]
         rgb += c["blush"] * (crowd * laugh)[:, None]
 
     # --- the big grin ------------------------------------------------------------------------
     if storm > 0.05:
-        st["open"] = min(1.0, st["open"] + beats * (0.7 if s.since < 3 else 1.6))
+        st["open"] = min(1.0, st["open"] + beats * (1.5 if s.since < 3 else 1.6))
         st["chew"] += ((0.55 + 0.45 * max(ear.rumble, ear.thump)) - st["chew"]) * (1 - np.exp(-f.dt / 0.06))
         st["blink"] = 1.0 if ear.snap else st["blink"] * np.exp(-beats / 0.35)
-        both = s.scene % 4 == 2 and s.since > 8
-        for j in range(2 if both else 1):
-            idx, path, eye, high, off = st["big"][(st["side"] + 2 * j) % 4 + 4 * second]
-            wide = 1.72 * st["open"] * (st["chew"] if s.since > 2 else 1.0)
+        glee = min(1.0, 1.6 * storm) * (1.0 if party else hush)
+        both = party and s.since > 8
+        for side in ((st["side"], 0) if both else (0,)):   # the front one last, on top
+            idx, path, eye, high, off = st["big"][side + 4 * second]
+            power = glee * alive * (0.6 if side else 1.0)
+            wide = (1.72 if side else 1.95) * st["open"] * (st["chew"] if s.since > 2 else 1.0)
             mouth = np.clip((wide - path) * 14, 0, 1)
             if second:                     # teeth
                 mouth = mouth * np.where((path * 6 + 0.5) % 1.0 < 0.78, 1.0, 0.06)
             lid = high > 0.80 + 0.5 * (1 - st["blink"]) - 0.35
             looks = (eye < 0.27 * min(1.0, st["open"] * 2)) * np.where(lid, 1 - 0.8 * st["blink"], 1.0)
             rgb[idx] *= (1 - np.clip(mouth + looks, 0, 1) * 0.9)[:, None]
-            rgb[idx] += c["yellow"] * (mouth * storm * alive * 0.95)[:, None]
-            rgb[idx] += c["cream"] * (looks * storm * alive)[:, None]
+            rgb[idx] += c["yellow"] * (mouth * power * 0.95)[:, None]
+            rgb[idx] += c["cream"] * (looks * power)[:, None]
     rgb *= s.light
 
     # --- the finger on the board: the lead lights one window that's still standing -------------
-    st["glow"] *= np.exp(-beats / 0.45)
+    st["glow"] *= np.exp(-beats / 0.8)
     if h.note and not s.togo < 8:
-        left = np.flatnonzero(st["up"])
+        left = np.flatnonzero(st["up"] & st["front"])
+        if not len(left):                  # nobody left in the front row: the finger makes one spring up
+            left = np.flatnonzero(st["front"])
         if len(left):
             want = -1.2 + 2.4 * h.pitch
             score = np.abs(st["where"][left, 1] - want) + 0.7 * rng.random(len(left)) + 3 * (left == st["pick"])
             st["pick"] = int(left[score.argmin()])
+            st["up"][st["pick"]], st["wait"][st["pick"]] = True, 0.0
     alone = s.calm > 6 or s.togo < 8
     if h.on or alone:
         floor = 0.45 + 0.55 * h.level if alone else h.level
         st["glow"][st["pick"]] = max(st["glow"][st["pick"]], floor)
     st["glow"][TILES] = 0
     warm = st["glow"][tile] * st["real"] * alive * (1 - 0.35 * storm)
-    face = np.where(st["small"] | st["ends"], 1.0, 0.30)
+    face = np.where(st["small"] | st["ends"], 1.0, 0.45)
     light = max(s.hero_light, 0.55 if s.togo < 8 else 0.0)   # he's the one left when it all goes dark
     rgb *= (1 - 0.8 * np.clip(warm, 0, 1))[:, None]
     rgb += c["yellow"] * (warm * face * light * 1.2)[:, None]

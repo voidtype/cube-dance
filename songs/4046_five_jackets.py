@@ -45,10 +45,11 @@ def bodies(g, turn, lean, dip, wide):
     """Light of every man on this group, and which side of his jacket shows."""
     out = []
     for k in range(5):
-        c, s = np.cos(turn[k]), np.sin(turn[k])
-        off = g["x"] - (STAND[k] + lean[k] * (g["up"] - 0.35)) + 0.8 * s * g["deep"]
-        half = 0.05 + wide[k] * abs(c)
-        body = np.clip((half - np.abs(off)) * 45, 0, 1) * np.clip((1.36 - dip[k] - g["y"]) * 25, 0, 1)
+        c, s, low = float(np.cos(turn[k])), float(np.sin(turn[k])), float(dip[k])  # plain numbers keep the arrays small
+        off = g["x"] - (float(STAND[k]) + float(lean[k]) * (g["up"] - 0.35)) + 0.8 * s * g["deep"]
+        body = np.clip((0.05 + float(wide[k]) * abs(c) - np.abs(off)) * 45, 0, 1)
+        if low > 0.01:
+            body *= np.clip((1.36 - low - g["y"]) * 25, 0, 1)
         out.append((body, off, c < 0))
     return out
 

@@ -78,8 +78,8 @@ def render(f, rgb):
 
     if score.drop:
         cut[whole] = 0.0
-        if not whole.any():  # there's always a last one to break
-            paid[:3], cut[:3] = 1.0, 0.0
+        paid[:7], cut[:7] = 1.0, 0.0  # the last one takes its neighbours with it
+        s["curl"] = 0.7
         whole[:] = False
         s["whip"], s["sail"], s["wake"] = 0.0, 0.0, [0.0]
 
@@ -115,7 +115,7 @@ def render(f, rgb):
                 light = light + 0.55 * score.drive * np.clip(1.5 - np.abs(u - t) / 0.05, 0, 1) * (u > head)
         else:  # snapped: both ends run home, hot at the tips
             gap = np.abs(u - s["break"][k]) - 0.75 * cut[k]
-            light = light * (gap > 0) + 1.3 * np.clip(1.6 - np.abs(gap) / 0.06, 0, 1) * (cut[k] < 1.2)
+            light = np.maximum(light, 0.85 * np.exp(-cut[k] / 0.8)) * (gap > 0) + 1.3 * np.clip(1.6 - np.abs(gap) / 0.06, 0, 1) * (cut[k] < 1.2)
         rgb[idx] += (c["rose"] if k % 5 < 3 else c["cream"]) * (light * much * alive)[:, None]
 
     # --- the ship alongside: brass portholes up the right post, rocking, smaller as it leaves
@@ -144,8 +144,8 @@ def render(f, rgb):
         reach = -1 + 2.2 * min(1.0, s["whip"] / 1.5)  # the ends come down the posts
         for (p, y, turn), tone, way in ((quay, c["rose"], 1), (ship, c["cream"], -1)):
             coil = (1.25 * y * (1 + 0.25 * ear.thump) + way * (turn + s["twist"])) % 1.0
-            coil = (coil < 0.30) * (-y < reach)
-            rgb[p] += tone * (coil * 0.80 * s["curl"] * alive)[:, None]
+            coil = (coil < 0.42) * (-y < reach)
+            rgb[p] += tone * (coil * 1.10 * s["curl"] * alive)[:, None]
     if storm > 0.05 and score.since < 900:
         s["sail"] += beats
         if ear.beat and ear.beats % 2 == 0:

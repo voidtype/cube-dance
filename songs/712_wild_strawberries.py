@@ -4,13 +4,14 @@ Quiet parts: one thin green shoot arches out of a corner, hangs in the air, touc
 and roots there with a flash of leaves, then sends out the next. Behind it a pale blossom opens on each edge
 it crossed and swells into a small red cone pricked with gold. The voice picks the fruit: each note lights
 one berry. The oldest growth dies away, so there is only ever one runner's worth.
-Drop: the punnet tips. Every berry comes loose, rolls down the frame and piles up in one corner, where the
-heap bounces on the kick, and three shoots burst out of it at once along its three edges. Every eight bars
-the punnet tips again into another corner; after the next breakdown it tips upwards and they pile on top.
+Drop: the punnet tips. The whole top ring is berries, they come loose and pour down all four posts for a bar,
+roll along the floor into one corner and land there in a white-gold flash. Three shoots burst out of the heap and
+run right round the frame, leaving fat ripe berries lit behind them. Every eight bars the punnet tips again
+into another corner. The second drop is upside down: they fall upwards and land in a corner of the roof.
 """
 import numpy as np
 
-from cube_dance.songkit import Hero, Score
+from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Wild Strawberries", "artist": "PNAU", "bpm": 119.99, "seconds": 235}
@@ -43,14 +44,17 @@ def setup(cube):
     for a, b in pairs:
         at = (corner[a] + corner[b]) / 2
         size = gauge(xyz - at)
-        on = np.flatnonzero(size < 1.3)
+        on = np.flatnonzero(size < 2.7)
         middles.append(at)
         near.append((on, size[on]))
     return {"hero": Hero("voice", 400, 1400), "score": Score(), "cube": cube, "xyz": xyz, "corner": corner,
             "thin": thin, "edge": {p: i for i, p in enumerate(pairs)}, "pairs": pairs, "middles": middles,
-            "near": near, "seed": cube.rng.random(cube.n) > 0.90, "tufts": [np.array(c) for c in cube.corner],
+            "near": near, "seed": (xyz.sum(1) + 9) % 0.36 < 0.085,  # clear gold ticks, staggered from strip to strip
+            "bars": np.abs(xyz[:, 1]) > 1.0, "posts": (np.abs(xyz[:, 0]) > 1.0) & (np.abs(xyz[:, 2]) > 1.0),
+            "late": 0.5 * cube.rng.random(8)[(xyz[:, 0] > 0) * 1 + (xyz[:, 2] > 0) * 2].astype(np.float32),
+            "lane": Place(cube).lane.astype(np.float32), "tufts": [np.array(c) for c in cube.corner],
             "far": [np.abs(xyz - c).sum(1) for c in corner],
-            "plants": [], "grown": 0.0, "flare": np.zeros(12), "pick": 0, "rolling": [], "tipped": 99.0,
+            "plants": [], "grown": 0.0, "flare": np.zeros(12), "pick": 0, "tipped": 99.0,
             "heap": 5, "scene": -1, "wild": False, "starts": 0, "pop": 0.0}
 
 
@@ -71,22 +75,25 @@ def plant(st, root, turn):
     return {"way": way, "leds": np.concatenate(leds), "when": np.concatenate(when).astype(np.float32), "berries": berries}
 
 
-def tip(st, heap, sizes):
-    """Shake every berry loose. Each goes along its edge, then falls, then rolls home."""
-    goal = st["corner"][heap]
-    st["rolling"] = []
-    loose = np.argsort(-sizes, kind="stable")[:8]  # the ripe ones, and enough others to fill a punnet
-    for i in loose:
-        a, b = st["pairs"][i]
-        first = {4: 0, 2: 1, 1: 2}[a ^ b]
-        order = [first] + [k for k in (1, 0, 2) if k != first]
-        spots, at = [st["middles"][i].copy()], st["middles"][i].copy()
-        for k in order:
-            at = at.copy()
-            at[k] = goal[k]
-            spots.append(at)
-        st["rolling"].append((np.array(spots), 0.09 * len(st["rolling"])))
+def tip(st, heap):
+    """Shake every berry loose towards one corner, and get three new shoots ready there."""
     st.update(tipped=0.0, heap=heap, grown=0.0, plants=[plant(st, heap, k) for k in range(3)])
+
+
+def pour(rgb, st, c, power):
+    """Berries leave one ring, fall along the posts and roll across the other ring into the corner."""
+    t, xyz = st["tipped"], st["xyz"]
+    way = 1 if st["corner"][st["heap"]][1] < 0 else -1  # -1 falls upwards
+    fallen = 1.3 - way * xyz[:, 1]  # 0 at the ring they leave, 2.6 at the one they reach
+    red = st["bars"] & (fallen < 1.3) & (st["lane"] * 1.2 + 0.4 * st["late"] > t - 0.6)
+    head = 0.9 * np.maximum(t + 0.25 - st["late"], 0) ** 1.5
+    drop = head[:, None] - np.array([0.0, 1.9, 3.8], np.float32)  # three waves of them
+    red |= st["posts"] & ((fallen[:, None] < drop) & (fallen[:, None] > drop - 1.25)).any(1)
+    if t > 1.6:
+        edge = 5.4 * (1 - ((t - 1.6) / 2.4) ** 1.6)  # the last of them roll home
+        red |= st["bars"] & (fallen > 1.3) & (st["far"][st["heap"]] < edge + 0.2) & (st["far"][st["heap"]] > edge - 2.2)
+    on = np.flatnonzero(red)
+    paint(rgb, on, st["seed"][on], c, 1.0, power, 0.5)
 
 
 def grow(clock, each):
@@ -100,16 +107,17 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(plants=[], rolling=[], tipped=99.0, wild=False, scene=-1)
+        st.update(plants=[], tipped=99.0, wild=False, scene=-1)
     sizes, ripe = np.zeros(12), np.zeros(12)
 
     # --- which garden we're in ---------------------------------------------------
     st["tipped"] += beats
     st["grown"] += beats
-    if s.drop or s.storm > 0.6 and not st["wild"]:
+    last = s.togo < 33 and s.since > 8  # calm down for the eight bars before a drop
+    if s.drop or s.storm > 0.6 and not st["wild"] and not last:
         shake = True
-    elif st["wild"] and s.storm < 0.3:
-        st.update(wild=False, plants=[], rolling=[], tipped=99.0)
+    elif st["wild"] and (s.storm < 0.3 or last):
+        st.update(wild=False, plants=[], tipped=99.0)
         shake = False
     else:
         shake = st["wild"] and s.scene != st["scene"] and s.storm > 0.45
@@ -117,15 +125,17 @@ def render(f, rgb):
         st["starts"] += 1
         st.update(grown=0.0, plants=[plant(st, (1, 5, 3, 7)[st["starts"] % 4], 1)])
     wild = st["wild"]
-    head = grow(max(0.0, st["grown"] - (2.5 if wild else 0.0)), 4 if wild else 8) if st["grown"] > (2.5 if wild else 0) else 0.0
+    wait = 4.0 if wild else 0.0  # the shoots leave as the berries land
+    head = grow(st["grown"] - wait, 2 if wild else 8) if st["grown"] > wait else 0.0
     tail = 2.6 if wild else 3.8
+    keep = 3.6 if wild else 3.8  # how long berries last
 
     def fruit():
         for p in st["plants"]:
             for k, i in enumerate(p["berries"]):
                 if head > k + 0.5:
                     age = (head - k - 0.5) % 8
-                    size = min(1.0, age / (0.5 if wild else 1.2)) * min(1.0, max(0.0, (tail + 0.4 - age) / 0.4))
+                    size = min(1.0, age / (0.5 if wild else 1.2)) * min(1.0, max(0.0, (keep + 0.4 - age) / 0.4))
                     if size > sizes[i]:
                         sizes[i], ripe[i] = size, min(1.0, max(0.0, age / (0.5 if wild else 1.6) - 0.25))
 
@@ -133,12 +143,12 @@ def render(f, rgb):
     if shake:
         st.update(wild=True, scene=s.scene)
         heaps = HEAPS[0 if s.drops % 2 or not s.drops else 1]
-        tip(st, heaps[s.scene % 4], sizes)
-        wild, head, tail = True, 0.0, 2.6
+        tip(st, heaps[s.scene % 4])
+        wild, head = True, 0.0
         sizes[:] = 0
 
     # --- shoots ---------------------------------------------------------------------
-    green = (0.55 + 0.40 * ear.thump if wild else 0.62) * s.light
+    green = (0.85 + 0.15 * ear.thump if wild else 0.62) * s.light
     for p in st["plants"]:
         if head <= 0:
             break
@@ -164,29 +174,21 @@ def render(f, rgb):
         st["flare"][out[st["pick"] % len(out)]] = 1.0
     for i in np.flatnonzero(sizes > 0.05):
         on, need = st["near"][i]
-        big = sizes[i] * (1.0 + 0.22 * st["flare"][i] + (0.10 * ear.thump if wild else 0))
+        big = sizes[i] * (2.2 if wild else 1.5) * (1.0 + 0.22 * st["flare"][i] + (0.10 * ear.thump if wild else 0))
         m = on[need < big]
-        paint(rgb, m, st["seed"][m], c, ripe[i], (0.7 + 0.3 * st["flare"][i]) * s.hero_light, st["flare"][i])
+        paint(rgb, m, st["seed"][m], c, ripe[i], ((0.9 if wild else 0.7) + (0.1 if wild else 0.3) * st["flare"][i]) * s.hero_light, st["flare"][i])
 
     # --- the punnet --------------------------------------------------------------------
-    if st["tipped"] < 16:
-        home = 0
-        for spots, wait in st["rolling"]:
-            legs = np.abs(np.diff(spots, axis=0)).sum(1)
-            gone = 1.1 * max(0.0, st["tipped"] - wait) ** 2  # it falls: slow, then fast
-            if gone >= legs.sum():
-                home += 1
-                continue
-            k = int(np.searchsorted(np.cumsum(legs), gone, side="right"))
-            gone -= legs[:k].sum()
-            at = spots[k] + (spots[k + 1] - spots[k]) * (gone / max(legs[k], 1e-6))
-            m = np.flatnonzero(gauge(st["xyz"] - at) < 1.15)
-            paint(rgb, m, st["seed"][m], c, 1.0, s.hero_light, 0.5)
-        heap = home / max(1, len(st["rolling"])) * np.clip((16 - st["tipped"]) / 10, 0, 1)
-        if heap > 0.02:
-            reach = 1.25 * heap * (0.86 + 0.14 * ear.thump)
-            m = np.flatnonzero(st["far"][st["heap"]] < reach + 0.15)
-            paint(rgb, m, st["seed"][m], c, 1.0, (0.6 + 0.4 * max(ear.thump, st["pop"])) * s.hero_light, st["pop"])
+    tipped = st["tipped"]
+    if tipped < 4.0:
+        pour(rgb, st, c, s.hero_light)
+    if 2.5 < tipped < 20:
+        heap = min(1.0, (tipped - 2.5) / 1.5) * np.clip((20 - tipped) / 10, 0, 1)
+        land = np.exp(-(tipped - 4.0) / 0.9) if tipped >= 4.0 else 0.0
+        m = np.flatnonzero(st["far"][st["heap"]] < 1.4 * heap * (0.86 + 0.14 * ear.thump) + 0.9 * land)
+        paint(rgb, m, st["seed"][m], c, 1.0, (0.7 + 0.3 * max(ear.thump, st["pop"])) * s.hero_light, st["pop"])
+        if land > 0.05:  # they land: white gold
+            rgb[m] += (c["seed"] - rgb[m]) * land * s.hero_light
 
 
 def paint(rgb, leds, seed, c, ripe, bright, flare):
@@ -194,4 +196,4 @@ def paint(rgb, leds, seed, c, ripe, bright, flare):
     flesh = c["blossom"] * 0.7 + (c["berry"] - c["blossom"] * 0.7) * ripe
     rgb[leds] = bright * (flesh + 0.12 * flare * c["seed"])
     pips = leds[seed]
-    rgb[pips] = bright * (0.65 + 0.35 * flare) * c["seed"]
+    rgb[pips] = bright * (0.85 + 0.15 * flare) * c["seed"]

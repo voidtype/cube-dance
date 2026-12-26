@@ -13,7 +13,7 @@ API = 1
 SONG = {"title": "Tainted Love", "artist": "Soft Cell", "bpm": 144.66, "seconds": 153}
 SWATCHES = {"stem": "#58d23c", "petal": "#fff0dc", "dye": "#7a10ff", "tip": "#d020ff"}
 
-NOTCHES = 15
+NOTCHES = 26
 LOOP = (1, 3, 7, 5)  # the front square, from the foot of the stem
 DROPS = 20
 
@@ -80,10 +80,10 @@ def _shake(s, place, seed):
 
 def _tear(rgb, s, f, head, way, tone, knock, alive):
     """The stem on the run: a flower at the head, bare stem behind it, dye beating inside."""
-    c, long = f.colour, 1.15
+    c, long = f.colour, 1.55
     for leg in range(int(np.floor(head - long)), int(np.floor(head)) + 1):
         which = leg % 4 if way > 0 else 3 - leg % 4
-        for legs, much in ((s["loop"], 1.0), (s["back"], 0.16)):
+        for legs, much in ((s["loop"], 1.0), (s["back"], 0.30)):
             idx, along = legs[which]
             behind = head - (leg + (along if way > 0 else 1 - along))
             on = (behind > 0) & (behind < long)
@@ -95,8 +95,8 @@ def _tear(rgb, s, f, head, way, tone, knock, alive):
             ink = (np.sin(2 * np.pi * (2.2 * q + s["sway"])) > 0.25) & ~flower
             thin = np.clip((long - q) * 4, 0, 1)
             rgb[idx] += (c["petal"] * (frill * (q < 0.10))[:, None] + c["tip"] * (frill * (q >= 0.10))[:, None]
-                         + tone * ((~flower & ~ink) * 0.45 * thin)[:, None]
-                         + c["dye"] * (ink * (0.7 + 0.5 * knock) * thin)[:, None]) * (much * alive)
+                         + tone * ((~flower & ~ink) * 0.85 * thin)[:, None]
+                         + c["dye"] * (ink * (0.95 + 0.4 * knock) * thin)[:, None]) * (much * alive)
 
 
 def render(f, rgb):
@@ -121,7 +121,7 @@ def render(f, rgb):
             for i in range(6):
                 _shake(s, 0.15 * i, i)
     elif s["since"] > 24 and over < 1.62:
-        s.update(torn=False, rest=0.0, dye=2, stain=0.35)  # back in the glass, but never white again
+        s.update(torn=False, rest=0.0, dye=4, stain=0.35)  # back in the glass, but never white again
     s["out"] += (s["torn"] - s["out"]) * (1 - np.exp(-beats / (0.10 if s["torn"] else 1.0)))
     out, glass = s["out"], 1 - s["out"]
 
@@ -133,7 +133,7 @@ def render(f, rgb):
             if s["dye"] < NOTCHES:
                 s["dye"] += 1
             else:
-                s["stain"] = min(1.0, s["stain"] + 0.07)
+                s["stain"] = min(1.0, s["stain"] + 0.04)
         else:
             for i in range(2):
                 _shake(s, s["run"] - 0.25 - 0.4 * i, s["next"])
@@ -142,11 +142,11 @@ def render(f, rgb):
 
     # --- the water, and what the knocks do to it
     pool = 0.30 + 0.10 * ear.thump
-    _add(rgb, s["pool"], -0.1, pool, c["dye"], 0.75 * alive)
-    _add(rgb, s["side"], -0.1, pool * 0.8, c["dye"], 0.4 * alive)
+    _add(rgb, s["pool"], 0.15, pool, c["dye"], 0.75 * alive)
+    _add(rgb, s["side"], 0.15, pool * 0.8, c["dye"], 0.4 * alive)
     s["ripples"] = [r + beats for r in s["ripples"] if r < 2.4]
     for r in s["ripples"]:
-        front = pool + 0.36 * r
+        front = pool + 0.36 * r  # out over the water
         _add(rgb, s["pool"], front, front + 0.055, c["tip"], alive * (1 - r / 2.6))
         if front > 0.94:  # it climbs a little up the far side
             _add(rgb, s["posts"][1], front - 0.94, front - 0.88, c["tip"], alive * (1 - r / 2.6))
@@ -181,7 +181,7 @@ def render(f, rgb):
             s["marks"][LOOP[int(s["run"]) % 4]] = 1.0
             _shake(s, s["run"], s["next"])
         _tear(rgb, s, f, s["run"], 1, c["stem"], knock, out * alive)
-        if s["times"] % 2 == 0:  # split down the middle, the other half goes the other way
+        if s["times"] > 1:  # split down the middle, the other half goes the other way
             _tear(rgb, s, f, s["run"] + 0.5, -1, c["petal"], knock, out * alive)
 
     # The marks stay

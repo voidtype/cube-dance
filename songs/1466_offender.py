@@ -3,7 +3,7 @@ of light checks them one by one, hopping on the beat and stopping to look, back 
 of every cell stand dimly in the gloom, and a cell that was just checked stays lit cold for a while. Something red moves only in
 the cells it has just left, shifting side to side with every growl. At the drop every cell door is thrown
 open, cold steel bars sliding back into their jambs, and the slit whips round lurching on the kicks
-with the red always exactly half a turn from it. Later the slit leans over like a falling mast, the lights go
+with the red always exactly half a turn from it, and every kick slams steel up the corner posts. Later the slit leans over like a falling mast, the lights go
 out and the red is in several cells at once, and two slits hunt together while the red takes the way between them."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -66,7 +66,7 @@ def render(f, rgb):
     look = st["look"] + (0.5 if not loose else 0.0)
     lean = {1: 2.2, 3: -1.1}.get(scene, 0.0) * st["way"]
     off = np.abs(gap(cell, look + lean * y))
-    half = 0.42 if loose else 0.24
+    half = 0.60 if loose else 0.24
     beam = np.clip((half - off) / 0.06, 0, 1)
     if scene == 3:
         beam = np.maximum(beam, np.clip((half - np.abs(gap(cell, look + 8 - lean * y))) / 0.06, 0, 1))
@@ -93,12 +93,15 @@ def render(f, rgb):
 
     # The doors: shut and unseen, then thrown open. Every snare rattles them.
     if ear.snap and loose:
-        st["door"] = max(st["door"], 0.55)
+        st["door"] = max(st["door"], 0.75)
     st["door"] *= np.exp(-beats / 0.45)
-    shut = 0.13 + 0.80 * st["door"]
-    bar = ((st["part"] < shut) & (st["part"] > 0.03)) * (0.28 + 0.8 * st["door"])
+    shut = 0.36 + 0.60 * st["door"]
+    bar = ((st["part"] < shut) & (st["part"] > 0.03)) * (0.42 + 0.7 * st["door"])
     rail = np.abs(y) > 0.86
-    doors = bar * rail * lit * (0.12 if scene == 2 else 1.0)
+    doors = bar * rail * lit * (0.45 if scene == 2 else 1.0)
+    # Every kick slams steel up the four corner posts, from the floor to the roof
+    slam = st["at"].post * (st["at"].up < 0.12 + 1.05 * ear.thump) * (0.30 + 0.55 * ear.thump)
+    doors = np.maximum(doors, slam * lit * (~rail))
 
     # In the gloom: every cell's bars, and the ones just checked, still cold
     st["told"] *= np.exp(-beats / 5)

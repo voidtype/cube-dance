@@ -2,7 +2,8 @@
 A standing tile is a thin ivory tick. A tile that has fallen is a long block of lit mahogany.
 
 Early on only the first floor edge stands there in the dark, and one tile leans, nudged a little further by each
-note of the arpeggio, and doesn't go. On the drop a slab as tall as the cube tips over and hits the floor, and the
+note of the arpeggio, and doesn't go. While the drums play a draught runs down the row: each tile in turn rocks,
+shows its mahogany side and settles again. On the drop a slab as tall as the cube tips over and hits the floor, and the
 fall sets off from under it: two tiles a beat, so eight bars bring it home, where it pushes the first one again.
 Tiles stand back up half a lap behind. Later drops start two falls that run apart and meet, then a line of giant
 tiles that topple across the whole frame, then a fall that keeps leaping to the far side.
@@ -43,7 +44,7 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 1300), "score": Score(), "at": Place(cube), "where": where, "on": where >= 0, "dim": dim,
             "place": np.clip(where, 0, 63.999).astype(int), "part": np.clip(where, 0, 63.999) % 1.0,
             "front": 0.0, "lean": 0.12, "push": 0.0, "slab": 99.0, "hop": 0.0, "thump": 0.0, "calm": 0.0, "leap": 0,
-            "sway": 0.0, "stood": 0.0, "act": 0, "ran": 0.0}
+            "sway": 0.0, "stood": 0.0, "act": 0, "ran": 0.0, "wind": 0.0}
 
 
 def render(f, rgb):
@@ -150,6 +151,15 @@ def render(f, rgb):
         rgb *= (1 - (wooden | tip_))[:, None]
         rgb += c["varnish"] * (wooden * s["dim"] * alive * (0.55 + 0.45 * s["hop"]))[:, None]
         rgb += c["pip"] * (tip_ * s["dim"] * alive * 1.1)[:, None]
+    if s["ran"] == 0 and not score.drops:  # the draught, two gusts round the line, gone in the last bar
+        s["wind"] = (s["wind"] + beats) % 4
+        gust = np.clip(np.cos(2 * np.pi * (tiles / 8 - s["wind"] / 4)) + 0.35, 0, 1.35) / 1.35
+        hush = np.clip((score.togo - 3) / 3, 0, 1)
+        side = 0.62 * gust * hush * score.drive * min(1.0, 0.35 + score.opened / 24)
+        side[0] = 0.0
+        back = s["on"] & (part > 0.04 + long[p]) & (part < 0.04 + long[p] + side[p])
+        tone = back * s["dim"] * alive * (shown * (0.45 + 0.40 * s["thump"] + 0.25 * gust))[p]
+        rgb += c["mahogany"] * tone[:, None] * 1.5
     small = 0.34 if kind == 2 and s["ran"] > 0 else 1.0
     level = (body * s["dim"] * alive * small)[:, None]
     rgb += c["ivory"] * (ivory * shown * k["ivory"])[p][:, None] * level

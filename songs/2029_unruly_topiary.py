@@ -1,7 +1,7 @@
-"""Topiary that's had enough. A hedge clipped to a strict cube: one dead-straight hairline of bottle green along
-each edge and nothing else. Every piano stab a clump of leaves pops out of line somewhere, a pink flower in the middle,
-and a pair of silver shears closes on it with the snare and drops the clippings. As the song goes on the bulges
-come fatter and faster and the shears start to miss.
+"""Topiary that's had enough. A hedge clipped to a strict cube: dead-straight bottle-green outer edges that
+bristle with leaves on the kick. On every piano stab and beat a lime clump pops out of line, mostly on the front, a pink
+flower in the middle, and silver shears close on one with the snare and drop the clippings. As the song goes on the
+bulges come fatter and faster and the shears start to miss.
 At the drop the shears lose. The blades fly apart, the straight lines are gone, and the hedge does its thing: a big
 behind that swings cheek against cheek, a peacock whose fan of feathers snaps open on the piano, a fat teapot that rocks
 over and pours. The snare shakes loose leaves off all of them. The second time they're in full pink flower."""
@@ -11,7 +11,7 @@ from cube_dance.program import Knob, Pad
 
 API = 1
 SONG = {"title": "Do Your Thing", "artist": "Basement Jaxx", "bpm": 124.89, "seconds": 259}
-SWATCHES = {"bottle": "#0a6a34", "lime": "#a4f51a", "silver": "#e2ecff", "bloom": "#ff1f8f", "peacock": "#00a8e0",
+SWATCHES = {"bottle": "#0c9a46", "lime": "#a4f51a", "silver": "#e2ecff", "bloom": "#ff1f8f", "peacock": "#00a8e0",
             "tea": "#ffa61a"}
 KNOBS = {"wild": Knob(1.0, 0.4, 1.6), "clippings": Knob(1.0, 0, 1.5)}
 PADS = {"behind": Pad("fire", "bloom"), "peacock": Pad("fire", "peacock"), "teapot": Pad("fire", "tea"),
@@ -22,12 +22,13 @@ SHAPES = ("behind", "peacock", "teapot")
 def setup(cube):
     at = Place(cube)
     p = cube.xyz.astype(np.float32)
-    a = np.sort(np.abs(np.stack((at.x, at.y, at.z), 1)), axis=1)
+    a = np.sort(np.abs(p), axis=1)
+    depth = np.hypot(1.34 - a[:, 1], 1.34 - a[:, 2])               # how far in from the outermost edge of its beam
     fan = np.arctan2(p[:, 0], p[:, 1] + 1.45)                     # the peacock stands in the middle of the floor
     far = np.hypot(p[:, 0], p[:, 1] + 1.45)
     feather = np.abs((fan / 0.30 + 0.5) % 1.0 - 0.5)
     return {"hero": Hero("stab", 350, 2000), "score": Score(), "at": at, "p": p, "y": at.y.astype(np.float32),
-            "line": np.flatnonzero(a[:, 1] > 0.90), "arm": at.arm.astype(np.float32),
+            "depth": depth.astype(np.float32), "near": (p[:, 2] > -0.9).astype(np.float32), "front": np.where(p[:, 2] > 0.9, 1.0, 0.15).astype(np.float32), "arm": at.arm.astype(np.float32),
             "leaf": (0.45 + 0.55 * at.grain).astype(np.float32), "flower": at.grain > 0.90, "loose": at.grain > 0.80,
             "fan": np.abs(fan).astype(np.float32), "far": far.astype(np.float32), "feather": feather.astype(np.float32),
             "bumps": [], "snips": [], "falls": [], "shape": 0, "asked": None, "show": 9.0, "puff": 0.0, "jig": 0.0,
@@ -76,21 +77,25 @@ def render(f, rgb):
 
     # --- the strict cube ------------------------------------------------------------------
     act = min(4, sc.opened // 48)                                 # the hedge gets bolder
-    ln = s["line"]
     if not wild:
-        s["glint"] = (s["glint"] + beats / 16) % 1.0
-        eye = np.clip(1 - np.abs((at.x[ln] + y[ln] * 0.6 + at.z[ln] * 0.3) / 1.9 - (2.4 * s["glint"] - 1.2)) * 16, 0, 1)
-        rgb[ln] += c["bottle"] * (0.42 + 0.18 * ear.thump * sc.drive) + c["silver"] * (0.45 * eye)[:, None]
+        s["glint"] = (s["glint"] + beats / 8) % 1.0
+        sweep = (at.x + y * 0.6 + at.z * 0.3) / 1.9 - (2.4 * s["glint"] - 1.2)
+        neat = (s["depth"] < 0.13) * s["front"]                   # the clipped outer line
+        bristle = (s["depth"] < 0.13 + 0.42 * ear.thump * sc.drive) * (s["leaf"] > 0.62) * s["front"]
+        rgb += c["bottle"] * (neat * (0.55 + 0.45 * ear.thump * sc.drive) + bristle * 0.5)[:, None]
+        rgb += c["silver"] * (0.5 * neat * np.clip(1 - np.abs(sweep) * 14, 0, 1))[:, None]
 
     # --- leaves out of line, and the shears --------------------------------------------------
     bumps = s["bumps"]
     if not wild:
-        if stab or not bumps and ear.beat and s["beat"] % 2 == 0:
-            if len(bumps) < 3 + act:
+        if stab or ear.beat and (sc.drive > 0.5 or not bumps):
+            if len(bumps) < min(6, 4 + act):
                 axis = int(rng.integers(3))
                 spot = np.where(rng.random(3) > 0.5, 1.27, -1.27)
-                spot[axis] = rng.uniform(-0.8, 0.8)
-                bumps.append([0.0, spot.astype(np.float32), axis, 0.34 + 0.07 * act + 0.10 * rng.random(), False])
+                if rng.random() < 0.75:                           # mostly where the crowd is
+                    axis, spot[2] = int(rng.integers(2)), 1.27
+                spot[axis] = rng.uniform(-0.9, 0.9)
+                bumps.append([0.0, spot.astype(np.float32), axis, 0.42 + 0.07 * act + 0.12 * rng.random(), False])
         if (ear.snap or f.pad["snip"].pressed) and not any(q[0] < 0.7 and not q[2] for q in s["snips"]):
             ripe = [b for b in bumps if b[0] > 0.9 and not b[4]]
             if ripe:
@@ -116,9 +121,12 @@ def render(f, rgb):
     for b in bumps:
         t = b[0]
         r = b[3] * (1 - np.exp(-t * 5) * np.cos(t * 9)) * (1 + 0.10 * s["puff"] + 0.10 * ear.thump) * f.knob["wild"]
-        d = gap(p, b[1])
-        np.maximum(clumps, np.clip((r - d) * 30, 0, 1) * (0.7 + 0.3 * np.exp(-t)), out=clumps)
-        np.maximum(pink, np.clip((0.42 * r - d) * 30, 0, 1), out=pink)
+        d = p - b[1]
+        d = np.einsum("ij,ij->i", d, d)
+        near = np.flatnonzero(d < (r + 0.04) ** 2)
+        d = np.sqrt(d[near])
+        clumps[near] = np.maximum(clumps[near], np.clip((r - d) * 30, 0, 1) * (0.7 + 0.3 * np.exp(-t)))
+        pink[near] = np.maximum(pink[near], np.clip((0.42 * r - d) * 30, 0, 1))
 
     # --- doing its thing ----------------------------------------------------------------------
     other = None
@@ -131,20 +139,20 @@ def render(f, rgb):
             swing, jig = s["side"], 0.09 * s["jig"] * np.sin(s["clock"] * 2 * np.pi * 4)
             q = np.stack((np.abs(p[:, 0] - 0.22 * swing), p[:, 1], np.abs(p[:, 2])), 1)   # one on the front, one on the back
             sign = np.where(p[:, 0] > 0.22 * swing, 1.0, -1.0)
-            rise = p[:, 1] + 0.62 - sign * (0.26 * swing + jig)
+            rise = p[:, 1] + 0.42 - sign * (0.26 * swing + jig)
             r = np.sqrt(np.square(q[:, 0] - 0.86) + np.square(rise) + np.square(q[:, 2] - 1.25))
-            d = r - (0.80 + push) * grow
-            clumps = np.clip(-d * 30, 0, 1) * (0.62 + 0.38 * s["leaf"])
-            pink = np.maximum(np.clip((0.30 + push - r) * 25, 0, 1), skin(d, 0.07) * 0.9)
+            d = r - (1.04 + push) * grow
+            clumps = np.clip(-d * 30, 0, 1) * (0.72 + 0.28 * s["leaf"])
+            pink = np.maximum(np.clip((0.42 + push - r) * 25, 0, 1), skin(d, 0.09) * 0.9)
         elif name == "peacock":
             if stab:
-                s["open"] = min(1.35, s["open"] + 0.45)
-            s["open"] = max(0.38, s["open"] - beats * 0.30) if s["show"] > 0.05 else 0.1
-            width = 0.24 + 0.07 * s["puff"]
+                s["open"] = min(1.75, s["open"] + 0.45)
+            s["open"] = max(0.80, s["open"] - beats * 0.30) if s["show"] > 0.05 else 0.1
+            width = 0.33 + 0.07 * s["puff"]
             shake = np.abs(s["feather"] + 0.05 * s["jig"] * np.sin(s["clock"] * 40))
             fan = (s["fan"] < s["open"]) * (shake < width) * (s["far"] > 1.45)
             eye = np.abs((s["far"] - 0.35 * s["clock"]) / 0.62 % 1.0 - 0.5) * 0.62      # eyes run out along the feathers
-            other = c["peacock"], fan * (0.38 + 0.25 * ear.thump) * np.clip(grow, 0, 1)
+            other = c["peacock"], fan * (0.70 + 0.30 * ear.thump) * np.clip(grow, 0, 1)
             pink = fan * (eye < 0.10)
             clumps = np.maximum(fan * (eye < 0.15) * 0.9, np.clip((0.62 + push - gap(p, np.array([0, -1.3, 1.3], np.float32))) * 30, 0, 1))
         else:
@@ -160,6 +168,9 @@ def render(f, rgb):
             reach = 1.15 - 2.5 * s["pour"]                       # tea down the spout side
             tea = (p[:, 0] > 1.0) * (s["arm"] < 0.42) * (y > reach) * (np.abs(((y + s["clock"] * 1.3) * 3) % 1 - 0.5) > 0.14)
             other = c["tea"], tea * (s["pour"] > 0.02) * 1.0
+        if name != "behind":                                      # these two face the crowd
+            clumps, pink = clumps * s["near"], pink * s["near"]
+            other = other[0], other[1] * s["near"]
         flowers = s["flower"] * (clumps > 0.3) * bloom
         pink = np.maximum(pink, flowers)
         if bloom:                                                # flowered over: the leaves turn pink from the ends

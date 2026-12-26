@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "The Fresh Prince of Bel-Air", "artist": "DJ Jazzy Jeff & The Fresh Prince", "bpm": 101.16, "seconds": 175}
-SWATCHES = {"lime": "#a4ff00", "grape": "#8a10ff", "orange": "#ff5a00", "gold": "#ffb000", "palm": "#00c860",
+SWATCHES = {"lime": "#6cff00", "grape": "#8a10ff", "orange": "#ff5a00", "gold": "#ff9a00", "palm": "#00c860",
             "pink": "#ff1478"}
 WALL = 256  # the wall goes round the front: up the left post, along the top, down the right, back along the floor
 
@@ -20,9 +20,15 @@ def stroke_plan():
     plan, at, i = [], 2, 0
     while at + lengths[i % 8] < WALL - 1:
         plan.append((at, lengths[i % 8]))
-        at += lengths[i % 8] + 6
+        at += lengths[i % 8] + 11
         i += 1
     return plan
+
+
+def add(rgb, tone, much):
+    """Add a colour, touching only the lights that are on."""
+    on = np.flatnonzero(much)
+    rgb[on] += np.asarray(tone, np.float32) * much[on].astype(np.float32)[:, None]
 
 
 def setup(cube):
@@ -33,7 +39,7 @@ def setup(cube):
     along = np.choose(side, ((y + 1) / 2, (x + 1) / 2, (1 - y) / 2, (1 - x) / 2))
     q = ((side + np.clip(along, 0, 0.9999)) * WALL / 4).astype(np.float32)
     axis = np.abs(np.stack((x, y, z))).argmin(axis=0)
-    front = np.where(z > 0.75, 1.0, np.where(axis == 2, 0.42, 0.36)).astype(np.float32)
+    front = np.where(z > 0.75, 1.0, np.where(axis == 2, 0.20, 0.12)).astype(np.float32)
     plan = stroke_plan()
     paint = np.zeros((WALL, 3), np.float32)
     return {"hero": Hero("voice", 250, 1400), "score": Score(fade=False), "q": q, "y": y, "x": x, "z": z, "front": front,
@@ -60,7 +66,7 @@ def render(f, rgb):
     h = s["hero"]
     m = s["score"].follow(f, h)
     ear, dt = m.ear, f.dt
-    beats = dt / m.span
+    beats = float(dt / m.span)
     alive = min(1.0, 3 * f.energy)
     busy = float(m.drive)
     if f.discontinuity:
@@ -74,6 +80,7 @@ def render(f, rgb):
     if m.drop:
         s["goal"] = (np.floor(s["goal"] / 128) + 1) * 128
         s["scene"], s["snare"] = 0, 0.0
+        s["wet"][s["paint"].any(axis=1)] = 1.0  # it all runs again as it goes over
     elif m.scene != s["scene"]:
         s["scene"] = m.scene
         s["goal"] += 64
@@ -104,6 +111,10 @@ def render(f, rgb):
     s["can"] = (s["can"] + min(ahead, ahead * (1 - np.exp(-beats / 0.12)))) % WALL
     s["wet"] *= np.exp(-beats / 1.8)
 
+    for name in ("roll", "jog", "kick", "can", "head", "drip"):
+        s[name] = float(s[name])
+    bounce = float(bounce)
+
     # The wall as it stands now
     q = (s["q"] - s["roll"] - s["jog"] - bounce) % WALL
     i = q.astype(int) % WALL
@@ -114,7 +125,7 @@ def render(f, rgb):
     # On its head it's a mansion: the strokes are cut into the bars of a gate
     bars = np.where(q % 6.4 < 3.7, 1.0, 0.12)
     glow = glow * (1 + (bars - 1) * s["head"])
-    rgb += paint * (glow * s["front"] * alive)[:, None]
+    rgb += paint * (glow * s["front"] * alive).astype(np.float32)[:, None]
 
     # Drips off the top edge, down the posts, or up them when the world's the other way up
     s["drip"] += beats * (0.16 + 0.34 * ear.rumble)
@@ -123,14 +134,14 @@ def render(f, rgb):
     behind = (s["drip"] + lane - lift) % 1.0
     drip = s["post"] * np.where(behind < 0.05, 1.0, np.clip(0.55 - behind * 1.6, 0, 1))
     tone = c["orange"] + (c["gold"] - c["orange"]) * s["head"]
-    rgb += tone * (drip * (0.25 + 0.75 * ear.rumble) * (0.4 + 0.6 * busy) * s["front"] * alive)[:, None]
+    add(rgb, tone, drip * (0.25 + 0.75 * ear.rumble) * (0.4 + 0.6 * busy) * s["front"] * alive)
 
     # Palm fronds hang at the two corners the bass shakes
     if s["head"] > 0.05:
         corner = np.maximum(1 - np.abs(s["x"]), 0) + np.maximum(1 - np.abs(s["y"]), 0)
         reach = 0.22 + 0.30 * ear.rumble
         frond = (corner < reach) & (s["y"] < 0) & ((corner * 14).astype(int) % 2 == 0)
-        rgb += c["palm"] * (frond * s["head"] * s["front"] * alive * 0.9)[:, None]
+        add(rgb, c["palm"], frond * s["head"] * s["front"] * alive * 0.9)
 
     # The can itself: a hard lime head in a hiss of loose paint
     where = (q - s["can"] + WALL / 2) % WALL - WALL / 2
@@ -140,4 +151,4 @@ def render(f, rgb):
     wide = 12 + 34 * puff * max(busy, 0.4)
     mist = (close < wide) & ((s["grain"] * 7 + 5.1 * s["drip"] * 3) % 1.0 < 0.30 + 0.25 * puff)
     rgb[close < 6] *= 0.1
-    rgb += c["lime"] * (((close < 4.5) * (0.7 + 0.6 * talk) + mist * (0.25 + 0.75 * puff)) * s["front"] * alive)[:, None]
+    add(rgb, c["lime"], ((close < 4.5) * (0.7 + 0.6 * talk) + mist * (0.25 + 0.75 * puff)) * s["front"] * alive)

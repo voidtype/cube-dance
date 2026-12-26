@@ -98,10 +98,10 @@ def render(f, rgb):
         punch = np.exp(-age / 0.55)
         if scene == 3:      # halftone: the dots swell with the bass
             ink = ink * np.clip((0.45 + 0.55 * ear.rumble + 0.3 * punch - st["wide"]) * 8, 0, 1)
-        rgb += (ink * np.where(at.z < -0.72, 0.3, np.maximum(depth, 0.55)) * (0.72 + 0.43 * punch) * word * alive)[:, None] * c["paper"]
+        rgb += (ink * np.where(at.z < -0.72, 0.12, np.maximum(depth, 0.55)) * (0.72 + 0.43 * punch) * word * alive)[:, None] * c["paper"]
         # the negative, in violet, comes up on the off-beat
         st["neg"] += ((1.0 if ear.rumble > 0.45 else 0.65) * np.clip(age * 2.5 - 0.5, 0, 1) - st["neg"]) * (1 - np.exp(-beats / 0.12))
-        back = (1 - shape) * (tick < 0.62) * np.where(at.z > 0.72, 1.0, 0.28)
+        back = (1 - shape) * (tick < 0.52) * np.where(at.z > 0.72, 1.0, 0.10)
         rgb += (back * st["neg"] * 1.1 * word * alive)[:, None] * c["ink"]
         # the clap prints a hard orange scratch from corner to corner
         if ear.crack > 0.05:

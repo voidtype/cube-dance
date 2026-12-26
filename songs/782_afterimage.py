@@ -6,6 +6,7 @@ them than there are real lines, own the beat: they march round the cube in step,
 violet trading places. Each time they march a different way: all three ways at once, then as upright bars
 circling, then rolling over the top. Whenever the bass steps out, all but two ghosts freeze and vanish, as if you
 had blinked. When it steps back in every one of them burns back at once, fatter and brighter than before.
+Between marches, while the drums still play, every beat burns another edge, one in two of them at the front.
 In the quiet bits nothing real is left, only one or two ghosts drifting.
 """
 import numpy as np
@@ -36,13 +37,16 @@ def setup(cube):
         "ghosts": [], "real": [], "last": [], "gap": 9.0, "count": 0, "alive": 0.0,
         "march": 0.0, "marches": 0, "since": 999.0, "burst": 0.0, "pulse": 0.0, "beats": 0, "swap": 0,
         "quiet": 0.0, "fast": 0.0, "slow": 0.0, "heard": 0.0,
-        "low": 0.0, "quick": 0.0, "most": 0.01, "gone": 0.0, "slam": 999.0, "stay": [],
+        "low": 0.0, "quick": 0.0, "most": 0.01, "gone": 0.0, "slam": 999.0, "stay": [], "loud": 0.0,
     }
 
 
-def burn(st, axis=None, most=MOST):
+FRONT = (2, 3, 6, 7)  # the two beams and two posts facing the crowd
+
+
+def burn(st, axis=None, most=MOST, front=False):
     """Flash an edge that hasn't been seen lately, and leave its ghost."""
-    pick = [e for e in range(12) if e not in st["last"] and (axis is None or e // 4 == axis)]
+    pick = [e for e in range(12) if e not in st["last"] and (axis is None or e // 4 == axis) and (not front or e in FRONT)]
     e = int(pick[int(st["rng"].integers(len(pick)))])
     st["last"] = (st["last"] + [e])[-3:]
     st["real"].append([e, 0.0])
@@ -116,6 +120,12 @@ def render(f, rgb):
         st["ghosts"].clear()
     marching = st["since"] < 64 and not (s.calm > 6 and st["since"] > 16) or st["slam"] < 20
     thin = 0.7 < st["gone"] < 14
+    wave = f.audio.wave
+    if wave is not None and len(wave):
+        now = float(np.sqrt(np.square(np.asarray(wave).mean(axis=1)).mean()))
+        st["loud"] += (now - st["loud"]) * (1 - np.exp(-b / 2))
+    # the drums are playing but it isn't a march: the flashes come every beat and the ghosts pile up
+    prowl = not marching and not thin and st["alive"] > 0.3 and (s.drive > 0.5 or st["loud"] > 0.7 * h.loudest)
     burnt = float(np.exp(-max(0.0, st["slam"] - 4) / 2))  # fresh from the flash, fat and bright
     kind = (st["marches"] - 1 + int(min(st["since"], 63) // 32)) % 3
     lane = (None, 1, 0)[kind]  # which way the ghosts lie: anyhow, upright, or across the front
@@ -144,6 +154,9 @@ def render(f, rgb):
                 st["burst"] -= 1
         elif ear.beat and (st["beats"] % 8 == 7 or len(st["ghosts"]) < 6):
             burn(st, lane)  # one real line now and then, lost in the crowd
+    elif prowl:
+        if ear.beat or h.note and st["gap"] > 0.9:
+            burn(st, most=7, front=st["count"] % 2 == 0)
     elif (h.note or ear.beat and st["gap"] > 2.9) and st["gap"] > (1.8 if s.drive > 0.4 else 2.9):
         burn(st, most=3)  # only a few at a time, until they take over
 
@@ -201,8 +214,8 @@ def render(f, rgb):
             glow *= 0.55 if thin else 0.62 + 0.5 * st["pulse"] * (1 - burnt) + 0.5 * burnt
             green = (g["tint"] ^ st["swap"]) == 0
         else:
-            glow *= 0.42 + 0.25 * h.level
-            green = True
+            glow *= 0.50 + 0.40 * st["pulse"] if prowl else 0.42 + 0.25 * h.level
+            green = not prowl or (g["tint"] ^ st["swap"]) == 0
         glow *= g["seen"]
         if glow < 0.01:
             continue

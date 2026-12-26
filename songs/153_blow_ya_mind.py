@@ -7,6 +7,8 @@ cyan rim, and one giant star bursts from the hinge. From then on every note is a
 Then the eyes go mad and jump on every note over stars on the floor, a bubble swells, bursts and drips, and the two halves
 of the brain fly out, pink and cyan, yellow where they collide. The second drop takes the chin off
 too: two jaws on opposite hinges, lime at first, then violet with a lime rim.
+The face looks at the crowd: the lid claps open to front left and front right, the eyes sit on the front
+corners, gum is blown forwards and each star lands on the front with a small echo behind.
 """
 import numpy as np
 
@@ -19,9 +21,7 @@ SWATCHES = {"gum": "#ff1f86", "star": "#ffd000", "eye": "#fff4e6", "rim": "#00d8
 KNOBS = {"stars": Knob(1.0, 0, 1.5), "lid": Knob(1.0, 0.2, 1.4)}
 PADS = {"star": Pad("fire", "star"), "bubble": Pad("fire", "gum")}
 
-TOPS = (2, 3, 7, 6)  # the top corners in order round the cube
-HOPS = (3, 4, 6, 1, 7, 0, 2, 5)  # each star is far from the last
-FLOOR = (0, 5, 1, 4)  # the floor corners, each across from the last
+TOPS = (3, 7, 6, 2)  # the top corners in order round the cube, the front two first
 
 
 def setup(cube):
@@ -88,22 +88,22 @@ def render(f, rgb):
     st["open"] = float(np.clip(st["open"] + st["speed"] * min(step, 0.2) * 2.2, 0, 1))
     if hit:
         st["open"] = max(st["open"], 1 - 0.12 * s.since)  # held open before it starts to clap
-    goal = (st["count"] // 4) * np.pi / 2 + np.pi / 4
+    goal = np.pi / 4 + (st["count"] // 4 % 2) * np.pi / 2  # front right, front left
     st["hinge"] += (goal - st["hinge"]) * (1 - np.exp(-step / 0.12))
 
     world = np.zeros_like(rgb)
     if not calm and f.energy > 0.05:
-        power = f.knob["lid"] * (1.0 if wild else 0.5)
+        power = f.knob["lid"] * (1.0 if wild else 0.65)
         fill, rim = c["violet"] if second else c["gum"], c["lime"] if second else c["rim"]
         if second and s.since < 2:
             fill, rim = rim, fill
-        jaws = ((1, 0.0), (-1, np.pi)) if second and scene == 0 else ((1, 0.0),)
-        if scene == 0 or scene == -1 and s.opened >= 64 and s.togo > 16:
+        jaws = ((1, st["hinge"]), (-1, np.pi - st["hinge"])) if second and scene == 0 else ((1, st["hinge"]),)
+        if scene == 0 or scene == -1 and s.opened >= 32 and s.togo > 16:
             # the first bang saws deeper, then the cut closes up to the forehead
             cut = min(0.06, 0.28 * s.since - 0.48) if hit and not second else 0.06
             wide = st["open"] * (0.74 + 0.26 * min(1.0, s.since / 3) if second else 1.0)  # two jaws need less each
-            for flip, off in jaws:
-                gap, edge = wedge(at, wide, st["hinge"] + off, flip, cut)
+            for flip, hinge in jaws:
+                gap, edge = wedge(at, wide, hinge, flip, cut)
                 world += (gap * (1 - edge) * power * (1.0 if hit else 0.8))[:, None] * fill
                 world += (edge * power)[:, None] * rim
 
@@ -119,7 +119,7 @@ def render(f, rgb):
     lids *= abs(2 * st["blink"] - 1)
     if scene in (-1, 1):
         size = (0.84 if second else 0.98) if scene == 1 else 0.94
-        first = st["count"] // (4 if scene == 1 else 16)
+        first = 0  # always the front pair
         lone = scene == -1 and s.opened < 6 and not s.drops
         pairs = (0, 2) if scene == 1 and second else (0,)
         for pair in pairs:
@@ -154,16 +154,17 @@ def render(f, rgb):
             st["mouth"] += 1
         else:
             m = st["mouth"] % 4
-            way = np.array([np.cos(m * np.pi / 2), 0, np.sin(m * np.pi / 2)])
+            lean = np.pi / 2 + (0.0, 0.6, -0.6, 0.3)[m]  # blown at the crowd
+            way = np.array([np.cos(lean), 0, np.sin(lean)])
             r = 0.35 + 1.45 * st["blow"] + 0.05 * np.sin(beats * np.pi * 2) * st["blow"]
             gap = np.sqrt(np.square(xyz - way * 1.25 - np.array([0, -1.0 + 0.8 * st["blow"], 0])).sum(axis=1)) - r
-            film = (np.abs(gap) < 0.11).astype(np.float32)
+            film = (np.abs(gap) < (0.12 if calm else 0.15 + 0.12 * ear.thump)).astype(np.float32)
             world += (film * (0.65 if calm else 0.95))[:, None] * (c["lime"] if second and wild else c["gum"])
     # --- the brain: two halves that fly out, circle and collide -----------------
     if scene == 3:
         turn = beats * np.pi / (4 if second else 8)
         apart = 0.35 + 0.85 * abs(np.sin(beats * np.pi / 8))
-        way = np.array([np.cos(turn), 0.9 * np.sin(turn) if second else 0.35, np.sin(turn)], np.float32) * apart
+        way = np.array([np.cos(turn), 0.9 * np.sin(turn) if second else 0.35, 0.45 * np.sin(turn)], np.float32) * apart
         size = 1.38 + 0.12 * ear.thump
         one, two = (np.square(xyz - k * way).sum(axis=1) < size * size for k in (1, -1))
         world[one & ~two] = c["violet"] if second else c["gum"]
@@ -192,34 +193,35 @@ def render(f, rgb):
     # --- the stars, last and brightest ----------------------------------------
     if f.pad["star"].pressed:  # the DJ's star is big, and shows in every section, even in the dark
         st["hop"] += 1
-        st["stars"].append([HOPS[st["hop"] % 8], 0.0, 1.05, -1, True])
+        st["stars"].append([(3, 5, 7, 1)[st["hop"] % 4], 0.0, 1.05, -1, True])
     if h.note:
         st["hop"] += 1
-        where = HOPS[st["hop"] % 8]
-        if (h.pitch > st["middle"]) != (where & 2 > 0):  # high notes on top, low ones on the floor
-            where ^= 2
+        # front left, front right, in turn. High notes on top, low ones on the floor
+        where = 1 + 4 * (st["hop"] % 2) + 2 * int(h.pitch > st["middle"])
         if scene == 1:  # the eyes have the top, so the riff stamps on the floor
-            here = FLOOR[st["hop"] % 4]
-            st["stars"].append([here, 0.0, 0.62, -1, False])
+            here = (1, 5)[st["hop"] % 2]
+            st["stars"].append([5 - here, 0.0, 0.34, -1, False])
+            st["stars"].append([here, 0.0, 0.66, -1, False])
             if second:
-                st["stars"].append([5 - here, 0.0, 0.40, -1, False])
+                st["stars"].append([6 - here, 0.0, 0.40, -1, False])
         elif scene == -1:  # one spark along one edge
-            st["stars"].append([where, 0.0, 0.95, (0, 2, 1, 2, 0)[st["hop"] % 5], False])
+            st["stars"].append([where, 0.0, 0.95, (0, 1, 0, 0, 1)[st["hop"] % 5], False])
         elif not hit:
-            st["stars"].append([where, 0.0, 0.34, -1, False])
+            st["stars"].append([where ^ 5, 0.0, 0.26, -1, False])
+            st["stars"].append([where, 0.0, 0.48, -1, False])
             if second and scene == 2:
-                st["stars"].append([7 - where, 0.0, 0.30, -1, False])
+                st["stars"].append([where ^ 6, 0.0, 0.34, -1, False])
     if s.drop:  # one giant star from the hinge, then one from each
-        st["stars"] = [[k, 0.0, 0.68 if second else 0.85, -1, False] for k in ((2, 5) if second else (2,))]
+        st["stars"] = [[k, 0.0, 0.68 if second else 0.85, -1, False] for k in ((3, 5) if second else (3,))]
     keep = []
-    for star in st["stars"][-4 if wild else -3:]:
+    for star in st["stars"][-6 if wild else -3:]:
         corner, age, reach, axis, pushed = star
         gap = st["gaps"][:, corner]
         tip = 0.10 + reach * (1 - np.exp(-3.2 * age))
         tail = max(0.0, tip - 0.14 - 0.30 * np.exp(-1.6 * age)) if age > 0.35 else -1.0
         if axis >= 0:
             tip = 0.05 + reach * min(1.0, age / 1.3)
-            tail = tip - 0.16
+            tail = tip - 0.26
         on = (gap < tip) & (gap > tail)
         if axis >= 0:
             on &= st["edges"][corner][axis]

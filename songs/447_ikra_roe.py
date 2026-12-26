@@ -7,6 +7,8 @@ The drop bursts the lot, every bead a ring flying open, and a shoal of silver sl
 It swims against a thin teal current and turns as one on the snare, with a flash of its sides. Then
 giant eggs sit in four corners with the shoal threading between them, then a hunter, a hole in the
 dark, splits it in two. The second drop hatches two shoals, which pass through each other.
+The front is the glass of the tank: the first four clusters pack its corners, the black ones flash violet on the
+snare, the shoals sweep to and fro across it and puff up on the kick. Before a drop the roe shrinks back tight.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -14,7 +16,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "Ikra - Original Mix", "artist": "Gydra", "bpm": 174, "seconds": 295}
 SWATCHES = {"roe": "#ff3208", "yolk": "#ff8a1e", "wet": "#5a48d8", "silver": "#dcefff", "teal": "#00798c"}
-TURN = np.array([5, 3, 6, 0, 7, 1, 4, 2])  # the order corners fill, always jumping across
+TURN = np.array([5, 3, 7, 1, 6, 0, 4, 2])  # the order corners fill, the front ones first, always jumping across
 
 
 def setup(cube):
@@ -44,7 +46,7 @@ def setup(cube):
             "luck": cube.rng.random(m), "dot": np.zeros((m, 3)), "aim": np.zeros((m, 3)),
             "corners": np.asarray(cube.corner_xyz), "swell": np.zeros(8), "next": 0, "clock": 0.0, "burst": 99.0,
             "spin": 0.0, "swim": 0.0, "way": 1.0, "head": 0.0, "goal": 0.0, "flash": 0.0, "orbit": 0.6, "rest": 9.0,
-            "current": 0.0, "bump": 0.0}
+            "current": 0.0, "bump": 0.0, "blink": 0.0}
 
 
 def add(rgb, tone, much):
@@ -70,6 +72,7 @@ def render(f, rgb):
     st["clock"] += db * (alive > 0.15)
     clock, xyz = st["clock"], st["xyz"]
     st["bump"] = 1.0 if ear.beat else st["bump"] * np.exp(-db / 0.4)
+    st["blink"] = 1.0 if ear.snap else st["blink"] * np.exp(-db / 0.4)
     st["burst"] += db
     loose = s.drops > 0 and s.storm > 0.5
     calm = s.calm > 4
@@ -81,8 +84,8 @@ def render(f, rgb):
     st["rest"] += db
     if h.note and st["rest"] > 0.45:
         st["rest"], st["next"] = 0.0, st["next"] + 1
-        count = 8 if s.drops else int(min(8, 1 + clock // 12))
-        who = TURN[st["next"] % count]
+        count = 8 if s.drops else int(min(8, 1 + clock // 8))
+        who = TURN[st["next"] % (4 if st["next"] % 3 else count)]  # two in three are at the front
         st["swell"][who] = 1.0
         look = st["corners"][who] - st["spots"]
         st["aim"] = 0.045 * look / (np.linalg.norm(look, axis=1, keepdims=True) + 0.3)
@@ -95,16 +98,17 @@ def render(f, rgb):
         if burst < 6:
             size = st["size"]
         else:
-            full = clock / 12 - np.argsort(TURN)[home] if not s.drops else np.full(len(home), clock / 8)
-            reach = np.clip(0.30 + 0.45 * full, 0, 1.05 if not calm else 0.8)
+            full = clock / 8 - np.argsort(TURN)[home] if not s.drops else np.full(len(home), clock / 8)
+            reach = np.clip(0.45 + 0.45 * full, 0, 1.15 if not calm else 0.8)
+            reach = reach * (0.35 + 0.65 * float(np.clip(s.togo / 16, 0, 1)))  # they huddle before a drop
             grown = (full > 0) & (st["out"] < reach)
             if calm:  # only a few left, opening and shutting slowly
-                grown &= np.sin(clock * np.pi / 8 + 40 * st["luck"]) > 0.25
+                grown &= np.sin(clock * np.pi / 8 + 40 * st["luck"]) > np.where(st["spots"][:, 2] > 0.8, -0.2, 0.4)
             size = st["size"] = st["size"] + (grown - st["size"]) * (1 - np.exp(-db / (0.3 + 1.2 * st["luck"])))
         if burst >= 6:
             b, r, i = st["b"], st["r"], st["some"]
             swell = st["swell"][home]
-            body = r < ((0.105 + 0.028 * swell) * size).astype(np.float32)[b]
+            body = r < ((0.118 + 0.025 * swell + 0.012 * st["bump"] * s.drive) * size).astype(np.float32)[b]
             black = st["black"][b]
             twitch = (st["dot"] + 0.022 * np.sin(clock * 7 + 50 * st["luck"])[:, None] * (st["luck"][:, None] < 0.5)).astype(np.float32)
             ox, oy, oz = st["o"]
@@ -114,6 +118,7 @@ def render(f, rgb):
             light = np.multiply.outer(warm, c["roe"])
             light += np.multiply.outer(warm * (r > 0.075) * 0.5, c["yolk"])
             light += np.multiply.outer((body & black & (r > 0.060)) * lit * 1.1, c["wet"])
+            light += np.multiply.outer((body & black) * lit * 0.9 * np.float32(st["blink"] * s.drive), c["wet"])
             light += np.multiply.outer((body & black & st["shine"]) * lit * 1.2, c["silver"])
             rgb[i] += light
         else:  # each skin flies open, the corners first
@@ -129,7 +134,7 @@ def render(f, rgb):
     # --- the current -----------------------------------------------------------------------------
     st["current"] += db * (0.35 if loose else 0.12)
     if loose or calm:
-        thread = ((st["flow"] + np.float32(st["current"] % 1)) % 1.0 < 0.10) & st["thin"]
+        thread = ((st["flow"] + np.float32(st["current"] % 1)) % 1.0 < 0.14) & st["thin"]
         add(rgb, c["teal"], thread * (0.55 + 0.3 * ear.air) * alive)
     rgb *= s.light
     if not loose:
@@ -153,31 +158,32 @@ def render(f, rgb):
     for n in range(shoals):
         sign = 1 - 2 * n
         around = sign * a + np.pi * n
-        mid = np.array([1.05 * np.cos(around), 0.75 * np.sin(clock * np.pi / 12 + 2 * n), 1.05 * np.sin(around)]) * pour
-        size = (1.45 if shoals == 1 else 1.10) + 0.30 * st["flash"] + 0.12 * h.level
+        # to and fro across the front, nearer and further, never round the back
+        mid = np.array([(1.15 if shoals == 2 else 0.75) * np.cos(around), 0.80 * np.sin(clock * np.pi / 12 + 2 * n), 0.95 + 0.35 * np.sin(around)]) * pour
+        size = (1.75 if shoals == 1 else 1.25) + 0.30 * st["flash"] + 0.12 * h.level + 0.22 * st["bump"]
         size *= 0.55 + 0.45 * pour  # they come out of the middle
         d = np.array([0.75 * np.cos(sign * turn + 0.6), 0.48, 0.75 * np.sin(sign * turn + 0.6)], np.float32)
         body = away2(st, mid) < size * size
         line = (xyz @ d) * 3.4 + np.float32(-st["swim"] % 1) + st["lane5"]
         cut = line % 1.0
-        fish = body * (cut > 0.52)
+        fish = body * (cut > 0.44)
         shape = np.maximum(shape, fish)
         head = np.maximum(head, fish * (cut > 0.88))
     if scene == 2:  # the hunter: nothing but a hole, with a cold edge
-        way = np.array([1.5 * np.sin(clock * np.pi / 8), 0.7 * np.cos(clock * np.pi / 16), 1.5 * np.cos(clock * np.pi / 8)])
+        way = np.array([1.3 * np.sin(clock * np.pi / 8), 0.9 * np.cos(clock * np.pi / 12), 1.2])
         near = np.sqrt(away2(st, way))
         shape *= near > 0.95
         head *= near > 0.95
         rgb *= (near > 0.95)[:, None]
-        jaw = (near > 0.78) * (near < 0.95)
+        jaw = (near > 0.68) * (near < 0.95)
         add(rgb, c["roe"], jaw * (0.35 + 0.9 * h.level))
     glint = 0.42 + 0.35 * h.level + 0.65 * st["flash"]
     rgb *= (1 - 0.85 * shape)[:, None]
     add(rgb, c["silver"], shape * glint + head * 0.5)
 
     if scene == 1:  # giant eggs, each with its dot, in four corners
-        for n, k in enumerate(TURN[4:] if s.drops >= 2 else TURN[:4]):
-            swell = max(st["swell"][k], st["swell"][7 - k])
+        for n, k in enumerate((7, 1, 4, 2) if s.drops >= 2 else TURN[:4]):
+            swell = max(st["swell"][k], st["swell"][k ^ 6], 0.5 * st["bump"])
             dist = np.sqrt(away2(st, st["corners"][k]))
             big = 0.62 + 0.20 * swell
             look = st["corners"][k] * (0.82 + 0.10 * np.sin(clock * 2.1 + n))
