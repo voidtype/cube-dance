@@ -50,6 +50,17 @@ def test_every_spot_is_clear_of_the_ground_and_cabinets(spot):
     assert out[2] < 0 < out[1] if spot == "trees" else out[2] > 0.9
 
 
+def test_the_tree_boards_hang_on_the_back_without_covering_leds_or_the_way_in():
+    size, spots = load_boards(load_stage(CubeConfig()))
+    for board in spots["trees"]:
+        half = np.abs(board.rot) @ [size[0] / 2, size[1] / 2, 0.02]
+        low, high = board.center - half, board.center + half
+        assert -1.65 < low[2] and high[2] < -1.34  # against the back of the cube
+        back = MODEL.positions[MODEL.positions[:, 2] < -0.9]
+        assert not ((back[:, :2] > low[:2]) & (back[:, :2] < high[:2])).all(axis=1).any()
+        assert np.abs([low[0], high[0]]).min() >= 0.3
+
+
 def test_mesh_has_one_lit_face_per_board_looking_outwards():
     size, spots = load_boards(load_stage(CubeConfig()))
     mesh = board_mesh(size, spots["truss"])

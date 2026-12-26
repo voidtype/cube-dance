@@ -1,4 +1,4 @@
-"""Draws the extra LED boards, and lends their light to the trees when they stand behind the cube."""
+"""Draws the extra LED boards, and lends their light to the trees when they hang on the back of the cube."""
 
 from pathlib import Path
 
