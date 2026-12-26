@@ -46,7 +46,8 @@ uv run --extra rekordbox simple-cdj
 
 Drag a song from the list onto a deck, or double-click it to load the free one. The list starts with the songs that have
 a look of their own, marked `*`. Click the search box or press **L** and type to find any other; **Up**, **Down** and **Enter** work too.
-Your playlists are down the left: click one to open it, and typing finds playlists by name as well. Smart playlists aren't listed.
+Your playlists are down the left: click one to open it, and typing finds playlists by name as well. The number
+beside each is how many of its songs have a look of their own, like `91/98`, and turns green when they all do. Smart playlists aren't listed.
 **1** and **2** play or pause deck A and B. **Left** and **Right** jump four
 beats on the deck you touched last (sixteen with **Shift**), and **Y** syncs it to the other one. Grab the
 top waveform to drag or scratch it, and click the lower one to seek. Hot cues from rekordbox are on A to H. **CUE** goes back to the cue
