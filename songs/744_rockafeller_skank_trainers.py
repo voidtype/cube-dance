@@ -8,6 +8,9 @@ at a time, into long grainy streaks pulling away from each other. The drop snaps
 two feet at double pace, tearing round the whole floor and kicking bits off every corner they hit:
 chunks that fly along the frame, slow down and fall back. The whole top square twangs. The second
 time round they run straight up the wall, over the plank and down the other side.
+
+Up the posts are the gym's wall bars, fat orange rungs that jump a notch on every clap, and the
+floorboards under a foot jump when it lands. All of that stops when the feet do.
 """
 import numpy as np
 
@@ -35,6 +38,7 @@ def setup(cube):
     floor, wall = np.flatnonzero(y < -0.93), np.flatnonzero((z > 0.93) & ((np.abs(x) > 0.93) | (np.abs(y) > 0.93)))
     tracks = [(floor, ring(x[floor], z[floor]), y[floor] < -1.24), (wall, ring(x[wall], -y[wall]), z[wall] > 1.24)]
     top = np.flatnonzero(y > 0.93)
+    bars = np.flatnonzero((np.abs(x) > 0.93) & (np.abs(z) > 0.93) & (np.abs(y) < 0.95))
     corners = []
     for i, c in enumerate(cube.corner_xyz):
         off = np.sort(np.abs(cube.xyz - c), axis=1)
@@ -45,7 +49,9 @@ def setup(cube):
             "u": ring(x[top], z[top]), "upper": y[top] > 1.15, "front": (z[top] > 0.93), "corners": corners,
             "by": by_track, "pos": np.array([0.35, 0.7]), "to": np.array([0.35, 0.7]), "tap": np.zeros(2),
             "smear": 0.0, "notch": 0.0, "ring": 0.0, "bends": 3, "swing": 0.0, "bits": [], "big": False,
-            "wide": 0.0, "clock": 0.0, "rng": cube.rng}
+            "bars": bars, "rung": y[bars] * 2.1, "seen": np.where(z[bars] > 0, 1.0, 0.55).astype(np.float32),
+            "climb": 0.0, "climbed": 0.0, "low": 0.0, "quick": 0.0, "all": 0.0, "peak": 1e-3, "lean": 99.0, "thin": 0.0,
+            "lands": 0, "wide": 0.0, "clock": 0.0, "rng": cube.rng}
 
 
 def render(f, rgb):
@@ -56,20 +62,41 @@ def render(f, rgb):
     if f.discontinuity:
         v["bits"], v["smear"], v["big"] = [], 0.0, False
         v["pos"][:] = v["to"][:] = (0.35, 0.7)
+        v["low"] = v["quick"] = v["all"] = v["thin"] = 0.0
+        v["lean"], v["lands"] = 99.0, 0
     awake = min(1.0, 0.25 + 2.5 * f.energy) if f.energy > 0.01 else 0.12
     was = v["big"]
-    # Shuffling comes first. They only tear off after a drop, or once the groove's well under way
-    warm = s.drops > 0 or s.opened >= 96
-    big = v["big"] = s.drop or warm and s.storm > (0.42 if was else 0.62)
+    # The bass drops out for the slowdowns while the rest stays loud, so weigh the bass on its own
+    wave = f.audio.wave
+    if wave is not None and len(wave) > 48:
+        mono = np.asarray(wave).mean(axis=1)
+        total = np.cumsum(mono)
+        deep, whole = float(np.square((total[24:] - total[:-24]) / 24).mean()), float(np.square(mono).mean())
+        for name, x, slow in (("low", deep, 3), ("quick", deep, 1), ("all", whole, 1)):
+            v[name] += (x - v[name]) * (1 - np.exp(-beats / slow))
+        v["peak"] = max(v["low"] ** 0.5, v["peak"] * np.exp(-beats / 1500), 1e-3)
+        full = v["quick"] ** 0.5 > 0.62 * v["peak"] and v["quick"] > 0.15 * v["all"]
+        light = v["low"] ** 0.5 < 0.56 * v["peak"]
+    else:
+        full, light = s.drive > 0.8, s.drive < 0.4
+    v["thin"] = v["thin"] + beats if light else 0.0
+    big = was
+    if was and v["thin"] > 2:
+        big = False
+    elif not was and full and ear.beat and v["lean"] > 4 and s.opened > 4:
+        big = True
+        v["lands"] += 1
+    v["lean"] = 0.0 if big else v["lean"] + beats
+    v["big"], landing = big, big and not was
     v["wide"] += (big - v["wide"]) * (1 - np.exp(-beats / (0.1 if big else 2.0)))
     way = -1 if f.reverse else 1
 
     # --- the feet
-    slack = (s.calm > 2 and not big) or f.pad["smear"].held
+    slack = (v["lands"] > 0 and not big) or f.pad["smear"].held
     v["smear"] = min(1.0, v["smear"] + beats / 20) if slack else v["smear"] * np.exp(-beats / 0.12)
     v["notch"] = np.floor(v["smear"] * 14) / 14  # it stretches like tape, in jerks
     v["tap"] *= np.exp(-beats / 0.35)
-    up_wall = big and ((s.drops % 2 == 0 and s.drops > 0) != (s.scene % 4 >= 2))
+    up_wall = big and (v["lands"] % 2 == 0) != (s.scene % 4 >= 2)
     idx, u, sole = v["tracks"][int(up_wall)]
     v["clock"] = ear.beats + f.audio.beat % 1.0
     landed = None
@@ -80,7 +107,7 @@ def render(f, rgb):
             go = min(1.0, (step - n) / 0.5)
             v["pos"][i] = way * (n + 2 * i + go * go * (3 - 2 * go))
         v["to"][:] = v["pos"]
-        if ear.beat or s.drop:
+        if ear.beat or landing:
             v["tap"][0] = 1.0
             landed = way * np.floor(v["clock"])
     else:
@@ -94,7 +121,7 @@ def render(f, rgb):
                 v["tap"][i] = 1.0
         apart = (v["to"] - v["pos"] + 2) % 4 - 2
         v["pos"] = v["pos"] + apart * (1 - np.exp(-beats / 0.10))
-    size = 0.125 + 0.045 * v["wide"]
+    size = 0.17 + 0.06 * v["wide"]
     shape, white = np.zeros(len(idx), np.float32), np.zeros(len(idx), np.float32)
     for i in range(2):
         d = (u - v["pos"][i] + 2) % 4 - 2  # sides away, going round
@@ -106,7 +133,7 @@ def render(f, rgb):
             grain = 0.10 + 0.12 * v["notch"]
             fade = np.where(away > size, fade * ((away / grain) % 1 < 0.72), fade)
         lit = foot * fade * (0.72 + 0.5 * v["tap"][i])
-        shape = np.maximum(shape, lit)
+        shape = np.maximum(shape, lit).astype(np.float32)
         white = np.maximum(white, lit * (np.abs(away) < size) * sole)
         if big:  # rubber left on the floor behind each stride
             back = -d * way
@@ -116,19 +143,37 @@ def render(f, rgb):
     rgb[idx] += (c["scuff"] + (c["shoe"] - c["scuff"]) * fresh) * (shape * 1.15 * power)[:, None]
     rgb[idx] += c["sole"] * (white * 0.75 * power)[:, None]
 
+    # --- floorboards jumping round each foot, and the wall bars
+    if not slack:
+        board = np.floor(u * 7)
+        hop = np.zeros(len(idx), np.float32)
+        for i in range(2):
+            gap = ((board + 0.5) / 7 - v["pos"][i] + 2) % 4 - 2
+            hop = np.maximum(hop, (np.abs(gap) < 0.65) * v["tap"][i])
+        hop *= (board % 2 == ear.beats % 2) * (shape < 0.1)
+        rgb[idx] += c["plank"] * (hop * 0.6 * power)[:, None]
+    if ear.snap and not slack:
+        v["climb"] += 0.5
+    v["climbed"] += (v["climb"] - v["climbed"]) * (1 - np.exp(-beats / 0.08))
+    rung = ((v["rung"] - v["climbed"]) % 1.0) < 0.42
+    show = 0.0 if slack else 0.22 + 0.5 * v["wide"] + 0.3 * ear.crack
+    gone = 0.25 if up_wall else 1.0  # clear of the wall while the feet are on it
+    where = np.where(v["seen"] > 0.9, gone, 0.55)
+    rgb[v["bars"]] += c["plank"] * (rung * where * show * power)[:, None]
+
     # --- bits kicked off the corners
     if landed is not None or f.pad["kick it"].pressed:
         place = v["by"][int(up_wall)][int(landed or 0) % 4]
         for _ in range(3):
             v["bits"].append([0.0, place, v["rng"].uniform(1.6, 3.6, 3), int(v["rng"].integers(2))])
-        v["bits"] = v["bits"][-15:]
+        v["bits"] = v["bits"][-12:]
     for bit in v["bits"]:
         bit[0] += beats
         age, place, speed, tone = bit
         spots, dist, axis = v["corners"][place]
         fly = speed * age * (1 - age / 3.0)  # out, slower, and back
         near = np.abs(dist - fly[axis]) < 0.075
-        rgb[spots] += (c["plank"] if tone else c["sole"]) * (near * (1 - age / 3.0) * 1.05 * k["bits"] * s.light)[:, None]
+        rgb[spots[near]] += (c["plank"] if tone else c["sole"]) * ((1 - age / 3.0) * 1.05 * k["bits"] * s.light)
     v["bits"] = [bit for bit in v["bits"] if bit[0] < 2.7]
 
     # --- the plank, last, over everything
@@ -146,7 +191,7 @@ def render(f, rgb):
     bend = np.sin(np.pi * v["bends"] * v["u"]) * np.cos(TAU * v["swing"] * 0.5)
     kink = np.where(v["upper"], bend, -bend)
     loud = v["ring"]
-    lit = np.where(loud > 0.12, (kink > 0.12) * (0.35 + 0.95 * loud), v["upper"] * 0.22)
+    lit = np.where(loud > 0.12, (kink > 0.12) * (0.35 + 0.95 * loud), v["upper"] * 0.3)
     rgb[top] += c["plank"] * (lit * reach * power)[:, None]
     rgb[top] += c["sole"] * ((kink > 0.8) * loud**2 * 0.45 * reach * power)[:, None]
-    f.light("kick it", c["shoe"], 0.3 + 0.7 * s.storm)
+    f.light("kick it", c["shoe"], 0.3 + 0.7 * v["wide"])

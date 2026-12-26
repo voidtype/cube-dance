@@ -3,6 +3,8 @@ of a cream crossbar on the crowd's side and hangs down the front post. Every ple
 knot slides nearer the end, smaller and fraying pink. While the drums play the cord is hauled hand over hand round
 the frame, a jerk a kick, or fought over by two teams. The drop is the last tug: no knot, the cord whips straight and
 cracks round three edges a beat, and the bare bar is left swinging. Later the cord is a lasso, then comes unlaid."""
+from math import exp
+
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, slab, turned
 
@@ -43,7 +45,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["tugs"].clear()
         st.update(steps=0, slid=0.0, whip=9.0, wait=9.0)
-    alive = min(1.0, 4 * f.energy)
+    alive, voice = float(min(1.0, 4 * f.energy)), float(h.level)
     c, front, side, back = st["c"], st["front"], st["side"], st["back"]
 
     paint = {name: np.zeros(len(rgb), np.float32) for name in SWATCHES}
@@ -55,19 +57,19 @@ def render(f, rgb):
         return np.clip(4 * np.abs((turns * c + 0.5 * st["lay"] - offset) % 1 - 0.5) - 0.9, 0, 1) * 1.0
 
     # What's heard, as hands on the cord
-    st["kick"] = 1.0 if ear.beat or ear.kick else st["kick"] * np.exp(-beats / 0.4)
-    st["cinch"] = 1.0 if ear.snap else st["cinch"] * np.exp(-beats / 0.5)
+    st["kick"] = 1.0 if ear.beat or ear.kick else st["kick"] * exp(-beats / 0.4)
+    st["cinch"] = 1.0 if ear.snap else st["cinch"] * exp(-beats / 0.5)
     if ear.beat:
         st["pull"] += 0.75
         st["whip"], st["from"] = 0.0, ear.beats
         st["swing"] = 0.55
-    st["haul"] += (st["pull"] - st["haul"]) * (1 - np.exp(-beats / 0.12))
+    st["haul"] += (st["pull"] - st["haul"]) * (1 - exp(-beats / 0.12))
     st["whip"] += beats
     st["sway"] += beats / 4
-    st["swing"] *= np.exp(-beats / 6)
+    st["swing"] *= exp(-beats / 6)
     st["spin"] += beats * (0.3 + 0.35 * ear.rumble)
     st["wait"] += beats
-    kick, snare, low = st["kick"], st["cinch"], ear.rumble
+    kick, snare, low = st["kick"], st["cinch"], float(ear.rumble)
     storm = float(np.clip(1.6 * s.storm - 0.5, 0, 1)) if s.since < 990 else 0.0
     work = float(np.clip((s.drive - 0.35) * 2.5, 0, 1)) * (1 - storm)
     # Everything narrows to the knot before the drop
@@ -88,7 +90,7 @@ def render(f, rgb):
             add("cream", front * np.clip((0.10 + 0.10 * snare - fist) * 14, 0, 1) * (work * (0.25 + 0.75 * snare)))
         else:
             goal = 0.55 if ear.beats % 2 else -0.55
-            st["team"] += (goal - st["team"]) * (1 - np.exp(-beats / 0.15))
+            st["team"] += (goal - st["team"]) * (1 - exp(-beats / 0.15))
             mark = st["x"] - st["team"]
             pattern = np.clip(2.5 * np.sin(TAU * (2.5 * mark + st["lay"])) + 0.7, 0, 1)
             add("cherry", st["level"] * (front + 0.4 * (st["y"] > 0)) * pattern * (work * (0.3 + 0.5 * low + 0.3 * kick)))
@@ -122,7 +124,7 @@ def render(f, rgb):
             add("cherry", front * odd * on * (storm * (0.55 + 0.6 * kick)))
             add("fray", front * (1 - odd) * on * (storm * (0.35 + 0.75 * snare)))
         # the bar, bare and swinging
-        tilt = (0.12 + st["swing"]) * np.sin(TAU * st["sway"])
+        tilt = float((0.12 + st["swing"]) * np.sin(TAU * st["sway"]))
         bar = slab(turned(st["xyz"], 0, 0, tilt, (0, 0.35, 0)), 0.11 + 0.07 * snare)
         add("cream", np.clip(-bar * 25, 0, 1) * (0.4 + 0.6 * front) * ((0.9 if act != 1 else 0.35) * storm))
         if s.since < 3:  # the last tug: straight, all at once, from the knot outward
@@ -130,7 +132,7 @@ def render(f, rgb):
             add("cherry", front * (gone < 5 * s.since) * (1.3 * (1 - s.since / 3)))
             add("cream", front * np.clip(1 - np.abs(gone - 5 * s.since) * 4, 0, 1) * 1.3)
 
-    dim = s.light * (1 - 0.3 * h.shine * (1 - storm))
+    dim = float(s.light * (1 - 0.3 * h.shine * (1 - storm)))
     for sheet in paint.values():
         sheet *= dim
 
@@ -144,17 +146,17 @@ def render(f, rgb):
         st["steps"] = 0
     st["tugs"] = [t + beats for t in st["tugs"] if t < 2]
     goal = max(st["steps"] / 12, last)
-    st["slid"] += (goal - st["slid"]) * (1 - np.exp(-beats / 0.25))
-    slid, show = st["slid"], s.hero_light * alive
+    st["slid"] += (goal - st["slid"]) * (1 - exp(-beats / 0.25))
+    slid, show = st["slid"], float(s.hero_light) * alive
     here = 0.44 * slid
     tied = 1 - storm
     tail = front * (c > here) * (c < 1.5) * tied
-    add("cherry", tail * (0.35 + 0.65 * rope(st["haul"] + 2 * slid)) * ((0.55 + 0.6 * h.level) * show * (1 - 0.4 * last)))
+    add("cherry", tail * (0.35 + 0.65 * rope(st["haul"] + 2 * slid)) * ((0.55 + 0.6 * voice) * show * (1 - 0.4 * last)))
     far = np.where(c > 2, c - 4, c) - here
-    wide = 0.24 - 0.15 * slid + 0.05 * h.level
+    wide = 0.24 - 0.15 * slid + 0.05 * voice
     add("cherry", front * np.clip((wide - np.abs(far)) * 22, 0, 1) * (1.4 * tied * show))
     loose = front * (np.abs(far) < wide + 0.10 + 0.12 * slid) * (g.grain < 0.2 + 0.5 * slid)
-    add("fray", loose * (tied * show * (0.4 + 0.8 * h.level)))
+    add("fray", loose * (tied * show * (0.4 + 0.8 * voice)))
     for t in st["tugs"]:  # the tug climbs the tail, or runs the whole loop once the cord is free
         if storm < 0.5:
             jerk = front * (c < 1.5) * np.clip(1 - np.abs(1.5 - 2.2 * t - c) * 6, 0, 1)

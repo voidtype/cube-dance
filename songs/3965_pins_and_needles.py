@@ -7,6 +7,8 @@ sound opens. Every kick jerks it awake, every snare slaps the floor edge and the
 sprays needles up the other posts. Every eight bars it's worse: slaps, then the good arm hitting back,
 then herds of needles marching up all four posts, then the whole front shaking in blocks.
 """
+import math
+
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -35,7 +37,7 @@ def setup(cube):
         "rest": (~(left & front)).astype(np.float32), "flat": (front & ~upright).astype(np.float32),
         "bend": np.abs(cube.xyz - np.array([1.3, -1.3, 1.3], np.float32)).sum(axis=1).astype(np.float32) / 2.6,
         "climb": 0.0, "tick": 0, "clock": 0.0, "slap": 9.0, "jerk": 0.0, "pulse": 0.0, "side": 0,
-        "flesh": 0.0, "hits": 0, "march": 0.0, "burst": 0.0,
+        "flesh": 0.0, "hits": 0, "march": 0.0, "burst": 0.0, "twitch": 0.0,
     }
 
 
@@ -51,8 +53,14 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     alive = min(1.0, 4 * f.energy)
     if f.discontinuity:
-        S.update(climb=0.0, slap=9.0, jerk=0.0, flesh=0.0, burst=0.0)
+        S.update(climb=0.0, slap=9.0, jerk=0.0, flesh=0.0, burst=0.0, twitch=0.0)
     awake = float(np.clip(1.6 * s.drive - 0.25, 0, 1))      # the drums are in and the arm is being used
+    awake *= min(1.0, max(0.0, (s.opened - 16) / 4))        # nobody wakes at once
+    # Before the drums are back, one good thump still makes it twitch
+    S["twitch"] *= math.exp(-beats / 1.5)
+    if awake < 0.5 and s.opened > 16 and ear.kick and ear.rumble > 0.5 or s.drop:
+        S["twitch"] = 1.0
+    awake = max(awake, S["twitch"])
     asleep = 1 - awake
     if s.togo < 4:                                         # hold still before it goes
         awake *= s.togo / 4
@@ -61,8 +69,8 @@ def render(f, rgb):
     S["pulse"] += beats / 4
     S["march"] += beats / 2
     S["slap"] += beats
-    S["jerk"] *= np.exp(-beats / 0.4)
-    S["burst"] *= np.exp(-beats / 3.0)
+    S["jerk"] *= math.exp(-beats / 0.4)
+    S["burst"] *= math.exp(-beats / 3.0)
     S["clock"] += beats * 4
     if S["clock"] >= 1:                                    # the needles move on every quarter beat
         S["clock"] %= 1.0
@@ -79,7 +87,7 @@ def render(f, rgb):
     S["climb"] = min(2.3, S["climb"] + beats * (0.02 + 0.05 * ear.air) * asleep * (alive > 0.3))
     if awake > 0.8:
         S["climb"] = max(0.25, S["climb"] - beats * 0.05)
-    S["flesh"] += (h.level - S["flesh"]) * (1 - np.exp(-f.dt / 0.03))
+    S["flesh"] += (float(h.level) - S["flesh"]) * (1 - math.exp(-f.dt / 0.03))
 
     far, up = S["far"], g.up
     fizz = (S["pin"] + S["tick"] * 0.61803) % 1.0           # a fresh set of needles every quarter beat
@@ -87,21 +95,23 @@ def render(f, rgb):
     # --- the body it hangs from: a slow plum pulse, two beats of blood going round -------------------------
     round_ = (g.around - S["pulse"] / 2 + 0.12 * g.y) % 0.5
     blood = np.where(round_ < 0.2, 0.42, 0.10) * S["rest"]
-    plum = blood * (0.4 + 0.6 * asleep)
+    plum = blood * (0.4 + 0.6 * asleep - 0.45 * min(1.0, s.calm / 16))   # it goes numb
     dead = S["arm"] * (0.24 * asleep)
 
     # --- asleep: the prickle -----------------------------------------------------------------------------
-    line = S["climb"]
-    behind = line - far
-    worst = np.where(behind > 0, 0.05 + 0.5 * np.exp(-np.maximum(behind, 0) / 0.22), 0)
-    many = worst * (0.35 + 0.65 * ear.air) * min(1.0, 0.25 + 1.2 * line) * S["front"]
-    pins = (fizz < many) * asleep
-    nerve = band(behind - 0.05, 0.07) * S["front"] * (0.5 * asleep)
+    pins = nerve = np.zeros_like(plum)
+    if asleep > 0.02:
+        line = S["climb"]
+        behind = line - far
+        worst = np.where(behind > 0, 0.05 + 0.5 * np.exp(-np.maximum(behind, 0) / 0.22), 0)
+        many = worst * (0.35 + 0.65 * ear.air) * min(1.0, 0.25 + 1.2 * line) * S["front"]
+        pins = (fizz < many) * np.float32(asleep)
+        nerve = band(behind - 0.05, 0.07) * S["front"] * (0.5 * asleep)
 
     # --- awake: the muscle -------------------------------------------------------------------------------
     if awake > 0.02:
         # The bass fills the arm from the hand up, and past the shoulder along the top when it opens wide
-        reach = (0.25 + 0.55 * S["flesh"] + 0.9 * h.pitch) * (0.35 + 0.65 * S["flesh"])
+        reach = (0.25 + 0.55 * S["flesh"] + 0.9 * float(h.pitch)) * (0.35 + 0.65 * S["flesh"])
         jump = 0.16 * S["jerk"]                             # a kick jolts it off the ground
         limb, other = S["arm"], S["good"]
         meat = (up < reach + jump) * (up > jump * 0.8) * limb

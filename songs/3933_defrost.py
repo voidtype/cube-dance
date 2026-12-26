@@ -32,8 +32,8 @@ def setup(cube):
             "front": np.where(z > 0.75, 1.0, np.where(z < -0.75, 0.45, 0.0)).astype(np.float32),
             "side": np.abs(z) <= 0.75, "fur": fur.astype(np.float32), "lump": lump.astype(np.float32), "grain": at.grain,
             "posts": [np.flatnonzero(post & (x * a > 0) & (z * b > 0)) for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))],
-            "floor": np.flatnonzero(y < -0.8), "foot": np.minimum(1 - np.abs(x), 1 - np.abs(z)).astype(np.float32),
-            "reach": np.maximum(1 - np.abs(x), 1 - np.abs(z)).astype(np.float32), "tilt": 0.22 * x, "forward": z > -0.3,
+            "floor": np.flatnonzero((y < -0.8) & (z > -0.4)), "foot": np.minimum(1 - np.abs(x), 1 - np.abs(z)).astype(np.float32),
+            "reach": np.maximum(1 - np.abs(x), 1 - np.abs(z)).astype(np.float32), "tilt": 0.22 * x, "forward": z > -0.3, "near": z > -0.6,
             "ice": 0.95, "spin": 0.0, "open": np.ones(2), "drips": [], "slab": 99.0, "puddle": 0.0, "splash": 9.0,
             "n": 0, "last": -1}
 
@@ -66,7 +66,7 @@ def render(f, rgb):
     else:
         st["ice"] = float(np.clip(st["ice"] + beats * (0.012 - 0.03 * voice), 0.45, 0.95))
     ice = float(st["ice"])
-    furred = st["fur"] < ice * 0.60
+    furred = (st["fur"] < ice * 0.60) & st["near"]
     cold = furred * (0.16 + 0.16 * st["lump"]) * (1.0 if big else 0.85 + 0.3 * voice)
     rgb += (c["frost"] * 0.6 + c["ice"] * 0.6) * (cold * alive)[:, None]
 
@@ -128,7 +128,7 @@ def render(f, rgb):
     rgb[lit] = np.maximum(rgb[lit] * 0.25, np.where(gold, c["gold"], hot) * (shine[lit] * power)[:, None])
     # The arms of the glasses run back along both sides, on the snare
     if big:
-        arms = st["side"] & (y > 0.8)
+        arms = st["side"] & (y > 0.9)
         rgb[arms] += hot * float((0.12 + 0.6 * ear.crack) * alive * s.hero_light)
 
     # --- drips: one for each sung note, and one a beat while it thaws -----------------------------------------------------

@@ -1,8 +1,9 @@
 """A clapperboard as big as the cube, facing the crowd. The top rail is the fixed stick, striped black
 and white; the loose stick hinges at the top left and comes down round the frame so slowly it takes the
 whole build, thinning as it goes, while one crimson mark on the floor waits for the actor to breathe on it.
-At the drop it claps shut, the red record light comes on and the scene plays: a fat crimson line races
-round the front. Every phrase the board claps again and the line restarts from the same mark on another
+In the last breath only the mark and the stick are left. At the drop both sticks slam solid white across the
+top, the red record light comes on in all four corners and the scene plays: a fat crimson line races round
+the front. Every phrase the board claps again and the line restarts from the same mark on another
 take, a new way round. The snare flips the stripes, the kick hits the marks. In the second drop two lines
 run at each other and cut through each other.
 """
@@ -23,7 +24,7 @@ class Weight:
     def __init__(self, ratio=1.42, loud=0.95, hold=40, still=0.0, start=56, bass=0.85, first=0.95, rest=6, wait=0):
         self.ratio, self.loud, self.hold, self.still, self.start, self.gap, self.under = ratio, loud, hold, still, start, 0.0, 0.0
         self.bass, self.first, self.rest = bass, first, rest
-        self.wait = wait
+        self.wait, self.half, self.last, self.near, self.breath = wait, False, 0.0, 0.0, False
         self.top, self.full, self.fast, self.low, self.ref, self.slow = 0.05, 0.03, 0.0, 0.0, 0.0, 0.0
         self.since, self.heard, self.drops, self.on, self.drop, self.quiet, self.act = 999.0, 0.0, 0, False, False, 0.0, 0
 
@@ -52,6 +53,12 @@ class Weight:
                              and (self.quiet >= self.wait or self.fast > 1.22 * self.top))
         if self.drop:
             self.on, self.since, self.drops = True, 0.0, self.drops + 1
+        # Half a drop: the beat walks back in after a lull, but not at full weight
+        self.half = bool(not self.on and self.drops and self.since > 48 and self.heard - self.last > 48 and self.fast > 1.5 * self.ref and self.low > 1.9 * self.slow)
+        if self.half:
+            self.last = self.heard
+        self.near += (self.low - self.near) * (1 - np.exp(-beats / 0.8))
+        self.breath = not self.on and self.near < 0.66 * self.slow  # the bass has just let go
         self.under = self.under + beats if self.slow < 0.4 * self.full else 0.0
         if self.since > 24 and self.under > self.rest:
             self.on = False
@@ -78,7 +85,7 @@ def setup(cube):
             "ring": ring, "way": lap[ring], "behind": back[ring], "top": (y > 0.7) & (front | back),
             "far": np.where(front, 1.0, np.where(back, 0.6, 0.0)).astype(np.float32), "near": front.astype(np.float32),
             "marks": marks, "lamp": np.flatnonzero(at.gaps[:, 7] < 0.19),
-            "open": 0.0, "clap": 99.0, "take": 0, "act": 0, "flip": 0, "run": 0.0}
+            "mark": np.flatnonzero((y < -0.7) & front), "along": x.astype(np.float32), "slim": 1.0, "clap": 99.0, "open": 0.0, "take": 0, "act": 0, "flip": 0, "run": 0.0}
 
 
 def render(f, rgb):
@@ -94,6 +101,8 @@ def render(f, rgb):
 
     again = w.on and w.act != st["act"]
     st["act"] = w.act
+    if w.half:  # they reset the board, but nobody is filming yet
+        st["clap"], st["open"] = 0.4, 0.0
     if w.drop or again or f.pad["clap"].pressed:
         st["clap"] = st["run"] = 0.0
         st["take"] = st["take"] + 1 if again else 0
@@ -105,38 +114,41 @@ def render(f, rgb):
         goal = 0.5 * float(np.clip((4 - left) / 3, 0, 1))
         st["open"] += (goal - st["open"]) * (1 - np.exp(-beats / (0.5 if goal > st["open"] else 0.06)))
     else:
-        st["open"] = min(1.0, st["open"] + beats / (64 if w.drops else 230))
+        st["open"] = min(1.0, st["open"] + beats / (64 if w.drops else 300))
     wide = st["open"]
 
     white, reach = c["stick"], st["reach"]
     far = st["far"] if w.on else st["near"]  # only the front waits, the whole set plays
     sticks, busy = f.knob["sticks"], s.drive
     stripe = (reach * 4 + 0.5 * st["flip"] * (busy > 0.5)) % 1 < 0.5
-    dim = 0.60 - 0.42 * wide if not w.on else 1.0
-    level = st["top"] * stripe * (dim + 0.25 * ear.thump * busy)
+    st["slim"] += ((0.12 if w.breath and wide > 0.85 else 1.0) - st["slim"]) * (1 - np.exp(-beats / 0.5))
+    loud = float(np.clip(1.9 * (w.fast / max(w.top, 0.05)) ** 1.5, 0.45, 1.2))  # the louder it gets the brighter the chalk
+    dim = (0.55 - 0.36 * wide * (not w.drops)) * loud * st["slim"] if not w.on else 1.0
+    level = st["top"] * stripe * (dim * (0.6 if w.drops and not w.on else 1.0) + 0.14 * ear.thump * busy * st["slim"])
     if wide > 0.01:
         part = (st["swing"] < wide) & ~st["top"] & (far > 0)
         level = level + part * ~stripe * dim
-        level = level + (part & (st["swing"] > wide - 0.05)) * (0.25 + 0.4 * ear.thump * busy)  # the stick itself
+        level = level + (part & (st["swing"] > wide - 0.09)) * (0.30 + 0.35 * ear.thump * busy)  # the stick itself
     rgb += (level * far * sticks)[:, None] * white
 
     lap = st["lap"]
     if not w.on:
-        # The mark breathes. The line rehearses up the near post, further for each held note, bigger with the beat
-        rgb[st["marks"][0]] += (0.35 + 0.65 * h.shine * h.level) * c["line"]
-        go = 0.25 + 0.75 * h.held + 0.5 * busy * ear.thump
-        fade = 1 - 0.72 * wide
-        rgb += (((lap >= 0) & (lap < go)) * far * fade * (0.25 + 0.35 * h.level * h.shine + 0.35 * busy * ear.thump))[:, None] * c["line"]
+        # The mark breathes with the held notes and swells along the floor with the beat. Red goes nowhere else yet
+        rgb[st["marks"][0]] = (0.45 + 0.55 * max(h.shine * h.level, busy * ear.thump)) * c["line"]
+        spread = -0.7 + 0.25 * h.held + 0.35 * busy * ear.thump
+        k = st["mark"][st["along"][st["mark"]] < spread]
+        rgb[k] += 0.8 * c["line"]
     else:
         # Recording. The kick stamps the marks
         rgb[st["lamp"]] = (1.0 if w.since % 2 < 1.25 else 0.12) * c["record"]
         for i in st["marks"]:
             rgb[i] += 0.9 * ear.thump * c["line"]
+        slam = float(np.clip((9 - w.since) / 1.5, 0, 1))
 
         # The scene. Each take goes round another way
         st["run"] += beats * (0.8 + 0.5 * h.level)
         run, kind, two = st["run"], (st["take"] + w.drops - 1) % 4, w.drops % 2 == 0
-        size = min(f.knob["line"], 0.3 + run) * (0.8 + 0.35 * ear.rumble)
+        size = min(f.knob["line"], 0.6 + run) * (0.8 + 0.35 * ear.rumble)
         ring = st["ring"]
         run = run - st["behind"] * (2.0 if kind > 1 else 0.5)  # the far side plays it late
         glow, tip = np.zeros(len(ring), np.float32), np.zeros(len(ring), bool)
@@ -157,4 +169,10 @@ def render(f, rgb):
         jaw = float(np.exp(-clap / 0.55))
         rgb *= 1 - 0.7 * jaw
         shut = (st["swing"] < 1.05 - clap / 0.45) | st["top"]
-        rgb += (shut * ((reach * 4) % 1 < 0.55) * jaw * st["far"])[:, None] * white
+        duty = 0.92 if w.on and w.since < 0.8 else 0.55  # the drop itself is nearly solid
+        rgb += (shut * ((reach * 4) % 1 < duty) * (1.0 if duty > 0.9 else jaw) * st["far"])[:, None] * white
+    if w.on and slam > 0:
+        # Eight beats with the sticks held shut: solid white over the whole top, every front corner recording
+        rgb += (st["top"] * st["far"] * slam * (0.75 + 0.25 * ear.thump))[:, None] * white
+        for i in (*st["marks"], st["lamp"]):
+            rgb[i] = rgb[i] * (1 - slam) + slam * c["record"]
