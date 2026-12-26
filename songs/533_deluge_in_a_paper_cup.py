@@ -3,10 +3,11 @@
 It begins with single slate-blue drops falling down black posts. Then a cup folds itself around them: a thin cream
 rim round the top, and a cream seam down each post that slopes from the outside bar at the rim to the
 inside bar at the base. Every sung syllable is one big pale drop, it splashes, and the water in the cup
-climbs. In the chorus the cup splits down one corner, the rim peels back from the gap, and warm lamp
-light pours out down the seam and runs away over the floor, one bright gulp for each word. The next
-chorus splits another corner, and from the third on two at once. Between them the paper closes and
-it fills again.
+climbs. The chorus splits the cup down a front corner: the torn rim flashes white-gold and inside one beat warm
+lamp light has poured down the seam and right across the front floor, one bright gulp for each word. The
+next chorus splits the other front corner, and from the third both go at once. The last two tear the back
+as well, until there's no cup left. In between the paper closes, every drop of gold drains out, and it fills
+again in cream and blue.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -16,7 +17,7 @@ SONG = {"title": "Don't Dream It's Over", "artist": "Crowded House", "bpm": 163.
 SWATCHES = {"paper": "#f3e2bd", "slate": "#2c5f96", "drop": "#9fd4ff", "lamp": "#ff9a1c", "wick": "#ffe2a0"}
 
 CORNERS = (7, 3, 6, 2)  # top corners in the order the cup gives way: near, left, right, far
-SPLITS = ((0,), (1,), (0, 3), (1, 2))
+SPLITS = ((0,), (1,), (0, 1), (0, 1), (0, 1, 2), (0, 1, 2, 3))
 
 
 def setup(cube):
@@ -50,7 +51,7 @@ def setup(cube):
     return {
         "hero": Hero("voice", 280, 1100), "score": Score(fade=False), "posts": posts,
         "rim": rim, "rim_away": away(rim), "base": base, "floor": floor, "floor_away": away(floor),
-        "floor_low": (y[floor] < -1.2), "bar": (side[floor] > 1.17).astype(np.float32),
+        "floor_front": np.where(z[floor] > 0.9, 1.0, 0.45).astype(np.float32), "bar": (side[floor] > 1.17).astype(np.float32),
         "drops": [], "splash": np.full(4, 9.0), "gulps": [], "turn": 0, "level": 0.08, "form": 0.0, "slosh": 0.0,
         "open": 0.0, "which": 0, "chorus": False, "pour": 0.0, "flow": 0.0,
     }
@@ -64,11 +65,13 @@ def render(f, rgb):
         m["drops"].clear(), m["gulps"].clear(), m["splash"].fill(9.0)
     alive = min(1.0, 4 * f.energy)
     dim = 0.25 + 0.75 * alive
-    if s.togo < 3:  # the drops hold off, a breath before it gives
-        dim *= 0.4
+    if s.togo < 2.5:  # the drops hold off, a breath before it gives
+        dim *= 0.3
 
     # --- is the cup holding? --------------------------------------------------------------
-    holding = s.storm < (0.42 if m["chorus"] else 0.62)
+    song = f.track.phrase if f.track else None
+    holding = song.kind != "chorus" if song else s.storm < (0.42 if m["chorus"] else 0.62)
+    holding = holding and not s.drop and not (m["chorus"] and m["pour"] < 4)
     if s.drop or not holding and not m["chorus"]:
         if not m["chorus"] or s.drop and m["open"] > 0.5:
             m["which"] = (m["which"] + 1) if m["pour"] > 0 or m["open"] > 0 else m["which"]
@@ -76,14 +79,14 @@ def render(f, rgb):
         m["gulps"].clear()
     elif holding:
         m["chorus"] = False
-    split = SPLITS[m["which"] % len(SPLITS)]
+    split = SPLITS[min(m["which"], len(SPLITS) - 1)]
     if m["chorus"]:
         m["pour"] += beats
-        m["open"] += (1.0 - m["open"]) * (1 - np.exp(-beats / 0.2))
+        m["open"] += (1.0 - m["open"]) * (1 - np.exp(-beats / 0.08))
         m["level"] += (0.10 - m["level"]) * (1 - np.exp(-beats / 5))
         m["form"] = 1.0
     else:
-        m["open"] = max(0.0, m["open"] - beats / 5) if m["open"] < 0.999 else 0.998
+        m["open"] = max(0.0, m["open"] - beats / 3) if m["open"] < 0.999 else 0.998
         m["level"] = min(0.58, m["level"] + beats * alive / 200)
         m["form"] = min(1.0, m["form"] + beats * alive / 40)
     open_ = m["open"]
@@ -120,13 +123,13 @@ def render(f, rgb):
         top = m["level"] + 0.035 * np.sin(2 * np.pi * (m["slosh"] + k / 4 + 0.09 * p["lane"]))
         under = top - y
         band = 0.55 + 0.45 * (((y * 3.0 + p["lane"] * 0.27 + m["slosh"] * 0.5) % 1) < 0.6)
-        water = (under > 0) * p["wet"] * band * 0.62
+        water = (under > 0) * p["wet"] * band * 0.52
         line = np.abs(under) < 0.017 + 0.02 * np.exp(-m["splash"][k] / 0.8)
         cold = 1 - running if torn else 1 - 0.75 * running
         rgb[pix] += c["slate"] * (water * cold * dim)[:, None]
         rgb[pix] += c["drop"] * (line * (0.55 + 0.45 * np.exp(-m["splash"][k])) * cold * dim)[:, None]
         drawn = np.clip(m["form"] * 5 - 1 - (k * 0.6), 0, 1)  # seams fold down one after another
-        paper = p["seam"] * (y > 1 - drawn) * (0.42 - 0.36 * running)
+        paper = p["seam"] * (y > 1 - drawn) * (0.29 - 0.23 * running)
         if torn:
             paper = paper * (1 - open_)
         rgb[pix] = np.maximum(rgb[pix], c["paper"] * (paper * dim)[:, None])
@@ -148,9 +151,9 @@ def render(f, rgb):
             rgb[pix[on]] = c["drop"] * (glow[on] * dim)[:, None]
         if torn:  # lamp light coming down the torn corner in ropes, one to each bar
             way = 1 - y
-            out = way < m["pour"] * 1.4
+            out = way < 0.15 + m["pour"] * 2.0
             rope = 0.5 + 0.5 * np.sin(2 * np.pi * (way * 2.2 - m["flow"] * 1.6 + p["lane"] * 0.31))
-            gold = out * running * (0.55 + 0.40 * rope) * (0.75 + 0.25 * h.shine)
+            gold = out * running * (0.68 + 0.32 * rope) * (0.85 + 0.15 * h.shine)
             rgb[pix] = np.maximum(rgb[pix], c["lamp"] * gold[:, None])
             for v in m["gulps"]:
                 on = np.abs(way - v) < 0.075
@@ -159,18 +162,22 @@ def render(f, rgb):
     # --- the rim peels back from the gap, the base holds -----------------------------------------
     near = m["rim_away"][list(split)].min(axis=0)
     drawn = m["rim_away"][0] < m["form"] * 2.6  # the rim is folded first, round from the near corner
-    rim = drawn * (near > 0.62 * open_) * (0.55 + 0.15 * running)
+    rim = drawn * (near > 0.62 * open_) * (0.35 + 0.29 * running)
     curl = open_ * ((near > 0.62 * open_) & (near < 0.62 * open_ + 0.05))
     rgb[m["rim"]] += c["paper"] * (np.maximum(rim, curl) * dim)[:, None]
-    rgb[m["base"]] += c["paper"] * ((m["form"] > 0.9) * 0.30 * (1 - 0.8 * running) * dim)
+    if running > 0.02:  # the torn edge: a white-gold flash, then the lamp showing through
+        torn = near < 0.62 * open_
+        flash = float(np.exp(-m["pour"] / 0.9)) if m["chorus"] else 0.0
+        rgb[m["rim"]] += (c["lamp"] * 0.75 + c["wick"] * (0.9 * flash)) * (torn * running)[:, None]
+    rgb[m["base"]] += c["paper"] * ((m["form"] > 0.9) * 0.22 * (1 - 0.8 * running) * dim)
 
     # --- and it runs away over the floor -------------------------------------------------------------
     if running > 0.02:
         dist = m["floor_away"][list(split)].min(axis=0)
-        reach = np.clip((m["pour"] - 0.7) * 0.40, 0, 0.98 if len(split) > 1 else 1.35)
+        reach = np.clip((m["pour"] - 0.35) * 2.0, 0, 1.35)
         ripple = (dist * 3.2 - m["flow"] * 1.3 + 0.35 * m["bar"]) % 1
-        gold = (dist < reach) * running * (0.05 + 0.75 * (ripple < 0.36)) * (1 - 0.35 * dist)
-        lip = np.abs(dist - reach) < 0.035
+        gold = (dist < reach) * running * (0.42 + 0.55 * (ripple < 0.45)) * (1 - 0.2 * dist) * m["floor_front"]
+        lip = (np.abs(dist - reach) < 0.035) * m["floor_front"]
         fl = m["floor"]
         rgb[fl] = np.maximum(rgb[fl], c["lamp"] * np.maximum(gold, lip * 0.9 * running)[:, None])
         for v in m["gulps"]:

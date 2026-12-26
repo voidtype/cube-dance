@@ -46,10 +46,10 @@ def setup(cube):
     run = np.zeros(cube.n)
     for k, part in enumerate(cube.runs):
         run[part] = lane[k] / 6
-    return {"front": front, "down": down.astype(np.float32), "streak": run[front].astype(np.float32),
-            "outer": (side[top] > 0.88).astype(np.float32), "flood": 0.0, "hero": Hero("stab", 350, 1800), "score": Score(), "round": round_.astype(np.float32), "y": cube.xyz[:, 1],
+    return {"front": front, "down": down.astype(np.float32), "grade": (1.6 * down + run[front]).astype(np.float32),
+            "outer": (side[top] > 0.88).astype(np.float32), "flood": 0.0, "hero": Hero("stab", 350, 1800), "score": Score(), "round": round_.astype(np.float32), "y": cube.xyz[:, 1].astype(np.float32),
             "top": np.flatnonzero(top), "floor": np.flatnonzero(floor), "slides": slides, "posts": posts,
-            "back": np.flatnonzero((z < -0.68) & ~top), "up": up,
+            "back": np.flatnonzero((z < -0.68) & ~top), "up": up.astype(np.float32),
             "high": np.flatnonzero(up > 0.62), "mid": np.flatnonzero(~top & ~floor),
             "bite": 0.0, "goal": 0.0, "ping": 99.0, "act": 3, "verse": False, "slices": [], "strings": [], "turn": 0,
             "spoon": 0.0, "spoon_to": 0.0, "lit": np.zeros(4), "wait": 9.0, "jolt": 0.0, "wave": 0.0}
@@ -65,9 +65,10 @@ def render(f, rgb):
         s.update(ping=99.0, bite=0.0, goal=0.0)
     alive = min(1.0, 3 * f.energy)
     # Out of the chorus it's back to cutting, so the next lid has something to come off
-    if q.drop or q.togo > 90 and q.storm > 0.85:
+    song = f.track.phrase if f.track else None
+    if q.drop or (song.kind == "chorus" if song else q.storm > 0.85):
         s["verse"] = False
-    elif q.togo < 90 or q.storm < 0.6:
+    elif q.since > 4 and (song or q.storm < 0.6):
         s["verse"] = True
     act = q.scene % 4 if q.drops and not s["verse"] else 3
     if q.drop or (act == 0 and s["act"] == 3):
@@ -93,12 +94,15 @@ def render(f, rgb):
     if s["flood"] > 0.02 and not cutting:
         i, down = s["front"], s["down"]
         reach = 9.0 if s["ping"] > 1 else 1.9 * min(1.0, s["ping"] + 0.12) ** 1.4
-        slide = (down * 1.6 + s["streak"] - 0.16 * s["wave"]) % 1.0
-        thick = np.where(slide < 0.68, 1.0, 0.42)
+        slide = (s["grade"] - np.float32(0.16 * s["wave"] % 1.0)) % 1.0
         first = np.exp(-s["ping"] / 1.2)
-        glow = (down < reach) * thick * (s["flood"] * alive * (0.60 + 0.24 * ear.thump + 0.25 * first))
-        lip = (np.abs(down - reach) < 0.12) * alive
-        rgb[i] += c["syrup"] * glow[:, None].astype(np.float32) + c["juice"] * lip[:, None].astype(np.float32)
+        glow = np.where(slide < 0.68, np.float32(1.0), np.float32(0.42))
+        glow *= np.float32(s["flood"] * alive * (0.60 + 0.24 * ear.thump + 0.25 * first))
+        if reach < 3:
+            glow *= down < reach
+        rgb[i] += c["syrup"] * glow[:, None]
+        if reach < 3:
+            rgb[i[np.abs(down - reach) < 0.12]] = c["juice"] * alive
 
     # The opener: a jerk a beat, with a little slip back after each one
     if cutting:
@@ -153,7 +157,7 @@ def render(f, rgb):
             s["slices"].append([0.0, post, way])
             if pair:
                 s["slices"].append([0.0, 1 - post, way])
-            s["slices"] = s["slices"][-(6 if pair else 4):]
+            s["slices"] = s["slices"][-(5 if pair else 4):]
         elif act == 1:
             s["strings"] = s["strings"][-3:] + [[0.0, (0, 1, 0, 1, 2, 1, 0, 3)[n % 8]]]
         elif act == 2:
@@ -178,7 +182,7 @@ def render(f, rgb):
         at = at + 0.05 * wob
         half = (0.25 + 0.06 * wob) * np.clip((10.5 - age) / 2.5, 0, 1) * f.size
         idx, along = s["slides"][post, way]
-        near = np.flatnonzero(np.abs(along - at) < half + 0.07)  # only the lights it's on
+        near = np.flatnonzero(np.abs(along - np.float32(at)) < np.float32(half + 0.07))  # only the lights it's on
         if half < 0.02 or not len(near):
             continue
         idx, gap = idx[near], np.abs(along[near] - at) / half

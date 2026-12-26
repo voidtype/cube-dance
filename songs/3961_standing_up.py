@@ -1,6 +1,6 @@
-"""The long walk out of the sea, in one unbroken stride. A sea-green blob wobbles along the bottom rail, grows
-fins, then stubby legs, then gallops on four paws, swings hand over hand along the top rail and drops to the
-ground, while the ages (hard slabs of ochre and fern) slide away behind it. The drop is the moment it stands up:
+"""The long walk out of the sea, in one unbroken stride. A sea-green blob wobbles up out of the bottom left
+corner and round the front of the cube, grows fins, then stubby legs, then gallops on four paws, swings hand over
+hand and drops to the ground, while the ages (hard slabs of ochre and fern) slide away behind it. The drop is the moment it stands up:
 the ages stop dead, and one plain white figure fills the nearest post with a gap for its neck and a corner for
 its head. The second drop is the whole family in line, from the blob to the white one, each post taller than the
 last. In the third all four stand and look round, one after another. The strings are the creature itself."""
@@ -27,10 +27,15 @@ def setup(cube):
     pillar = (np.abs(x) > 0.7) & (np.abs(z) > 0.7)
     # which post, in the order u meets them: 0 front right, 1 back right, 2 back left, 3 front left
     which = np.where(x > 0, np.where(z > 0, 0, 1), np.where(z > 0, 3, 2))
+    # walk goes round the front face: up the left post, along the top, down the right post, back along the floor
+    rail = np.abs(y) >= np.abs(x)
+    walk = np.where(rail, np.where(y > 0, 1 + (x + 1) / 2, 3 + (1 - x) / 2),
+                    np.where(x < 0, (y + 1) / 2, 2 + (1 - y) / 2)).astype(np.float32)
+    inner = np.where(rail, np.abs(y), np.abs(x)) < 0.84
     return {"hero": Hero("lead", 300, 1300), "score": Score(), "at": at, "u": u, "y": y.astype(np.float32),
-            "low": y < -0.7, "high": y > 0.7, "raised": np.abs(y) < 0.84, "pillar": pillar, "which": which,
+            "low": y < -0.7, "high": y > 0.7, "walk": walk, "inner": inner, "front": z > 0.7, "pillar": pillar, "which": which,
             "far": ((z < 0.7) & ~(pillar & (x > 0) & (z > 0))),
-            "place": 3.7, "beats": 0.0, "slide": 0.0, "run": 0.0, "stage": 0, "stood": False,
+            "place": 0.1, "beats": 0.0, "slide": 0.0, "run": 0.0, "stage": 0, "stood": False,
             "step": 0.0, "foot": 0, "freeze": 0.0, "thump": 0.0, "look": 0.0}
 
 
@@ -41,8 +46,8 @@ def block(d, middle, half):
 
 def creature(v, stage, place, beats, step):
     """The animal at one age. Two layers: its body and its brighter limbs."""
-    d = (v["u"] - place + 2) % 4 - 2
-    low, up = v["low"], v["raised"]
+    d = (v["walk"] - place + 2) % 4 - 2
+    low, up = v["front"], v["inner"]
     t = 2 * np.pi * beats
     if stage == 0:    # a blob, breathing long and short
         return low * block(d, 0, 0.27 + 0.08 * np.sin(t / 2)), low * block(d, 0.09 * np.sin(t / 4), 0.08 + 0.05 * step)
@@ -63,11 +68,10 @@ def creature(v, stage, place, beats, step):
     n, part = np.floor(beats / 2), beats / 2 % 1
     part = part * part * (3 - 2 * part)
     still, swing = 0.0, -0.375 + 0.75 * part
-    d = (v["u"] - (place - (part - 0.5) * 0.375) + 2) % 4 - 2
+    d = (v["walk"] - (place - (part - 0.5) * 0.375) + 2) % 4 - 2
     hands = np.maximum(block(d, still, 0.05), block(d, swing, 0.05))
     arm = block(d, swing / 2, abs(swing) / 2)
-    drop = v["pillar"] * np.clip((v["y"] - 0.05) / 0.03, 0, 1) * (np.abs(d) < 0.26)  # the body hangs as it passes a post
-    return np.maximum(v["high"] * v["raised"] * arm, drop * ~v["high"]), v["high"] * hands
+    return low * up * arm, low * hands
 
 
 def upright(v, post, tall, foot, stride):
@@ -114,7 +118,8 @@ def render(f, rgb):
         if s.togo < 32:
             stage = 4 if s.togo < 24 else 3
         v["stage"] = stage
-        v["place"] = (v["place"] + PACE[stage] * beats) % 4
+        hidden = 3.1 < v["place"] < 3.9                  # it hurries along the floor, where the speakers stand
+        v["place"] = float((v["place"] + PACE[stage] * beats * (4 if hidden else 1)) % 4)
         slide = PACE[stage] * 0.8
     v["slide"] = (v["slide"] - slide * beats) % 4
 
@@ -151,8 +156,8 @@ def render(f, rgb):
     rgb *= s.light
     glow = 0.72 + 0.28 * max(h.level, v["step"])
     if act == 0:
-        # one figure. After eight bars it starts to walk, a post every two bars
-        post = 0 if s.since < 32 else int((s.since - 32) // 8 + 1) % 4
+        # one figure. After eight bars it starts to walk, from one front post to the other every two bars
+        post = 0 if s.since < 32 else (3, 0)[int((s.since - 32) // 8) % 2]
         body, head = upright(v, post, 1.0, v["foot"] if s.since > 8 else 0, 1.0)
         rgb += body[:, None] * c["bone"] * glow + head[:, None] * c["bone"] * (0.6 + 0.4 * v["step"])
     elif act == 1:
@@ -165,7 +170,7 @@ def render(f, rgb):
             rgb += (body + head)[:, None] * tone * min(1.0, on) * glow
     else:
         # everyone is up. They look round one after another: the head and body of one at a time burns white
-        turn = int(v["look"] // 2) % 4
+        turn = (0, 2, 3, 1)[int(v["look"] // 2) % 4]
         for k in range(4):
             body, head = upright(v, k, 1.0, v["foot"] ^ (k & 1), 0.7)
             if k == turn:
