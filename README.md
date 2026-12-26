@@ -443,7 +443,7 @@ orbit):
 | Scroll                          | zoom   |
 
 **Always available:** `R` reset view · `V` record clip · `C` F1 controls · `N` cycle the
-focused deck's preset · `F` find a song's look · `G` back to the playing song's look · `U` hide everything but the cube · `H` toggle help · `0` blackout · `Esc` twice quit.
+focused deck's preset · `F` find a song's look · `G` back to the playing song's look · `U` hide everything but the cube · `H` toggle help · `0` blackout · `Esc` leave full screen, or twice to quit.
 With audio: `K` play/pause · `J` restart. With no audio: `P` pause/resume the placeholder
 pattern.
 

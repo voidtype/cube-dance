@@ -71,6 +71,18 @@ def _control_lines(mode: str, paused: bool, audio_line: str | None = None,
     return head + common
 
 
+def leave_full_screen(wnd) -> bool:
+    """Go back to a window. False if it already was one."""
+    if getattr(wnd, "fullscreen", False):  # F11
+        wnd.fullscreen = False
+        return True
+    mac = getattr(getattr(wnd, "_window", None), "_nswindow", None)  # the green button on a Mac
+    if mac is not None and mac.styleMask() & 1 << 14:
+        mac.toggleFullScreen_(None)
+        return True
+    return False
+
+
 class CubeWindow(mglw.WindowConfig):
     gl_version = (3, 3)
     title = "Cube Dance — Phase 0"
@@ -674,6 +686,8 @@ class CubeWindow(mglw.WindowConfig):
             self._keys_down.add(key)
             if key == keys.ESCAPE:
                 now = time.monotonic()
+                if leave_full_screen(self.wnd):
+                    return
                 if now - self._esc_at < 2:
                     self.wnd.close()
                 else:

@@ -94,6 +94,18 @@ def test_letters_only_type_while_searching(app):
     assert app.closed
 
 
+def test_escape_leaves_full_screen_before_it_quits(app):
+    app.wnd.fullscreen = True
+    press(app, "ESCAPE")
+    assert not app.wnd.fullscreen and not app.closed and not app._notice[0]
+    mask, app.wnd._window = [1 << 14], SimpleNamespace(_nswindow=SimpleNamespace(
+        styleMask=lambda: mask[0], toggleFullScreen_=lambda _: mask.__setitem__(0, 0)))
+    press(app, "ESCAPE")  # the green button on a Mac
+    assert not mask[0] and not app.closed
+    press(app, "ESCAPE", "ESCAPE")
+    assert app.closed
+
+
 def test_hide_everything_but_the_cube(app):
     app.show_help, app.show_controls = True, False
     press(app, "U")
