@@ -68,6 +68,19 @@ def test_which_order_a_genre_gets(tmp_path):
     assert evan.genre_looks("Polka") == [] and Profile().genre_looks("House") == []
 
 
+def test_songs_without_a_genre_go_by_their_speed(tmp_path):
+    evan = Profiles(tmp_path, "evan").current
+    first = lambda genre, bpm: Profile().for_genre(genre, "", ANY, bpm)
+    assert first("", 174) == first("Electronic", 174) == "neuro"
+    assert first("", 126) == "mirrorball" and first("Other", 92) == "boombox"
+    assert first("", 150) == first("", None) == first("", 0) == first("Electronic", 126) == "circuit"
+    assert first("Rock", 174) == "amps"  # a real genre is never second-guessed
+    evan.set_genre(presets.ELSE, ["knot"])
+    assert evan.for_genre("", "", ANY, 174) == "knot"
+    evan.set_genre("Drum & Bass", ["snake"])
+    assert evan.for_genre("", "", ANY, 174) == "snake"
+
+
 def test_own_programs_win_and_keep_out_of_built_in_names(tmp_path):
     own = tmp_path / "evan" / "programs"
     own.mkdir(parents=True)

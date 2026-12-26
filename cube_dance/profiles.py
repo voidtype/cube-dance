@@ -15,19 +15,30 @@ import json
 import re
 from pathlib import Path
 
-from .presets import ELSE, GENRE_LOOKS, LOOK_ORDERS, PRESET_ORDER
+from .presets import ELSE, GENRE_LOOKS, LOOK_ORDERS, PRESET_ORDER, SPEEDS, VAGUE
 from .songmatch import SongPrograms
 from .track_controls import TrackSignature, score_genre_match, score_track_match
 
 DEFAULT = "default"
 ROOT = Path(__file__).resolve().parents[1] / "profiles"
 GENRES = ("Drum & Bass", "Jungle", "Breakbeat", "House", "Tech House", "Disco", "UK Garage", "Techno", "Minimal", "Trance",
-          "Psy Trance", "Dubstep", "Trap", "Electro House", "Hip-Hop", "Pop", "Rock", ELSE)
+          "Psy Trance", "Dubstep", "Trap", "Electro House", "Hip-Hop", "R&B", "Pop", "Dance", "Rock", "Indie",
+          "A Cappella", "Soundtrack", ELSE)
 
 
 def closest_genre(genre: str, among) -> str | None:
     best = max(among, key=lambda g: score_genre_match(genre, g), default=None)
     return best if best is not None and score_genre_match(genre, best) >= 0.78 else None
+
+
+def genre_by_speed(genre: str, bpm: float | None) -> str:
+    """The genre a song most likely is if its own tag says nothing, or else the tag as it was."""
+    if genre.strip().lower() in map(str.lower, VAGUE) and bpm:
+        electronic = genre.strip().lower().startswith("electronic")  # that's only surely wrong for drum & bass
+        for low, high, likely in SPEEDS:
+            if low <= bpm < high and (not electronic or likely == "Drum & Bass"):
+                return likely
+    return genre
 
 
 def usual_order(genre: str) -> tuple[str, ...]:
@@ -136,10 +147,15 @@ class Profile:
         key = ("song", title, artist)
         return self._next(key, looks, showing, known) or self._next(key, looks, None, known)
 
-    def for_genre(self, genre: str, showing: str, known) -> str | None:
+    def for_genre(self, genre: str, showing: str, known, bpm: float | None = None) -> str | None:
         """The next look in this genre's order, and never the one that's showing."""
-        return (self._next(("own", genre), self.genre_looks(genre), showing, known)
-                or self._next(("usual", usual_order(genre)), usual_order(genre), showing, known))
+        likely = genre_by_speed(genre, bpm)
+        for own in dict.fromkeys((likely, genre)):  # what this profile chose comes before a guess's usual looks
+            look = self._next(("own", own), self.genre_looks(own), showing, known)
+            if look:
+                return look
+        usual = usual_order(likely)
+        return self._next(("usual", usual), usual, showing, known)
 
 
 class Profiles:

@@ -72,9 +72,14 @@ It also has `kick`, `snap`, `crack`, `rumble`, `voice`, `air`, `burst`, and `lif
 | [cabinet](../cube_dance/presets/cabinet.py) | Dubstep and glitch hop. Jaws of blocks that open with the bass, and an equaliser. |
 | [mandala](../cube_dance/presets/mandala.py) | Psytrance. A kaleidoscope folded eight ways that rolls forward on each beat. |
 | [piston](../cube_dance/presets/piston.py) | Techno. One part of the frame per kick, in patterns, and a red scanner. |
+| [boombox](../cube_dance/presets/boombox.py) | Hip-hop, rap and R&B. Two sides are speakers, then a lowrider, then a record. The voice opens a white bar. |
+| [streamers](../cube_dance/presets/streamers.py) | Pop and dance. Dots that hop on the beat, a pinwheel, streamers and confetti. |
+| [amps](../cube_dance/presets/amps.py) | Rock, indie and blues. The edges are strings the chords pluck, then feedback. |
+| [lantern](../cube_dance/presets/lantern.py) | A cappella, classics, soundtracks and slow songs. Three lanterns pass the voice between them. |
+| [circuit](../cube_dance/presets/circuit.py) | Electronic music and anything else. Turning solids, lit where the frame cuts them, and a sequencer. |
 | [sandstorm](../cube_dance/presets/sandstorm.py) | One song, start to finish. The riff is heard note by note and is always the brightest thing. A bare intro, a fade to black before each drop, and two storms. The fade needs a deck. |
 
-Start the desktop app with `--dj-link-udp --genre-looks` and the F1 deck showing the last song's look changes program as each song goes on air. Before any song has, it's the focused deck. A look you saved for that song or genre with **B** wins. Each genre has an order, starting with the program made for it, and every new song gets the next one that isn't already showing. Songs with no genre, or one that says little, like "Electronic", have an order of their own. A song without any details changes the program after a few seconds. Press **L** to make a [profile](../README.md#profiles-your-own-looks) with your own orders. If the focused deck's fader is down, the loudest deck changes instead.
+Start the desktop app with `--dj-link-udp --genre-looks` and the F1 deck showing the last song's look changes program as each song goes on air. Before any song has, it's the focused deck. A look you saved for that song or genre with **B** wins. Each genre has an order, starting with the program made for it, and every new song gets the next one that isn't already showing. Songs with no genre go by their tempo: 80-115 BPM as hip-hop, 118-130 as house and 165-180 as drum & bass. The rest, and most "Electronic", have an order of their own. A song without any details changes the program after a few seconds. Press **L** to make a [profile](../README.md#profiles-your-own-looks) with your own orders. If the focused deck's fader is down, the loudest deck changes instead.
 
 ## Programs for one song
 

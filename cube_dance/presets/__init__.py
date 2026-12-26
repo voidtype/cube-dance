@@ -32,10 +32,12 @@ PRESET_ORDER = (
     # one for each genre, picked by the song on air with --genre-looks
     "neuro", "mirrorball", "cabinet", "mandala", "piston",
     "sandstorm",
+    # and for everything else in a big library
+    "boombox", "streamers", "amps", "lantern", "circuit",
 )
 
 # Which look a genre gets with --genre-looks. Tags match by whole words, so "Liquid Drum &
-# Bass" gets the drum & bass look. "Electronic" and "Dance" say too little to choose by.
+# Bass" gets the drum & bass look. A tag that isn't here gets the order for anything else.
 GENRE_LOOKS = {
     "Drum & Bass": "neuro", "Jungle": "neuro", "Neurofunk": "neuro", "Breakbeat": "neuro",
     "House": "mirrorball", "Nu Disco": "mirrorball", "Disco": "mirrorball", "UK Garage": "mirrorball",
@@ -43,7 +45,15 @@ GENRE_LOOKS = {
     "Complextro": "cabinet", "Bass House": "cabinet",
     "Psy Trance": "mandala", "Psychedelic": "mandala", "Goa": "mandala", "Trance": "mandala",
     "Techno": "piston", "Minimal": "piston", "Tech House": "piston",
+    "Hip-Hop": "boombox", "Rap": "boombox", "R&B": "boombox", "Trip-Hop": "boombox", "Funk": "boombox", "Reggae": "boombox",
+    "Pop": "streamers", "Dance": "streamers", "Eurodance": "streamers", "Hardstyle": "streamers", "Latin": "streamers",
+    "Rock": "amps", "Indie": "amps", "Alternative": "amps", "Blues": "amps", "Punk": "amps", "Metal": "amps",
+    "A Cappella": "lantern", "A Capella": "lantern", "Acapella": "lantern", "Classics": "lantern", "Classical": "lantern",
+    "Soundtrack": "lantern", "Ambient": "lantern", "Chillout": "lantern", "Downtempo": "lantern", "Jazz": "lantern", "Folk": "lantern",
 }
+# Songs with a tag that says nothing, or none at all, go by their speed: (from, below, genre). The gaps are left alone.
+VAGUE = ("", "Other", "Unknown", "Unknown genre", "No genre", "Misc", "Bass", "Electronic", "Electronica")
+SPEEDS = ((80, 116, "Hip-Hop"), (118, 131, "House"), (165, 181, "Drum & Bass"))
 # What plays in turn, so each new song looks different from the last. The first is the look made for
 # that genre. Each of these is bright enough for a dark paddock and none is a full strobe.
 ELSE = "Anything else"
@@ -53,7 +63,11 @@ LOOK_ORDERS = {
     "cabinet": ("cabinet", "monolith", "menger", "impulse", "atlas", "tunnel"),
     "mandala": ("mandala", "vortex", "cymatics", "sphere", "spiral", "plasma", "atlas"),
     "piston": ("piston", "tunnel", "barberpole", "deep", "arc", "monolith"),
-    ELSE: ("atlas", "vortex", "deep", "mirrorball", "spiral", "punchy", "monolith", "cymatics", "tunnel", "piston", "mandala", "inferno"),
+    "boombox": ("boombox", "cabinet", "impulse", "circuit", "punchy", "monolith"),
+    "streamers": ("streamers", "mirrorball", "circuit", "barberpole", "atlas", "spiral"),
+    "amps": ("amps", "inferno", "streamers", "arc", "impulse", "vortex"),
+    "lantern": ("lantern", "deep", "sphere", "dipole", "plasma", "mirrorball"),
+    ELSE: ("circuit", "streamers", "atlas", "boombox", "vortex", "amps", "mirrorball", "cymatics", "piston", "spiral", "mandala", "tunnel"),
 }
 # Songs with a look of their own: (title, artist)
 SONG_LOOKS = {("Sandstorm", "Darude"): "sandstorm"}

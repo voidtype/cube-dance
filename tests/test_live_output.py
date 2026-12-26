@@ -106,7 +106,7 @@ def test_a_look_picked_for_a_song_outlives_the_next_frame(night):
 def test_a_songs_show_does_not_run_on_through_an_unknown_song(night):
     night.play("Night Swim", "Luke")
     assert night.play("", "") == "night_swim"  # tags still on their way
-    assert night.play("Something Else", "Nobody") == "atlas"  # a new song always changes the look
+    assert night.play("Something Else", "Nobody") == "circuit"  # a new song always changes the look
     night.genre_looks = False
     night.play("Night Swim", "Luke")
     assert night.play("Something Else", "Nobody") == "deep"
@@ -135,7 +135,7 @@ def test_a_new_song_replaces_the_last_one_wherever_it_is_showing(night):
     night.play("Copper Wire", "Vera")
     assert night.visual.preset_name[0] == "copper_wire" and night.visual.preset_name[1] != "copper_wire"
     night.play("Something Else", "Nobody")
-    assert night.visual.preset_name[0] == "atlas"
+    assert night.visual.preset_name[0] == "circuit"
 
 
 def test_a_saved_genre_look_does_not_undo_changes_after_a_gap(night):

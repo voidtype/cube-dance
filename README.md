@@ -134,7 +134,7 @@ deck needs something from you.
 
 Press `L` to choose whose looks play. **+ New** makes a profile, such as `evan`. Then pick a genre, or the song that's
 playing, and click looks to add them in the order you prefer. Each new song gets the next look in its list, never the one
-that's already showing. **Anything else** covers songs without a genre. Whatever you leave alone keeps the usual looks.
+that's already showing. **Anything else** covers songs without a genre, which otherwise go by their tempo. Whatever you leave alone keeps the usual looks.
 
 A profile is a folder, `profiles/evan`. Copy it to another computer to have everything there:
 

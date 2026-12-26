@@ -16,6 +16,8 @@ holds at any pitch, and nothing fires unless it's heard. See docs/programs.md fo
 
 from __future__ import annotations
 
+import zlib
+
 import numpy as np
 
 from .listen import Listener
@@ -341,3 +343,10 @@ class Walkers:
         gap *= (-1.5 / np.maximum(size, 1e-3)).astype(np.float32) if np.ndim(size) else -1.5 / max(size, 1e-3)
         gap += 1.5
         return np.clip(gap, 0, 1, out=gap)
+
+
+def flavour(f, count: int) -> int:
+    """A number below ``count`` that belongs to this song, so a shared program can wear different colours."""
+    song = f.track
+    name = f"{song.title}{song.artist}" if song is not None else ""
+    return zlib.crc32(name.encode()) % count

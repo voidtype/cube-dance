@@ -18,7 +18,7 @@ from cube_dance.visuals.base import Features
 from cube_dance.visuals.engine.mixer import DeckMixer
 
 MODEL = build_hardware_model()
-NAMES = [*dict.fromkeys(presets.GENRE_LOOKS.values()), "sandstorm"]
+NAMES = [*dict.fromkeys(presets.GENRE_LOOKS.values()), "circuit", "sandstorm"]
 BEAT = 28  # frames, about 128 BPM
 
 
@@ -93,7 +93,9 @@ def test_program_plays_with_and_without_a_deck(name):
     ("House", "mirrorball"), ("Deep House", "mirrorball"), ("Electro House", "cabinet"),
     ("Dubstep/Grime", "cabinet"), ("Glitch Hop", "cabinet"), ("Psychedelic", "mandala"),
     ("Psytrance", "mandala"), ("Techno", "piston"), ("Minimal Techno, Tech House", "piston"),
-    ("Electronic", None), ("Dance", None), ("", None),
+    ("Hip Hop/Rap", "boombox"), ("Trap", "cabinet"), ("R&B, Funk, Soul", "boombox"), ("Pop Rock", "amps"),
+    ("Pop", "streamers"), ("Dance", "streamers"), ("Indie Rock", "amps"), ("A Capella", "lantern"),
+    ("Electronic", None), ("", None),
 ])
 def test_genre_tags_find_their_look(genre, look):
     assert built_in_look(title="Anything", artist="Anyone", genre=genre) == look
@@ -130,7 +132,7 @@ def test_app_changes_program_with_the_genre_and_saved_looks_win():
     assert play("One", "Techno") == before  # off unless asked for
     app.genre_looks = True
     assert play("Two", "Techno") == "piston"
-    assert play("Three", "Electronic") == "atlas"  # a new song always changes the look
+    assert play("Three", "Electronic") == "circuit"  # a new song always changes the look
     assert play("Again", "Techno") == "tunnel"  # the next in techno's order
     assert play("Again", "Techno") == "tunnel"  # but only once a song
     assert play("Four", "House") == "mirrorball"

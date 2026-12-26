@@ -1044,11 +1044,11 @@ class CubeWindow(mglw.WindowConfig):
                 if again and self._auto_pick and self._auto_pick[0] == track_id:
                     look = self._auto_pick[1]
                 else:
-                    look = profile.for_genre(details["genre"], showing, known)
+                    look = profile.for_genre(details["genre"], showing, known, details["bpm"])
                 for _ in range(8):  # past any that are broken
                     if look is None or self._show_look(deck, look):
                         break
-                    look = profile.for_genre(details["genre"], look, known)
+                    look = profile.for_genre(details["genre"], look, known, details["bpm"])
                 if look:
                     self._auto_pick = (track_id, look)
                     print(f"[profile] {look} for {details['title'] or 'an unnamed song'} ({details['genre'] or 'no genre'})")
