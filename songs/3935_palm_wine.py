@@ -91,13 +91,17 @@ def render(f, rgb):
     st["open"] += ((1.0 if feast else 0.0) - st["open"]) * (1 - np.exp(-beats / (0.35 if feast else 3)))
     st["fill"] += ((1.0 if feast else 0.0) - st["fill"]) * (1 - np.exp(-beats / (5.0 if feast else 2.0)))
     st["pour"] += beats * 0.8
-    kick, clap, opened = st["kick"] * ride, st["clap"] * ride, st["open"]
+    kick, clap = st["kick"] * ride, st["clap"] * ride
+    # Before she comes back the crown furls up and the wine runs dry. Then the gourds tip over, all at once.
+    dry = float(np.clip((9 - s.togo) / 4, 0, 1)) if s.togo > 0.15 else 0.0
+    opened = st["open"] * (1 - 0.85 * dry)
+    splash = float(np.clip(1.5 - s.since / 10, 0, 1)) * st["open"]
     near = st["nearer"]
 
     # --- rose sky: long bars of cloud with hard ends, sliding past ---
     cloud = np.where(st["level"], (st["flat"] + 2.6 * st["drift"]) / 1.3 % 1.0 < 0.40, (y - st["drift"]) / 0.86 % 1.0 < 0.36)
     high = np.clip(0.5 + y / 2.6, 0, 1)[:, None]
-    sky = cloud * ~st["trunk"] * alive * (0.34 + 0.20 * ear.rumble * ride) * (1 - opened) * (y > -1.0)
+    sky = cloud * ~st["trunk"] * alive * (0.34 + 0.20 * ear.rumble * ride) * (1 - st["open"]) * (y > -1.0)
     i = np.flatnonzero(sky > 0.01)
     rgb[i] += (c["dusk"] * (1 - high[i]) + c["rose"] * high[i]) * sky[i, None]
 
@@ -105,7 +109,7 @@ def render(f, rgb):
     second = max(ride, opened)
     lit = np.array([1.0, 0.45 + 0.55 * second])[st["side"]]
     rings = (y / 0.37 % 1.0 < 0.26) * st["trunk"]
-    put(rgb, c["bark"], rings * lit * (0.55 + 0.3 * kick) * alive * (1 - opened))
+    put(rgb, c["bark"], rings * lit * (0.55 + 0.3 * kick) * alive * (1 - st["open"]))
 
     # --- the village ---
     size = 0.10 + 0.32 * kick
@@ -120,7 +124,7 @@ def render(f, rgb):
     reach = 0.12 + 0.85 * st["song"] + 0.22 * clap + 4.0 * opened
     grow = st["grow"]
     rustle = 0.06 * st["clap"] * np.sin(9 * grow)
-    leaf = (grow - 0.5 * (1.3 - y) + rustle - 0.25 * opened * st["pour"]) / 0.43 % 1.0 < 0.60
+    leaf = (grow - 0.5 * (1.3 - y) + rustle - 0.25 * st["open"] * st["pour"]) / 0.43 % 1.0 < 0.60
     crown = top * (grow < reach)
     tips = crown * (grow > reach - 0.28)
     # open, they hang down over the posts as well, longer on the claps
@@ -135,9 +139,9 @@ def render(f, rgb):
     # --- the wine ---
     if opened > 0.05:
         run = (y / 1.5 + st["pour"]) % 1.0
-        stream = st["post"] * (run < 0.36) * (y < 0.75) * (y > -1.15)
+        stream = st["post"] * (run < 0.36 + 0.30 * splash) * (y < 0.75) * (y > -1.15)
         put(rgb, c["wine"], stream * opened * alive * near * (0.8 + 0.4 * kick))
-        spread = (0.35 + 0.65 * st["fill"]) * (0.45 + 0.62 * kick)
+        spread = (0.35 + 0.65 * st["fill"]) * (0.45 + 0.62 * max(kick, 0.8 * splash))
         pool = (y < -1.0) * (1.3 - np.abs(st["flat"]) < spread * 1.3)
         rgb[pool] *= 1 - opened
         put(rgb, 0.8 * c["wine"] + 0.2 * c["rope"], pool * opened * (0.30 + 0.85 * kick) * alive * near)
