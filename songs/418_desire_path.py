@@ -10,7 +10,7 @@ API = 1
 CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Emerging Path", "artist": "KOAN Sound", "bpm": 166.0, "seconds": 284}
 SWATCHES = {"straw": "#e8c34a", "blade": "#6fd01a", "moss": "#1f4a10", "path": "#00e0c0", "print": "#b6fff0"}
-PITCH = 0.43  # metres from blade to blade
+PITCH = 0.48  # metres from blade to blade
 
 
 def setup(cube):
@@ -22,11 +22,12 @@ def setup(cube):
     along = xyz[rows, axis]
     side = np.zeros(cube.n, np.float32)
     for k in range(3):
-        side += np.where(axis != k, xyz[:, k] - np.sign(xyz[:, k]) * 1.25, 0)
+        side += np.where(axis != k, xyz[:, k] - np.sign(xyz[:, k]) * 1.15, 0)
     cell = np.floor(along / PITCH) + 40 * g.edge
     tone = np.random.default_rng(7).random(4000)[cell.astype(int) % 4000].astype(np.float32)
     return {"hero": Hero("stab", 320, 1700), "score": Score(), "at": g, "xyz": xyz, "along": along.astype(np.float32),
-            "side": side, "tone": tone, "square": np.square(xyz).sum(axis=1), "axis": axis,
+            "side": side, "tone": tone, "sway": (2 * np.pi * (0.208 * g.x + 0.11 * g.z + 0.09 * g.y)).astype(np.float32),
+            "gold": 1.2 * np.square(tone), "square": np.square(xyz).sum(axis=1), "axis": axis,
             "bent": np.zeros(cube.n, np.float32), "way": np.ones(cube.n, np.float32),
             "path": [0, 4], "on": 0.3, "prints": [], "cuts": [], "wave": 9.0, "wind": 0.0, "pulse": [], "count": 0,
             "field": 0.0, "far": np.full(cube.n, 9.0, np.float32)}
@@ -55,7 +56,7 @@ ORDERS = ((4, 2, 1), (1, 2, 4), (2, 4, 1), (4, 1, 2), (1, 4, 2), (2, 1, 4))
 
 def render(f, rgb):
     st, c, cube = f.state, f.colour, f.cube
-    h, g = st["hero"], st["at"]
+    h = st["hero"]
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     alive = min(1.0, 4 * f.energy)
@@ -99,7 +100,7 @@ def render(f, rgb):
 
     # --- the grass
     st["wind"] += beats * (0.12 + 0.2 * (1 - s.drive))
-    gust = np.sin(2 * np.pi * (0.16 * g.x * 1.3 + 0.11 * g.z + 0.09 * g.y - st["wind"]))
+    gust = np.sin(st["sway"] - np.float32(2 * np.pi * (st["wind"] % 1.0)))
     lean = 0.35 * gust * (1.3 - s.drive) + 1.5 * st["bent"] * st["way"]
     thrown = 0.0
     if open_ > 0.02:
@@ -107,19 +108,19 @@ def render(f, rgb):
         lean = lean + open_ * shove * (1.1 + 0.6 * ear.thump) * np.where(st["axis"] == 1, 1, np.sign(st["along"] + 1e-3))
         thrown = np.clip(1 - np.abs(st["far"] - 0.35 - 0.8 * ((st["wave"] % 2.0) * 1.0)) / 0.16, 0, 1)
     bar = (st["along"] + st["side"] * lean * 2.4) / PITCH % 1.0
-    width = 0.40 + 0.1 * ear.thump * s.drive
-    blade = ((bar < width) * (0.45 + 0.55 * bar / width)).astype(np.float32)  # dark root, bright tip
+    width = 0.50 + 0.1 * ear.thump * s.drive
+    blade = ((bar < width) * (0.35 + 0.65 * bar / width)).astype(np.float32)  # dark root, bright tip
     # Only the patch round the walker catches the light, until the drop
-    reach = 1.05 + 0.35 * s.drive + 0.2 * h.level
+    reach = 1.25 + 0.35 * s.drive + 0.2 * h.level
     patch = np.clip((reach - near) * 5, 0, 1)
     brush = np.clip(1 - np.abs(near - 0.55) / 0.2, 0, 1) * h.shine
     # a few stand in moonlight when the beat is gone
     moon = (st["tone"] > 0.55) * np.clip(gust * 2.5 - 0.5, 0, 1) * (1 - s.drive)
     seen = np.maximum(patch, 0.9 * moon) * (1 - 0.72 * st["bent"]) * (0.75 + 0.6 * brush)
     if open_ > 0.02:
-        tall = (st["far"] > 0.42) * (st["far"] < 1.5) * (st["tone"] > 0.25) * (0.42 + 0.9 * thrown + 0.15 * ear.crack)
+        tall = (st["far"] > 0.42) * (st["far"] < 1.5) * (st["tone"] > 0.2) * (0.62 + 0.8 * thrown + 0.15 * ear.crack)
         seen = seen * (1 - open_) + tall * open_
-    tip = np.clip(1.2 * st["tone"] ** 2 + 0.6 * brush + 0.4 * thrown * open_, 0, 1)[:, None]
+    tip = np.clip(st["gold"] + 0.6 * brush + 0.4 * thrown * open_, 0, 1)[:, None]
     rgb += (blade * seen * alive)[:, None] * (c["blade"] * (1 - tip) + c["straw"] * tip)
     rgb *= s.light
 

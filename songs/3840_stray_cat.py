@@ -1,7 +1,8 @@
 """Winning over a stray cat. A warm apricot hand lies open in the bottom left corner of the front, its fingers
 reaching a little way along the truss. Two mint-green eyes watch from the far top corner. They slip a step nearer
 on each snare, over the top and down the post, stop, look away as if that wasn't it at all, and bolt when the bass
-growls. The drop is the first touch: a long smoky-violet back with tabby stripes arches up out of the hand and rolls
+growls. For the last beat before each drop there is nothing
+but the eyes. Then it pounces: the whole striped back goes right round the front. The first touch: a long smoky-violet back with tabby stripes arches up out of the hand and rolls
 round the frame, bulging into its depth at every corner, stroked from head to tail and shivering with the purr.
 Later the whole front is the cat's face, ears in the top corners and an eye as tall as a post on each side."""
 import numpy as np
@@ -113,11 +114,16 @@ def render(f, rgb):
         # the shape behind the eyes, more guessed than seen, its tail flicking
         ease("flick", ear.air, 0.3)
         behind = st["q"] - q
-        tail = 0.24 + 0.05 * np.sin(f.t / s.span * 0.8)
+        tail = min(0.46 + 0.04 * np.sin(f.t / s.span * 0.8), 0.98 - q)  # it stops short of the hand
         body = (behind > 0.035) & (behind < tail)
-        stripe = np.sin(behind * 130) > -0.6
-        fade = 1 - np.clip(behind / 0.27, 0, 1)
-        light += np.outer(body * stripe * (0.35 + 0.5 * fade), c["fur"]) * ((1 - play) * (0.45 + 0.4 * st["flick"]) * lit)
+        stripe = np.sin(behind * 100) > -0.65
+        fade = 1 - np.clip(behind / 0.5, 0, 1)
+        breath = 0.72 + 0.16 * st["flick"] + 0.12 * ear.thump
+        light += np.outer(body * stripe * (0.60 + 0.40 * fade), c["fur"]) * ((1 - play) * breath * lit)
+        # its flanks run back into the cube at the corners it's lying round
+        at = st["corner"] - q
+        flank = (at > 0.0) & (at < tail) & (st["depth"] < 1.1) & (np.sin(st["depth"] * 10) > -0.65)
+        rgb[st["deep"]] += np.outer(flank * 0.55, c["fur"]) * ((1 - play) * breath * lit * alive)
         look = eyes(st, q, (1 - shut) * (1.0 if startled else 0.8), 1.35 if startled else 1.0, away)
         light *= 1 - look[:, None]
         light += np.outer(look, c["eye"]) * ((1 - play) * lit_hero)
@@ -127,6 +133,10 @@ def render(f, rgb):
     if play > 0.02:
         order = (0, 1, 2, 1) if st["times"] % 2 else (1, 0, 2, 0)
         act = order[int(st["met"] // 32) % 4]
+        pounce = st["met"] < 12
+        if pounce:
+            act = 0
+            st["to"] += way * beats * 0.05
         if ear.beat:
             st["to"] += way * 0.055
         st["to"] += way * beats * 0.012
@@ -136,7 +146,7 @@ def render(f, rgb):
         purr = 0.0035 * h.level * np.sin(f.t / s.span * 2 * np.pi * 6)
     if play > 0.02 and act != 1:
         cats = 1 if act == 0 else 2
-        size = 0.50 if cats == 1 else 0.27
+        size = 0.96 if pounce else 0.50 if cats == 1 else 0.27
         D, deep = st["deep"], np.zeros(len(st["deep"]), np.float32)
         touch = np.zeros(len(D), np.float32)
         for k in range(cats):
@@ -145,7 +155,7 @@ def render(f, rgb):
             on = back < size
             stripe = np.sin((back + purr) * 100) > -0.65
             thick = np.sin(np.pi * np.clip(back / size, 0, 1))
-            light += np.outer(on * np.where(stripe, 0.6 + 0.4 * thick, 0.05), c["fur"]) * play * lit
+            light += np.outer(on * np.where(stripe, 1.15 if pounce else 0.6 + 0.4 * thick, 0.05), c["fur"]) * play * lit
             hand = 0.06 + st["stroke"] * (size - 0.06)
             palm = on * np.clip(1.6 - np.abs(back - hand) / 0.03, 0, 1)
             light *= 1 - 0.9 * palm[:, None]
@@ -153,6 +163,8 @@ def render(f, rgb):
             # the arch: at a corner of the cube the back bulges down the bar behind it
             there = (head - st["corner"]) % 1.0
             bulge = np.where(there < size, np.sin(np.pi * np.clip(there / size, 0, 1)), 0) * st["arch"] * 1.7
+            if pounce:
+                bulge = np.where(there < size, 1.9, 0.0)
             fur = (st["depth"] < bulge) * np.where(np.sin((st["depth"] + purr * 8) * 10) > -0.65, 1.0, 0.08)
             deep = np.maximum(deep, fur)
             touch = np.maximum(touch, (st["depth"] < bulge) * (np.abs(there - hand) < 0.03))
@@ -180,10 +192,15 @@ def render(f, rgb):
         top = (st["corner"] == 0.25) | (st["corner"] == 0.5)
         stripe = np.sin((st["depth"] + purr * 8) * 10) > -0.65
         rgb[D] += np.outer(lean * top * stripe * 0.6, c["fur"]) * (play * alive * lit)
+    frozen = s.togo < 1.1 and s.since > 20  # the last beat before a drop: only the eyes, wide open
+    if frozen:
+        where = st["head"] - 0.03 if play > 0.5 else st["eye"]
+        light = np.outer(eyes(st, where, 1.0, 1.4), c["eye"])
+        rgb[:] = 0
     rgb[F] += light * alive
 
     # --- the hand: open, fingers beckoning ---
-    warm = (1 - 0.75 * play) * lit * alive
+    warm = 0.0 if frozen else (1 - 0.75 * play) * lit * alive
     near = np.clip(1.2 - st["eye"] / 0.6, 0.35, 1.0)
     curl = 0.55 + 0.25 * near + 0.18 * np.sin(f.t / s.span * np.pi / 4 + st["long"] * 9)
     finger = np.clip((st["long"] * curl - st["reach"]) / 0.02 + 0.5, 0, 1) * (st["reach"] > 0)

@@ -90,7 +90,7 @@ def render(f, rgb):
         pale += (np.abs(d - front) < (0.42 if second else 0.26) * (1 - s.since / 4)) * st["torn"] * 1.1
 
     # --- falling: the air it held back rushes up past the posts, fast at first --------------
-    if act in ("chute", "jet") and s.since < 64:
+    if act in ("chute", "jet") and s.since < 64 or act == "small":  # the wind never drops while the drums play
         st["rush"] += beats * (0.22 + 0.45 * np.exp(-s.since / 6))
         hard = 0.45 + 0.55 * np.exp(-s.since / 14)
         up = (xyz[:, 1] * 0.55 - st["rush"]) % 1.0
@@ -133,11 +133,12 @@ def render(f, rgb):
     if raging and act != "swell" and h.note and s.since > 0.5:
         st["next"] = (st["next"] + 5) % 12
         st["kids"] = st["kids"][-3:] + [[0.0, st["mids"][st["next"]]]]
+    both = xyz * np.where(xyz[:, :1] < 0, np.array([-1, 1, 1], np.float32), 1) if st["kids"] else xyz
     for kid in st["kids"]:
         kid[0] += beats
         if kid[0] > 2.6:
             continue
-        d = gap(xyz, kid[1])
+        d = gap(both, np.abs(kid[1]) * (1, np.sign(kid[1][1]), np.sign(kid[1][2])))  # one on each side
         if kid[0] < 1.6:
             size = 0.20 + 0.42 * min(1.0, kid[0] / 1.4) ** 0.6
             pale += (np.abs(d - size) < 0.07) * 1.0 + (d < size) * (0.16 + 0.6 * np.exp(-kid[0] / 0.35))
@@ -145,8 +146,11 @@ def render(f, rgb):
         else:  # pop: two rings of light fly apart
             size = 0.62 + 0.9 * (kid[0] - 1.6)
             bits += (np.abs(d - size) < 0.045) * (2.6 - kid[0])
-    if act == "small":  # clear air: only a low blue horizon under the balloons
-        blue += (np.abs(xyz[:, 1] + 1.0 - 0.12 * ear.thump) < 0.10) * 0.8
+    if act == "small":  # a blue horizon under the balloons and another over them, both kicked wider
+        wide = 0.12 + 0.30 * ear.thump
+        blue += (np.abs(xyz[:, 1]) > 1.28 - wide) * (0.65 + 0.35 * ear.thump)
+        gust = (st["way"] * 4 - st["rush"]) % 1.0
+        bits += (np.abs(xyz[:, 1]) > 0.95) * (gust < 0.22) * (0.45 + 0.4 * ear.crack)
 
     np.minimum(pale, 1.1, out=pale)
     red *= pale < 0.6

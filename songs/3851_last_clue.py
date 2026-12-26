@@ -19,14 +19,15 @@ N = 9  # squares to an edge, a corner piece is one of them
 def setup(cube):
     g = Place(cube)
     where = np.stack((g.x, g.y, g.z), 1)
-    grid = np.clip(((where + 1) / 2 * N).astype(int), 0, N - 1)
+    inner = np.abs(where) < 0.75  # past that it's a corner piece, or the thickness of the truss
+    place = (where + 0.75) / 1.5 * (N - 2)
+    grid = np.where(inner, 1 + np.clip(place.astype(int), 0, N - 3), np.where(where > 0, N - 1, 0))
     ids, first, cell = np.unique(grid @ np.array([81, 9, 1]), return_index=True, return_inverse=True)
     x, y, z = grid[first].T
     k = len(ids)
-    inner = (grid > 0) & (grid < N - 1)
     axis = inner.argmax(axis=1)  # the way this light's edge runs
     lone = inner.any(axis=1)
-    u = ((where[np.arange(cube.n), axis] + 1) / 2 * N) % 1.0
+    u = place[np.arange(cube.n), axis] % 1.0
     front, post = z == N - 1, ((x == 0) | (x == N - 1)) & ((z == 0) | (z == N - 1))
     corner = post & ((y == 0) | (y == N - 1))
     # Squares from each front post's top or bottom: along the edge, then along the far post, and down the side
@@ -55,7 +56,7 @@ def setup(cube):
         "side": (~front & (z > 0)), "luck": cube.rng.random((16, k)),
         "fill": np.zeros(k, np.float32), "goal": np.zeros(k, np.float32), "at": 0, "wrote": 0, "stall": 0.0, "tick": 0.0,
         "column": 1, "letters": 0, "shots": [], "since_hit": 9.0, "across": 9.0, "down": 9.0, "flip": 0, "snaps": 0,
-        "solved": 9.0, "stamp": 99.0,
+        "full": 0.0, "solved": 9.0, "stamp": 99.0,
     }
 
 
@@ -78,7 +79,7 @@ def pencil(st, s, h, ear, beats, empty):
                 if not empty[here]:
                     break
             st["goal"][here] = 1
-            st["goal"][order[(st["at"] + 11) % len(order)]] = 0  # old guesses go, a little ahead
+            st["goal"][order[(st["at"] - 36) % len(order)]] = 0  # and the oldest guess goes
     grow = beats / 0.6
     st["fill"] += np.clip(st["goal"] - st["fill"], -grow, grow)
 
@@ -94,7 +95,12 @@ def render(f, rgb):
         st["letters"], st["stamp"] = 0, 99.0
         st["fill"][:] = st["goal"][:] = 0
     alive = min(1.0, 3 * f.energy)
-    storm, busy = s.storm, max(s.drive, 0.5 * s.storm) * alive
+    # The bass leaves gaps in a half-time drop. While the chorus is still loud, keep going at full tilt.
+    chorus = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus")
+    full = 0.9 if chorus and s.drops and f.energy > 0.3 else 0.0
+    st["full"] += (full - st["full"]) * (1 - np.exp(-beats / (0.5 if full > st["full"] else 1.5)))
+    storm = max(s.storm, st["full"])
+    busy = max(s.drive, 0.5 * s.storm, st["full"]) * alive
     second = s.drops > 0 and s.drops % 2 == 0
     act = s.scene % 4
     cross = c["marker"] if second else c["paper"]
@@ -158,12 +164,12 @@ def render(f, rgb):
             put(column * np.clip(1 - st["solved"] / 1.5, 0, 1) * on, cross)
         elif act == 1:
             head = 11 * st["across"]
-            hold = np.clip(1.7 - st["across"], 0, 1)
+            hold = np.clip((3.2 - st["across"]) / 1.6, 0, 1)
             rails = ((y == 0) | (y == N - 1)) & ~st["side"]
             way = np.where(y == 0, N - 1 - x, x)
             put(rails * (way < head) * hold * depth * on, c["ink"])
             head = 11 * st["down"]
-            put(post * (N - 1 - y < head) * np.clip(1.5 - st["down"], 0, 1) * depth * on, cross)
+            put(post * (N - 1 - y < head) * np.clip((3.0 - st["down"]) / 1.6, 0, 1) * depth * on, cross)
             put(st["side"] * ~post * white * (st["z"] > 8 - 8 * h.level) * 0.7 * on, c["ink"])
         elif act == 2:
             odd = (x + y + st["z"] + st["flip"]) % 2 == 0

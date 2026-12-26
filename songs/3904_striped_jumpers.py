@@ -15,8 +15,8 @@ SONG = {"title": "À cause des garçons (Tepr Remix)", "artist": "Yelle", "bpm":
 SWATCHES = {"navy": "#1030d0", "cream": "#ffe2b0", "poppy": "#ff2008", "mint": "#18e890", "mustard": "#ffa000",
             "hand": "#ff1478", "static": "#ffffff"}
 #          two stripes            repeat, how much of it is wool, start
-JUMPERS = (("navy", "cream", 0.52, 0.50, 0.0), ("poppy", "cream", 0.76, 0.46, 0.3),
-           ("mint", "navy", 0.44, 0.52, 0.6), ("mustard", "poppy", 0.92, 0.42, 0.1))
+JUMPERS = (("navy", "cream", 0.80, 0.46, 0.0), ("poppy", "cream", 1.10, 0.42, 0.3),
+           ("mint", "navy", 0.66, 0.48, 0.6), ("mustard", "poppy", 1.36, 0.40, 0.1))
 PILE = ("poppy", "mint", "navy", "mustard")
 
 
@@ -120,7 +120,7 @@ def render(f, rgb):
     # --- her hands
     if h.note:
         st["hand"] ^= 1
-        st["grabs"] = st["grabs"][-3:] + [[st["hand"], float(np.clip(1.3 * h.pitch - 0.6, -0.6, 0.62)), 0.0]]
+        st["grabs"] = st["grabs"][-3:] + [[st["hand"], float(np.clip(2.4 * h.pitch - 0.62, -0.6, 0.62)), 0.0]]
     show = alive * s.hero_light
     for one in st["grabs"]:
         one[2] += beats

@@ -4,7 +4,7 @@ who drags a foot, a squat mustard one with a shuffle, a blue one who comes in la
 Every one is a hard block of light with a separate head, and the thick white stripes on the floor turn their colour
 as they tread on them. Whoever is singing has a white-hot head that opens with the voice. They never match. At the
 drop all four land on one stripe and become a single swaggering bottle-green block, half the cube wide, that rocks
-across a corner, strides on to the next, dips and leans over on every step. Later they walk as
+across a corner, strides over the front to the next, dips and leans over on every step. Later they walk as
 four again but green and dead in step, then as two blocks passing back to back, and then as one block that still shows its four colours in slices.
 """
 import numpy as np
@@ -21,6 +21,7 @@ GAIT = (((0.0, 1.0), (1.35, 0.45), (2.0, 1.0), (3.35, 0.45)), ((0.5, 0.7), (1.0,
 TALL = np.array([0.55, -0.35, 0.20, 0.02], np.float32)    # shoulders, in metres
 HEAD = np.array([0.26, 0.42, 0.20, 0.34], np.float32)
 CORNERS = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]], np.float32) * 1.15     # the way round the block: x, z
+STANDS = (1.85, 2.15, 3.15, 2.85)         # the big one struts to and fro along the front, between corners 2 and 3
 
 
 def setup(cube):
@@ -120,7 +121,7 @@ def render(f, rgb):
         e = st["go"]
         ease = 1 - (1 - e) ** 3 + 0.22 * np.sin(np.pi * e) * e       # it goes a touch too far and comes back
         n = st["stride"]                                     # a rock across the corner, then a stride to the next
-        here, there = (k // 2 + (0.15 if k % 2 else -0.15) for k in (n - 1, n))
+        here, there = STANDS[(n - 1) % 4], STANDS[n % 4]
         at = here + (there - here) * ease
         foot = 1.0 if st["stride"] % 2 else -1.0
         lean = 0.11 * foot * np.cos(np.pi * (1 - e)) * (0.6 + 0.4 * low.level)
@@ -129,7 +130,7 @@ def render(f, rgb):
         half = 0.78 + 0.20 * st["slam"]
         big = strut(st, at, lean, tall, half)
         if scene == 3:                                               # and another one coming the other way
-            other = strut(st, -at + 3.0, -lean, tall, half * 0.8)
+            other = strut(st, 5.0 - at, -lean, tall, half * 0.8)
         power = (0.80 + 0.20 * low.level) * (0.4 + 0.6 * alive) * s.hero_light
         if scene == 2:                                               # its four people show, one above the other
             tint = np.array([c[n] for n in WHO], np.float32)

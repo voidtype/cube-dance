@@ -111,7 +111,7 @@ def render(f, rgb):
         kept.append(one)
         q = turned(st["p"], roll=turn * 0.16 * age, pitch=0.11 * age, at=(turn * 0.10 * age, high - 0.045 * age**1.6, 0.05 * age))
         slab = box(q, 1.42, 0.36, 1.42) < 0
-        glow = (1 - age / 9) ** 1.3 * alive
+        glow = (1 - age / 9) ** 1.3 * alive * (0.6 if flying else 1.0)  # out of the flame's way
         ink[SILVER] += slab * near * (0.75 * glow * glow)
         ink[EMBER] += slab * near * (0.8 * glow)
     st["junk"] = kept
@@ -130,7 +130,7 @@ def render(f, rgb):
             only = 0  # both posts
             if two and scene == 0 or scene == 1:
                 only = 1 if st["shots"] % 2 else -1
-            st["slugs"] = st["slugs"][-4:] + [[0.0, only, 1.0 if s.since < 1 else 0.8]]
+            st["slugs"] = st["slugs"][-4:] + [[0.35 if s.drop else 0.0, only, 1.0 if s.since < 1 else 0.85]]
     x, right = st["x"], st["right"]
     fire = np.zeros(len(up), np.float32)
     white = np.zeros(len(up), np.float32)
@@ -155,7 +155,7 @@ def render(f, rgb):
         fire, white = np.maximum(fire, body), np.maximum(white, tip)
     st["slugs"] = left
     if left:
-        where = (column + st["bottom"]) * (1.0 if scene == 2 else 1) * np.where(st["back"], 0.9 if scene == 2 else 0.30, 1.0)
+        where = (column + st["bottom"]) * np.where(st["back"], 0.9 if scene == 2 else 0.30, 1.0)
         ink[MAUVE] += fire * where * (0.95 * alive)
         ink[CORE] += white * where * alive
     if flying:  # the bass keeps a short flame burning at the nozzles

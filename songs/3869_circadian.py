@@ -1,7 +1,7 @@
 """A mimosa shut in a wine cellar to see whether it still knows when morning is. Pairs of sage-green leaflets
 line every edge, folding and opening in the dark on a clock of their own. The bass brushes one twig at a time
 and it flinches shut. The drop throws the cellar door open: a hard wedge of raw noon yellow cuts in from one side
-and swings on the bass, and with every kick the leaves clap shut pair by pair, running away from the light, until
+and swings on the bass, and with every kick the leaves flare and clap shut pair by pair, running away from the light, until
 the snare opens the far ones again. After the second drop there are two doors, and the wedges cross.
 """
 import numpy as np
@@ -9,8 +9,8 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Circadian", "artist": "Alix Perez", "bpm": 139.97, "seconds": 285}
-SWATCHES = {"sage": "#6fbf70", "deep": "#0d4a35", "noon": "#ffc800", "white": "#fff3b0", "touch": "#b8ff5a"}
-PAIRS = 7   # to an edge
+SWATCHES = {"sage": "#4fb060", "deep": "#0a5a3c", "noon": "#ffc800", "white": "#fff3b0", "touch": "#b8ff5a"}
+PAIRS = 5   # to an edge
 
 
 def setup(cube):
@@ -25,7 +25,7 @@ def setup(cube):
     sides = [e for e in range(12) if e not in twigs and abs(mid[e * PAIRS:(e + 1) * PAIRS, 2].mean()) < 0.5]
     return {"hero": Hero("bass", 45, 260), "score": Score(), "at": at, "pair": pair, "mid": mid,
             "leaf": np.abs((u % 1.0) - 0.5).astype(np.float32) * 2, "twigs": twigs, "sides": sides,
-            "depth": np.where(at.z > 0.5, 1.0, np.where(at.z < -0.72, 0.35, 0.6)).astype(np.float32),
+            "depth": np.where(at.z > 0.72, 1.0, np.where(at.z < -0.72, 0.10, 0.26)).astype(np.float32),
             "open": np.full(12 * PAIRS, 0.5, np.float32), "glow": np.zeros(12 * PAIRS, np.float32),
             "warm": np.zeros(12 * PAIRS, np.float32),
             "clock": 0.0, "waves": [], "door": 0.0, "swing": 0.0, "blow": 0.0, "touch": 0, "at_twig": 0,
@@ -56,10 +56,10 @@ def render(f, rgb):
     # --- the plant's own clock: a slow fold that climbs the cube ---
     st["clock"] += beats / (16 - 8 * busy)
     want = 0.5 + 0.5 * np.sin(2 * np.pi * (st["clock"] - 0.22 * mid[:, 1] - 0.13 * mid[:, 0] * side))
-    want = 0.12 + 0.88 * np.clip(want * 1.5 - 0.25, 0, 1)
+    want = 0.10 + 0.62 * np.clip(want * 1.5 - 0.25, 0, 1)
     opened += (want - opened) * (1 - np.exp(-beats / 0.9))
-    glow *= np.exp(-beats / 0.5)
-    warm *= np.exp(-beats / 0.7)
+    glow *= np.exp(-beats / 0.8)
+    warm *= np.exp(-beats / 0.45)
 
     # --- each kick is daylight arriving: the leaves clap shut in turn, away from the door ---
     if (ear.kick and busy > 0.25) or s.drop:
@@ -77,7 +77,7 @@ def render(f, rgb):
     # the snare opens the far half, all at once
     if ear.snap and busy > 0.25:
         far = mid[:, 0] * side > -0.1
-        opened[far] = 1.0
+        opened[far] = 0.95
         glow[far] = 1.0
 
     # --- the leaves ---
@@ -86,11 +86,11 @@ def render(f, rgb):
     shape = np.clip((wide * 0.86 - leaf) * 9, 0, 1) * (leaf > 0.14) * st["depth"]
     dim = (0.34 + 0.25 * ear.rumble * busy) * alive
     tone = c["deep"] + (c["sage"] - c["deep"]) * np.clip(wide * 1.3 - 0.2, 0, 1)[:, None]
-    rgb += tone * (shape * (dim + 0.9 * glow[pair] * busy * alive))[:, None]
-    rgb += (shape * warm[pair] * (0.45 + 0.55 * s.storm) * alive)[:, None] * c["noon"]
+    rgb += tone * (shape * (dim + 0.6 * glow[pair] * busy * alive))[:, None]
+    rgb += (shape * warm[pair] * float((0.30 + 0.45 * s.storm) * alive))[:, None] * (c["touch"] + (c["noon"] - c["touch"]) * float(s.storm))
 
     # --- the door: a crack while the beat plays, thrown wide by the drop ---
-    half = 0.05 + 0.05 * busy + 0.25 * s.storm + 0.10 * st["blow"] * busy
+    half = 0.03 + 0.03 * busy + 0.13 * s.storm + (0.03 + 0.09 * s.storm) * st["blow"] * busy
     st["door"] += (half * busy - st["door"]) * (1 - np.exp(-beats / (0.12 if half * busy > st["door"] else 0.8)))
     st["swing"] += beats / 8
     if st["door"] > 0.012:
@@ -99,10 +99,10 @@ def render(f, rgb):
         if two:
             sun = np.abs(sun - wedge(at, -side, aim * -1 - 0.45, st["door"] * 0.8))   # dark where they cross
         shadow = 1 - 0.85 * shape * (leaf < 0.6)      # the shut leaves stand out black against it
-        sun = sun * shadow * st["depth"] * alive
+        sun = sun * shadow * np.maximum(st["depth"] - 0.1, 0) * 1.1 * alive
         rgb *= (1 - 0.8 * np.clip(sun, 0, 1))[:, None]
-        rgb += (sun * (0.40 + 0.45 * s.storm + 0.35 * st["blow"]))[:, None] * c["noon"]
-        rgb += (sun * st["blow"] ** 3 * 0.5 * s.storm)[:, None] * c["white"]
+        rgb += (sun * (0.50 + 0.45 * s.storm + 0.10 * st["blow"]))[:, None] * c["noon"]
+        rgb += (sun * st["blow"] ** 3 * 0.35 * s.storm)[:, None] * c["white"]
     rgb *= s.light
 
     # --- the bass brushes a twig, and it flinches ---

@@ -46,6 +46,7 @@ def setup(cube):
             "lane": at.lane[front], "head": np.full(runs, -1.0), "long": np.zeros(runs), "pace": 0.6 + 0.8 * cube.rng.random(runs),
             "turn": 0.0, "goal": 0.0, "speed": 0.0, "gap": 9.0, "flip": 0.0, "laps": 0.0, "soiled": False,
             "burst": np.full(NOTES, 9.0), "next": 0, "jam": 0.0, "creep": 0.0, "pool": 0.0, "knock": 0.0, "slosh": 0.0,
+            "chorus": True, "entered": 99.0, "since": 999.0, "rest": 0.0, "drops": 0,
             "wobble": cube.rng.random(NOTES)}
 
 
@@ -57,15 +58,26 @@ def render(f, rgb):
     burst, head, q, up = st["burst"], st["head"], st["q"], st["up"]
     if f.discontinuity:
         burst[:], head[:] = 9.0, -1.0
-        st["pool"] = 0.0
-    dyed = s.since < 32 or s.storm > 0.6
-    act = (s.drops - 1) % 3 if s.drops else 0
+        st["pool"], st["since"], st["rest"], st["drops"] = 0.0, 999.0, 0.0, 0
+    # The pack goes off on the chorus's very first sound, even if the drums take another beat to be sure of
+    song = f.track if f.track and f.track.phrase else None
+    chorus = bool(song and song.phrase.kind == "chorus")
+    st["entered"] = 0.0 if chorus and not st["chorus"] and not f.discontinuity else st["entered"] + beats
+    st["chorus"] = chorus
+    st["since"] = min(999.0, st["since"] + beats)
+    st["rest"] = st["rest"] + beats if s.drive < 0.5 else max(0.0, st["rest"] - 4 * beats)
+    early = chorus and st["entered"] < 1.5 and st["rest"] > 8 and f.audio.level > 0.25
+    bang = (s.drop or early) and st["since"] > 8
+    if bang:
+        st["since"], st["drops"] = 0.0, st["drops"] + 1
+    dyed = st["since"] < 32 or s.storm > 0.6
+    act = (st["drops"] - 1) % 3 if st["drops"] else 0
     loose = dyed and (act == 2 or s.scene % 4 == 3)  # the drum has torn itself free
     jam = dyed and not loose
     st["gap"] += beats
     st["knock"] *= np.exp(-beats / 0.35)
     burst += beats
-    if s.drop:
+    if bang:
         burst[:] = 0.0
         st["goal"], st["speed"], st["soiled"], st["laps"] = st["turn"], 0.0, True, 0.0
         head[:] = 0.95
@@ -87,8 +99,9 @@ def render(f, rgb):
     if jam:
         st["speed"] = 0.0
     else:
+        st["goal"] += 0.045 * beats * alive  # it never quite stops
         if loose:
-            st["goal"] = max(st["goal"], st["turn"] + 0.30)
+            st["goal"] = max(st["goal"], st["turn"] + 0.22)
         pull = (st["goal"] - st["turn"]) * 5.0 - st["speed"] * 3.6
         st["speed"] += pull * min(beats, 0.2)
         st["turn"] += st["speed"] * beats
@@ -116,8 +129,8 @@ def render(f, rgb):
         out[rim] += ((c["steel"] * 0.5 + c["water"]) * 0.7 * alive).astype(np.float32)
 
     # --- the notes --------------------------------------------------------------------
-    many = NOTES if s.drops else min(NOTES, 3 + s.opened // 16)
-    clean = min(1.0, st["laps"] / 22)
+    many = NOTES if st["drops"] else min(NOTES, 3 + s.opened // 16)
+    clean = min(1.0, st["laps"] / 13)
     if st["soiled"]:
         money = c["crimson"] + (c["pink"] - c["crimson"]) * clean  # as good as it gets
     else:
@@ -139,7 +152,7 @@ def render(f, rgb):
 
     # --- the thin red line -----------------------------------------------------------------
     if not dyed:
-        goal = 0.06 + 0.64 * min(1.0, s.opened / 110) if not s.drops else 0.70
+        goal = 0.06 + 0.64 * min(1.0, s.opened / 110) if not st["drops"] else 0.70
         st["creep"] += (goal - st["creep"]) * (1 - np.exp(-beats / 6))
         line = st["thin"] & (q < st["creep"])
         tip = st["thin"] & (np.abs(q - st["creep"]) < 0.012)
@@ -181,5 +194,5 @@ def render(f, rgb):
         i = np.flatnonzero(st["low"] & (st["lane"] < 0.5) & (np.abs(st["x"]) > 0.35))
         out[i] = np.maximum(out[i], (c["crimson"] * (0.30 * alive)).astype(np.float32))
 
-    rgb[F] += out * float(0.5 * s.light + 0.5 * s.hero_light)
+    rgb[F] += out * float(1.0 if st["since"] < 4 else 0.5 * s.light + 0.5 * s.hero_light)
     np.clip(rgb, 0, 1, out=rgb)

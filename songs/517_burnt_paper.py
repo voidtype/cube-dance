@@ -2,7 +2,7 @@
 wider, ragged and glowing, with charcoal and a few crawling embers behind. Every shout of the preacher starts another
 hole and every kick makes them all jump a little wider, until nothing is left and a new sheet unrolls somewhere else.
 At the drop all the holes join in one burst of fire and the last scrap curls away upwards round the cube.
-In the breakdown there's just one post of paper left, burning like a fuse. After the second drop the
+In the breakdown there's just the front beam and one post of paper left, burning along like a fuse. After the second drop the
 fire has got hotter: the rims burn gas-blue and white, and two scraps fly.
 The front always has paper on it. All the while the beat runs, each kick throws ragged flames up the posts, each snare
 strikes a match along the top or the bottom of the front, and the bass is what makes the charcoal glow."""
@@ -43,7 +43,7 @@ def setup(cube):
     # Each sheet: which lights it covers, and the way it unrolls (0 to 1)
     face = z > 1.08  # the crowd's side
     sheets = [(face, (1.3 - y) / 2.6), ((y > 1.08) | face & (y > 0), (2.6 - y - z * 0.6) / 3.0),
-              ((np.abs(slant) < 0.36) | face & (x > 0), (z + y + 2.6) / 5.2), (face | (z < -1.08), (x + 1.3) / 2.6), (g.post & (g.quarter == 0), (1.3 - y) / 2.6)]
+              ((np.abs(slant) < 0.36) | face & (x > 0), (z + y + 2.6) / 5.2), (face | (z < -1.08), (x + 1.3) / 2.6), (g.post & (g.quarter == 0) | face & (y < -1.08), (1.3 - y) / 2.6)]
     sheets = [(m, w.astype(np.float32), np.flatnonzero(m)) for m, w in sheets]
     return {"hero": Hero("voice", 300, 1300), "score": Score(), "p": p, "up": g.up.astype(np.float32), "rough": rough,
             "post": g.post, "grain": g.grain, "lane": g.lane.astype(np.float32), "sheets": sheets, "rng": cube.rng,
@@ -108,7 +108,7 @@ def render(f, rgb):
     if calm:
         if st["count"] == 0:
             low = st["sheets"][4][2]
-            ignite(st, low[up[low].argmin()])
+            ignite(st, low[(p[low, 0] + p[low, 1]).argmin()])  # the left end: it runs along, then up
     elif ready and (st["count"] == 0 or f.pad["match"].pressed or h.note and st["quiet"] > (1.4 if raging else 3)):
         ignite(st)
     n = st["count"]
@@ -123,21 +123,22 @@ def render(f, rgb):
     on, way, _ = st["sheets"][st["sheet"]]
     d = (st["gap"][:n] - st["r"][:n, None]).min(axis=0) + st["rough"] * min(1.0, st["r"][:n].max() * 2.5) if n else np.full(len(up), FAR, np.float32)
     d = np.minimum(d, FAR)
-    roll = st["age"] / 3 * 1.15 if raging or calm else 0.25 + st["age"] / 3
+    roll = 0.35 + st["age"] / 1.5 if raging else st["age"] / 3 * 1.15 if calm else 0.25 + st["age"] / 3
     down = on & (way < roll)
     white = np.clip((d - 0.07) * 30, 0, 1) * down
     brown = np.clip(1 - (d - 0.07) / 0.22, 0, 1)
     k = f.knob["paper"] * alive
     sheet = c["paper"] * (1 - brown[:, None]) + c["scorch"] * brown[:, None]
-    rgb += sheet * (white * (0.36 + 0.12 * ear.thump * s.drive) * k)[:, None]
+    there = np.flatnonzero(white)
+    rgb[there] += sheet[there] * (white[there] * (0.36 + 0.12 * ear.thump * s.drive) * k)[:, None]
     curl = np.clip(1 - np.abs(way - roll) * 14, 0, 1) * on     # the roll as it opens
-    rgb += c["paper"] * (curl * 0.9 * k)[:, None]
+    add(rgb, c["paper"], curl * (0.9 * k))
     # Behind the fire it's black but for specks that crawl
     go = s.drive * alive * (0.75 + 0.25 * s.storm)
     st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-dt / (0.03 if ear.rumble > st["bass"] else 0.15)))
     glow = st["bass"] * go
     speck = np.sin(st["grain"] * 300 + st["clock"] * (0.4 + st["grain"])) > 0.955 - 0.75 * glow
-    rgb += c["ember"] * (speck * down * (d < -0.05) * np.exp(np.clip(d, -3, 0) * 1.4 * (1 - 0.8 * glow)) * 0.8 * k)[:, None]
+    add(rgb, c["ember"], speck * down * (d < -0.05) * np.exp(np.clip(d, -3, 0) * (1.4 * (1 - 0.8 * glow))) * (0.8 * k))
 
     # --- the burst, flames and scraps after a drop ------------------------------------------------------
     t = st["burst"]
@@ -146,11 +147,11 @@ def render(f, rgb):
         ring = np.clip(1 - np.abs(front) / 0.24, 0, 1)
         trail = np.clip(-front * 8, 0, 1) * np.exp(np.minimum(front, 0) * 1.7)
         flick = 0.5 + 0.5 * (np.sin(st["rough"] * 60 - st["clock"] * 7) > 0)
-        rgb += (rim_b * 1.1 + c["hot"] * 0.3) * (ring * np.clip(5 - t, 0, 1))[:, None]
-        rgb += rim_a * (trail * flick * np.clip(5 - t, 0, 1))[:, None]
+        add(rgb, rim_b * 1.1 + c["hot"] * 0.3, ring * np.clip(5 - t, 0, 1))
+        add(rgb, rim_a, trail * flick * np.clip(5 - t, 0, 1))
     if go > 0.05:
         # Flames up the posts, each strip its own height, highest on the kick
-        tall = (0.08 + 0.10 * st["bass"] + 0.42 * ear.thump + 0.30 * np.exp(-s.since / 3)) * (0.35 + 1.0 * st["lane"])
+        tall = (0.18 + 0.12 * st["bass"] + 0.42 * ear.thump + 0.30 * np.exp(-s.since / 3)) * (0.35 + 1.0 * st["lane"])
         body = tall * (1 + 0.25 * np.sin(st["clock"] * 5 + st["lane"] * 40)) - up
         tongue = np.clip(body * 22, 0, 1) * st["post"]
         add(rgb, rim_a, tongue * np.clip(1 - body * 2.5, 0.35, 1) * 0.8 * go)
@@ -174,8 +175,8 @@ def render(f, rgb):
             a = TAU * (turn / 9 + i / 2 + 0.125)
             at = np.array([1.5 * np.cos(a), -1.1 + 2.7 * (turn / 16), 1.5 * np.sin(a)], np.float32)
             gap = np.linalg.norm((p - at) * np.array([1, 1.5, 1], np.float32), axis=1) + st["rough"] * 0.6 - 0.62 * (1 - turn / 24)
-            rgb += c["paper"] * (np.clip(-gap * 14, 0, 1) * 0.85)[:, None]
-            rgb += rim_b * (np.clip(1 - np.abs(gap - 0.04) * 16, 0, 1) * 1.1)[:, None]
+            add(rgb, c["paper"], np.clip(-gap * 14, 0, 1) * 0.85)
+            add(rgb, rim_b, np.clip(1 - np.abs(gap - 0.04) * 16, 0, 1) * 1.1)
 
     # --- the glowing rim is the hero, last ---------------------------------------------------------------
     if n:
@@ -183,5 +184,6 @@ def render(f, rgb):
         wide = 0.075 + 0.06 * st["shout"]
         rim = np.clip((wide - np.abs(d - 0.02)) * 40, 0, 1) * down
         core = np.clip((0.022 + 0.02 * st["shout"] - np.abs(d - 0.03)) * 60, 0, 1) * down
-        rgb += (rim_a * 0.55 + rim_b * 0.6) * (rim * heat)[:, None] + c["hot"] * (core * heat * 0.8)[:, None]
+        add(rgb, rim_a * 0.55 + rim_b * 0.6, rim * heat)
+        add(rgb, c["hot"], core * (heat * 0.8))
     f.light("match", c["flame"], 0.3 + 0.7 * st["shout"])

@@ -134,7 +134,7 @@ def render(f, rgb):
             back = place % GAP
             body, eye = _fish(back)
             odd = np.floor(place / GAP).astype(int) % 3 == 0
-            arrived = over < 7.5 * min(1.0, s.since / 4) if s.since < 4 else 1.0
+            arrived = over < 0.8 + 7.0 * s.since / 2 if s.since < 2 else 1.0
             glow = st["fade"] * arrived * (hit * alive * float(s.light))
             rgb += np.stack((body * ~odd * glow, eye * glow, body * odd * glow), 1).astype(np.float32) @ np.stack(
                 [f.colour[k] for k in ("deep", "silver", "scale")])
@@ -159,7 +159,10 @@ def render(f, rgb):
                 near = (back + LOOP / 2) % LOOP - LOOP / 2
                 lures.append((np.ones(len(x), bool), -near))
         white = 0.42 + 0.58 * float(np.exp(-s.since / 2.5)) + 0.15 * st["flick"]
-        ink[SILVER] += taut * (y < -1.35 + 2.75 * yank if s.since < 1.5 else 1.0) * (white * alive)
+        if s.since < 4:  # the lure goes up so fast it leaves its colour behind it
+            wake = (st["post"][0] | st["post"][1]) & (y < -1.0 + 2.4 * yank)
+            ink[SKIRT] += wake * (0.95 * alive * max(0.0, 1 - s.since / 4))
+        ink[SILVER] += taut * (white * alive)  # rigid at once
 
     # --- the lure, last so it stays on top ------------------------------------------------------
     pal = np.stack([f.colour[k] for k in SWATCHES])

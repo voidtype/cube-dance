@@ -63,13 +63,13 @@ def render(f, rgb):
     st["clock"] = clock = (st["clock"] + beats) % 960.0
 
     # --- valves ---
-    fire *= float(np.exp(-beats / (0.75 if storm > 0.4 else 0.4)))
+    fire *= float(np.exp(-beats / (0.95 if storm > 0.4 else 0.4)))
     st["gap"] += beats
     if s.drop:
         first = st["next"] % 4
         st["due"] = [[0.5 * k, (first + k) % 4, 1.5] for k in range(4)]
         st["gap"] = 0.0
-    elif h.note and st["gap"] > (0.70 if storm > 0.4 else 0.95) and not calm and s.since > 2.5:
+    elif (h.note and st["gap"] > (0.70 if storm > 0.4 else 0.95) or storm > 0.4 and ear.beat and st["gap"] > 1.6) and not calm and s.since > 2.5:
         st["gap"] = 0.0
         st["next"] = q = (st["next"] + 1) % 4
         if storm > 0.4:
@@ -85,6 +85,9 @@ def render(f, rgb):
             fire[one[1]] = max(fire[one[1]], one[2])
             st["last"] = one[1]
     st["due"] = [one for one in st["due"] if one[0] > 0]
+    if storm > 0.4 and not calm and s.since > 2:  # a lit stack never quite goes out
+        ember = 0.34 + 0.12 * ear.rumble
+        fire[:] = np.maximum(fire, ember if late else ember * (np.arange(4) == st["last"]))
 
     # --- lamps and gas ---
     pipe, arm = st["pipe"], st["arm"]

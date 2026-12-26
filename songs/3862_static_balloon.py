@@ -3,8 +3,9 @@ you see it wherever it bulges through the frame. Scraps of torn paper, mint, lil
 floor, stand on end as it comes by and lean whichever way it goes. Every sung note is a squeaky shove, and a
 snare is a snap of static from the floor.
 
-On the chorus the paper all leaps and clings to it, a scruffy coat of confetti that rides round with it. Later
-choruses sort the coat into stripes, or leave the coat and take the balloon away. When the charge runs out the
+On the chorus the balloon swells into a front top corner, one solid yellow block over a post and the roof, and the
+paper leaps off the floor in long strips and hits it on the beat. It hangs on in clumps of one colour while the balloon
+drags it from corner to corner. Later choruses sort the coat into stripes. When the charge runs out the
 scraps flutter down one by one, until a single mint one is still hanging on.
 """
 import numpy as np
@@ -16,8 +17,8 @@ SONG = {"title": "A Thing For Me", "artist": "Metronomy", "bpm": 149.98, "second
 SWATCHES = {"primrose": "#ffd83a", "mint": "#3dffa6", "lilac": "#a96bff", "brick": "#ff3b1e", "spark": "#f4f8ff"}
 KNOBS = {"cling": Knob(1.0, 0.2, 1.5), "sulk": Knob(1.0, 0.2, 2.0)}
 PADS = {"rub": Pad("fire", "primrose")}
-SCRAPS = 9                                        # along each side of the floor
-BIT = 7                                           # lights in a scrap that's clinging
+SCRAPS = 5                                        # along each side of the floor
+BIT = 26                                          # lights in a scrap that's clinging
 
 
 def setup(cube):
@@ -39,14 +40,17 @@ def setup(cube):
     for part in cube.runs:
         step = np.arange(part.stop - part.start)
         bit[part] = count + step // BIT
-        torn[part] = step % BIT < BIT - 2
+        torn[part] = step % BIT < BIT - 4
         count += int(step[-1]) // BIT + 1
     size = np.bincount(bit, minlength=count)
     middle = np.stack([np.bincount(bit, xyz[:, j], count) / size for j in range(3)], 1).astype(np.float32)
+    # Neighbours share a colour, so the coat is made of clumps and not of confetti
+    lump = np.floor((middle + 1.4) / 0.95).astype(int) @ np.array([1, 5, 11])
     posts = [r for r in cube.runs if cube.posts[r.start]]
     return {"hero": Hero("voice", 350, 1400), "score": Score(), "floor": floor, "home": home,
             "bit": bit, "torn": torn, "middle": middle, "luck": rng.random(count).astype(np.float32),
-            "kind": rng.integers(0, 3, count), "tint": rng.integers(0, 3, 4 * SCRAPS), "stand": np.zeros(4 * SCRAPS),
+            "kind": rng.integers(0, 3, 64)[lump % 64], "sung": None, "since": 999.0, "drops": 0, "hand": -1.0, "beat": 0,
+            "at": np.zeros(3), "tint": rng.integers(0, 3, 4 * SCRAPS), "stand": np.zeros(4 * SCRAPS),
             "posts": posts, "turn": 0.0, "shove": np.zeros(3), "speed": np.zeros(3), "charge": 0.0, "leap": 99.0,
             "falls": [], "last": 0, "spark": 0.0, "bolt": 0, "fat": 1.42, "squeak": 0.0}
 
@@ -64,8 +68,28 @@ def render(f, rgb):
         st["falls"].clear()
         st["charge"], st["leap"] = 0.0, 99.0
         st["shove"][:] = st["speed"][:] = 0
-    chorus = s.storm > 0.6 or s.since < 8
-    look = (s.drops - 1 + s.scene) % 3 if s.drops else 0
+    # With a deck the choruses are known, and only they count. Without one, whatever the ear calls a drop.
+    song = f.track if f.track and f.track.phrase else None
+    now = bool(song and song.phrase.kind == "chorus")
+    if f.discontinuity:
+        st.update(sung=None, since=999.0, drops=0, beat=0)
+    st["since"] = min(999.0, st["since"] + beats)
+    drop = now and st["sung"] is False if song else s.drop
+    st["sung"] = now if song else None
+    if drop:
+        st["since"], st["beat"] = 0.0, 0
+        st["drops"] += 1
+        st["hand"] = -st["hand"]
+    elif ear.beat:
+        st["beat"] += 1
+        if st["beat"] % 8 == 0:
+            st["hand"] = -st["hand"]
+    since = st["since"]
+    chorus = since < 8 or (now if song else s.storm > 0.6)
+    stripes = chorus and (st["drops"] + st["beat"] // 32) % 2 == 0 and since > 8
+    coming = song and not now and song.next_phrase and song.next_phrase.kind == "chorus" and song.next_phrase_in is not None
+    togo = song.next_phrase_in / s.span if coming else 99.0  # beats to the next chorus the deck has marked
+    soon = togo < 6 and not chorus  # it holds its breath
 
     # --- where the balloon is, sulking in circles ------------------------------------
     st["turn"] += way * beats * 2 * np.pi / (16 if chorus else 12) * k["sulk"]
@@ -78,8 +102,13 @@ def render(f, rgb):
     st["speed"] += (-9.0 * st["shove"] - 2.2 * st["speed"]) * step
     st["shove"] += st["speed"] * step
     turn = st["turn"]
-    at = np.array([0.50 * np.sin(turn), 0.22 * np.sin(1.7 * turn) - 0.05, 0.50 * np.cos(turn)]) + 0.45 * st["shove"]
-    goal = (1.52 if chorus else 1.40) + 0.05 * ear.thump * s.drive
+    at = np.array([0.50 * np.sin(turn), 0.22 * np.sin(1.7 * turn) - 0.05, 0.55 + 0.30 * np.cos(turn)]) + 0.45 * st["shove"]
+    if chorus:  # into a front corner, up on the roof, and over to the other one every two bars
+        at = np.array([0.95 * st["hand"], 0.72 + 0.14 * np.sin(1.7 * turn), 1.0]) + 0.30 * st["shove"]
+    st["at"] += (at - st["at"]) * (1 - np.exp(-beats / 0.25)) if not drop else at - st["at"]
+    at = st["at"]
+    goal = (1.62 if chorus else 1.12 if soon else 1.42) + 0.14 * ear.thump * s.drive
+    goal += 0.30 * max(0.0, 1 - since / 2)
     st["fat"] += (goal - st["fat"]) * (1 - np.exp(-dt / 0.08))
     fat = st["fat"]
     from_it = cube.xyz - at.astype(np.float32)
@@ -87,21 +116,25 @@ def render(f, rgb):
     far = np.sqrt(np.einsum("ij,ij->i", far, far))
 
     # --- charge: up in a leap, and away slowly -----------------------------------------
-    if s.drop:
-        st["leap"] = 0.0
-    st["leap"] += beats
+    # They leave the floor half a beat early if the deck says when, and hit it on the beat
+    if drop:
+        st["leap"] = 1.0 if song else 0.0
+    elif not chorus and togo < 0.5:
+        st["leap"] = 1 - 2 * togo
+    else:
+        st["leap"] += 2 * beats
     want = 1.0 if chorus else 0.0
-    st["charge"] += (want - st["charge"]) * (1 - np.exp(-beats / (0.6 if chorus else 7.0)))
+    st["charge"] += (want - st["charge"]) * (1 - np.exp(-beats / (0.25 if chorus else 7.0)))
     charge = st["charge"]
 
     # --- the balloon ----------------------------------------------------------------------
-    hollow = look == 2 and chorus
     body = far < fat
     rim = body & (far > fat - 0.10)
     sung = h.level * h.shine
-    tone = body * (0.0 if hollow else 0.26 + 0.30 * sung + 0.10 * ear.thump) + rim * (0.35 + 0.5 * st["squeak"])
+    base = (0.90 if since < 8 else 0.62) if chorus else 0.14 if soon else 0.34
+    tone = body * (base + (0.12 if soon else 0.30) * sung + 0.12 * ear.thump) + rim * ((0.10 if soon else 0.35) + 0.5 * st["squeak"] * (not soon))
     some = np.flatnonzero(body)
-    rgb[some] = np.outer(tone[some] * (1 - 0.35 * charge) * alive * s.hero_light, c["primrose"])
+    rgb[some] = np.outer(tone[some] * alive * s.hero_light, c["primrose"])
     # the window's reflection, which stays put on the rubber however it turns
     glint = some[from_it[some] @ np.array([0.35, 0.62, 0.70], np.float32) > 0.965 * far[some]]
     rgb[glint] += c["spark"] * (0.7 * alive * s.hero_light)
@@ -114,8 +147,8 @@ def render(f, rgb):
     st["stand"] += (lift - st["stand"]) * (1 - np.exp(-dt / 0.12))
     for idx, off, high, which, along in st["floor"]:
         stand = st["stand"][which]
-        lean = np.clip(toward @ along, -1.2, 1.2)[which] * 0.055
-        there = (np.abs(off - lean * high * stand) < 0.030) & (high < 0.18 + 0.95 * stand)
+        lean = np.clip(toward @ along, -1.2, 1.2)[which] * 0.10
+        there = (np.abs(off - lean * high * stand) < 0.075) & (high < 0.18 + 0.95 * stand)
         there &= st["luck"][which] > gone * 0.85 - 0.02
         some = np.flatnonzero(there)
         rgb[idx[some]] += paper[st["tint"][which[some]]] * (0.34 + 0.55 * stand[some, None]) * alive * s.light
@@ -124,14 +157,15 @@ def render(f, rgb):
     middle = st["middle"]
     gap = np.linalg.norm((middle - at) * np.array([1.0, 0.92, 1.0]), axis=1) - fat
     share = 0.80 * charge * k["cling"]
-    on = (gap > -0.16) & (gap < 0.30) & (st["luck"] < share)
+    reach = 0.75 if chorus else 0.30  # the pile, thickest on the crowd's side
+    on = (gap > -0.10) & (gap < np.where(middle[:, 2] > 0.9, reach, 0.10 if since < 8 else 0.30)) & (st["luck"] < share)
     kind = st["kind"]
-    if look == 1:                                     # sorted into stripes round the balloon
+    if stripes:                                     # sorted into stripes round the balloon
         kind = np.floor((middle[:, 1] - at[1]) * 2.4 + 0.25 * ear.beats).astype(int) % 3
     glow = on * (0.72 + 0.40 * ear.thump * (st["luck"] * 7 % 1.0 < 0.5))
-    if st["leap"] < 2.0:                              # everything comes up off the floor at once
-        height = -1.4 + 3.4 * st["leap"]
-        leaping = (middle[:, 1] < height) & (middle[:, 1] > height - 0.9) & (st["luck"] < 0.55)
+    if st["leap"] < 1.6:                              # everything comes up off the floor at once
+        height = -1.4 + 2.4 * st["leap"]
+        leaping = (middle[:, 1] < height) & (middle[:, 1] > height - 1.1) & (st["luck"] < 0.75) & (middle[:, 2] > -0.9) & (gap > 0)
         glow = np.maximum(glow, leaping * 1.0)
     # The one that won't let go
     last = st["last"]
@@ -141,7 +175,7 @@ def render(f, rgb):
     tint = paper[kind] * glow[:, None]
     tint[last] = c["mint"] * (0.85 + 0.35 * sung)
     lit = np.flatnonzero(st["torn"] & (tint.max(1) > 0)[st["bit"]])
-    rgb[lit] = 0.15 * rgb[lit] + tint[st["bit"][lit]] * alive * s.light      # paper hides the rubber
+    rgb[lit] = 0.15 * rgb[lit] + tint[st["bit"][lit]] * alive * (1.0 if st["leap"] < 1.6 else s.light)      # paper hides the rubber
 
     # --- letting go, one by one --------------------------------------------------------------------
     if ear.beat and not chorus and 0.06 < charge < 0.93:

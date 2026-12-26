@@ -14,16 +14,17 @@ import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
+CROWD_TURN = 1  # its best side faces the crowd
 TURN = 1  # its best side faces the crowd
 SONG = {"title": "Africa", "artist": "TOTO", "bpm": 92.62, "seconds": 295}
 SWATCHES = {"flame": "#ff8a14", "wick": "#ffe2a0", "moon": "#dfe8ff", "rain": "#0a3cff", "drop": "#5cc8ff",
             "dusk": "#4a149c", "port": "#ff1020", "starboard": "#10ff70", "dawn": "#ff4f3a"}
 
 
-def add(rgb, tone, amount):
-    """Add a colour only where there's something to add."""
+def add(rgb, tone, amount, among=None):
+    """Add a colour only where there's something to add. ``among`` is the lights ``amount`` is about."""
     on = np.flatnonzero(amount)
-    rgb[on] += np.multiply.outer(amount[on].astype(np.float32), np.asarray(tone, np.float32))
+    rgb[on if among is None else among[on]] += np.multiply.outer(amount[on].astype(np.float32), np.asarray(tone, np.float32))
 
 
 def setup(cube):
@@ -35,11 +36,17 @@ def setup(cube):
     foot = (np.abs(z) > 0.80) & (y < -0.55)
     flame = np.where(foot, np.abs(walk - np.round(walk)) * 0.5 + 0.35 * (y + 1), 9.0).astype(np.float32)
     lane = g.lane.astype(np.float32)
-    return {"hero": Hero("lead", 330, 1000), "score": Score(fade=False), "at": g, "x": x, "y": y, "z": z,
-            "strip": strip, "walk": walk, "which": np.round(walk).astype(int).clip(0, 9), "flame": flame, "foot": foot,
-            "lane": lane, "top": (y > 0.80) & ~g.post, "round": g.around.astype(np.float32),
+    feet, ground = np.flatnonzero(foot), np.flatnonzero(strip)
+    return {"feet": feet, "foot_flame": flame[feet], "foot_which": np.round(walk[feet]).astype(int).clip(0, 9),
+            "foot_walk": walk[feet], "ground": ground, "ground_x": (1.5 * x + 0.5 * (z > 0))[ground].astype(np.float32),
+            "hero": Hero("lead", 330, 1000), "score": Score(fade=False), "at": g, "x": x, "y": y, "z": z,
+            "strip": strip, "lane": lane, "top": (y > 0.80) & ~g.post,
             "shells": [np.linalg.norm(cube.xyz - p, axis=1).astype(np.float32) for p in cube.corner_xyz],
-            "tips": np.abs(x) > 0.86, "blow": cube.rng.random(10), "lit": 0.0, "height": 0.8, "bank": 0.0,
+            "tips": np.abs(x) > 0.86, "starry": (11 * g.around + 0.4 * np.sin(12.566 * g.around)).astype(np.float32),
+            "slant": (0.55 * y - 0.95 * x + 7 * lane).astype(np.float32),
+            "cross": (0.55 * y - 0.95 * x * np.sign(z) + 7 * lane).astype(np.float32),
+            "bow": (y + 0.5 * x * x).astype(np.float32), "back": z < -0.80,
+            "posts": [(g.quarter == q) & (np.abs(x) > 0.80) & (np.abs(z) > 0.80) for q in range(4)], "blow": cube.rng.random(10), "lit": 0.0, "height": 0.8, "bank": 0.0,
             "run": 0.0, "fall": 0.0, "stars": 0.0, "pearls": [], "sheets": [], "dents": [], "post": 0, "gap": 9.0,
             "dawn": 0.0, "clock": 0.0}
 
@@ -62,25 +69,25 @@ def render(f, rgb):
 
     # --- the plane ---
     low = storm > 0.4 and s.scene % 2 == 0
-    goal, pace = (-0.80, 1.6) if low else (0.80, 5.0)
+    goal, pace = (-0.80, 0.8) if low else (0.80, 5.0)
     st["height"] += (goal - st["height"]) * (1 - float(np.exp(-beats / pace)))
     st["bank"] = (0.10 if low else 0.34) * float(np.sin(6.2832 * clock / 32))
     off = np.abs(y - st["height"] - st["bank"] * x)
     wing = np.clip((0.085 - off) * 40, 0, 1)
     shine = 0.55 + 0.45 * np.clip(3 * np.sin(6 * x - 6.2832 * clock / 16), 0, 1)
-    add(rgb, c["moon"], wing * shine * (alive * (0.75 if storm < 0.4 else 1.0)))
+    add(rgb, c["moon"], wing * shine * (alive * (0.5 if storm < 0.4 else 1.0)))
     blink = 0.45 + 0.55 * (clock % 2 < 0.35)
     tips = np.clip((0.20 - off) * 30, 0, 1) * st["tips"] * alive * blink
     add(rgb, c["port"], tips * (x < 0))
     add(rgb, c["starboard"], tips * (x > 0))
     # A few stars slide over the top of the frame
     st["stars"] = (st["stars"] + beats * 0.02) % 1.0
-    sky = st["top"] & ((st["round"] * 11 - st["stars"] * 11 + 0.4 * np.sin(12.566 * st["round"])) % 1.0 < 0.07)
+    sky = st["top"] & ((st["starry"] - st["stars"] * 11) % 1.0 < 0.07)
     add(rgb, c["moon"], sky * (0.5 * alive * (1 - storm)))
 
     # --- hand drums ---
     if (ear.kick or ear.snap) and (not st["dents"] or st["dents"][-1][0] > 0.45):
-        st["dents"] = st["dents"][-2:] + [[0.0, int(f.cube.rng.integers(8))]]
+        st["dents"] = st["dents"][-1:] + [[0.0, int(f.cube.rng.integers(8))]]
     dark = np.ones(g.n, np.float32)
     for dent in st["dents"]:
         dent[0] += beats
@@ -95,36 +102,36 @@ def render(f, rgb):
     st["run"] = (st["run"] + beats * 1.25) % 60.0
     burning = np.clip(st["lit"] - np.arange(10), 0, 1)
     flick = 0.75 + 0.25 * np.sin(6.2832 * (clock * (0.9 + 0.5 * st["blow"]) + st["blow"] * 9))
-    size = (0.13 * burning * flick * (1 + 0.5 * ear.thump)).astype(np.float32)[st["which"]]
-    still = 1 - storm
+    size = (0.13 * burning * flick * (1 + 0.5 * ear.thump)).astype(np.float32)[st["foot_which"]]
+    still, feet, ground = 1 - storm, st["feet"], st["ground"]
     if still > 0.02:
-        add(rgb, c["flame"], (st["flame"] < size) * np.clip(dark, 0.2, 1) * (still * alive))
-        add(rgb, c["wick"], (st["flame"] < 0.4 * size) * (0.8 * still * alive))
+        near = st["foot_flame"]
+        add(rgb, c["flame"], (near < size) * np.clip(dark[feet], 0.2, 1) * (still * alive), feet)
+        add(rgb, c["wick"], (near < 0.4 * size) * (0.8 * still * alive), feet)
         if st["lit"] < 10:  # whoever is lighting them
-            add(rgb, c["wick"], (st["foot"] & (np.abs(st["walk"] - st["lit"] + 0.5) < 0.07)) * (0.6 * alive))
+            add(rgb, c["wick"], (np.abs(st["foot_walk"] - st["lit"] + 0.5) < 0.07) * (0.6 * alive), feet)
     if storm > 0.02:  # blown flat along the strip
-        blown = (x * 1.5 - st["run"] + 0.5 * (st["z"] > 0)) % 1.0
-        add(rgb, c["flame"], (st["strip"] & (blown > 0.45)) * ((blown - 0.45) * 1.8 * storm))
-        add(rgb, c["wick"], (st["strip"] & (blown > 0.90)) * storm)
+        blown = (st["ground_x"] - st["run"]) % 1.0
+        add(rgb, c["flame"], (blown > 0.45) * ((blown - 0.45) * 1.8 * storm), ground)
+        add(rgb, c["wick"], (blown > 0.90) * storm, ground)
 
     # --- the rain ---
-    st["dawn"] += ((storm if late else 0.0) - st["dawn"]) * (1 - float(np.exp(-beats / 4)))
+    st["dawn"] += ((storm if late else 0.0) - st["dawn"]) * (1 - float(np.exp(-beats / 2)))
     st["fall"] = (st["fall"] + beats * (0.9 + 0.3 * ear.rumble)) % 60.0
     if storm > 0.02:
         if s.drop:
             st["fall"] = 0.0
-        came = -1.2 + 1.3 * s.since if s.since < 3 else 9.0  # it arrives behind the plane
-        way = np.where(st["z"] > 0, 1.0, -1.0) if late else 1.0
-        wet = (0.55 * y - 0.95 * x * way + st["fall"] + 7 * st["lane"]) % 1.0
+        came = -0.6 + 2.2 * s.since if s.since < 3 else 9.0  # it arrives behind the plane
+        wet = ((st["cross"] if late else st["slant"]) + st["fall"]) % 1.0
         many = (st["lane"] < 0.62 + 0.15 * (s.scene % 2)) & (x < came) & ~st["strip"]
-        fat = (wet < 0.30) & many
+        fat = (wet < 0.40) & many
         add(rgb, c["rain"], fat * (storm * (0.75 + 0.25 * ear.thump)))
-        add(rgb, c["drop"], (many & (wet < 0.08)) * storm)
+        add(rgb, c["drop"], (many & (wet < 0.15)) * storm)
     if st["dawn"] > 0.02:
-        sun = np.clip((-0.42 + 0.35 * st["dawn"] - y - 0.5 * x * x) * 12, 0, 1) * (st["z"] < -0.80)
-        add(rgb, c["dawn"], sun * (0.85 * st["dawn"]))
+        sun = np.clip((-0.80 + 0.95 * st["dawn"] - st["bow"]) * 12, 0, 1) * st["back"]
+        add(rgb, c["dawn"], sun * st["dawn"])
     if s.since < 1.5:  # the wheels hit
-        add(rgb, c["wick"], ((y < -0.80) & (np.abs(x - 2.2 * s.since + 1.1) < 0.35)) * (1.2 * (1 - s.since / 1.5)))
+        add(rgb, c["wick"], (y < -0.80 + 0.5 * s.since) * (1.3 * (1 - s.since / 1.5)))
     rgb *= 1 - 0.25 * h.shine
 
     # --- the tune ---
@@ -147,5 +154,5 @@ def render(f, rgb):
         front = 1 - 2.6 * sheet[0]
         tail = front + 1.3
         if tail > -1:
-            fall = (g.quarter == sheet[1]) & (g.arm < 1.0) & (g.post | st["tips"] & (np.abs(st["z"]) > 0.86))
-            add(rgb, c["moon"], (fall & (y > front) & (y < tail)) * (0.35 + 0.65 * np.clip((tail - y) / 1.3, 0, 1)))
+            fall = st["posts"][sheet[1]]
+            add(rgb, c["drop"], (fall & (y > front) & (y < tail)) * (1.3 - 0.8 * np.clip((y - front) / 1.3, 0, 1)))

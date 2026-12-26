@@ -23,13 +23,13 @@ def setup(cube):
 
 def figure(p, at, blur, front):
     """A person seen through the lens. In focus a hard thin bar, out of focus wide, soft and lower."""
-    wide = 0.075 + 0.62 * blur**1.3
-    soft = 0.02 + 0.34 * blur
+    wide = 0.075 + 0.47 * blur**1.3
+    soft = 0.02 + 0.26 * blur
     body = np.clip((wide - np.abs(p - at)) / soft + 0.5, 0, 1)
     # Out of focus, the lights behind turn into hard overlapping discs
     if blur > 0.25:
         body = body * (0.72 + 0.28 * (np.abs(np.abs(p - at) - 0.72 * wide) < 0.10 * wide))
-    return body * (1.15 - 0.42 * min(blur, 1.0))
+    return body * (1.25 - 0.42 * min(blur, 1.0))
 
 
 def render(f, rgb):
@@ -90,7 +90,7 @@ def render(f, rgb):
     t = m["together"]
     if t < 2.0:
         if t < 1.0:                       # the lens overshoots
-            blur_near = blur_far = 1.55
+            blur_near = blur_far = 1.8
             near, far = -0.55 + 0.35 * t, 0.55 - 0.35 * t
         else:                             # and there they both are, for one beat
             blur_near = blur_far = 0.12
@@ -103,32 +103,36 @@ def render(f, rgb):
     ct, st = np.cos(m["tilt"]), np.sin(m["tilt"])
     p = x * ct + y * st
     q = y * ct - x * st                   # along the figures
+    ink = {k: np.zeros(len(x), np.float32) for k in ("copper", "mint", "hot", "glass")}
     lit = (0.24 * alive + busy * (0.42 + 0.30 * storm))
     a = figure(p, near, blur_near, front) * size
     d = figure(p, far, blur_far, front) * size
     kick, clap = 0.75 + 0.6 * m["thud"] * busy, 0.75 + 0.5 * m["clap"] * busy
-    rgb += c["copper"] * (a * lit * kick)[:, None]
-    rgb += c["mint"] * (d * lit * clap)[:, None]
+    ink["copper"] += a * lit * kick
+    ink["mint"] += d * lit * clap
     # Whoever is sharp gets their own echo across the frame, so there are always two edges to look at
     sharp_near = 1 - min(1.0, blur_near)
     sharp_far = 1 - min(1.0, blur_far)
     if busy > 0.05 and flash == 0:
-        rgb += c["copper"] * ((np.abs(q - near) < 0.06) * size * sharp_near * busy * 0.9)[:, None]
-        rgb += c["mint"] * ((np.abs(q - far) < 0.06) * size * sharp_far * busy * 0.9)[:, None]
+        ink["copper"] += (np.abs(q - near) < 0.06) * size * sharp_near * busy * 0.9
+        ink["mint"] += (np.abs(q - far) < 0.06) * size * sharp_far * busy * 0.9
     if flash:                             # both sharp in one place: a white cross, razor-hard
         cross = (np.abs(p) < 0.10) | (np.abs(q) < 0.10) | (np.abs(np.abs(p) - np.abs(q)) < 0.10)
-        rgb *= 0.15
-        rgb += c["hot"] * (cross * size)[:, None]
+        ink["copper"] *= 0.15
+        ink["mint"] *= 0.15
+        ink["hot"] += cross * size
     # The iris: the snare snaps a ring outward from the middle of the front, over the corners
     if m["iris"] < 0.9 and not flash:
         edge = 0.95 + 0.5 * m["iris"]
         ring = np.abs(m["ring"] - edge) < 0.05
-        tint = c["mint"] if m["focus_to"] > 0.5 else c["copper"]
-        rgb += tint * (ring * front * busy * (1 - m["iris"]) * 0.9)[:, None]
+        tint = "mint" if m["focus_to"] > 0.5 else "copper"
+        ink[tint] += ring * front * busy * (1 - m["iris"]) * 0.9
     # The kick runs down the depth of the lens along the four side rails
     if m["shock"] > 0.05:
         depth = 1 - 2.2 * (1 - m["shock"])
-        rgb += c["copper"] * ((np.abs(z - depth) < 0.14) * ~front * busy * m["shock"] * 0.8)[:, None]
+        ink["copper"] += (np.abs(z - depth) < 0.14) * ~front * busy * m["shock"] * 0.8
     # The room itself, only just there when nobody is playing
-    rgb += c["glass"] * (front * (np.abs(q) > 0.9) * (1 - s.drive) * alive * 0.45)[:, None]
+    ink["glass"] += front * (np.abs(q) > 0.9) * (1 - s.drive) * alive * 0.45
+    for name, much in ink.items():
+        rgb += much[:, None] * c[name]
     rgb *= s.light * (0.4 + 0.6 * s.hero_light)

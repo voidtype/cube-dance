@@ -24,7 +24,7 @@ def setup(cube):
     x, y, z = (np.asarray(v[here], np.float32) for v in (all_.x, all_.y, all_.z))
     p = SimpleNamespace(n=len(here), here=here, x=x, y=y, z=z, post=np.asarray(cube.posts)[here] | (np.abs(y) < .8) & (np.abs(x) > .8) & (np.abs(z) > .8))
     depth = np.where(p.z > .8, 1.0, .6).astype(np.float32)
-    return {"hero": Hero("lead", 500, 1200), "score": Score(), "at": p, "depth": depth,
+    return {"hero": Hero("lead", 500, 1200), "score": Score(), "at": p, "depth": depth, "face": (p.z > .72).astype(np.float32),
             "rail": ~p.post & (np.abs(p.y) > .86), "jag": (.07 * np.sign(np.sin(9 * p.y)) * (np.abs(p.y) < .9)).astype(np.float32),
             "pulse": 0.0, "buzz": 9.0, "side": 1, "time": 0.0, "echo": [], "step": 0, "phase": 9.0,
             "left": np.zeros(2), "right": np.zeros(2), "crash": [9.0, 9.0]}
@@ -91,7 +91,7 @@ def render(f, out_):
                 drop = 1 - drop if mine else 1.0
             out, up = .12 + .10 * drop, .30 - 1.12 * drop
         st["crash"][i] += beats
-        now = st["left" if i == 0 else "right"]
+        now = st[("left", "right")[i]]
         now += (np.array([out, up]) - now) * (1 - np.exp(-beats / .06))
         where.append((side, now))
 
@@ -114,7 +114,9 @@ def render(f, out_):
         world += c["mint"] * (grip * 1.0)[:, None]
     # Its skin always shows. The inside is dark until a beat fills it, or it's been torn open
     fill = max(1.05 * pulse ** 1.5 * (.3 + .7 * drive), .5 * storm if split else 0.0)
-    world += pink * np.where(skin, max(.8, fill), fill * body).astype(np.float32)[:, None]
+    # It lives in the front of the frame. Only when it breaks does the red go right through
+    deep = st["face"] + (1 - st["face"]) * float(np.exp(-s.since / 2.5))
+    world += pink * deep[:, None] * np.where(skin, max(.8, fill), fill * body).astype(np.float32)[:, None]
     # The arms of the tweezers meet in the middle of the roof
     arm = st["rail"] & (p.y > 0) & ~body & (np.abs(p.x) > .1) & (np.abs(p.z) > .8)
     world += c["mint"] * (arm * (.22 + .22 * drive))[:, None]
@@ -152,6 +154,6 @@ def render(f, out_):
         st["echo"][i] = age = age + beats
         big = .74 + .52 * age
         line = (heart(p.x, p.y - lower, big) < 0) & (heart(p.x, p.y - lower, big - .11) > 0)
-        rgb += c["crack"] * (line * st["depth"] * np.clip(1.2 - age / 1.3, 0, 1) * alive * s.hero_light * .95)[:, None]
+        rgb += c["crack"] * (line * st["face"] * np.clip(1.2 - age / 1.3, 0, 1) * alive * s.hero_light * .95)[:, None]
     st["echo"] = [a for a in st["echo"] if a < 1.5]
     out_[p.here] += rgb

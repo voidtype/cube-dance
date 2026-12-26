@@ -2,9 +2,9 @@
 four best ones at the front. Every glitch is a greedy white bite: teeth snap shut on half of one,
 a gap is left with the filling showing, two white eyes screw up in the top corners, and then it's
 put back whole. Plum and caramel ooze, pistachio crunches into square crumbs, cocoa is only a nut.
-The box opens one chocolate at a time. The drop tips the tray: all twelve are bitten at once and
-mash into a marbled swirl round the front. After that each eight bars brings a new kind of greed:
-a conveyor of chocolates, empty cups spinning on their rims, a slow pour down the posts, crumbs.
+The box opens one chocolate at a time. For one beat only the eyes are left, then the drop tips the
+tray: all twelve are bitten at once and mash into a marbled swirl round the front. After that each eight bars brings a new kind of greed:
+a conveyor of chocolates, long foil wrappers spinning on every edge and flashing gold on the kick, a slow pour down the posts, crumbs.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "Pleasure Seeker", "artist": "Mr. Bill", "bpm": 136, "seconds": 164}
 SWATCHES = {"plum": "#9a10e0", "caramel": "#ff8a08", "pistachio": "#7cff30", "cocoa": "#c23206",
-            "teeth": "#ffffff", "paper": "#ffcf8a"}
+            "teeth": "#ffffff", "paper": "#ffcf8a", "gold": "#ffc21a"}
 FILLINGS = ("caramel", "plum", "pistachio", "cocoa")
 OOZE, CRUNCH, NUT = 0, 1, 2
 KIND = np.array([OOZE, OOZE, CRUNCH, NUT] * 3)
@@ -38,7 +38,7 @@ def setup(cube):
             "lane": at.lane.astype(np.float32), "y": y, "x": x, "top": axis == 0, "post": axis == 1, "up": y > 0,
             "eyes": np.flatnonzero(at.corner & (z > 0.8) & (y > 0)), "rng": cube.rng,
             "age": np.full(12, 99.0), "side": np.ones(12), "last": 0, "bites": 0, "clock": 0.0, "turn": 0.0,
-            "spin": np.arange(12) * 0.7, "shift": 0.0, "shift_to": 0.0, "cells": np.full(64, -1), "face": 0.0}
+            "spin": np.arange(12) * 0.7, "shift": 0.0, "shift_to": 0.0, "cells": np.full(64, -1), "face": 0.0, "hold": 0.0}
 
 
 def block(d, half, soft=0.03):
@@ -65,7 +65,7 @@ def render(f, rgb):
     age += step
     m["face"] *= np.exp(-step / 0.5)
     if h.note:
-        shown = 12 if s.drops else min(12, 1 + m["bites"])
+        shown = 12 if s.drops else min(12, 1 + m["bites"] // 4)
         pick = int(rng.integers(0, 4)) if rng.random() < 0.75 else int(rng.integers(0, 12))
         pick %= shown
         if pick == m["last"] and shown > 1:
@@ -98,14 +98,20 @@ def render(f, rgb):
         m["turn"] += way * step * 0.22 * fast * (0.6 + 0.8 * ear.thump)
         fold = 1.6 * lap + 0.45 * np.sin(np.pi * lap + 0.6 * clock) + 0.55 * m["lane"][fr] + m["turn"]
         band = np.floor(fold).astype(int) % 4
-        rgb[fr] += (block(fold % 1.0 - 0.5, 0.29, 0.05) * (0.6 + 0.4 * ear.thump))[:, None] * fill[band]
+        rgb[fr] += (block(fold % 1.0 - 0.5, 0.36, 0.05) * (0.75 + 0.25 * ear.thump))[:, None] * fill[band]
         dome = block(t, m["half"]) * ~m["front"] * (old > 1.5) * 0.5
     elif act == 2:
-        # --- only the paper cups are left, spinning on their rims
+        # --- the foil they came in: a long wrapper spinning on every edge, all gold on the kick
         m["spin"] += step * (0.35 + 0.25 * s.drive) * (1 + 0.06 * np.arange(12))
-        rim = m["half"] * (0.12 + 0.95 * np.abs(np.cos(m["spin"][who])))
-        rgb += (block(np.abs(t) - rim, 0.055) * m["deep"] * (0.5 + 0.5 * ear.thump) * alive)[:, None] * c["paper"]
-        dome = block(t, 0.8 * rim) * (old < 1.2) * np.clip(1.2 - old, 0, 1)
+        face = np.cos(m["spin"][who])
+        rim = np.where(m["front"], 1.05, 0.62) * (0.38 + 0.62 * np.abs(face))
+        shell = block(t, rim)
+        glint = block(t - 0.8 * rim * np.sin(m["spin"][who]), 0.16)  # the light runs along it as it turns
+        flash = np.maximum(0.85 * ear.thump, np.clip(1.2 - old, 0, 1))[:, None]
+        foil = (paint * (1 - flash) + c["gold"] * flash) * (0.70 + 0.30 * ear.thump)
+        rgb += (shell * (1 - 0.8 * glint) * m["deep"] * alive)[:, None] * foil
+        rgb += (shell * glint * m["deep"] * alive)[:, None] * c["paper"]
+        dome = 0.0 * t
     elif act == 3:
         # --- the pour: it runs down the posts and fills the tray
         flow = (0.09 * clock + m["lane"]) % 1.0
@@ -129,20 +135,28 @@ def render(f, rgb):
         dome = block(t, m["half"]) * ~m["front"] * (old > 1.5) * 0.5
     else:
         # --- the box of chocolates
-        shown = 12 if s.drops else min(12, 1 + m["bites"])
+        shown = 12 if s.drops else min(12, 1 + m["bites"] // 4)
         half = m["half"] * (1 + 0.10 * ear.thump * s.drive)
         shine = 0.5 + 0.5 * block(t + 0.18, 0.13, 0.12)  # the gloss on top
         dome = block(t, half) * shine * (who < shown)
         cup = np.clip(1 - np.abs(np.abs(t) - half - 0.13) / 0.09, 0, 1) * ((np.abs(t) * 11) % 1 < 0.5)
         rgb += (cup * 0.22 * m["deep"] * (who < shown))[:, None] * c["paper"]
 
+    tipped = s.since < 8 and s.drops > 0  # all bitten at once: the mash shows straight away
     # --- what the bite does: teeth, then a gap with the filling showing, then it's put back
     gap = (out > -0.08) * (old < 1.7)
     size = m["half"]
-    if act != 3:
+    if act == 2:
+        rgb += (dome * m["deep"] * alive)[:, None] * paint
+    elif tipped:
+        rgb += (block(t, size) * ~m["front"] * 0.8 * (0.6 + 0.4 * ear.thump) * alive)[:, None] * paint
+    elif act != 3:
         dome = dome * (1 - gap)
         rgb += (dome * m["deep"] * alive)[:, None] * paint
-    if (age < 1.7).any():
+    if (age < 1.7).any() and tipped:
+        teeth = gap * (out < size + 0.12) * np.clip((0.7 - old) / 0.2, 0, 1)
+        rgb *= (1 - teeth)[:, None]
+    elif (age < 1.7).any():
         kind = KIND[who]
         fresh = gap * (out < size + 0.12)
         if act in (0, 4):
@@ -150,16 +164,21 @@ def render(f, rgb):
         ooze = (kind == OOZE) * (out < -0.02 + 0.5 * old)
         crunch = (kind == CRUNCH) * ((out - 0.35 * old) % 0.2 < 0.07) * (old < 1.3)
         nut = (kind == NUT) * (np.abs(out - 0.16) < 0.09)
-        show = fresh * np.clip(ooze + crunch + nut, 0, 1) * (old > 0.3)
+        show = fresh * (act != 2) * np.clip(ooze + crunch + nut, 0, 1) * (old > 0.3)
         rgb += (show * m["deep"])[:, None] * np.where((kind == NUT)[:, None], c["paper"], paint)
-        teeth = fresh * np.clip((0.55 - old) / 0.2, 0, 1)
+        teeth = fresh * np.clip((0.55 - old) / 0.2, 0, 1) * (act != 2)
         if act == 3:
             rgb *= (1 - teeth)[:, None]
-    rgb *= s.light
-    if (age < 0.6).any():
+    # The last beat before the drop, and until the bass is really there: nothing but the two eyes
+    m["hold"] = 0.0 if s.drop or s.since < 2 else 2.0 if s.togo < 1.3 else m["hold"] - step
+    alone = m["hold"] > 0
+    rgb *= 0.0 if alone else s.light
+    if not alone and (age < 0.6).any():
         rgb += (teeth * m["deep"] * s.hero_light)[:, None] * c["teeth"]
     # The eyes: open wide on the bite, then screwed up into slits
     e = m["eyes"]
+    if alone:
+        m["face"] = max(m["face"], 0.7)
     slit = np.abs(m["y"][e] - 1.2) < 0.03 + 0.25 * m["face"]
-    rgb[e] = (slit * (0.25 + 0.75 * m["face"]) * alive * s.hero_light)[:, None] * c["teeth"]
+    rgb[e] = (slit * (0.25 + 0.75 * m["face"]) * alive * (1.0 if alone else s.hero_light))[:, None] * c["teeth"]
     np.clip(rgb, 0, 1, out=rgb)

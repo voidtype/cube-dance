@@ -17,7 +17,7 @@ SONG = {"title": "BACKBONE", "artist": "Chase & Status/Stormzy", "bpm": 176, "se
 SWATCHES = {"bone": "#fff1d2", "old": "#c98f4e", "marrow": "#ff1a12"}
 KNOBS = {"ribs": Knob(1.0, 0.3, 1.4), "crawl": Knob(1.0, 0.3, 2.0)}
 PADS = {"jolt": Pad("fire", "bone")}
-POSTS = ((5, 7), (0, 2), (1, 3), (4, 6))              # floor corner and roof corner
+POSTS = ((5, 7), (1, 3), (0, 2), (4, 6))              # floor corner and roof corner
 LAID = ((3, 7), (2, 6), (7, 6), (3, 2))               # the roof edges it lies down along
 
 
@@ -65,6 +65,11 @@ def render(f, rgb):
     st["words"] = [w + beats * 2.2 for w in st["words"] if w < 7]     # in ribs from the skull
     thump = ear.thump * run
 
+    def put(idx, colour, amount):
+        """Add light, but only touch the lights that get any."""
+        some = np.flatnonzero(amount > 0.004)
+        rgb[idx[some]] += np.outer(amount[some], colour).astype(np.float32)
+
     def hot(number):
         """How much each rib, counted from the skull, is lit by a word on its way down."""
         glow = np.zeros(np.shape(number), np.float32)
@@ -81,11 +86,11 @@ def render(f, rgb):
         block = (joint > 0.30) * np.clip((age * 3.5 - down) * 20, 0, 1)
         neck = 0.13 + 0.17 * jaw
         block = block * (down > neck)
-        rgb[idx] += bone * (block * (0.62 + 0.38 * thump) * alive * power)[:, None]
-        rgb[idx] += marrow * ((joint < 0.30) * (down > neck) * (0.45 + 0.55 * ear.rumble) * alive * power)[:, None]
+        put(idx, bone, block * (0.62 + 0.38 * thump) * alive * power)
+        put(idx, marrow, (joint < 0.30) * (down > neck) * (0.45 + 0.55 * ear.rumble) * alive * power)
         # the skull, and the jaw hanging open below it
         skull = (down < 0.115) + (down > neck - 0.035) * (down < neck)
-        rgb[idx] += bone * (skull * (0.45 + 0.75 * jaw) * alive * s.hero_light * power)[:, None]
+        put(idx, bone, skull * (0.45 + 0.75 * jaw) * alive * s.hero_light * power)
         for d in sides(top, bottom):
             idx, down = cube.route(top ^ d, bottom ^ d)
             spread = np.clip(age * 2.4, 0.02, 1) * (1 - shake)
@@ -93,8 +98,8 @@ def render(f, rgb):
             number = np.round(place * 7 - 0.5 + flip)
             bar = (np.abs(place * 7 - 0.5 + flip - number) * spread < 0.21) & (number >= 0) & (number <= 6)
             warm = hot(number)
-            rgb[idx] += (old * 0.35 + bone * 0.45) * (bar * (1 - warm) * alive * k["ribs"] * power * (0.75 + 0.45 * thump))[:, None]
-            rgb[idx] += (marrow + bone * 0.06) * (bar * warm * 1.2 * alive * s.hero_light)[:, None]
+            put(idx, (old * 0.35 + bone * 0.45), bar * (1 - warm) * alive * k["ribs"] * power * (0.75 + 0.45 * thump))
+            put(idx, (marrow + bone * 0.06), bar * warm * 1.2 * alive * s.hero_light)
             # slammed flat: both ends shoot out along the frame, then break up into ribs
             for end in (top, bottom) if flat else ():
                 idx, out = cube.route(end, end ^ d)
@@ -102,7 +107,7 @@ def render(f, rgb):
                 solid = (out < reach) & (out > 0.1)
                 rib = ((out * 7) % 1.0 < 0.40)
                 whole = np.exp(-max(0.0, age - 0.5) / 0.7)
-                rgb[idx] += bone * (solid * np.where(rib, 0.30 + 0.65 * whole + 0.25 * thump, whole) * alive * k["ribs"] * power)[:, None]
+                put(idx, bone, solid * np.where(rib, 0.30 + 0.65 * whole + 0.25 * thump, whole) * alive * k["ribs"] * power)
 
     def crawl(snake, speed, power, long=2.1, colour=bone):
         """The whole skeleton sliding along its path, ribs on the edges either side of it."""
@@ -123,9 +128,9 @@ def render(f, rgb):
             neck = 0.12 + 0.15 * jaw
             block = on & (behind > neck) & (fixed > 0.28)
             show = (0.12 + 0.88 * run) * power
-            rgb[idx] += colour * (block * taper * (0.5 + 0.35 * thump) * show * alive)[:, None]
+            put(idx, colour, block * taper * (0.5 + 0.35 * thump) * show * alive)
             skull = on & ((behind < 0.10) | (behind > neck - 0.035) & (behind < neck))
-            rgb[idx] += bone * (skull * (0.55 + 0.65 * jaw) * alive * power * s.hero_light)[:, None]
+            put(idx, bone, skull * (0.55 + 0.65 * jaw) * alive * power * s.hero_light)
             for j, d in enumerate(sides(a, b)):
                 idx, along = cube.route(a ^ d, b ^ d)
                 behind = head - (snake["first"] + i + along)
@@ -135,8 +140,8 @@ def render(f, rgb):
                 size = 0.10 + 0.13 * np.sin(np.pi * np.clip(behind / long, 0, 1))
                 bar = (np.abs(spot - number) < size) & (number >= 0) & (behind < long)
                 warm = hot(number)
-                rgb[idx] += (old * 0.5 + colour * 0.45) * (bar * (1 - warm) * alive * power * k["ribs"] * (0.6 + 0.35 * thump))[:, None]
-                rgb[idx] += (marrow + bone * 0.06) * (bar * warm * 1.2 * alive * s.hero_light)[:, None]
+                put(idx, (old * 0.5 + colour * 0.45), bar * (1 - warm) * alive * power * k["ribs"] * (0.6 + 0.35 * thump))
+                put(idx, (marrow + bone * 0.06), bar * warm * 1.2 * alive * s.hero_light)
 
     st["bend"] += way * beats * 0.4
     st["slam"] += beats
@@ -146,7 +151,8 @@ def render(f, rgb):
     scene = (0, 2, 1, 3)[(s.scene + 2 * (s.drops % 2 == 0) * (s.scene > 0)) % 4]
     if jolt:
         st["slam"] = 0.0
-        st["pose"] += 1
+        # The first drop stands up in the front corner. The next has a spine on each side, back to back
+        st["pose"] = s.drops % 2 == 0 if s.drop else st["pose"] + 1
     if storm > 0.5 or st["slam"] < 6:
         change = 8 if scene != 3 else 16
         if ear.beat and s.since > 4 and since % change == 0:

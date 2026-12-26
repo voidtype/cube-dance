@@ -1,10 +1,9 @@
-"""Counting sides. A hard, ice-white triangle turns in the front of the frame, lit only where its sides
-really cut the truss, so three sides are three sharp corners with
-dark between them. Every phrase one more corner is
-hammered in: square, pentagon, hexagon, until it's almost a circle. The lead makes each corner spit violet, and a
-corner of the shape that passes a corner of the cube lights the bar behind it, the edge of a long glass prism.
-The drop smashes it back to three sides: the broken ones race apart as spears, and the count starts again,
-faster. Later rounds cross two triangles into a star, or leave only the corners, flying."""
+"""Counting sides. A hard, ice-white triangle turns in the front of the frame, lit only near its corners, where
+its sides really cut the truss, so three sides are three sharp arrowheads with dark between them. Every phrase one
+more corner is hammered in: square, pentagon, hexagon, until it's almost a circle. The lead makes each corner spit
+violet, and a corner of the shape that passes a corner of the cube lights the bar behind it, the edge of a long
+glass prism. The drop smashes it back to three sides: the broken ones race apart as spears, and the count starts
+again, faster. Later rounds cross two triangles into a star, or leave only the corners, flying."""
 import numpy as np
 
 from cube_dance.songkit import Hero, Place, Score
@@ -97,13 +96,14 @@ def render(f, rgb):
     if h.note:
         st["spits"].append(0.0)
         del st["spits"][:-4]
-    st["spits"] = [a + beats for a in st["spits"] if a < 1.6]
+    st["spits"] = [a + beats for a in st["spits"] if a < 1.1]
+    fling = min(0.085, 0.30 / n)  # never as far as the next corner
 
     # --- the shape, on the front ---
     F = st["front"]
     u, out = st["u"][F], st["out"][F]
     white, purple = np.zeros(len(F), np.float32), np.zeros(len(F), np.float32)
-    reach = 0.30 - 0.14 * calm + 0.04 * storm + (0.05 + 0.13 * storm) * ear.thump * s.drive
+    reach = 0.25 - 0.10 * calm + 0.04 * storm + (0.05 + 0.13 * storm) * ear.thump * s.drive
     body, gap = shape(u, out, marks, reach)
     if act == 1 and s.drive > 0.5:  # a second triangle against the first: lit where only one of them is
         other, gap2 = shape(u, out, np.arange(3) / 3 - st["turn"] + 1 / 6, reach * 0.8)
@@ -123,7 +123,7 @@ def render(f, rgb):
     # the violet it spits runs out from every corner along the sides
     spit = np.zeros(len(F), np.float32)
     for age in st["spits"]:
-        spit += np.clip(1.5 - np.abs(gap - 0.075 * (1 - np.exp(-2.4 * age))) / 0.012, 0, 1) * (1 - age / 1.6)
+        spit += np.clip(1.5 - np.abs(gap - fling * (1 - np.exp(-2.8 * age))) / 0.008, 0, 1) * (1 - age / 1.2)
     # the hammer
     k, age = st["hammer"]
     if age < 2 and k < n:
@@ -154,5 +154,5 @@ def render(f, rgb):
         bar = np.maximum(bar, ((d < head) & (d > head - 0.45)) * (1.0 - st["smash"] / 5))
     rgb[R] += np.outer(bar, c["ice"]) * (s.light * alive)
     B = st["back"]
-    far, gap = shape(st["u"][B], st["out"][B], marks - 0.03, reach * 0.6)
+    far, gap = shape(st["u"][B], st["out"][B], marks - 0.03, reach * 0.4)
     rgb[B] += np.outer(far * (0.22 + 0.14 * storm) + np.clip(1.5 - gap / 0.012, 0, 1) * 0.3, c["deep"]) * (s.light * alive)

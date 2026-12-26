@@ -194,9 +194,9 @@ def render(f, rgb):
             s["stride"] += 0.5
         s["gone"] += (s["stride"] - s["gone"]) * (1 - np.exp(-beats / 0.12)) + 0.06 * beats
         s["stride"] += 0.06 * beats
-        off = np.abs((s["track"] - s["gone"]) % 1.0 - 0.5) * 2
+        off = np.abs((s["track"] - float(s["gone"])) % 1.0 - 0.5) * 2
         wide = 0.10 + 0.30 * ear.rumble + 0.12 * ear.thump
-        bars = np.clip((wide - off) * 12, 0, 1)
+        bars = np.clip((float(wide) - off) * 12, 0, 1)
         lit = np.flatnonzero(bars > 0)
         tone = c["print"] + (c["copper"] - c["print"]) * (0.35 + 0.65 * ear.thump)
         rgb[lit] += tone * (bars[lit] * 0.75 * weight)[:, None]

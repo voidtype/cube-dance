@@ -37,12 +37,12 @@ def wheel(rgb, c, spot, rot, smear, wide, king, iron, spokes):
     idx, angle = spot
     near = (angle - rot + PI / 4) % (PI / 2) - PI / 4      # to the closest rider
     gap = np.abs(near)
-    drag = min(0.7, abs(smear)) if abs(smear) > 0.05 else 0.0
-    spoke = np.abs(gap - PI / 4) < 0.03
+    drag = min(0.5, abs(smear)) if abs(smear) > 0.12 else 0.0
+    spoke = np.abs(gap - PI / 4) < 0.022
     some = np.flatnonzero((gap < wide * 1.3 + drag) | spoke if spokes > 0 else gap < wide * 1.3 + drag)
     idx, near, gap, spoke = idx[some], near[some], gap[some], spoke[some]
     crown = np.clip((np.cos(angle[some] - near) - 0.66) / 0.14, 0, 1)      # how near the top that rider sits
-    half = wide * (0.5 + 0.8 * crown)
+    half = wide * (0.36 + 0.74 * crown)
     body = gap < half
     rim = body & (gap > half - 0.07) & (crown > 0.3)
     cold = np.clip(1 - 2.5 * crown, 0, 1)[:, None]         # iron goes out before the crimson comes up
@@ -106,7 +106,7 @@ def render(f, rgb):
     torch = (0.75 if calm else 0.5) * alive * (1 - 0.8 * wild)
     if torch > 0.12:
         for k, (idx, y) in enumerate(st["pillars"]):
-            tip = 0.47 + 0.05 * flick[k] + (0.05 if calm else 0.02)
+            tip = 0.45 + 0.05 * flick[k] + (0.05 if calm else 0.02)
             flame = np.flatnonzero((y > 0.40) & (y < tip))
             hot = np.clip((tip - y[flame]) / (tip - 0.40), 0, 1)[:, None]
             rgb[idx[flame]] += (c["rust"] + (c["torch"] - c["rust"]) * hot) * float(torch * (0.7 + 0.5 * flick[k]))

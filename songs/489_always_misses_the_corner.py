@@ -13,7 +13,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "The Next Episode", "artist": "Dr. Dre/Snoop Dogg", "bpm": 190.74, "seconds": 161}
-SWATCHES = {"purple": "#7414ff", "olive": "#8fa000", "bone": "#ffe9c4", "puff": "#12d83c"}
+SWATCHES = {"purple": "#6a08ff", "olive": "#8fa000", "bone": "#ffe9c4", "puff": "#12d83c"}
 SET = ("purple", "olive", "bone")
 ACROSS, UP = 4.0, 6.0  # beats from wall to wall
 
@@ -94,7 +94,7 @@ def render(f, rgb):
             if slam and axis == 0:
                 st["swap"] += 1
                 right, up = n % 2, (n + other) % 2
-                st["rings"] = st["rings"][-1:] + [[0.0, right * 4 + up * 2 + 1, st["swap"] % 3]]
+                st["rings"] = st["rings"][-1:] + [[0.0, right * 4 + up * 2 + 1, st["swap"] % 3, s.since < 1]]
             elif not slam:
                 st["swap"] += 1
                 st["knocks"] = st["knocks"][-3:] + [[0.0, axis, n % 2, at[1 - axis], st["swap"] % 3]]
@@ -115,13 +115,18 @@ def render(f, rgb):
     # --- dead in the corner -------------------------------------------------------------
     for one in st["rings"]:
         one[0] += beats
-        age, where, tint = one
+        age, where, tint, first = one
         far = st["from"][:, where]
         head = 0.10 + 0.42 * age
-        body = np.clip((head - far) * 30, 0, 1) * np.clip((far - head + 0.26) * 30, 0, 1)
-        echo = np.clip((head - 0.42 - far) * 30, 0, 1) * np.clip((far - head + 0.54) * 30, 0, 1)
-        fade = np.clip(5 - age, 0, 1) * (0.5 + 0.5 * depth) * busy
-        rgb += c[SET[tint]] * (body * fade)[:, None] + c[SET[(tint + 1) % 3]] * (echo * fade * 0.8)[:, None]
+        head += 0.20 * first  # the one everybody waited for comes in fast, all three colours of it
+        long = 0.26 + 0.20 * first
+        body = np.clip((head - far) * 30, 0, 1) * np.clip((far - head + long) * 30, 0, 1)
+        echo = np.clip((head - long - 0.12 - far) * 30, 0, 1) * np.clip((far - head + 2 * long + 0.06) * 30, 0, 1)
+        fade = np.clip(5 - age, 0, 1) * (0.5 + 0.5 * depth) * max(busy, first)
+        rgb += c[SET[tint]] * (body * fade)[:, None] + c[SET[(tint + 1) % 3]] * (echo * fade * 0.9)[:, None]
+        if first:
+            spot = np.clip((0.30 - far) * 30, 0, 1) * np.clip((5 - age) / 3, 0, 1)
+            rgb += c["bone"] * (spot * (0.6 + 0.4 * ear.thump))[:, None]
     st["rings"] = [one for one in st["rings"] if one[0] < 5]
 
     # --- the test card --------------------------------------------------------------------
@@ -145,8 +150,8 @@ def render(f, rgb):
     rgb[idx] = np.maximum(rgb[idx], then * fill[:, None])
     if ear.crack > 0.05:
         idx = st["static"]
-        dash = st["luck"][st["flick"] % 16][st["cell"][idx]] < 0.42
-        rgb[idx] += c["bone"] * (dash * ear.crack * busy)[:, None]
+        dash = st["luck"][st["flick"] % 16][st["cell"][idx]] < 0.32
+        rgb[idx] += (0.4 * c["bone"] + 0.6 * then) * (dash * ear.crack * busy)[:, None]
 
     # --- the puff ------------------------------------------------------------------------------
     going = s.drops >= 1 and s.calm > 2 and s.since > 24
@@ -176,7 +181,7 @@ def render(f, rgb):
     wide = 0.17 + 0.16 * st["swell"] + 0.06 * h.level
     throw(st, at, wide, slab)
     rgb *= (1 - 0.85 * slab * shown)[:, None]
-    rgb += (now + (1 - now) * 0.45 * h.shine) * (slab * shown)[:, None]
+    rgb += (now + (1 - now) * 0.22 * h.shine) * (slab * shown)[:, None]
     if pair:
         twin = np.zeros(f.cube.n, np.float32)
         throw(st, at * np.array([-1, -1, 1]), wide, twin)

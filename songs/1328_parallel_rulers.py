@@ -3,7 +3,10 @@ always at the same angle. One lies still along an edge while the other swings aw
 frame as a pair of points, joined to the still one by pale arms, until it lies flat again. Then the other goes.
 In a breakdown they take long slow steps and leave their ink behind. At the drop the arms fall off and the lines
 fly to opposite edges, and still turn, tilt and stop at exactly the same instant. Later they roll round the frame,
-or spin like needles on two facing sides, but they never stop being parallel."""
+or spin like needles on two facing sides, but they never stop being parallel.
+At the second drop each ruler is a whole set of parallel edges: they start as one in the middle and slam apart on the
+first beat, magenta to one side and green to the other, then both sets turn a quarter together every bar while the snares
+send white copies across between them. The ink is wiped for the beat before a drop."""
 import numpy as np
 from cube_dance.program import Knob, Pad
 from cube_dance.songkit import Hero, Place, Score
@@ -23,7 +26,8 @@ def setup(cube):
             "sq": np.square(xyz).sum(axis=1), "a": np.array([-1.0, -1.0, 1.0]), "b": np.array([-1.0, 1.0, 1.0]),
             "axis": 0, "move": None, "q": 1.0, "took": 1.0, "since": 9.0, "steps": 0, "apart": False,
             "ink_a": np.zeros(cube.n, np.float32), "ink_b": np.zeros(cube.n, np.float32), "echo": [],
-            "pump": 0.0, "stop": 0.0, "angle": 0.0, "angle_to": 0, "wide": 0.0}
+            "pump": 0.0, "stop": 0.0, "angle": 0.0, "angle_to": 0, "wide": 0.0,
+            "sides": np.abs(xyz[:, 2]) > 1.0, "copies": []}
 
 
 def unit(i, sign=1.0):
@@ -86,12 +90,20 @@ def walk(st):
     ia, ib = (AROUND.index((int(st[w][m]), int(st[w][n]))) for w in "ab")
     gap = (ia - ib) % 4
     st["steps"] += 1
-    if gap in (1, 3) and st["steps"] >= 7:     # side by side: turn onto another heading, together
-        same = m if st["a"][m] == st["b"][m] else n
+    same = m if st["a"][m] == st["b"][m] else n
+    # Side by side: turn onto another heading, together. Never one that points away from the crowd.
+    if gap in (1, 3) and st["steps"] >= 7 and same != 2:
         st["steps"] = 0
         return {"a": ("turn", same), "b": ("turn", same)}
-    who, at = ("a", ia) if gap in (0, 1) else ("b", ib)
-    here, there = AROUND[at], AROUND[(at + 1) % 4]
+    tries = [("a", 1), ("b", 1), ("a", -1), ("b", -1)]
+    if gap in (2, 3):
+        tries = [tries[k] for k in (1, 0, 3, 2)]
+    for who, way in tries:                     # never onto each other, and never both away from the crowd
+        at = ia if who == "a" else ib
+        rest = ib if who == "a" else ia
+        here, there = AROUND[at], AROUND[(at + way) % 4]
+        if there != AROUND[rest] and (n != 2 or max(there[1], AROUND[rest][1]) > 0):
+            break
     return {who: ("slide", m if here[0] != there[0] else n)}
 
 
@@ -122,6 +134,9 @@ def render(f, rgb):
         st["steps"] = 0
     apart = st["apart"]
     scene = (s.scene + 2 * (s.drops > 1)) % 4 if apart else -1
+    sets = bool(apart and s.drops and s.drops % 2 == 0 and s.scene % 2 == 0)  # the second drop's own move
+    if sets:
+        scene = 0
 
     # --- when to move: a sung note or a snare, never a step in silence ------------------
     if st["move"]:
@@ -149,7 +164,7 @@ def render(f, rgb):
                 if rng.random() < 0.5:         # hold it by the other end
                     st["a"] = st["a"].copy()
                     st["a"][st["axis"]] *= -1
-                st["move"] = {"a": ("turn", int(others[int(rng.integers(2))]))}
+                st["move"] = {"a": ("turn", 1 if st["axis"] == 0 else 0)}
             st["b"] = -st["a"]
     q = min(1.0, st["q"])
     q = q * q * (3 - 2 * q)
@@ -174,12 +189,21 @@ def render(f, rgb):
     going_a = 0.10 * ("a" in move) * np.sin(np.pi * q)
     going_b = 0.10 * ("b" in move or apart and "a" in move) * np.sin(np.pi * q)
     one, two = line(st, pa, ua, width + going_a), line(st, pb, ub, width + going_b)
+    if sets:                                   # all the parallel edges of two facing sides, front and back
+        bar, part = divmod(s.since, 4.0)
+        turn = min(1.0, part / 0.7) if bar else 0.0
+        turn = (max(bar - 1, 0) + turn * turn * (3 - 2 * turn)) * np.pi / 2
+        xyz = st["xyz"]
+        over = xyz[:, 0] * float(np.cos(turn)) + xyz[:, 1] * float(np.sin(turn))
+        out = R * (1 - max(0.0, 1 - s.since / 0.9) ** 2)  # slammed apart on the first beat
+        one = st["sides"] * np.clip((0.27 - np.abs(over + out)) / 0.035, 0, 1)
+        two = st["sides"] * np.clip((0.27 - np.abs(over - out)) / 0.035, 0, 1)
 
     # --- the ink they leave ---------------------------------------------------------------------
-    keep = np.exp(-beats / (1.3 if apart and scene != 3 else 3.2 if apart else 2.0 if s.drive > 0.5 else 7.0))
+    keep = np.exp(-beats / (0.65 if apart and scene != 3 else 1.6 if apart else 1.0 if s.drive > 0.5 else 3.5))
     for name, now, tone in (("ink_a", one, "magenta"), ("ink_b", two, "green")):
         ink = st[name]
-        ink *= keep
+        ink *= keep if s.togo > 1.05 or s.drop else 0.0
         np.maximum(ink, now, out=ink)
         rgb += c[tone] * (ink * ink * k["ink"] * alive * (0.42 + 0.25 * ear.rumble * storm))[:, None]
 
@@ -190,22 +214,32 @@ def render(f, rgb):
             rgb += c["paper"] * (arm * alive * (0.4 + 0.45 * h.level))[:, None]
 
     # --- each snare in the drop throws a copy of both lines across the next side, still parallel
-    if apart and ear.snap and scene != 2 and len(st["echo"]) < 3 and not (st["echo"] and st["echo"][-1][0] < 0.5):
+    if apart and not sets and ear.snap and scene != 2 and len(st["echo"]) < 3 and not (st["echo"] and st["echo"][-1][0] < 0.5):
         still = [j for j in range(3) if j != st["axis"]]
         st["echo"].append([0.0, st["a"].copy(), st["axis"], int(still[int(rng.integers(2))])])
     for e in st["echo"]:
         e[0] += beats / 1.2
-    st["echo"] = [e for e in st["echo"] if e[0] < 1]
+    st["echo"] = [] if sets else [e for e in st["echo"] if e[0] < 1]
     for age, corner, axis, over in st["echo"]:
         p, u = pose(corner, axis, ("slide", over), age)
         both = line(st, p, u, 0.24) + line(st, -p, u, 0.24)
         rgb += c["paper"] * (both * storm * (1 - age) * 0.8)[:, None]
+    if sets and ear.snap and len(st["copies"]) < 2:
+        st["copies"].append(0.0)
+    st["copies"] = [v + beats / 1.2 for v in st["copies"] if v + beats / 1.2 < 1] if sets else []
+    for age in st["copies"]:                   # white copies cross from side to side, still parallel
+        gap = np.abs(np.abs(over) - out * abs(1 - 2 * age))
+        rgb += c["paper"] * (st["sides"] * np.clip((0.15 - gap) / 0.035, 0, 1) * (1 - 0.6 * age) * 0.9)[:, None]
     rgb *= s.light
 
     # --- the rulers themselves -----------------------------------------------------------------------
     show = alive * max(s.hero_light, 0.0)
     base = 0.68 + 0.30 * h.level + (0.25 + 0.2 * storm) * st["pump"]
+    if sets:
+        base = max(base, 0.85)
     white = 0.34 * st["stop"] + 0.15 * h.shine
+    if sets:
+        white = 0.5 * np.exp(-s.since / 0.8) + 0.08 * h.shine  # keep the two colours clear
     hold_a = 1.0 if apart or "a" not in move else 1.25
     hold_b = 1.0 if apart or "b" not in move else 1.25
     clear = np.maximum(one, two)

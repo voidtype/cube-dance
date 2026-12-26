@@ -18,6 +18,8 @@ SWATCHES = {"flare": "#fff6e6", "burn": "#ff9a3c", "smoke": "#5cff1a", "murk": "
 
 def setup(cube):
     p = Place(cube)
+    for k in ("x", "y", "z"):
+        setattr(p, k, np.asarray(getattr(p, k), np.float32))
     size = np.abs(cube.xyz).max(axis=0)
     xyz = (cube.xyz / size).astype(np.float32)
     flat = np.abs(xyz)
@@ -41,7 +43,11 @@ def render(f, rgb):
     alive = min(1.0, 4 * f.energy)
     drive = s.drive
     way = -1 if f.reverse else 1
-    landed = s.storm > .5 and s.drops > 0
+    # A thin beat inside a chorus is still the chorus: this song gets heavier when it leaves things out
+    chorus = bool(f.track and f.track.phrase and f.track.phrase.kind == "chorus") and s.drops > 0 and f.energy > .25
+    if chorus:
+        drive = max(drive, .85)
+    landed = (s.storm > .5 or chorus) and s.drops > 0
     scene = s.scene % 4
 
     # --- what's heard ----------------------------------------------------------------------
@@ -49,14 +55,14 @@ def render(f, rgb):
     if (ear.kick or s.drop) and st["kicked"] > .45 and (drive > .3 or s.drop):
         st["side"], st["kicked"] = -st["side"], 0.0
         st["throw"] = 1.0
-    st["throw"] *= np.exp(-beats / .9)
-    hit = np.exp(-st["kicked"] / .5) * drive
+    st["throw"] = float(st["throw"] * np.exp(-beats / .9))
+    hit = float(np.exp(-st["kicked"] / .5) * drive)
     if ear.snap and drive > .35 and (not st["sparks"] or st["sparks"][-1][0] > .6):
-        st["sparks"] = st["sparks"][-2:] + [[0.0, st["lamp"].copy()]]
+        st["sparks"] = st["sparks"][-2:] + [[0.0, [float(v) for v in st["lamp"]]]]
         st["hop"] = 1.0
         st["snaps"] += 1
     st["hop"] *= np.exp(-beats / .6)
-    st["puff"] = max(h.level if h.on else 0.0, st["puff"] * np.exp(-beats / .5))
+    st["puff"] = float(max(h.level if h.on else 0.0, st["puff"] * np.exp(-beats / .5)))
 
     # --- where the flare is ------------------------------------------------------------------
     t = st["rise"] = st["rise"] + way * beats
@@ -76,7 +82,7 @@ def render(f, rgb):
             to = np.array([.35 + .55 * (side > 0), y, .85])
         else:
             to = np.array([.85 * side, y, .85])
-        quick = .10 if s.since > .5 else .05
+        quick = .10 if s.since > .5 else .05   # a boot, not a glide
     else:
         # A new flare every 16 beats when the drums play. In the quiet one takes 32, or lands with the drop.
         st["fall"] = (st["fall"] + beats / (16 if drive > .5 else 32)) % 1.0
@@ -84,22 +90,22 @@ def render(f, rgb):
         to = np.array([.35 * np.sin(t * np.pi / 4) * (1 - .4 * drive) + .55 * side * drive, .95 - 1.65 * down, .5])
         quick = .30
     st["lamp"] += (to - st["lamp"]) * (1 - np.exp(-beats / quick))
-    lamp = st["lamp"]
+    lamp = [float(v) for v in st["lamp"]]
     x = np.abs(p.x) if landed and scene == 3 else p.x        # broken in two: each half mirrors the other
     gap = np.sqrt((x - lamp[0]) ** 2 + (p.y - lamp[1]) ** 2 + (p.z - lamp[2]) ** 2)
 
     # --- light and shadow ------------------------------------------------------------------------
     # Struts hang halfway between the flare and the frame, so their shadows move twice as far, and the other way
-    seen = .5 * (st["line"] + lamp[st["along"]])
+    seen = .5 * (st["line"] + np.array(lamp, np.float32)[st["along"]])
     thrown = .16 * st["throw"] * side * np.where(p.post, x, 1.0)
     bars = ((seen + thrown) / .34 + .25) % 1.0
-    lit = np.clip((bars - (.42 + .10 * s.storm)) * 16, 0, 1) * np.clip((1 - bars) * 16, 0, 1)
+    lit = np.clip((bars - (.42 + .10 * float(s.storm))) * 16, 0, 1) * np.clip((1 - bars) * 16, 0, 1)
     if landed:                                               # the roof is where the shadows are locked
         lit = lit * np.clip((.80 - p.y) * 12, 0, 1)
-    burst = np.exp(-s.since / 1.1) if s.since < 8 else 0.0
+    burst = float(np.exp(-s.since / 1.1)) if s.since < 8 else 0.0
     reach = 1.12 + .22 * drive + .55 * hit + 1.5 * burst
     near = np.clip((reach - gap) * 5, 0, 1) * np.clip(1.25 - .55 * gap / reach, 0, 1)
-    sputter = 1 - .12 * (1 + np.sin(17 * t) * np.sin(7.3 * t))
+    sputter = float(1 - .12 * (1 + np.sin(17 * t) * np.sin(7.3 * t)))
     white = lit * near * (.55 + .30 * drive + .45 * hit + .5 * burst) * sputter
     warm = np.clip(gap / reach * 1.3 - .45, 0, 1)[:, None]
     world = (c["flare"] * (1 - warm) + c["burn"] * warm) * (white * st["front"])[:, None]
@@ -125,6 +131,6 @@ def render(f, rgb):
     for one in st["sparks"]:
         one[0] += beats
         away = np.sqrt((x - one[1][0]) ** 2 + (p.y - one[1][1]) ** 2 + (p.z - one[1][2]) ** 2)
-        shell = np.clip(1.5 - np.abs(away - .2 - 1.7 * one[0]) / .13, 0, 1) * (p.grain < .6) * np.clip(1.2 - one[0] / 1.3, 0, 1)
+        shell = np.clip(1.5 - np.abs(away - .2 - 1.7 * one[0]) / .13, 0, 1) * ((st["line"] * 5.5) % 1.0 < .6) * np.clip(1.2 - one[0] / 1.3, 0, 1)
         rgb += c["burn"] * (shell * st["front"] * alive * s.hero_light * 1.3)[:, None]
     st["sparks"] = [o for o in st["sparks"] if o[0] < 1.5]

@@ -2,8 +2,9 @@
 rosy pink underside each time they flip, and pile up against the one post that is in the way. Every growl
 of the bass turns the leaves over. At the drop the heap is kicked and spins up that post in a tight column:
 the ground rails feed it, and the top rails throw the leaves back out. Between columns the gale just
-blows, or one enormous leaf turns over slowly through the whole cube. The second drop has two columns,
-at opposite posts, turning against each other."""
+blows in long streams, or one enormous leaf turns over through the whole cube. Every kick bursts more leaves
+out of the heap and every snare shows all the undersides at once. The second drop has two columns, one on
+each front post, turning against each other."""
 import numpy as np
 from cube_dance.program import Knob
 from cube_dance.songkit import Hero, Score
@@ -13,7 +14,7 @@ SONG = {"title": "Posij_Blood EP_03_Purple Foliage", "artist": "", "bpm": 172, "
 SWATCHES = {"leaf": "#6a0fb8", "copper": "#a3123c", "under": "#ff4a7d"}
 KNOBS = {"wind": Knob(1.0, 0.2, 2.0), "heap": Knob(1.0, 0, 1.3)}
 C = 1.15
-MANY = 12  # leaves in the air at most
+MANY = 14  # leaves in the air at most
 
 
 def setup(cube):
@@ -28,15 +29,16 @@ def setup(cube):
     cell = np.floor((x + y + z) / 0.15 + 5 * lane).astype(int) % 64
     lie = rng.random((len(cube.runs), 64))[run, cell].astype(np.float32)
     lanes = [np.flatnonzero((np.abs(y - a) < 0.34) & (np.abs(z - b) < 0.34)) for a in (C, -C) for b in (C, -C)]
-    posts = [(C, C), (-C, -C), (C, -C), (-C, C)]
+    posts = [(C, C), (-C, C), (C, -C), (-C, -C)]  # the front pair first
     falls = [np.flatnonzero((np.abs(x - a) < 0.34) & (np.abs(z - b) < 0.34)) for a, b in posts]
     return {"hero": Hero("stab", 180, 1500), "score": Score(), "xyz": xyz, "y": y, "lane": lane.astype(np.float32), "lie": lie,
             "lanes": lanes, "falls": falls, "posts": posts, "far": [np.hypot(x - a, z - b) for a, b in posts],
             "spinward": [(np.arctan2(z[i] - b, x[i] - a) / (2 * np.pi)).astype(np.float32) for i, (a, b) in zip(falls, posts)],
             "rail": [np.flatnonzero((s * y > 0.95) & (np.hypot(x - a, z - b) > 0.34)) for s in (1, -1) for a, b in posts],
-            "at": rng.random(MANY) * 3.6 - 1.8, "way": rng.integers(0, 4, MANY), "tilt": rng.random((MANY, 3)) * 6,
+            "at": rng.random(MANY) * 3.6 - 1.8, "way": np.array([0, 2, 1] * MANY)[:MANY], "tilt": rng.random((MANY, 3)) * 6,
             "pace": 0.75 + 0.5 * rng.random(MANY), "heap": 0.15, "over": 0.0, "goal": 0.0, "pink": 0.0, "spin": 0.0,
-            "gust": 0.0, "big": 0.0, "sway": 0.0}
+            "gust": 0.0, "big": 0.0, "sway": 0.0, "snap": 0.0, "bursts": [],
+            "long": np.flatnonzero((np.abs(y) > 0.95) & (np.abs(z) > 0.95))}
 
 
 def paint(c, side, glow):
@@ -86,9 +88,12 @@ def render(f, rgb):
     alive = min(1.0, 3 * f.energy)
     if f.discontinuity:
         s.update(heap=0.15, gust=0.0, pink=0.0, big=0.0)
+        s["bursts"].clear()
     down = m.storm > 0.45 and m.drops > 0
     act = (m.scene + (3 if m.drops >= 2 else 0)) % 4 if down else -1
-    gale = act == 1
+    intro = f.track is not None and f.track.phrase is not None and f.track.phrase.kind == "intro"
+    loud = m.drive > 0.6 and (down or not intro)  # an intro only has a few leaves, however loud its drums are
+    gale = act == 1 or not down and loud
     y = s["y"]
 
     # --- each growl turns the leaves over ---------------------------------------------------
@@ -98,6 +103,7 @@ def render(f, rgb):
     s["over"] += (s["goal"] - s["over"]) * (1 - np.exp(-beats / 0.35))
     s["pink"] *= np.exp(-beats / 0.9)
     s["gust"] = 1.0 if ear.kick else s["gust"] * np.exp(-beats / 0.6)
+    s["snap"] = 1.0 if ear.snap and loud else s["snap"] * np.exp(-beats / 0.8)
     s["spin"] += beats * way * f.knob["wind"] * (0.26 + 0.5 * s["gust"] * m.drive)
     s["sway"] += beats * 0.4
 
@@ -117,18 +123,37 @@ def render(f, rgb):
         rgb[near] += paint(c, side, glow)
 
     # --- the columns --------------------------------------------------------------------------------
-    if act in (0, 3) or down and m.since < 8:
-        front = -1.3 + 2.9 * min(1.0, m.since / 2.0) if m.since < 16 else 1.6
-        glow = (0.55 + 0.30 * h.level + 0.25 * s["gust"]) * alive
-        swap = s["pink"] ** 0.5
-        column(s, c, rgb, 0, way, front, glow, swap)
-        if m.drops >= 2 or act == 3:
+    if down:
+        front = -1.3 + 2.9 * min(1.0, 0.25 + m.since / 1.5) if m.since < 16 else 1.6
+        glow = (0.55 + 0.30 * h.level + 0.25 * s["gust"] + 0.5 * max(0.0, 1 - m.since / 16)) * alive
+        swap = max(0.5 * s["pink"], 2.4 * s["snap"])
+        if act != 2:
+            column(s, c, rgb, 0, way, front, glow, swap)
+        if m.drops >= 2 and act != 1 or act in (2, 3) or m.since < 16:
             column(s, c, rgb, 1, -way, front, glow, swap)
     if m.since < 2.5 and m.drops:  # the kick: blades burst out from the foot of the post
         i = np.flatnonzero(s["lie"] > 0.45)
         p = s["xyz"][i] - np.array([C, -C, C], np.float32)
         off = np.sqrt(np.square(p).sum(axis=1)) - 1.5 * m.since
         rgb[i] += c["under"] * ((np.abs(off) < 0.40) * (1.5 - 0.4 * m.since))[:, None]
+
+    # --- every kick bursts blades out of the foot of a front post -----------------------------------------
+    if ear.beat and loud:
+        s["bursts"] = s["bursts"][-2:] + [[0.0, C if ear.beats % 2 or not down else -C]]
+    for one in s["bursts"]:
+        one[0] += beats
+        if one[0] < 2:
+            p = s["xyz"] - np.array([one[1], -C, C], np.float32)
+            i = np.flatnonzero(np.abs(np.sqrt(np.square(p).sum(axis=1)) - 1.7 * one[0]) < 0.24)
+            i = i[s["lie"][i] > 0.35]
+            rgb[i] += paint(c, (s["lie"][i] * 5.3) % 1.0 * (s["snap"] < 0.4), np.full(len(i), 1.1 - 0.5 * one[0]))
+
+    # --- the gale: streams of leaves along the rails, faster on each kick -----------------------------------
+    if gale and loud:
+        i = s["long"]
+        turn = (s["xyz"][i, 0] * 0.62 - 0.9 * s["spin"] + 0.7 * s["lane"][i]) % 1.0
+        side = np.where(turn < 0.10 + 0.30 * s["snap"], 0.0, 0.5 + 0.5 * (s["lane"][i] > 0.6))
+        rgb[i] += paint(c, side, (turn < (0.42 if down else 0.26)) * alive * (0.6 + 0.4 * down) * (0.45 + 0.35 * h.level + 0.35 * s["gust"]) * np.where(s["xyz"][i, 2] > 0, 1.0, 0.6))
 
     # --- one enormous leaf, turning over through the whole cube ------------------------------------------
     s["big"] += ((act == 2) - s["big"]) * (1 - np.exp(-beats / 1.5))
@@ -138,14 +163,14 @@ def render(f, rgb):
         n = np.array([np.sin(a) * np.cos(b), np.cos(a), np.sin(a) * np.sin(b)], np.float32)
         t = np.array([np.cos(a) * np.cos(b), -np.sin(a), np.cos(a) * np.sin(b)], np.float32)
         d = s["xyz"] @ n
-        on = np.flatnonzero(np.abs(d) < 0.24)
+        on = np.flatnonzero(np.abs(d) < 0.30 + 0.16 * s["gust"])
         ribs = ((s["xyz"][on] @ t) * 2.2 + 0.25 * s["sway"]) % 1.0 > 0.16  # dark veins across it
         glow = ribs * s["big"] * alive * (0.60 + 0.30 * h.level + 0.25 * s["gust"])
-        rgb[on] += paint(c, np.where(d[on] < 0, 0.0, 0.5), glow)
+        rgb[on] += paint(c, np.where(d[on] < 0.25 * s["snap"], 0.0, 0.5), glow)
 
     # --- loose leaves: a few falling in a quiet part, many in the gale --------------------------------------
     calm = 1 - m.drive if not down else 0.0
-    count = MANY if gale else 3 if down and act != 2 else 0 if down else 4 + int(3 * m.drive)
+    count = MANY if gale else 3 if down and act != 2 else 0 if down else 4 + 2 * loud
     speed = (0.62 + 0.75 * s["gust"]) if gale else 0.30 + 0.25 * m.drive + 0.15 * s["gust"]
     loose = []
     for i in range(count):
@@ -154,14 +179,14 @@ def render(f, rgb):
         s["tilt"][i] += beats * way * np.array([0.9, 0.5, 0]) * s["pace"][i] * (0.45 if dropping else 0.6 + 2 * speed)
         if abs(s["at"][i]) > 1.85:
             s["at"][i] = -1.8 * way
-            s["way"][i] = f.cube.rng.integers(0, 4)
+            s["way"][i] = (0, 2, 0, 2, 1, 3)[f.cube.rng.integers(0, 6)]  # mostly along the front
             s["heap"] = s["heap"] if down else min(1.0, s["heap"] + 0.012)
         u, k = s["at"][i], int(s["way"][i])
         swing = 0.13 * np.sin(2.4 * u + i)
         roll = s["tilt"][i, :2] + np.array([np.pi * s["over"] * (1 if gale or down else 0.5), 0])
         if dropping:  # rocking from side to side down a post
-            a, b = s["posts"][k]
-            loose.append((s["falls"][k], (a + swing, -u, b - swing), roll))
+            a, b = s["posts"][k % 2]
+            loose.append((s["falls"][k % 2], (a + swing, -u, b - swing), roll))
         else:
             loose.append((s["lanes"][k], (u, (C if k < 2 else -C) + swing, C if k % 2 == 0 else -C), roll))
     for idx, at, roll in loose:

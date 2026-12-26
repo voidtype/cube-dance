@@ -44,8 +44,8 @@ def render(f, rgb):
     storm = s.storm > 0.6
     weather = st["mix"] @ np.stack((c["slate"], c["change"], c["fair"]))
     if s.drop:
-        st["lines"], st["falls"], st["to"] = [], [], 0
-    for name, life, speed in (("lines", 5.0, 0.62), ("falls", 3.2, 1.0), ("beads", 2.6, 1.0)):
+        st["lines"], st["falls"], st["to"], st["pump"] = [], [0.0], 0, 1.0
+    for name, life, speed in (("lines", 2.6, 0.62), ("falls", 3.2, 1.0), ("beads", 2.6, 1.0)):
         st[name] = [v + beats * speed for v in st[name] if v < life]
     if ear.kick:
         st["pump"] = 1.0
@@ -76,23 +76,23 @@ def render(f, rgb):
     if s.drive > 0.15 and not (storm and look == "spill"):
         for v in st["lines"]:
             gap = np.abs(st["bulb"] - 0.30 - 0.85 * v)
-            on = gap < 0.15
-            rgb[on] = weather[on] * (0.75 * s.drive * alive * min(1.0, 1.4 - v / 4))
+            on = gap < 0.12
+            rgb[on] = weather[on] * (0.75 * s.drive * alive * min(1.0, 2.6 - v))
 
     if not storm:
         # --- the scale on the other post, and the weather gathering on the roof
         near = np.abs(y - level) < 0.28 + 0.75 * st["tap"] * s.drive
         marks = st["right"] & st["scale"]
-        rgb[marks] = weather[marks] * ((0.16 + 0.75 * near[marks]) * alive)[:, None]
+        rgb[marks] = weather[marks] * ((0.07 + 0.85 * near[marks]) * alive)[:, None]
         if s.drive > 0.3:                                   # the bass leans on the ceiling from the glass outwards
             reach = 1.7 * ear.rumble * s.drive
             press = st["ceiling"] & (st["roof"] < reach) & ((st["roof"] * 5 - st["flow"] * 2) % 1.0 < 0.55)
             rgb[press] = c["slate"] * 0.8 * alive
     elif look == "spill":
         # --- over the top: along the ceiling both ways, and off the edge in heavy drops
-        run = min(2.4, 1.1 * s.since)
+        run = min(2.4, 0.5 + 3.2 * s.since)
         ripple = (st["roof"] * 3 - st["flow"] * 2) % 1.0
-        wet = st["ceiling"] & (st["roof"] < run) & (ripple < 0.40 + 0.35 * ear.rumble)
+        wet = st["ceiling"] & (st["roof"] < run) & (ripple < 0.40 + 0.35 * ear.rumble + 0.6 * np.exp(-s.since / 1.5))
         rgb[wet] = c["fair"] * (0.75 + 0.25 * st["pump"]) * alive
         for v in st["falls"]:
             head = 1.0 - 0.45 * v - 0.55 * v * v             # it hangs, then goes
@@ -140,6 +140,8 @@ def render(f, rgb):
     show = alive * s.hero_light
     if not (storm and look == "tube"):
         glass = st["left"] & (y < level)
+        if storm:                                            # under pressure: it comes up in slugs
+            glass &= (y * 1.7 - 2.2 * st["flow"]) % 1.0 < 0.66
         rgb[glass] = weather[glass] * (0.95 * show)
         bulb = st["bulb"] < 0.36 + 0.14 * st["pump"]
         rgb[bulb] = c["slate"] * show

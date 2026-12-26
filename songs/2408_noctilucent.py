@@ -8,6 +8,8 @@ the synth drops into the cloud and spreads through it as a ring. At the drop the
 squeezes the ripples into one wire-thin line at the top, the line flares, and the cloud pours back down. The next drop
 does it upside down: the cloud is pressed onto the horizon and the sun flares instead.
 """
+from types import SimpleNamespace
+
 import numpy as np
 
 from cube_dance.songkit import TAU, Hero, Place, Score
@@ -18,8 +20,15 @@ SWATCHES = {"silver": "#9fd4ff", "electric": "#2f7dff", "ice": "#f2fbff", "amber
 
 
 def setup(cube):
-    p = Place(cube)
-    depth = np.where(p.z > .8, 1.0, np.where(p.z < -.8, .4, .65)).astype(np.float32)
+    all_ = Place(cube)
+    # The far side stays night: only the front and the edges running back from it are drawn. A post is one place, so
+    # that its strips carry the same bars and a ripple reads from far away
+    here = np.flatnonzero(all_.z > -.8)
+    x, y, z = (np.asarray(v[here], np.float32) for v in (all_.x, all_.y, all_.z))
+    stand = np.asarray(cube.posts)[here] | (np.abs(y) < .8) & (np.abs(x) > .8) & (np.abs(z) > .8)
+    x, z = np.where(stand, np.sign(x), x), np.where(stand, np.sign(z), z)
+    p = SimpleNamespace(n=len(here), here=here, x=x, y=y, z=z, post=stand)
+    depth = np.where(p.z > .8, 1.0, .6).astype(np.float32)
     seeds = np.array([(x, 1.0, 1.0) for x in np.linspace(-.9, .9, 7)], np.float32)
     spread = np.stack([np.sqrt((p.x - x) ** 2 + (p.y - y) ** 2 + .5 * (p.z - z) ** 2) for x, y, z in seeds], 1)
     return {"hero": Hero("lead", 330, 1200), "score": Score(), "at": p, "depth": depth, "spread": spread,
@@ -27,9 +36,10 @@ def setup(cube):
             "sun": 0.0, "mix": np.array([1.0, 0, 0, 0])}
 
 
-def render(f, rgb):
+def render(f, out):
     st, c = f.state, f.colour
     h, p = st["hero"], st["at"]
+    rgb = np.zeros((p.n, 3), np.float32)
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
@@ -61,7 +71,7 @@ def render(f, rgb):
     goal = np.zeros(4)
     goal[s.scene % 4 if drive > .4 else 0] = 1.0
     st["mix"] += (goal - st["mix"]) * (1 - np.exp(-beats / 1.0))
-    m = st["mix"]
+    m = [float(v) for v in st["mix"]]
     lie = (m[0] * (.55 * np.sin(1.9 * p.x + t) + .4 * p.z)                 # level, with a slow roll
            + m[1] * (1.7 * p.x + .5 * p.z)                                 # slanting
            + m[2] * (1.9 * np.abs(p.x) - .5 * p.z)                         # herringbone
@@ -78,15 +88,15 @@ def render(f, rgb):
             shut, height = p.y > -1.05 + room, (p.y + 1) / room * 2 - 1
         else:
             shut, height = p.y < 1.05 - room, 1 - (1 - p.y) / room * 2
-        hem = np.full(p.n, -1.3)
+        hem = np.full(p.n, -1.3, np.float32)
     line = (1.55 * height + lie * (1 - .8 * squeeze) - 1.9 * t) % 1.0
-    thin = .34 + .10 * drive + .30 * np.exp(-s.since / 2.5)
+    thin = .25 + .08 * drive + .30 * np.exp(-s.since / 2.5)
     ripple = np.clip((thin / 2 - np.abs(line - .5)) * 14, 0, 1)
     under = np.clip((p.y - hem) * 9, 0, 1)
     fade = np.clip(.55 + .55 * (p.y - hem), .45, 1)
     glow = ripple * under * fade * (.50 + .38 * drive + .35 * st["tug"] * drive)
     crest = np.clip((.07 - np.abs(line - .5)) * 20, 0, 1)
-    tone = c["electric"] + (c["silver"] - c["electric"]) * np.clip(.35 + .5 * p.y + .5 * crest, 0, 1)[:, None]
+    tone = c["electric"] + (c["silver"] - c["electric"]) * np.clip(.12 + .38 * p.y + .4 * crest, 0, 1)[:, None]
 
     # White glints cross the front, and leave thick bright ripples behind for a moment
     white = np.zeros(p.n, np.float32)
@@ -120,7 +130,7 @@ def render(f, rgb):
         hot = c["amber"] * .7 + c["ice"] * .4 if falling else c["ice"]
         rgb += hot * (wire * flare * 1.5)[:, None]
         # it burns down (or up) the front posts as it goes
-        lick = p.post & (np.abs(p.y - edge) < 1.5 * flare)
+        lick = p.post & (np.abs(p.y - edge) < .8 * flare)
         rgb += hot * (lick * flare * .8 * st["depth"])[:, None]
 
     # --- the synth: rings through the cloud ---------------------------------------------------
@@ -130,3 +140,4 @@ def render(f, rgb):
         ring = np.clip(1.6 - gap / .075, 0, 1) * np.clip(1.25 - r[0] / 1.5, 0, 1)
         rgb += c["ice"] * (ring * st["depth"] * alive * s.hero_light * 1.15)[:, None]
     st["rings"] = [r for r in st["rings"] if r[0] < 1.85]
+    out[p.here] += rgb

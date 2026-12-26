@@ -17,29 +17,36 @@ SONG = {"title": "Adieu", "artist": "Tchami", "bpm": 126.0, "seconds": 413}
 SWATCHES = {"lamp": "#ff0a24", "rose": "#ff3a6e", "violet": "#5a14d8", "steel": "#5a6a80", "gold": "#ffae2e", "sodium": "#ff6a08"}
 
 
+def turned(corner):
+    """The same corner once CROWD_TURN has gone round: everything here is written as the crowd sees it."""
+    return 4 * (corner & 1) + (corner & 2) + 1 - (corner >> 2)
+
+
 def setup(cube):
+    xyz = np.stack((-cube.xyz[:, 2], cube.xyz[:, 1], cube.xyz[:, 0]), 1)
     rails = []
     for near, far in ((5, 4), (1, 0), (7, 6), (3, 2)):  # the track you stand on, its twin, and the two above
-        i, p = cube.route(near, far)
+        i, p = cube.route(turned(near), turned(far))
         rails.append((i, p.astype(np.float32)))
     i, p = rails[0]
-    q = 1.35 - np.sort(np.abs(cube.xyz[i]), axis=1)
+    q = 1.35 - np.sort(np.abs(xyz[i]), axis=1)
     thin = np.hypot(q[:, 1], q[:, 2]) < 0.12  # the outermost strip: the rail's own shine
-    z = cube.xyz[:, 2]
+    z = xyz[:, 2]
     # How far along the tunnel each light is, in metres: the far mouth, the four long edges, then the front from its corners in
     at = Place(cube)
     deep = z + 1.3
-    long_ = np.minimum(np.abs(cube.xyz[:, 0]), np.abs(cube.xyz[:, 1])) > 0.95
+    long_ = np.minimum(np.abs(xyz[:, 0]), np.abs(xyz[:, 1])) > 0.95
     way = np.where(long_, deep, np.where(z > 0, 2.6 + 1.0 * at.arm, -0.7 * at.arm)).astype(np.float32)
     ties = np.flatnonzero(long_)
-    signal = np.flatnonzero((np.abs(cube.xyz[:, 0]) > 0.95) & (z > 0.95))
-    x, y = cube.xyz[:, 0], cube.xyz[:, 1]
+    signal = np.flatnonzero((np.abs(xyz[:, 0]) > 0.95) & (z > 0.95))
+    x, y = xyz[:, 0], xyz[:, 1]
     front = np.flatnonzero(z > 0.92)
     gap = np.hypot(x[front] - 1.3, y[front] + 1.3) / 2.6  # from where the rail meets your feet
     return {
         "hero": Hero("stab"), "score": Score(), "rails": rails, "thin": thin, "sleeper": (p * 16 % 1 < 0.5), "low": np.hypot(q[:, 1], q[:, 2]) < 0.36,
         "heat": np.zeros(len(i), np.float32), "at": 0.06, "shown": 0.06, "jolt": 0.0, "front": front, "gap": gap.astype(np.float32),
-        "roar": 9.0, "arches": [], "way": way, "ties": ties, "tie_z": deep[ties].astype(np.float32), "signal": signal, "signal_y": cube.xyz[signal, 1].astype(np.float32),
+        "mouth": front[np.sort(np.abs(xyz[front]), axis=1)[:, 1] > 1.2],
+        "roar": 9.0, "arches": [], "way": way, "ties": ties, "tie_z": deep[ties].astype(np.float32), "signal": signal, "signal_y": xyz[signal, 1].astype(np.float32),
         "signal_lane": at.lane[signal], "frames": [], "flags": [], "bass": 0.0, "run": 0.0, "home": 1.0, "home_at": 1.0, "steps": 0, "arrive": 0.0, "gone": 0.0, "last": 0,
     }
 
@@ -67,7 +74,8 @@ def render(f, rgb):
     calm = s.calm > 4 and s.since > 8
 
     if s.drop:
-        st["arches"].clear(), st["frames"].clear()
+        st["arches"].clear()
+        st["frames"][:] = [[1.15, 1, 2.2], [0.75, 1, 1.2]]  # the biggest frame of all is already at the front, another right behind it
         st["heat"][:] = 0
         st.update(roar=0.0, home=1.0, home_at=1.0, at=0.06, shown=0.06, last=0)
     st["roar"] = min(99.0, st["roar"] + beats)
@@ -134,7 +142,9 @@ def render(f, rgb):
         near = np.abs(st["gap"] - reach) < 0.2
         rgb[st["front"][near]] += st["arrive"] * 0.9 * c["sodium"]
     # --- the track, as hard as the drums ---
-    ear, go = s.ear, s.drive * awake * (1.0 if storming else 0.75)
+    # Before a drop the kick can be gone while the song climbs. Then the beat and the climb carry it
+    ear, climb = s.ear, 0.0 if storming else 0.8 * s.ear.lift
+    go = max(s.drive, climb) * awake * (1.0 if storming else 0.75)
     st["bass"] += (ear.rumble - st["bass"]) * (1 - np.exp(-beats / (0.06 if ear.rumble > st["bass"] else 0.25)))
     if go > 0.1:
         toward = 1 if storming else -1
@@ -143,11 +153,14 @@ def render(f, rgb):
         near = st["tie_z"] if storming else 2.6 - st["tie_z"]
         far = near < 0.5 + 2.4 * st["bass"]  # the bass lights it from where it all starts
         rgb[st["ties"]] += (tie * far * (0.25 + 0.55 * st["bass"]) * go)[:, None] * (c["sodium"] if storming else c["violet"] * 0.7 + c["steel"] * 0.5)
-        if ear.kick:
-            st["frames"].append([0.0, toward])
+        if ear.kick or climb > s.drive and ear.beat:
+            st["frames"].append([0.0, toward, 0.62 if storming else 0.45])
             del st["frames"][:-3]
         if ear.snap:
             st["flags"] = st["flags"][-1:] + [0.0]
+        # The mouth of the tunnel is always there, a thin frame at the front that swells with the bass
+        glow = (0.20 + 0.55 * st["bass"] + 0.20 * ear.thump) * go
+        rgb[st["mouth"]] += glow * (c["sodium"] if storming else 0.75 * c["violet"] + 0.2 * c["rose"])
         for one in st["frames"]:
             a = one[0]
             if one[1] > 0:  # coming
@@ -156,11 +169,12 @@ def render(f, rgb):
             else:  # going
                 behind = st["way"] - (3.6 - 2.3 * a)
                 tint = c["violet"] * 0.8 + c["rose"] * 0.45
-            shell = np.clip(behind * 12, 0, 1) * np.clip(1 - behind / 0.5, 0, 1)
-            rgb += (shell * go * min(1.0, (2.0 - a) * 3))[:, None] * tint
+            shell = np.clip(behind * 14, 0, 1) * np.clip(2.2 * (1 - behind / one[2]), 0, 1)
+            on = np.flatnonzero(shell)
+            rgb[on] += (shell[on] * go * min(1.0, (2.0 - a) * 3))[:, None] * tint
         for a in st["flags"]:
             behind = -1.1 + 2.9 * a + 0.4 * st["signal_lane"] - st["signal_y"]
-            lit = np.clip(behind * 14, 0, 1) * np.clip(1 - behind / 0.8, 0, 1) * np.clip(1.4 - a, 0, 1)
+            lit = np.clip(behind * 14, 0, 1) * np.clip(2 * (1 - behind / 0.5), 0, 1) * np.clip(1.4 - a, 0, 1)
             rgb[st["signal"]] += (lit * go)[:, None] * c["rose"]
     for one in st["frames"]:
         one[0] += beats

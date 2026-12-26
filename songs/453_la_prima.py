@@ -10,22 +10,29 @@ Every eight bars the deal changes: a scattered pile, left hand against right, a 
 import numpy as np
 
 from cube_dance.songkit import Hero, Place, Score
+from cube_dance.program import colour
 
 API = 1
 SONG = {"title": "LA PRIMA", "artist": "KINGH/SHY FX", "bpm": 172.0, "seconds": 164}
 SWATCHES = {"coin": "#ffb000", "cup": "#ff1022", "sword": "#1246ff", "club": "#00b840", "rim": "#fff2d8",
             "felt": "#006b3a"}
 SUITS = ("coin", "cup", "club")
+ORDER = ("coin", "cup", "sword", "club")
 # Places round the front of the table, in the order a dealer reaches them
 SEATS = ((-.95, -.6), (.95, .55), (0, .95), (.95, -.7), (-.95, .5), (0, -.95), (.8, .95), (-.8, -.95))
-MOST = 7
+MOST = 6
 
 
 def setup(cube):
     p = Place(cube)
-    # The table is upright and faces the crowd. The far side is the same cards, dimmer.
-    depth = np.where(p.z > .8, 1.0, np.where(p.z < -.8, .34, .62)).astype(np.float32)
-    return {"hero": Hero("stab"), "score": Score(), "at": p, "depth": depth, "cards": [], "dealt": 0,
+    # The table is upright and faces the crowd. Cards are as deep as the cube's near half; only the slam goes right through
+    depth = np.where(p.z > .8, 1.0, np.where(p.z < -.1, 0, .7)).astype(np.float32)
+    # Black, white, then every suit and every suit's rim, to paint by number
+    suits = np.stack([colour(SWATCHES[k]) for k in ORDER])
+    white = colour(SWATCHES["rim"])
+    paint = np.concatenate((np.zeros((1, 3)), white[None], suits, .55 * white + .45 * suits)).astype(np.float32)
+    return {"hero": Hero("stab"), "score": Score(), "at": p, "depth": depth, "paint": paint, "x": p.x.astype(np.float32), "y": p.y.astype(np.float32),
+            "through": np.where(p.z < -.1, .5, 0).astype(np.float32), "cards": [], "dealt": 0,
             "lift": 0.0, "speed": 0.0, "shake": 0.0, "slide": 0.0, "flick": 0.0, "wait": 0.0, "gold": 9.0}
 
 
@@ -92,10 +99,11 @@ def render(f, rgb):
     st["shake"] *= np.exp(-beats / .35)
     st["slide"] += way * beats * .05 * (1 - s.drive)
     st["flick"] = 1.0 if h.note else st["flick"] * np.exp(-beats / .5)
-    keep = MOST if busy else 2
+    keep = (MOST if st["gold"] < 4 else 4) if busy else 2
     alive = min(1.0, 4 * f.energy)
 
-    face = np.zeros((p.n, 3), np.float32)
+    px, py = st["x"], st["y"]
+    ink, glow = np.zeros(p.n, np.int8), np.zeros(p.n, np.float32)
     count = len(st["cards"])
     for i, card in enumerate(st["cards"]):
         card["age"] += beats
@@ -114,14 +122,17 @@ def render(f, rgb):
             a, b = np.cos(st["slide"] * 6), np.sin(st["slide"] * 6)
             cx, cy = cx * a - cy * b, cx * b + cy * a
         ca, sa = np.cos(spin), np.sin(spin)
-        u, v = (p.x - cx) * ca + (p.y - cy) * sa, (p.y - cy) * ca - (p.x - cx) * sa
-        gap = np.maximum(np.abs(u), np.abs(v)) - big
-        rim = (gap < 0) & (gap > -.075)
-        tone = c[card["suit"]]
-        if fall > 0.35:
-            face[rim] = c["rim"] * (.9 * card["w"])        # still in the air: only its outline
-            continue
+        near = np.flatnonzero((np.abs(px - cx) < 1.5 * big) & (np.abs(py - cy) < 1.5 * big))
+        dx, dy = px[near] - float(cx), py[near] - float(cy)
+        u, v = dx * float(ca) + dy * float(sa), dy * float(ca) - dx * float(sa)
+        gap = np.maximum(np.abs(u), np.abs(v)) - float(big)
         on = gap < 0
+        near, u, v, gap = near[on], u[on], v[on], gap[on]
+        rim = gap > -.075
+        suit = ORDER.index(card["suit"])
+        if fall > 0.35:
+            ink[near[rim]], glow[near[rim]] = 1, .9 * card["w"]   # still in the air: only its outline
+            continue
         hit = np.exp(-max(0.0, age - .15) / .55)
         body = (.30 + .95 * hit) * card["w"] * fade
         # Hard pips, so that a card isn't a plain block: bars on a sword, a hole in a coin
@@ -131,14 +142,15 @@ def render(f, rgb):
             mark = np.abs(np.hypot(u, v) / big - .62) < .09
         else:
             mark = np.abs(np.abs(v) / big - .45) < .08
-        face[on] = tone * body                             # the new card hides what's under it
-        face[on & mark] = tone * (.08 * body)
+        ink[near] = 2 + suit                               # the new card hides what's under it
         shine = (.45 + .5 * hit + .7 * st["flick"] * top) * fade * card["w"]
-        face[rim] = (.55 * c["rim"] + .45 * tone) * min(1.3, shine)
-    rgb += face * (st["depth"] * alive)[:, None]
+        ink[near[rim]] = 6 + suit
+        glow[near] = np.where(rim, min(1.3, shine), np.where(mark, .05, 1.0) * body)
+    deep = st["depth"] + st["through"] * np.clip(1.5 - st["gold"] / 4, 0, 1)
+    rgb += st["paint"][ink] * (glow * deep * alive)[:, None]
 
     # The bass drums its fingers on the edge of the table
-    edge = (p.y < -.88) & (np.abs(p.x) < .12 + .95 * ear.rumble) & (face.max(axis=1) < .05)
+    edge = (p.y < -.88) & (np.abs(p.x) < .12 + .95 * ear.rumble) & (glow < .05)
     rgb += c["felt"] * (edge * st["depth"] * alive * (.25 + 1.1 * ear.rumble) * max(.25, s.drive))[:, None]
     rgb *= s.light
 
