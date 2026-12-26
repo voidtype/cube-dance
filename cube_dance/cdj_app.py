@@ -13,6 +13,7 @@ from time import monotonic, sleep
 import moderngl_window as mglw
 import numpy as np
 
+from .awake import screen_on
 from .cdj import CdjMix
 from .cdj_link import CdjSender
 from .render.browser import SongBrowser
@@ -328,7 +329,8 @@ def main(argv: list[str] | None = None) -> int:
     CdjWindow.have = {p.id: sum(s.id in copies for s in p.songs) for p in mix.library.playlists}
     if not any(a in ("-wnd", "--window") for a in extra):
         extra += ["--window", "glfw"]
-    mglw.run_window_config(CdjWindow, args=extra)
+    with screen_on():
+        mglw.run_window_config(CdjWindow, args=extra)
     return 0
 
 

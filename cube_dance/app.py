@@ -15,6 +15,7 @@ from pathlib import Path
 
 import moderngl_window as mglw
 
+from .awake import screen_on
 from .audio import AudioSource
 from .audio.mix import DeckMix, MixSource
 from .config import CubeConfig
@@ -1197,4 +1198,5 @@ def run(
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS
-    mglw.run_window_config(CubeWindow, args=args)
+    with screen_on():
+        mglw.run_window_config(CubeWindow, args=args)

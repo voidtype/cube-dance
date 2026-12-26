@@ -14,7 +14,7 @@ SWATCHES = {"butter": "#ffc000", "pewter": "#8aa8d8", "stranger": "#1a2cff", "co
 FIRST = np.array([0.52, 0.36, 0.0, 0.22])  # butter, pewter, nobody, copper: going round the posts
 # Who stands where on each beat: no step ever keeps its place
 ORDER = np.array([[2, 0, 1, 1], [0, 1, 2, 2], [1, 2, 0, 0], [2, 1, 0, 1], [0, 2, 1, 2], [1, 0, 2, 0], [2, 0, 1, 1], [0, 2, 0, 2]])
-RUNGS = np.array([0.16, 0.46, 0.80])
+RUNGS = np.array([0.18, 0.50, 0.86])
 PACE = np.array([24.0, 15.0, 1e9, 38.0])  # beats each cloth takes to reach the top
 
 
@@ -92,21 +92,21 @@ def render(f, rgb):
     body = (up < high) * wall * (high > 0.03)
     tread = body * (up > high - 0.085)
     hit = st["hit"][who]
-    fill = (0.07 + 0.10 * hit) if not raging else (0.52 + 0.4 * st["thump"])
+    fill = (0.07 + 0.10 * hit) if not raging else (0.68 + 0.35 * st["thump"])
     base = st["low"] & ~at.post
-    glow = body * np.where(base, fill * 0.20, fill) + tread * ~base * ((0.45 + 0.5 * hit) if not raging else 0.7)
+    glow = body * np.where(base, fill * 0.20, fill) + tread * ~base * ((0.45 + 0.5 * hit) if not raging else 0.55)
     glow = glow * alive * (0.75 if calm else 1.0)
     # the front edge of each empty step on the floor
     if not raging:
         glow = glow + base * wall * (high > 0.03) * (0.10 + 0.55 * hit * (s.drive > 0.4)) * (st["side"] < 0.72) * alive
 
     # --- cloths, unrolling from the floor to the top and out along it
-    near = calm and s.togo < 32
+    near = not raging and s.togo < 16
     st["drift"] += beats
-    if calm and not near:
+    if not raging and not near and (calm or s.opened >= 40):
         st["roll"] = np.minimum(1.5, st["roll"] + beats / PACE)
     else:
-        st["roll"] = np.maximum(0.0, st["roll"] - beats / (10.0 if near else 1.5))
+        st["roll"] = np.maximum(0.0, st["roll"] - beats / (6.0 if near else 0.7))
     if st["roll"].max() > 0.01:
         long = st["roll"][who].astype(np.float32)
         d = st["cloth"]
@@ -126,8 +126,8 @@ def render(f, rgb):
         rgb += c["medal"] * (sung * (0.75 if not raging else 0.9) * alive * s.hero_light)[:, None]
 
     # --- a lump in the throat
-    grow = np.clip(1 - s.togo / 32, 0, 1) if near else 0.0
-    st["lump"] += (grow - st["lump"]) * (1 - np.exp(-beats / (0.8 if grow > st["lump"] else 0.2)))
+    grow = np.clip(1 - s.togo / 16, 0, 1) ** 0.6 if near else 0.0
+    st["lump"] += (grow - st["lump"]) * (1 - np.exp(-beats / (0.8 if grow > st["lump"] else 0.12)))
     if st["lump"] > 0.02:
         big = st["lump"]
         st["shake"] += beats * (1 + 5 * big)

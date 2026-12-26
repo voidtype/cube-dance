@@ -4,7 +4,7 @@ glass by the turning. Each piano stab shoves the door the other way, and on the 
 down to be nearer the other. When the band drops out they hang in opposite compartments, looking.
 
 The drop spins the door so fast that they end up in the same slice: one quarter of the whole frame, half mint and half
-coral, wheels round with its sides leaning into the turn, and swaps halves on the stabs. Later they lose each other
+coral, wheels round with its sides leaning into the turn, and swaps halves on the stabs, with its dimmer reflection in the glass opposite. Later they lose each other
 again, mint along the floor and coral along the ceiling, and then dance in opposite directions, white where they meet.
 Every other drop begins with that dance."""
 import numpy as np
@@ -96,7 +96,7 @@ def render(f, rgb):
     if scene != 2:
         thick = 0.055 + 0.03 * st["shove"]
         pane = ramp((thick - edge) * 45)
-        bright = 0.42 + 0.4 * st["shove"] if not alone else 0.28 + 0.3 * st["shove"]
+        bright = 0.55 + 0.4 * st["shove"] if not alone else 0.28 + 0.3 * st["shove"]
         rgb += (pane * bright)[:, None] * c["glass"]
     if not alone:
         rgb[st["sill"]] += 0.30 * ear.thump * c["brass"]  # the brass feet of the door
@@ -104,14 +104,14 @@ def render(f, rgb):
 
     if scene == 0:
         # in the same slice at last
-        inner = ramp((edge - 0.13) * 30) * (here < 1)
+        inner = ramp((edge - 0.13) * 30) * ((here < 1) + 0.38 * ((here >= 2) & (here < 3)))
         width = 0.5 + 0.5 * ramp(s.since * 1.5) if s.since < 2 else 1.0
         inner = inner * (np.abs(part - 0.5) < 0.5 * width)
         half = ramp((part - 0.5) * 14 * st["flip"] + 0.5)
+        half = np.where(here < 1, half, 1 - half)
         gap = ramp((np.abs(part - 0.5) * st["far"] - 0.04) * 40)
         power = inner * gap * (0.72 + 0.28 * max(st["glow"], ear.thump)) * loud
         rgb += (power * (1 - half))[:, None] * c["mint"] + (power * half)[:, None] * c["coral"]
-        # the slice opposite is empty but for its two lit panes
         return
     if scene == 2:
         # the waltz: two slices going opposite ways, white where they pass through each other
@@ -132,7 +132,7 @@ def render(f, rgb):
         rgb += (inner * low * ((here < 1) | ((here >= 2) & (here < 3))))[:, None] * c["mint"]
         rgb += (inner * high * ((here >= 1) & (here < 2) | (here >= 3)))[:, None] * c["coral"]
         return
-    size = 0.36 + 0.14 * st["glow"]
+    size = 0.46 + 0.16 * st["glow"]
     power = (0.72 + 0.28 * st["glow"]) * loud
     mid = st["door"] + 0.5 + st["press"]
     flirt(rgb, st, mid, st["high"][0], size, c["mint"] * power)

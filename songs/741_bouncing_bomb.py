@@ -107,7 +107,7 @@ def render(f, rgb):
     was, pos = st["pos"], whole % ROUND
     st["pos"] = pos
     st["bang"] += beats
-    if (s.drop or was > 28 and pos < 4) and alive > 0.4 or f.pad["bang"].pressed:
+    if (s.drop or was > 28 and pos < 4 and st["bang"] > 12) and alive > 0.4 or f.pad["bang"].pressed:
         st["bang"] = 0.0
         st["bangs"] += 1
     bang = st["bang"]

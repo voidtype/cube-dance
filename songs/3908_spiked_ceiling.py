@@ -60,7 +60,7 @@ def render(f, rgb):
     st["jolt"] *= np.exp(-beats / 0.4)
     st["bite"] *= np.exp(-beats / 0.35)
     loose = s.storm > 0.6 and s.drops > 0
-    scene = (s.scene + 2 * ((s.drops - 1) % 2)) % 3 if loose else -1
+    scene = (1 if s.since > 6 else 2) if loose else -1
     squelch = h.note and st["wait"] > 0.45
     if squelch:
         st["wait"], st["jolt"] = 0.0, 1.0
@@ -73,7 +73,7 @@ def render(f, rgb):
             st["want"] = min(ROOF, st["want"] + 0.35 * beats)
             st["winch"] = st["want"] < ROOF
         elif squelch and st["want"] > STUCK:
-            st["want"] = max(STUCK, st["want"] - 0.085)
+            st["want"] = max(STUCK, st["want"] - 0.055)
         st["stuck"] = st["stuck"] + beats if st["want"] <= STUCK else 0.0
         if st["stuck"] > 40 and s.togo > 32:
             st["winch"] = True
@@ -112,7 +112,8 @@ def render(f, rgb):
     # --- how far every light is above the underside of the slab
     sway = st["x"] * float(tilt[0]) + st["z"] * float(tilt[1])
     d = y - float(high) - sway
-    slab = ramp(d * 40) * ramp((THICK - d) * 40)
+    thick = THICK if scene < 0 else 0.44  # loose, it shows its whole weight
+    slab = ramp(d * 40) * ramp((thick - d) * 40)
     points = ramp(-d * 40) * ramp((d + st["tooth"]) * 40)
     tips = points * ramp((0.13 - d - st["tooth"]) * 40)
     free = d + st["tooth"] < -0.02  # still open air under the points
@@ -122,7 +123,7 @@ def render(f, rgb):
     if scene == 2:
         low = -float(high) + sway
         e = low - y
-        jaw = ramp(e * 40) * ramp((THICK - e) * 40)
+        jaw = ramp(e * 40) * ramp((thick - e) * 40)
         teeth = ramp(-e * 40) * ramp((e + st["tooth"]) * 40)
         slab, points = np.maximum(slab, jaw), np.maximum(points, teeth)
         tips = np.maximum(tips, teeth * ramp((0.13 - e - st["tooth"]) * 40))
@@ -131,18 +132,20 @@ def render(f, rgb):
     else:
         reach = -1.12 + 0.62 * flame * (0.75 + 0.45 * ear.thump)
         room = ramp((float(high) + 1.3) / 1.6)
-        fire = ramp((reach - y) * 14) * free * (flame > 0.42) * (0.45 + 0.4 * (1 - room) + 0.3 * ear.thump)
+        fire = ramp((reach - y) * 14) * free * (flame > (0.60 if scene < 0 else 0.35))
+        fire = fire * ((0.34 + 0.4 * (1 - room) + 0.2 * ear.thump) if scene < 0 else 0.7 + 0.3 * ear.thump)
         rgb += fire[:, None] * c["torch"]
     if st["sparks"] < 1.6 and scene == 0:  # the torchlight thrown up the posts
-        ring = np.abs(y + 1.25 - 1.7 * st["sparks"])
-        rgb += (ramp((0.10 - ring) * 30) * free * (1 - st["sparks"] / 1.7))[:, None] * c["spark"]
+        ring = np.abs(y + 1.20 - 1.7 * st["sparks"])
+        rgb += (ramp((0.17 - ring) * 30) * free * (1 - st["sparks"] / 1.7))[:, None] * c["spark"]
     if scene < 0:  # scratches where it has been
-        rgb += (st["post"] * st["notch"] * (d > THICK + 0.05) * (y < 0.95) * 0.32)[:, None] * c["scratch"]
+        rgb += (st["post"] * st["notch"] * (d > THICK + 0.05) * (y < 0.95) * 0.21)[:, None] * c["scratch"]
     rgb *= s.light
 
     # --- the slab and its points, brightest on the squelch
     hit = max(st["jolt"], st["bite"])
     loud = s.hero_light
-    rgb += (slab * (0.50 + 0.45 * hit) * loud)[:, None] * c["bronze"]
-    rgb += (points * (0.34 + 0.45 * hit) * loud)[:, None] * c["point"]
+    big = 0.32 if scene >= 0 else 0.0
+    rgb += (slab * (0.50 + big + 0.45 * hit) * loud)[:, None] * c["bronze"]
+    rgb += (points * (0.34 + big + 0.45 * hit) * loud)[:, None] * c["point"]
     rgb += (tips * (0.25 + 0.55 * hit) * loud)[:, None]

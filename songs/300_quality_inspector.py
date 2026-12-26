@@ -71,17 +71,17 @@ def render(f, rgb):
         rgb[idx] += white * (rollers * 0.16 * moving * alive)[:, None]
         for n in range(st["count"] - 3, st["count"] + 1):  # three on their way, the last just loaded
             x = -1 + 0.5 * (st["at"] - n)
-            if x < -1.15:
+            if x < -0.74:  # out of sight until it is on the belt
                 continue
             a, b = CROOKED[n % 8]
-            off = np.abs(p[:, 0] - x - a * p[:, 1] - b * p[:, 2]) - 0.085
+            off = np.abs(p[:, 0] - x - a * p[:, 1] - b * p[:, 2]) - 0.07
             power = (0.42 + 0.5 * np.exp(-st["wait"] / 0.5)) * moving * alive
             rgb += pink * (inside(off, 0.012) * power)[:, None]
         # the one in the gauge
         n, age = st["count"] - 4, st["arrived"]
         a, b = CROOKED[n % 8]
         if a == b == 0:
-            hit = np.exp(-age / 0.9)
+            hit = np.exp(-age / 0.7)
             tone = pink * (0.95 * hit) + white * (0.35 * np.exp(-age / 0.15))
             rgb[gauge] += tone * (moving * alive)
         else:

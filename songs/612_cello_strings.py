@@ -171,8 +171,8 @@ def render(f, rgb):
         t, amp = v["ty"], v["chord"]
         if nth == 2:  # up through the harmonics, a new one every two beats
             n = 1 + (v["beats"] // 2) % 4
-            belly = np.abs(np.sin(np.pi * n * t)) ** 0.8
-            shape = np.clip(0.18 + 1.05 * belly, 0, 1) * (0.88 + 0.12 * np.sin(2 * np.pi * v["shake"] + v["whole"] * 1.6))
+            belly = np.abs(np.sin(np.pi * n * t)) ** 2.4  # dark where the string stands still
+            shape = np.clip(0.02 + 1.25 * belly, 0, 1) * (0.88 + 0.12 * np.sin(2 * np.pi * v["shake"] + v["whole"] * 1.6))
             rgb[v["thick"]] += c["gut"] * (shape * amp * alive)[:, None]
         else:  # white fingers slide down them together, dark above
             top = 1.0 - 0.9 * ((v["beats"] % 8 + float(f.audio.beat)) / 8) ** 0.8

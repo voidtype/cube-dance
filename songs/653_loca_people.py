@@ -62,7 +62,7 @@ def render(f, rgb):
     v["words"] = [w + beats for w in v["words"] if w < 4]
     storm = s.storm > 0.6 and s.drops > 0
     scene = s.scene % 3 if storm else -1
-    act = s.drops % 3 if storm else -1
+    act = (s.drops - 1) % 3 if storm else -1
     kick, tug = v["kick"], v["tug"]
 
     def add(mask, colour):

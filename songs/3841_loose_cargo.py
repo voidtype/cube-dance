@@ -21,7 +21,9 @@ WALL = 0.98
 def setup(cube):
     g = Place(cube)
     run_lag = cube.rng.random(len(cube.runs))[g.run]
-    return {"hero": Hero("bass", 45, 260), "score": Score(), "at": g, "lag": run_lag.astype(np.float32),
+    walls = {(j, hit): np.flatnonzero(v * hit > 0.80) for j, v in ((0, g.x), (1, g.z)) for hit in (-1.0, 1.0)}
+    decks = {hit: np.flatnonzero(np.abs(g.y - hit) < 0.26) for hit in (-1.0, 1.0)}
+    return {"walls": walls, "decks": decks, "hero": Hero("bass", 45, 260), "score": Score(), "at": g, "lag": run_lag.astype(np.float32),
             "x": g.x.astype(np.float32), "y": g.y.astype(np.float32), "z": g.z.astype(np.float32),
             "clock": 0.0, "turn": [0, 0, 0], "tilt": 0.0, "loose": 0.0, "level": -0.9, "swing": 0,
             "jets": [], "jolt": 9.0, "heat": 0.0, "float": 0.0}
@@ -45,7 +47,7 @@ def render(f, rgb):
         st["jets"].clear()
     alive = min(1.0, 4 * f.energy)
     storm = s.storm if s.drops else 0.0
-    ease = lambda t: 1 - np.exp(-beats / t)
+    ease = lambda t: 1 - float(np.exp(-beats / t))
 
     # --- the ship's clock runs in beats, held to the music's own beat; a drop is always a slam
     st["clock"] += beats
@@ -54,7 +56,7 @@ def render(f, rgb):
     if s.drop:
         st["clock"] = 4.0 * np.ceil(st["clock"] / 4)
         st["float"], st["loose"], st["level"] = 0.0, 1.0, -0.85
-    clock = st["clock"]
+    clock = st["clock"] = float(st["clock"])
     adrift = (s.drive < 0.4 and s.calm > 4 and s.opened > 8) or f.pad["flood"].held
     st["float"] += (adrift - st["float"]) * ease(0.15 if s.since < 1 else 3.0)
     lashed = s.opened < 24 and not s.drops                # it only strains at first
@@ -81,21 +83,21 @@ def render(f, rgb):
         turn = int(np.floor((clock + (2.0 if i == 1 else 0.0)) / span))
         if turn != st["turn"][i] and i < len(crates) and st["float"] < 0.5 and alive > 0.2 and (i or st["loose"] > 0.5):
             hit = 1.0 if turn % 2 else -1.0
-            st["jets"].append([crates[i][1], hit, 0.0, (1.0, 0.75, 0.42)[i], st["swing"], i])
+            st["jets"].append([st["swing"] ^ (i == 2), hit, 0.0, (1.0, 0.75, 0.42)[i], st["swing"], i])
             if i == 0:
                 st["jolt"] = 0.0
         st["turn"][i] = turn
     if f.pad["slam"].pressed:
-        st["jets"] += [[a, -1.0, 0.0, 1.0, 0, 0], [a, 1.0, 0.0, 1.0, 0, 0]]
+        st["jets"] += [[st["swing"], -1.0, 0.0, 1.0, 0, 0], [st["swing"], 1.0, 0.0, 1.0, 0, 0]]
         st["jolt"] = 0.0
 
     # --- the bilge water shows the lean: it piles up on the low side before the crate follows
     lean = side * np.cos(np.pi * np.clip((clock / 4 % 1) / 0.55, 0, 1))
     lean = lean * (0.55 + 0.45 * storm) * (1 - 0.7 * st["float"])
-    st["tilt"] += (lean - st["tilt"]) * ease(0.35)
+    st["tilt"] += (float(lean) - st["tilt"]) * ease(0.35)
     want = -0.80 + 0.95 * st["float"] * (0.55 + 0.45 * min(1, s.calm / 24)) + 0.08 * storm
     st["level"] += (want - st["level"]) * ease(0.3 if s.since < 2 else 1.2)
-    slosh = 0.10 * np.exp(-st["jolt"] / 0.8) * np.sin(5 * a - 7 * st["jolt"])
+    slosh = 0.10 * float(np.exp(-st["jolt"] / 0.8)) * np.sin(5 * a - 7 * st["jolt"]) if st["jolt"] < 4 else 0.0
     top = st["level"] + 0.60 * k["lean"] * st["tilt"] * a + slosh + 0.03 * np.sin(3 * b + clock)
     depth = top - y
     n = np.flatnonzero(depth > -0.04)
@@ -114,7 +116,7 @@ def render(f, rgb):
         if age > 2.2:
             continue
         keep.append(jet)
-        n = np.flatnonzero(way * hit > 0.80)
+        n = st["walls"][int(way), hit]
         up = 1.0 - y[n] if i == 1 else y[n] + 1.0         # off the deckhead it falls instead
         late = np.maximum(age - 0.22 * st["lag"][n], 0)
         head = 3.3 * power * k["spray"] * (late - 0.52 * late * late)
@@ -129,6 +131,7 @@ def render(f, rgb):
     st["heat"] = max(h.level, st["heat"] * np.exp(-beats / 0.25), 1.0 if h.note else 0.0)
     show = alive * s.hero_light
     for i, way, deck, at, go in crates[::-1]:
+        at, go = float(at), float(go)
         half, tall = HALF[i], (0.62, 0.45, 0.34)[i]
         floor = deck
         if i == 0 and st["float"] > 0.02:                 # afloat: rides the water by one pair of posts
@@ -148,8 +151,10 @@ def render(f, rgb):
         tone = c["rust"] if i == 0 else c["amber"] if i == 1 else 0.5 * (c["amber"] + c["spray"])
         rgb[n] += tone * (glow * show)[:, None]
         if go > 0.02 and st["float"] < 0.3:               # sparks where it grinds along the deck
-            behind = (at - way) * -np.sign(slide(clock + (2.0 if i == 1 else 0.0), SPAN[i])[2])
-            n = np.flatnonzero((behind > half + 0.03) & (behind < half + 0.75 * go) & (np.abs(y - deck) < 0.26))
+            m = st["decks"][deck]
+            behind = (at - way[m]) * -np.sign(slide(clock + (2.0 if i == 1 else 0.0), SPAN[i])[2])
+            on = (behind > half + 0.03) & (behind < half + 0.75 * go)
+            n, behind = m[on], behind[on]
             spark = (way[n] * 6 + 5 * st["lag"][n]) % 1 < 0.45
-            rgb[n] += c["amber"] * (spark * (1 - (behind[n] - half) / 0.8) * 0.8 * show)[:, None]
+            rgb[n] += c["amber"] * (spark * (1 - (behind - half) / 0.8) * 0.8 * show)[:, None]
     f.light("slam", c["spray"], 0.25 + 0.75 * float(np.exp(-st["jolt"])))

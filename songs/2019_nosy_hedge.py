@@ -59,7 +59,9 @@ def jungle(f, rgb, m, s, shape, b, alive):
     top = -0.95 + 2.6 * min(1.0, 0.30 + 0.85 * m["shot"]) if m["shot"] < 1 else 1.6
     green = y < top
     if m["shot"] > 4:
-        if shape == 1:
+        if shape == 0:  # clipped into tall and short, and every bar they swap
+            green = green & (y < np.where((q + tick // 4) % 2, 1.6, -0.35))
+        elif shape == 1:
             green = green & ((np.floor((y + 1.35) / 0.68) + np.floor((m["along"] + 1.35) / 0.9) + q + tick // 2) % 2 < 1)
         elif shape == 2:
             green = green & ((2 * g.around + 1.5 * g.up - tick / 8) % 1.0 < 0.50)

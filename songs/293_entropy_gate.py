@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Entropy", "artist": "Disphonia", "bpm": 174, "seconds": 299}
-SWATCHES = {"ember": "#ff2a00", "ice": "#18a8ff", "warm": "#8c8478", "gate": "#ffffff"}
+SWATCHES = {"ember": "#ff2a00", "ice": "#18a8ff", "warm": "#7a6248", "gate": "#ffffff"}
 N = 34
 
 
@@ -89,18 +89,18 @@ def render(f, rgb):
     st["slide"] += beats * (0.35 + 1.5 * h.level) * heat
     if storm > 0.03:
         cell = np.floor(st["along"] * 6.5 + st["slide"] * st["flow"]).astype(int) + st["lane"] * 83
-        full = st["dice"][cell % 1024] < 0.12 + 0.07 * kick
+        full = st["dice"][cell % 1024] < (0.09 + 0.05 * kick) * (1 - 0.35 * grey)
         is_hot = st["dice2"][cell % 1024] < 0.5 - 0.5 * np.sign(side) * (1 - min(1.0, 1.25 * mix))
-        glow = full * storm * alive * (0.62 + 0.3 * kick) * (1 - 0.35 * grey)
+        glow = full * storm * alive * (0.62 + 0.3 * kick) * (1 - 0.5 * grey)
         rgb += np.where(is_hot[:, None], hot, cold) * glow[:, None]
 
     # The specks. Hot ones are quick and short, cold ones slow and long, until they're all the same
     quick = np.where(st["hot"], 1.0 - 0.45 * grey, 0.42 + 0.13 * grey) * st["pace"]
     run_about(st, quick * beats * (0.22 + 0.5 * s.drive * heat + 0.5 * storm * heat), ax, not blown)
-    many = int(N * min(1.0, 0.36 + s.opened / 260 + 0.6 * storm))
+    many = int(N * min(1.0, 0.36 + s.opened / 300 + 0.3 * storm))
     if s.drive < 0.5:
         many = int(N * 0.7)
-    push = (0.5 + 0.35 * kick + 0.15 * s.storm) * alive * (1 - 0.35 * h.shine * (1 - storm))
+    push = (0.5 + 0.35 * kick + 0.15 * s.storm) * alive * (1 - 0.35 * h.shine * (1 - storm)) * (1 - 0.4 * grey)
     corner = (st["sign"] > 0) @ np.array([4, 2, 1])
     for i in range(many):
         a = st["axis"][i]
@@ -123,21 +123,21 @@ def render(f, rgb):
         k = st["shots"] % 4
         st["shots"] += 1
         st["open"][k] = 1.0
-        st["bolts"] = st["bolts"][-3:] + [[0.0, k, st["shots"] % 2 == 0, blown, ax]]
+        st["bolts"] = st["bolts"][-2:] + [[0.0, k, st["shots"] % 2 == 0, blown, ax]]
     keep = []
     for bolt in st["bolts"]:
         head, k, is_hot, wrong, gate_ax = bolt
-        bolt[0] = head = head + beats * (3.6 if storm > 0.4 else 2.6)
-        if head < 4.6:
+        bolt[0] = head = head + beats * ((3.6 if storm > 0.4 else 2.6) * heat)
+        if head < 3.7:
             keep.append(bolt)
         for red in ((True, False) if wrong else (is_hot,)):
             path = st["way"][gate_ax, k if red else k ^ 1]
             s2 = p[:, gate_ax] * (1 if gate_ax == 0 else -1)
             there = (s2 > 0) if red == wrong else (s2 < 0)
-            tail = 0.40 + 0.35 * h.level
+            tail = 0.34 + 0.32 * h.level
             lit = (path < head) & (path > head - tail) & there
-            fade = min(1.0, (4.6 - head) / 1.5)
-            col = (hot if red else cold) * 0.85 + 0.15
+            fade = min(1.0, (3.7 - head) / 1.5)
+            col = ((hot if red else cold) * 0.85 + 0.15) * (1 - 0.35 * grey)
             rgb[lit] = np.maximum(rgb[lit], col * max(0.0, fade) * s.hero_light * alive)
     st["bolts"] = keep
     # The gates: two white jaws on each of the four edges, thrown apart by a note, gone while it's blown

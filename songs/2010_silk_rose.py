@@ -35,7 +35,7 @@ class Land:
     def clear(self):
         self.past, self.clock, self.top, self.now, self.wide, self.low, self.gap = [], 0.0, 1e-3, 0.0, 0.0, 0.0, 0.0
         self.since, self.quiet, self.drops, self.count, self.storm, self.hush, self.cut = 999.0, 0.0, 0, 0, 0.0, 0.0, 1.0
-        self.drop = self.heavy = False
+        self.hit, self.drop, self.heavy = 9.0, False, False
 
     def follow(self, f, s):
         if f.discontinuity:
@@ -55,9 +55,10 @@ class Land:
         self.top = max(self.now, self.top * np.exp(-beats / 1500))
         back = self.gap > 0 and x > 0.8 * self.top  # straight back in after a gap
         leapt = x > self.leap * before and x > self.floor * self.top
-        if self.clock > 24 and self.since > self.rest and x > self.least and (back or leapt):
+        due = self.since > self.rest or self.since > 8 and x > 2.5 * self.hit  # or far bigger than the last one
+        if self.clock > 24 and due and x > self.least and (back or leapt):
             self.drop = self.heavy = True
-            self.since, self.count, self.low = 0.0, 0, 0.0
+            self.since, self.count, self.low, self.hit = 0.0, 0, 0.0, x
             self.drops += 1
             self.turn += 1
         self.wide += (self.now - self.wide) * (1 - np.exp(-beats / 2))
@@ -83,7 +84,7 @@ def setup(cube):
     for k, (idx, along) in enumerate(path):
         way[idx] = np.minimum(way[idx], k + along)
     side = at.post & (at.x > 0)
-    return {"hero": Hero("voice", 260, 1300), "score": Score(fade=False), "turn": Land(1.35, hold=0.5), "at": at, "way": way,
+    return {"hero": Hero("voice", 260, 1300), "score": Score(fade=False), "turn": Land(1.35, hold=0.8), "at": at, "way": way,
             "silkpost": side & (at.z > 0), "livepost": side & (at.z < 0),
             "corner": np.asarray(cube.corner_xyz, np.float32), "xyz": np.asarray(cube.xyz, np.float32),
             "thorn": (way * 9) % 1.0 < 0.22, "open": 0.35, "sun": 0.0, "lean": np.zeros(3, np.float32),
@@ -163,7 +164,7 @@ def render(f, rgb):
         st["grow"] = min(8.0, st["grow"] + beats / 4)
         head = st["grow"]
         drawn = st["way"] < head
-        rgb += c["stem"] * (drawn * (0.30 + 0.9 * st["thorn"] * (0.35 + 0.65 * ear.thump)))[:, None]
+        rgb += c["stem"] * (drawn * (0.18 + 0.9 * st["thorn"] * (0.35 + 0.65 * ear.thump)))[:, None]
         rgb += c["sun"] * (np.clip(1 - np.abs(st["way"] - head) / 0.07, 0, 1) * (head < 8))[:, None]
         if ear.beat and int(tn.since + 0.5) % 8 == 0:
             st["bloom"] += 1
@@ -225,11 +226,11 @@ def render(f, rgb):
         size = size - 3.0 * np.clip((tn.since - 5) / 9, 0, 1) ** 1.5
         away = np.sqrt(np.square(xyz - root).sum(axis=1))
         angle = np.arctan2(xyz[:, 1] - root[1], xyz[:, 0] - root[0] + 0.7 * (xyz[:, 2] - root[2])) / TAU
-        wound = (away / 0.85 - 2 * angle - 0.12 * tn.since) % 1.0      # petals wound round each other
+        wound = (away / 0.85 - (2 if tn.turn % 2 == 0 else -3) * angle - 0.12 * tn.since) % 1.0      # petals wound round each other
         on = away < size
         rgb *= np.where(on, 0.0, 0.5)[:, None]
         petal = on * (wound < 0.62) * (0.40 + 0.60 * (wound / 0.62) ** 2) * (0.85 + 0.15 * ear.thump)
         lip = on * (wound > 0.50) * (wound < 0.62)
         near = np.clip(1 - away / 3.2, 0, 1)[:, None]
         rgb += (c["silk"] + (c["crimson"] - c["silk"]) * near) * (petal * (1 - 0.8 * lip))[:, None]
-        rgb += c["sun"] * (lip * 1.0)[:, None]
+        rgb += (c["sun"] if tn.turn % 2 == 0 else c["blush"] * 1.1) * (lip * 1.0)[:, None]
