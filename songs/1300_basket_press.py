@@ -93,12 +93,12 @@ def render(f, rgb):
             ease("lid", 0.94 - 0.043 * turn, 0.3 if turn else 1.5)
             lid, much, weight = st["lid"], pressing * alive, st["thunk"]
         below = up < lid
-        wood = slat & below & (up % 0.25 > 0.018)  # iron hoops cross the slats
+        wood = slat & below & (up % 0.25 > 0.07)  # iron hoops cross the slats
         rgb[wall[wood]] += c["oak"] * ((0.30 + 0.25 * weight + 0.2 * stamping) * much * k["oak"])
         # beads in the gaps, pushed together as the lid comes down
         squeeze = (0.94 - lid) / 0.7
         cell = (up / max(lid, 0.05) * 7 + 0.25 * post + st["run"]) % 1
-        bead = ~slat & below & (np.abs(cell - 0.5) < 0.13 + 0.22 * squeeze + 0.10 * weight)
+        bead = ~slat & below & (np.abs(cell - 0.5) < 0.11 + 0.17 * squeeze + 0.08 * weight)
         tone = c["grape"] + (c["juice"] - c["grape"]) * float(np.clip(0.9 * weight * squeeze + stamping * 0.5, 0, 1))
         rgb[wall[bead]] += tone * ((0.42 + 0.30 * ear.rumble + 0.3 * weight + 0.2 * stamping) * much * k["juice"])
         # the lid, hard and pale, and the screw's thread above it
@@ -127,7 +127,7 @@ def render(f, rgb):
         head = 0.10 + 0.62 * float(np.exp(-t / 0.8))
         rgb[wall[~slat & (up < head)]] = c["juice"] * (0.95 * stamping)
         rgb[wall[~slat & (np.abs(up - head) < 0.025)]] = c["foam"] * stamping
-        pool = (st["rim"] | (st["fill"] > 0.7)) & (spill < 0.5 * st["fill"] + 0.02) & ~jet
+        pool = st["rim"] & (spill < 0.5 * st["fill"] + 0.02) & ~jet
         sway = 0.50 + 0.30 * np.sin(6.283 * (st["pool"][pool] * 2 - st["run"] * 1.5))
         rgb[ground[pool]] += c["rose"] * (sway * stamping * k["juice"])[:, None]
         if scene == 3 or s.drops > 1:  # it hits the roof as well

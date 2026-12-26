@@ -4,7 +4,8 @@ ones, and the line slides up and down the posts between them. As the filter open
 saw. The drop snaps it square: flat tops, sheer sides, and every beat the voltage flips, so what was
 top is bottom. The bass is the pulse width, the clap burns the sheer sides white, and the old trace
 fades slowly in blue-green behind the beam. Every eight bars the pitch steps to another number of
-waves, and from the second drop a detuned second oscillator in amber beats against the first.
+waves, and on every other pitch a detuned second oscillator beats against the first: short amber pulses
+running the opposite way. From the second drop it never leaves.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -32,11 +33,12 @@ def setup(cube):
 def trace(turn, y, width, square, saw, thick, tall):
     """Light on the beam, and on its sheer sides, for a wave at this point of its cycle."""
     q = turn % 1.0
-    sine = np.sin(2 * np.pi * q)
-    ramp = 1 - 2 * q
-    soft = sine + (ramp - sine) * saw
-    block = np.where(q < width, 1.0, -1.0)
-    wave = (soft + (block - soft) * square) * tall
+    wave = np.where(q < width, 1.0, -1.0).astype(np.float32)
+    if square < 0.99:
+        sine = np.sin(2 * np.pi * q)
+        soft = sine + (1 - 2 * q - sine) * saw
+        wave = soft + (wave - soft) * square
+    wave = wave * tall
     beam = np.clip(1.5 - np.abs(y * 1.12 - wave * 0.98) / thick, 0, 1)
     fall = np.minimum(q, 1 - q)  # the sheer side at the start of each cycle
     drop = np.abs(q - width)
@@ -66,7 +68,7 @@ def render(f, rgb):
     ease("saw", lean, 2.0)
     waves = WAVES[s.scene % 4] if busy > 0.4 else 2
     ease("count", waves, 0.25)
-    ease("second", 1.0 if s.drops >= 2 and storm else 0.0, 1.0)
+    ease("second", 1.0 if storm and (s.drops >= 2 or s.scene % 2) else 0.0, 1.0)
 
     # --- the beat ---
     if ear.beat and busy > 0.4:
@@ -84,14 +86,14 @@ def render(f, rgb):
     width = st["width"] if storm else 0.5
 
     turn = (st["lap"] - 0.125) * st["count"] + 0.25 - st["phase"] - st["slide"]
-    thick = 0.13 + 0.10 * st["kick"] * busy + 0.05 * h.level * busy
+    thick = 0.13 + (0.10 if storm else 0.20) * st["kick"] * busy + 0.05 * h.level * busy
     tall = 1.0 if busy > 0.4 else 0.80 + 0.20 * h.level
     beam, rise, fall = trace(turn, st["y"], width, st["square"], st["saw"], thick, tall)
     sheer = np.maximum(rise, fall) * (np.abs(st["y"]) < 1.1)
     now = np.maximum(beam, sheer * 0.9) * alive * s.hero_light
 
     # --- the phosphor remembers ---
-    st["trail"] *= np.exp(-beats / (0.42 if busy > 0.4 else 1.2))
+    st["trail"] *= np.exp(-beats / (0.32 if busy > 0.4 else 1.2))
     np.maximum(st["trail"], now, out=st["trail"])
     old = np.clip(st["trail"] - now, 0, 1) * st["face"] * s.light
     rgb += (0.55 * old**1.5)[:, None] * c["glow"]
@@ -100,8 +102,8 @@ def render(f, rgb):
     if st["second"] > 0.02:
         other = (st["lap"] - 0.125) * (st["count"] + 1) + 0.25 + st["phase"] + 1.5 * st["slide"]
         b2, r2, f2 = trace(other, st["y"], 0.28, st["square"], st["saw"], 0.12, 1.0)
-        amber = np.maximum(b2, 0.8 * np.maximum(r2, f2)) * (1 - 0.9 * now) * st["second"] * st["face"]
-        rgb += (amber * alive * s.light * (0.30 + 0.55 * st["clap"]))[:, None] * c["amber"]
+        amber = np.maximum(b2 * (st["y"] > 0), 0.8 * np.maximum(r2, f2)) * (1 - 0.9 * now) * st["second"] * st["face"]
+        rgb += (amber * alive * s.light * (0.45 + 0.55 * st["clap"]))[:, None] * c["amber"]
 
     power = 0.55 + 0.45 * max(st["kick"], h.level) if busy > 0.4 else 0.6 + 0.4 * h.level
     rgb += (beam * power * alive * s.hero_light * st["face"])[:, None] * c["beam"]

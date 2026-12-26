@@ -4,7 +4,8 @@ note, with wrists that flop from side to side on the offbeat. In the breakdown t
 eyes in the dark and four arms creeping higher. At the drop the village shambles anticlockwise: giants whose feet are on
 the bottom ring, whose lolling heads are on the top one and whose bodies show as they pass a post. One leg steps, the
 other drags. They walk into the posts, stagger, and shamble back in sickly mauve. Later there's a dance in the
-graves, two crowds that walk through each other, and hands climbing over hands."""
+graves, two crowds that walk through each other, and hands climbing over hands. In the last bars before each drop
+everything ducks back into the ground."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -12,8 +13,9 @@ API = 1
 SONG = {"title": "Zombie Village", "artist": "Ardalan", "bpm": 124.0, "seconds": 325}
 SWATCHES = {"mould": "#4fae12", "mauve": "#a22fae", "bone": "#aebcab", "eye": "#ffd21c"}
 #          where on the ring, half width, lean
-STONES = ((0.30, 0.10, 0.5), (1.71, 0.13, -0.7), (2.36, 0.09, 0.8), (0.67, 0.13, -0.4),
-          (3.64, 0.10, 0.6), (1.31, 0.11, 0.3), (2.74, 0.12, -0.6), (3.27, 0.12, -0.3))
+STONES = ((0.30, 0.14, 0.5), (1.71, 0.16, -0.7), (2.36, 0.13, 0.8), (0.67, 0.16, -0.4),
+          (3.64, 0.14, 0.6), (1.31, 0.15, 0.3), (2.74, 0.16, -0.6), (3.27, 0.16, -0.3))
+CROWD = (1.0, 2.38, 3.66, 0.2)  # strung out unevenly, so posts take turns showing a body
 EYES = (0.42, 2.8, 1.6, 3.3, 0.8, 2.25)
 
 
@@ -25,12 +27,12 @@ def setup(cube):
     u, y = u.astype(np.float32), y.astype(np.float32)
     low, high = np.flatnonzero(y < 0.16), np.flatnonzero(y > 0.84)
     near = np.round(u) % 4
-    post = np.flatnonzero(np.abs(gap(u, near)) < 0.085)  # with the corners at both ends
+    post = np.flatnonzero(np.abs(gap(u, near)) < 0.15)  # with the corners at both ends
     return {"hero": Hero("lead", 280, 900), "score": Score(), "clock": 0.0,
             "low": (low, u[low], y[low]), "high": (high, u[high], y[high]),
             "post": (post, near[post].astype(int), y[post], gap(u, near)[post]),
             "pop": np.zeros(len(STONES)), "reach": np.zeros(4), "notes": 0, "stone": 0, "blink": np.zeros(len(EYES)),
-            "loll": 0.0, "lolls": 1.0, "burst": 9.0, "flare": 0.0}
+            "loll": 0.0, "lolls": 1.0, "burst": 9.0, "flare": 0.0, "duck": 0.0}
 
 
 def gap(u, there):
@@ -96,33 +98,34 @@ def render(f, rgb):
                 continue
             q = gap(lu, u0 + lean * 0.35 * ly) / half
             shape = (np.abs(q) < 1) * ((np.abs(q) > 0.70) | (ly > 0.10)) * (ly < 0.15 * up + 0.005)
-            on_low[inks[tone]] += shape * much * (0.5 + 0.6 * up)
+            face = (np.abs(q) < 1) * (ly < 0.15 * up + 0.005) * 0.26
+            on_low[inks[tone]] += np.maximum(shape * (0.5 + 0.6 * up), face) * much
 
     def arms(reach, much, tone):
         """A stiff forearm up each post, with a hand hanging off one side of its end."""
         top = 0.10 + 0.80 * reach[which]
         turn = offbeat * np.where(which % 2, 1, -1)
         limp = turn * side > 0
-        arm = (py < top - 0.05) & (np.abs(side) < 0.072) & (py > 0.02)
-        hand = (py < top + 0.03) & (py > top - 0.13) & limp & (reach[which] > 0.04)
-        on_post[inks[tone]] += arm * (much * 0.75)
+        arm = (py < top - 0.05) & (py > 0.02)
+        hand = (py < top + 0.05) & (py > top - 0.15) & limp & (reach[which] > 0.04)
+        on_post[inks[tone]] += arm * np.where(np.abs(side) < 0.072, 0.75, 0.50) * much
         on_post[2] += hand * (much * (0.8 + 0.6 * st["flare"]))
 
     def giants(places, tones, much, heading):
         """Feet, head, outstretched arms, and a body wherever a post is close enough to show one."""
         for k, ((lead, drag, head), tone) in enumerate(zip(places, tones)):
             way = heading[k]
-            foot = block(gap(lu, lead + 0.10 * way), 0.11)
-            foot = np.maximum(foot, 0.5 * block(gap(lu, drag - 0.16 * way), 0.07) * (ly < 0.10))
+            foot = block(gap(lu, lead + 0.10 * way), 0.16)
+            foot = np.maximum(foot, 0.5 * block(gap(lu, drag - 0.16 * way), 0.11) * (ly < 0.10))
             on_low[inks[tone]] += foot * much
             tip = 0.07 * st["loll"] * (1 if k % 2 else -1)
             d = gap(hu, head + tip) * way
-            skull = block(d, 0.13)
-            arm = (d > 0.17) * (d < 0.44) * (hy < 0.90) * 0.7
-            hand = block(d - 0.45, 0.035) * ((hy > 0.90) == (offbeat > 0))
+            skull = block(d, 0.17)
+            arm = (d > 0.20) * (d < 0.46) * (hy < 0.91) * 0.7
+            hand = block(d - 0.48, 0.05) * ((hy > 0.90) == (offbeat > 0))
             on_high[inks[tone]] += (skull * (0.75 + 0.35 * h.level) + arm + hand) * much
             on_high[2] += skull * (st["flare"] * 0.7 * much)
-            here = np.abs(gap(which.astype(np.float32), head)) < 0.20
+            here = np.abs(gap(which.astype(np.float32), head)) < 0.36
             if here.any():
                 lean = np.where(py < 0.45, side * way < 0.045, side * way > -0.045)  # hips behind, chest in front
                 body = here & (py > 0.14) & (py < 0.80) & lean & (np.abs(py - 0.45) > 0.02)
@@ -139,15 +142,15 @@ def render(f, rgb):
                 a = gait(max(0.0, out - late) if k < 16 else 16.0)
                 b = gait(max(0.0, back - late))
                 stagger = -0.10 * np.sin(np.pi * min(1.0, bump / 1.5)) if bump > 0 else 0.0
-                places.append([i + v - w + stagger for v, w in zip(a, b)])
+                places.append([CROWD[i] + v - w + stagger for v, w in zip(a, b)])
             tone = "mould" if k < 16.5 else "mauve"
             giants(places, [tone] * 4, alive, heading)
-            if 0 < bump < 2:  # the post rings where they hit it
-                ring = np.clip(1.5 - np.abs(py - 0.45 - 0.0) / (0.10 + 0.35 * bump), 0, 1) * np.exp(-bump / 0.6)
+            if 0 < bump < 2:  # the post rings where the first one hits it
+                ring = np.clip(1.5 - np.abs(py - 0.45) / (0.10 + 0.35 * bump), 0, 1) * np.exp(-bump / 0.6) * (which == 1)
                 on_post[2] += ring * (alive * 0.8)
         else:  # two crowds that walk through each other
             there = gait(t % 16)
-            places = [[i + v for v in there] if i % 2 else [i - v for v in there] for i in range(4)]
+            places = [[CROWD[i % 3] + 0.6 * (i // 3) + v * (1 if i % 2 else -1) for v in there] for i in range(4)]
             giants(places, ["mould" if i % 2 else "mauve" for i in range(4)], alive, [1 if i % 2 else -1 for i in range(4)])
     elif scene == 1:  # a dance in the graves: two arms up, two down, and the stones jump
         turn = (np.arange(4) + int(t) // 2) % 2  # they swap places every two beats
@@ -159,39 +162,56 @@ def render(f, rgb):
         stones(alive, "mould")
         d = np.abs(gap(hu, np.round(hu)))
         on_high[2] += (d < 0.26) * (d > 0.10) * (st["flare"] ** 2 * alive)
+        for k, u0 in enumerate((0.5, 1.5, 2.5, 3.5)):  # one looks in over the edge of every side, head lolling
+            on_high[1 if int(t) // 8 % 2 else 0] += block(gap(hu, u0 + 0.12 * st["loll"] * (1 if k % 2 else -1)), 0.17) * (alive * (0.5 + 0.4 * h.level))
     elif scene == 3:  # hands climb over hands, up two posts and then the other two
-        pair = (which + int(t) // 8) % 2 == 0
+        near = (which + int(t) // 8) % 2 == 0
+        pair = np.where(near, 1.0, 0.5)  # the other two posts follow, half as bright
         climb = t % 8
         for j in range(4):
             n = np.floor(climb)
             rise = 0.06 + 0.125 * (n + (min(1.0, p / 0.35) if (int(n) + j) % 2 else 0.0)) - 0.22 * j
             left = (side > 0) == bool(j % 2)
-            grip = pair * left * block(py - rise, 0.055, 0.01) * (rise > 0)
-            wrist = pair * left * (py < rise - 0.07) * (py > rise - 0.17) * 0.55
+            grip = pair * left * block(py - rise, 0.065, 0.01) * (rise > 0)
+            wrist = pair * left * (py < rise - 0.075) * (py > rise - (0.44 if j < 2 else 0.20)) * 0.5
             on_post[2] += grip * (alive * (0.75 + 0.5 * st["flare"]))
             on_post[1 if j % 2 else 0] += wrist * (alive * 1.4)
         st["pop"] = np.maximum(st["pop"] * np.exp(-beats / 0.8), 0)
         if ear.beat:
             st["stone"] += 1
-            st["pop"][[st["stone"] % 8, (st["stone"] + 3) % 8]] = 1.0
+            st["pop"][[(st["stone"] + j) % 8 for j in (0, 3, 5)]] = 1.0
         stones(alive, "mould")
         around = gap(hu, gait(t % 16)[0]) % 2.0
-        on_high[1] += block(around - 1, 0.13) * (alive * (0.5 + 0.5 * h.level))
+        on_high[1] += block(around - 1, 0.20) * (alive * (0.5 + 0.5 * h.level))
     else:
         # --- the graveyard: stones pop up a few at a time, arms answer the lead ------------------
-        many = min(5, 2 + s.opened // 24) if not s.drops else 3
+        many = min(5, 3 + s.opened // 24) if not s.drops else 4
         st["pop"] *= np.exp(-beats / (2.2 + 3 * rest))
         if ear.beat and s.drive > 0.4:
             st["stone"] += 1
             for j in range(many):
                 st["pop"][(st["stone"] + 3 * j) % len(STONES)] = 1.0
         stones(alive * (1 - 0.5 * rest), "mould")
-        creep = np.clip(s.calm / 40, 0, 0.75) * np.array([1.0, 0.72, 0.86, 0.6]) if s.drive < 0.5 else 0.0
-        arms(np.clip(np.maximum(st["reach"], creep), 0, 1), alive * (1 - 0.25 * rest), "mould")
+        creep = np.clip(0.15 + s.calm / 32, 0, 0.75) * np.array([1.0, 0.72, 0.86, 0.6]) if s.drive < 0.5 else 0.0
+        # While the drums play the arms heave up and sink in turn, two on each beat
+        heave = 0.0
+        if s.drive > 0.5:
+            heave = (0.30 + 0.10 * min(3, s.opened // 32)) * np.where(np.arange(4) % 2 == int(t) % 2, 1 - 0.5 * p, 0.45)
+        arms(np.clip(np.maximum(st["reach"], np.maximum(creep, heave)), 0, 1) * (1 - 0.85 * st["duck"]), alive * (1 - 0.25 * rest), "mould")
         for u0, wide in zip(EYES, st["blink"]):  # eyes open for a note, and close slowly
             if wide > 0.05:
-                d = np.abs(np.abs(gap(hu, u0)) - 0.055)
-                on_high[3] += (d < 0.032) * (np.abs(hy - 0.93) < 0.09 * min(1.0, 2 * wide)) * (alive * (0.4 + 0.7 * wide))
+                d = np.abs(np.abs(gap(hu, u0)) - 0.085)
+                on_high[3] += (d < 0.055) * (np.abs(hy - 0.93) < 0.09 * min(1.0, 2 * wide)) * (alive * (0.4 + 0.7 * wide))
+
+    # Mist lies over the graves: long low banks of it, drifting round the ring, thicker while the drums play
+    bank = np.sin(np.pi * (lu + 0.03 * t)) + 0.55 * np.sin(np.pi * (1.5 * lu - 0.05 * t) + 1.0)
+    on_low[0] += (bank > (0.2 if s.drive > 0.5 else 0.5)) * (ly < 0.09) * (0.21 * alive * (1 - st["duck"]))
+
+    st["duck"] += ((1.0 if s.togo < 8 else 0.0) - st["duck"]) * (1 - np.exp(-beats / (1.0 if s.togo < 8 else 0.1)))
+    if st["duck"] > 0.01:  # they all duck before a drop
+        st["pop"] *= np.exp(-beats * st["duck"])
+        for part in (on_low, on_high, on_post):
+            part *= 1 - 0.6 * st["duck"]
 
     if st["burst"] < 2.5:  # the trapdoors bang open and light runs out of each corner grave
         d = np.abs(gap(lu, np.round(lu)))

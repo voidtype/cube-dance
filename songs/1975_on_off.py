@@ -1,5 +1,5 @@
-"""Weight on, weight off. Two posts are a dancer's legs. All the light in the cube stands in one of them, bone white,
-and on the beat it's gone and stands in the other, with nothing between and no fade. The stab of the track is the
+"""Weight on, weight off. The two front posts are a dancer's legs. All the light stands in one of them, bone white,
+and on the beat it's gone and stands in the other, with nothing between and no fade. A partner on the back posts joins in. The stab of the track is the
 knee: a hard bright block that drops down the loaded leg, and for minutes only its depth changes. In a breakdown the
 dancer sinks, one slow step a bar. At the drop both legs are off for a whole beat of airborne dark, then the landing:
 hard sulphur across the floor from the foot that came down. The second drop is danced on the hands, upside down."""
@@ -54,15 +54,17 @@ def render(f, rgb):
     if s.drop or ear.beat and (not rest or st["slow"] > 3.5):
         st["steps"] += 1
         st["stamp"] = st["slow"] = 0.0
-        k = st["steps"]
-        pair = (k // 32) % 2  # every eight bars the dancer turns to use the other two posts
-        if act == "turn":
-            st["on"] = k % 4 if not hands else -k % 4
-        elif act == "split":
-            st["on"] = k % 2
-        else:
-            st["on"] = (2 * (k % 2) + pair) % 4 if raging else (k % 2 + pair) % 4
-    on = st["on"]
+        st["on"] = st["steps"] % 2
+    # The front posts are the dancer's, so the crowd sees every step. The partner behind stands on the same side, then
+    # after eight bars on the other one, so the weight crosses the cube corner to corner.
+    k, on = st["steps"], st["on"]
+    crossed = act == "split" or (k // 32) % 2 == 1
+    front, back = (0, 3)[on], (1, 2)[on ^ crossed]
+    hold = s.togo < 8 and not rest  # the last two bars: the partner has gone and the step gets small
+    partner = not hold and (raging or rest or s.opened > 16)
+    feet = np.zeros(5, bool)  # one spare at the end, for lights that belong to no foot
+    feet[front] = True
+    feet[back] = partner
 
     # The knee: every stab bends it to a new depth, deeper as the acts go by
     st["since"] += beats
@@ -82,39 +84,41 @@ def render(f, rgb):
     hit = float(np.exp(-st["stamp"] / 0.35))
     bend = float(np.exp(-st["since"] / 0.6))
     air = s.togo < 1.0 and not raging  # both feet off the ground
-    if act == "split":  # opposite posts together, the floor empty
-        loaded = (st["leg"] >= 0) & (st["leg"] % 2 == on % 2)
-    else:
-        loaded = st["leg"] == on
+    loaded = feet[st["leg"]]
     shin = loaded & (tall < knee)
     thigh = loaded & (tall >= knee) & (tall < hip)
     block = loaded & (np.abs(tall - knee) < 0.055 + 0.045 * bend)
-    level = 0.58 if act == "legs" else 0.42
-    white += shin * level + thigh * (level * 0.62)
-    joint += block * (0.45 + 0.75 * bend)
-    planted = st["foot"][floor]
-    planted = (planted >= 0) & ((planted % 2 == on % 2) if act == "split" else (planted == on))
+    level = 0.40 if act == "legs" else 0.36
+    white += shin * level + thigh * (level * 0.55)
+    joint += block * (0.65 + 0.45 * bend)
+    planted = feet[st["foot"][floor]]
+    way = st["reach"][floor, front]
+    if partner:
+        way = np.minimum(way, st["reach"][floor, back])
     if act == "legs":
         white += planted * (0.45 + 0.55 * hit * s.drive)
+        # The weight presses a short pool of light into the floor, wider as the track goes on. In a breakdown it creeps out.
+        pool = min(2.3, 0.45 + 0.1 * st["slow"] + 0.012 * s.calm) if rest else 0.45 + 0.17 * min(3, s.opened // 32) + 0.35 * hit
+        if not hold:
+            white += (way < pool) * ~planted * (0.22 + 0.25 * hit * s.drive)
 
     # --- the landing: sulphur, with a hard front, out from the foot --------------------------
-    way = st["reach"][floor, on]
     if act != "legs":
         acid += planted * 1.0
     if act == "stamp":
         if s.since < 4:  # right across the floor, then drawn back foot by foot
             acid += way < min(5.4, 2.6 + 9 * s.since)
         else:
-            far = 2.75 * min(1.0, 0.35 + 5 * st["stamp"]) * (1.0 if st["stamp"] < 0.55 else 0.42)
+            far = 2.7 * min(1.0, 0.35 + 5 * st["stamp"]) * (1.0 if st["stamp"] < 0.55 and not hold else 0.42)
             acid += way < far
     elif act == "turn":  # a pivot: the free leg sweeps the opposite side
-        free = st["reach"][floor, (on + 2) % 4]
+        free = st["reach"][floor, (3, 0)[on]]
         acid += (way < 0.9) * 1.0
-        acid += (free < 1.3) * (0.75 if st["stamp"] > 0.45 else 0.0)
+        if not hold:
+            acid += (free < min(2.2, 6 * (st["stamp"] - 0.45))) * 0.75
     elif act == "split":  # a line slides out along the floor from both feet, as deep as the knee is low
-        out = 0.35 + 1.0 * np.clip((0.62 - knee) / 0.35, 0, 1)
-        both = np.minimum(st["reach"][floor, on % 2], st["reach"][floor, on % 2 + 2])
-        acid += both < out
+        out = 0.65 + 1.0 * np.clip((0.62 - knee) / 0.35, 0, 1)
+        acid += way < (out if not hold else 0.5)
     np.minimum(acid, 1.0, out=acid)
     if s.drops and s.since < 1.5:  # the landing goes through the knees
         joint += loaded * 0.5 * np.exp(-s.since / 0.4)

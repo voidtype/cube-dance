@@ -1,9 +1,9 @@
 """The dance floor as a guillotine. A slanted silver blade is winched up the posts one click a beat, over
 a row of glitter-red heads that nod along the floor. It hangs at the top through the build, the last thing
-lit. The drop lets go of the rope: it falls in a third of a beat, slams the floor and splashes red up the
-posts, and the heads roll off along the edges, shedding sequins, and go on dancing without their bodies.
+lit. The drop lets go of the rope: a solid slab of silver a third of a post thick falls from roof to floor in a
+third of a beat, red goes up all four posts to the roof where it lands, and the heads roll off along the edges, shedding sequins, and go on dancing without their bodies.
 The riff is a sword: every note is one more tilted cut through the cube, silver on one side and red on the
-other. The second drop is scissors as well: two upright blades shut from the sides while the first one falls.
+other. The second drop is scissors as well: two upright slabs shut from both sides at once while the first one falls.
 """
 import numpy as np
 
@@ -26,6 +26,7 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 1500), "score": Score(), "at": g, "walk": Walkers(cube, HEADS),
             "cuts": [], "turns": (cube.xyz @ turns.T).astype(np.float32), "n": 0,
             "slant": (g.up - 0.09 * g.x - 0.04 * g.z).astype(np.float32), "xyz": cube.xyz.astype(np.float32),
+            "tall": (np.abs(g.x) > 0.69) & (np.abs(g.z) > 0.69), "bigs": 0, "snip": 9.0,
             "blade": 0.0, "to": 0.0, "fall": 9.0, "hit": 9.0, "roll": np.zeros(HEADS), "sequins": np.zeros(cube.n, np.float32),
             "seats": 0.14 + 0.72 * np.arange(HEADS) / (HEADS - 1), "loose": 0.0, "big": 999.0, "rest": 0.0, "weight": 0.0, "party": 0.0, "tick": 0.0, "fallen": 0,
             "pace": np.where(np.arange(HEADS) % 2, -1, 1) * (0.55 + 0.08 * np.arange(HEADS))}
@@ -65,7 +66,7 @@ def render(f, rgb):
     if f.discontinuity:
         st["cuts"].clear()
         st["sequins"][:] = 0
-        st.update(blade=0.0, to=0.0, fall=9.0, hit=9.0, loose=0.0, fallen=0, big=999.0, rest=0.0, party=0.0)
+        st.update(blade=0.0, to=0.0, fall=9.0, hit=9.0, loose=0.0, fallen=0, snip=9.0, big=999.0, rest=0.0, party=0.0)
     alive = min(1.0, 3 * f.energy)
     calm = s.drive < 0.5
     twin = 0.5 + 0.5 * np.sin(6.283 * (g.grain * 37 + 1.7 * f.t * (0.5 + g.grain)))
@@ -77,6 +78,7 @@ def render(f, rgb):
     goal = s.drive * (1.0 if st["big"] < 96 else 0.0)
     st["party"] = 1.0 if big else st["party"] + (goal - st["party"]) * (1 - np.exp(-beats / 3))
     party = st["party"]
+    st["bigs"] += big
     chop = big or f.pad["chop"].pressed
     if ear.beat and not chop:
         if party > 0.5 and st["fall"] > 15.5:
@@ -87,6 +89,9 @@ def render(f, rgb):
     if chop:
         st.update(fall=0.0, hit=9.0, blade=1.0, to=0.0, fallen=st["fallen"] + 1)
         st["loose"] = 1.0
+        if st["bigs"] >= 2 if big else st["fallen"] % 2 == 0:  # scissors as well
+            st["snip"] = 0.0
+    st["snip"] += beats
     st["fall"] += beats
     st["hit"] += beats
     st["tick"] *= np.exp(-beats / 0.25)
@@ -105,8 +110,11 @@ def render(f, rgb):
     kick = ear.thump
     if party > 0.05 or splash > 0.02:
         jet = (0.16 + 0.95 * splash) * (0.25 + 0.75 * g.lane) * (0.45 + 0.55 * kick) * max(splash, 0.8 * party)
-        inked = np.clip((jet - g.up) * 30, 0, 1) * g.post
-        rgb += c["red"] * (inked * (0.35 + 0.5 * twin) * alive)[:, None]
+        inked = np.clip((jet - g.up) * 30, 0, 1) * g.post * (0.45 + 0.5 * twin)
+        if st["hit"] < 6:  # where it lands: every strip of every post, floor to roof, then it drains
+            high = 1.1 * min(1.0, 0.2 + st["hit"] / 0.3) - max(0.0, st["hit"] - 1.5) * (0.12 + 0.35 * g.lane)
+            inked = np.maximum(inked, np.clip((high - g.up) * 30, 0, 1) * st["tall"] * (1.0 - 0.25 * twin))
+        rgb += c["red"] * (inked * alive)[:, None]
     # The block they lie on: a thin wine line, front and back, only while the blade is hanging
     seat = (g.up < 0.05) * (np.abs(g.x) < 0.8) * (np.abs(g.z) > 0.9)
     rgb += c["wine"] * (seat * alive * (0.35 + 0.5 * kick * s.drive) * (1 - st["loose"]))[:, None]
@@ -127,11 +135,11 @@ def render(f, rgb):
     for k in range(3):
         gap += np.square(np.subtract.outer(st["xyz"][:, k], there[:many, k].astype(np.float32)))
     near = gap.min(axis=1)
-    size = 0.17 + 0.05 * kick * s.drive + 0.05 * party
+    size = 0.23 + 0.05 * kick * s.drive + 0.05 * party
     head = np.clip((size - np.sqrt(near)) * 25, 0, 1)
     st["sequins"] = np.maximum(st["sequins"] * np.exp(-beats / 3.5), head * st["loose"])
     rgb *= (1 - 0.7 * head)[:, None]
-    rgb += c["red"] * (head * f.knob["heads"] * (0.7 + 0.5 * twin) * alive * 1.2)[:, None]
+    rgb += c["red"] * (head * f.knob["heads"] * (1.5 + 0.7 * twin) * alive * 1.2)[:, None]
     rgb += c["steel"] * (head * (twin > 0.93) * alive)[:, None]
     shed = st["sequins"] * (g.grain > 0.72) * (1 - head) * twin
     rgb += (c["sequin"] * (shed * 1.1)[:, None] + c["steel"] * (shed * (g.grain > 0.92))[:, None]) * alive
@@ -158,17 +166,24 @@ def render(f, rgb):
         rgb += c["steel"] * (metal * 1.35 * power)[:, None] + c["red"] * (wound * 1.0 * power)[:, None]
 
     # The blade itself: a hard lower edge, dull steel above it, and the streak it leaves
-    edge = st["slant"] - 0.10 - 0.72 * st["blade"]
-    body = (edge > 0) & (edge < 0.12)
-    lip = (edge > 0) & (edge < 0.05)
+    dropping = st["fall"] < 0.34 or st["hit"] < 0.5
+    if dropping:  # a slab with a hard lower edge, from above the roof to the floor
+        edge = st["slant"] + 0.10 - 0.98 * st["blade"]
+        body = lip = (edge > 0) & (edge < 0.38)
+    else:
+        edge = st["slant"] - 0.10 - 0.72 * st["blade"]
+        body = (edge > 0) & (edge < 0.20)
+        lip = (edge > 0) & (edge < 0.08)
     shown = alive * s.hero_light * (0.75 + 0.25 * s.drive)
     rgb *= (1 - 0.8 * body)[:, None]
-    rgb += c["steel"] * ((0.28 * body + (0.75 + 0.5 * st["tick"]) * lip) * shown)[:, None]
+    rgb += c["steel"] * ((0.35 * body + (0.85 + 0.5 * st["tick"]) * lip) * max(shown, float(dropping)))[:, None]
     if falling > 0.03:
-        rgb += c["steel"] * ((edge > 0) * g.post * falling * 1.1 * np.clip(1.25 - edge, 0, 1))[:, None]
-        if st["fallen"] % 2 == 0 or st["fallen"] > 8:  # scissors: two upright blades shut from the sides
-            shut = np.abs(np.abs(g.x) - np.clip(1 - (st["fall"] / 0.34) ** 2, 0, 1))
-            rgb += c["steel"] * ((shut < 0.10) * ~g.post * falling)[:, None]
+        rgb += c["steel"] * ((edge > 0) * g.post * (g.lane < 0.5) * falling * 0.7 * (st["hit"] > 0.5) * np.clip(1.1 - edge, 0, 1))[:, None]
+    if st["snip"] < 5:  # the scissors: they shut from both sides together, and stay shut for a beat
+        inner = 0.98 * max(0.0, 1 - (st["snip"] / 0.34) ** 2)
+        shut = (np.abs(g.x) >= inner - 0.04) & (np.abs(g.x) < inner + 0.34)
+        rgb *= (1 - 0.8 * shut)[:, None]
+        rgb += c["steel"] * (shut * 1.15 * float(np.exp(-max(0.0, st["snip"] - 1.3) / 0.8)))[:, None]
     slam = np.exp(-st["hit"] / 0.5) if st["hit"] < 9 else 0.0
     if slam > 0.02:
         rgb += c["steel"] * ((g.up < 0.07) * slam * 1.2)[:, None]

@@ -29,12 +29,11 @@ def setup(cube):
 
 
 def paint(rgb, mask, col):
-    rgb *= (1 - mask)[:, None]
-    rgb += mask[:, None] * col
+    rgb[mask] = col
 
 
 def between(v, a, b):
-    return ((v > a) & (v < b)).astype(np.float32)
+    return (v > a) & (v < b)
 
 
 def render(f, rgb):
@@ -67,10 +66,8 @@ def render(f, rgb):
     step = q["rail"] & ~q["top"]
     slap = q["rail"] & q["top"]
     kick, clap = q["stomp"], q["clap"]
-    m = step * (run < 0.25 + 0.75 * kick) * kick * (0.35 + 0.65 * loud)
-    paint(rgb, m.astype(np.float32), c["mint"])
-    m = slap * (np.abs(run - 0.5) < 0.5 * clap) * clap * (0.3 + 0.7 * loud)
-    paint(rgb, m.astype(np.float32), c["jaundice"])
+    paint(rgb, step & (run < 0.25 + 0.75 * kick), c["mint"] * kick * (0.35 + 0.65 * loud))
+    paint(rgb, slap & (np.abs(run - 0.5) < 0.5 * clap), c["jaundice"] * clap * (0.3 + 0.7 * loud))
 
     if chase:
         # Caterpillar steps: it bunches up, then reaches
@@ -92,16 +89,16 @@ def render(f, rgb):
             v = 2.0 - (nose - 1.55 - ring) % 4   # his head leads, the shoes follow
         man = q["face"]
         lean = 0.12 * kick
-        paint(rgb, man * between(v, 0.35 - lean, 1.36), c["mint"] * (0.55 + 0.45 * kick))
-        paint(rgb, man * between(v, 0.12 - lean, 0.27 - lean), c["jaundice"])
-        paint(rgb, man * between(v, 1.45, 1.95 + 0.12 * h.level), c["jaundice"] * (0.75 + 0.25 * h.level) + 0.25 * q["say"] * c["tooth"])
+        paint(rgb, q["front"] & between(v, 0.35 - lean, 1.36), c["mint"] * (0.55 + 0.45 * kick))
+        paint(rgb, man & between(v, 0.12 - lean, 0.27 - lean), c["jaundice"])
+        paint(rgb, man & between(v, 1.45, 1.95 + 0.12 * h.level), c["jaundice"] * (0.75 + 0.25 * h.level) + 0.25 * q["say"] * c["tooth"])
         for w in worms:
-            body = man * (w < length)
-            paint(rgb, (man * ((w < length + 0.10) | (w > 3.9))).astype(np.float32), np.zeros(3, np.float32))
+            body = man & (w < length)
+            paint(rgb, man & ((w < length + 0.10) | (w > 3.9)), 0.0)
             hair = ((w / length * 5 + 0.12 * q["deep"]) % 1 < 0.58)
             hump = 0.55 + 0.45 * np.sin(np.pi * part)
-            paint(rgb, (body * hair).astype(np.float32), c["plum"] * hump)
-            paint(rgb, (man * (w < 0.10)).astype(np.float32), c["tooth"])
+            paint(rgb, body & hair, c["plum"] * hump)
+            paint(rgb, man & (w < 0.10), c["tooth"])
     else:
         side = q["side"]
         v = q["man"][side]
@@ -110,12 +107,12 @@ def render(f, rgb):
         glow = 0.25 + 0.75 * alive
         bob = 0.10 * kick
         # suit, shoe, collar gap, head, and a yellow hand waving on the far post
-        paint(rgb, where * between(v, 0.02, 1.26 - bob), c["mint"] * (0.42 + 0.35 * kick) * glow)
-        paint(rgb, where * between(v, -0.36 - 0.35 * kick, -0.03), c["suit"] * glow)
+        paint(rgb, q["front"] & between(v, 0.02, 1.26 - bob), c["mint"] * (0.42 + 0.35 * kick) * glow)
+        paint(rgb, q["front"] & between(v, -0.36 - 0.35 * kick, -0.03), c["suit"] * glow)
         jaw = 1.70 + 0.22 * h.level
-        paint(rgb, where * between(v, 1.33 - bob, jaw - bob), c["jaundice"] * (0.55 + 0.45 * h.level) * glow)
+        paint(rgb, where & between(v, 1.33 - bob, jaw - bob), c["jaundice"] * (0.55 + 0.45 * h.level) * glow)
         wave = 2.3 + 0.45 * (1 - h.pitch)
-        paint(rgb, where * between(v, wave, wave + 0.24), c["jaundice"] * (0.3 + 0.7 * h.level) * glow)
+        paint(rgb, where & between(v, wave, wave + 0.24), c["jaundice"] * (0.3 + 0.7 * h.level) * glow)
         # the moustache, still on the side he has just left
         if s.opened >= 8 or s.calm > 16:
             w = q["man"][q["glue"]] - WRONG[q["wrong"]]
@@ -123,8 +120,8 @@ def render(f, rgb):
             land = np.exp(-max(0.0, q["late"] - 1) * 4)
             reach = 0.30 + 0.12 * land
             d = np.abs(w) + 0.05 * upside * deep
-            paint(rgb, where * between(d, -1, reach + 0.09), c["plum"] * (0.8 + 0.2 * land))
-            paint(rgb, where * between(d, 0.035, reach), np.zeros(3, np.float32))
+            paint(rgb, where & between(d, -1, reach + 0.09), c["plum"] * (0.8 + 0.2 * land))
+            paint(rgb, where & between(d, 0.035, reach), 0.0)
     rgb *= max(s.light, 0.0)
     if not chase and s.light < 0.95:   # only his worried head is left before the drop
         v = q["man"][q["side"]]

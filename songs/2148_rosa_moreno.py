@@ -79,31 +79,32 @@ def render(f, rgb):
         st["clap"][st["count"] % 2] = 1.0
     opened = st["open"]
     clap = st["clap"][st["dot"] % 2]
-    size = 0.25 + 0.14 * clap
+    size = 0.19 + 0.16 * clap
     hat = np.clip((size - st["off"]) * 14, 0, 1)
     gap = np.clip(np.abs(((st["dot"] + DOTS // 2) % DOTS) - DOTS // 2) - 0.5, 0, 1)    # nobody stands in her place
     hats = hat * (0.34 + 0.66 * clap) * alive
     paint(rgb, hats * st["floor"] * gap * (1 - 0.85 * opened), c["straw"])
     # The same people, seen as a lamplit crowd: they lean up the posts on the clap, and sway overhead
     tall = -0.35 + 0.30 * st["bloom"] + 0.16 * (st["clap"][0] - st["clap"][1]) * np.sign(g.x * g.z)
-    crowd = np.clip((tall - g.y) * 8, 0, 1) * ~st["floor"]
-    paint(rgb, crowd * (0.34 + 0.25 * (np.sin(g.y * 26) > 0)) * alive * (1 - opened), c["amber"])
-    lamp = np.clip((0.30 - np.abs((g.across * 0 + st["u"] * 2 + 0.35 * np.sin(st["swing"] * 1.6)) % 1.0 - 0.5)) * 12, 0, 1)
+    crowd = np.clip((tall - g.y) * 8, 0, 1) * ~st["floor"] * g.post
+    if opened < 0.97:
+        paint(rgb, crowd * (0.06 + 0.60 * (np.sin(g.y * 26) > 0)) * alive * (1 - opened), c["amber"])
+    lamp = np.clip((0.19 - np.abs((st["u"] * 2 + 0.35 * np.sin(st["swing"] * 1.6)) % 1.0 - 0.5)) * 12, 0, 1)
     paint(rgb, lamp * st["roof"] * (0.26 + 0.34 * st["bloom"]) * alive * (1 - 0.8 * opened), c["straw"])
 
     # The skirts: a fan of pleats from the middle of the top of each side, hem on the floor and up the posts
     if opened > 0.01:
         lift = 0.5 + 0.5 * np.sin(st["swing"] * 0.9)
-        wide = opened * (45 + 9 * lift + 9 * st["push"])
+        wide = opened * (27 + 16 * lift + 13 * st["push"])      # up and out on every phrase
         lean = 7 * np.sin(st["swing"] * 1.8)               # hips
         fan = st["fan"] - lean
         cloth = np.clip((wide - np.abs(fan)) * 0.5, 0, 1)
-        pleat = (fan / 9.0 + 0.9 * np.sin(st["swing"] * 1.8 + 0.6)) % 1.0
-        fold = np.clip((0.34 - np.abs(pleat - 0.5)) * 12, 0, 1)
-        hem = np.clip(1 - np.abs(np.abs(fan) - wide + 3) / 3.0, 0, 1)
+        pleat = (fan / 17.0 + 0.7 * np.sin(st["swing"] * 1.8 + 0.6)) % 1.0
+        fold = np.clip((0.27 - np.abs(pleat - 0.5)) * 14, 0, 1)
+        hem = np.clip(1 - np.abs(np.abs(fan) - wide + 3) / 4.0, 0, 1)
         body = cloth * alive * ~st["roof"]
         paint(rgb, body * fold * (0.62 + 0.38 * s.ear.thump * 0.6 + 0.2 * st["bloom"]), c["cream"])
-        paint(rgb, body * (1 - fold) * 0.30, c["rose"])
+        paint(rgb, body * (1 - fold) * 0.085, c["rose"])
         paint(rgb, hem * alive * ~st["roof"] * opened, c["red"])
     rgb *= s.light
 

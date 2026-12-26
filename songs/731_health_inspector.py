@@ -1,7 +1,7 @@
 """A health inspector on something strong. A counter of tidy pastel dots runs along the frame, and a big round
 magnifying glass drifts round the front of it. Under the glass the dots balloon into fat jellied sweets of lilac,
 peach and aqua, and what it has passed stays swollen for a while. Every note of the tune hops the glass along and
-lights up what is under it. When the big tune lands the glass inspects itself: lenses open inside lenses, then two
+lights the sweets under it from inside, and the clap glints on its rim. When the big tune lands the glass inspects itself: lenses open inside lenses, then two
 pass through each other, then four sit on the corners and bob. In the breakdown only what the glass sees is there."""
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -19,7 +19,7 @@ def setup(cube):
     at = Place(cube)
     xyz = np.array(cube.xyz, np.float32)
     axis = np.abs(xyz).argmin(axis=1)
-    near = np.where(at.z > 0.85, 1.0, np.where(at.z > -0.85, 0.55, 0.30))
+    near = np.where(at.z > 0.85, 1.0, np.where(at.z > -0.85, 0.42, 0.20))
     return {"hero": Hero("lead", 300, 900), "score": Score(), "at": at, "xyz": xyz, "axis": axis,
             "row": np.arange(cube.n), "near": near.astype(np.float32), "fat": np.zeros(cube.n, np.float32),
             "walk": 0.6, "goal": 0.6, "bob": 0.0, "pop": 0.0, "burst": [], "hop": 0, "spin": 0.0, "clap": 0.0}
@@ -63,21 +63,21 @@ def render(f, rgb):
     act = 3 if s.drops else min(3, s.opened // 48)
 
     # Each lens: middle, radius, how much it magnifies. Later ones look at what the earlier ones show
-    main = (rail(q), (0.66 + 0.10 * thump + 0.10 * pop) * big, 2.7)
+    main = (rail(q), (0.92 + 0.12 * thump + 0.10 * pop) * big, 3.0)
     if storm > 0.5:
         scene = s.scene % 4
         if scene == 0:
             lift = np.array([0.0, 0.16 * (2 * bob - 1)], np.float32)
-            lenses = [(lift, (1.22 + 0.10 * thump) * big, 1.5), (-lift, (0.80 - 0.10 * bob) * big, 1.9),
-                      (rail(q) * 0.45, 0.30 * big, 1.7)]
+            lenses = [(lift, (1.24 + 0.10 * thump) * big, 2.0), (-lift, (0.60 - 0.08 * bob) * big, 1.8),
+                      (rail(q) * 0.45, 0.28 * big, 1.8)]
         elif scene == 1:
-            lenses = [(rail(st["spin"] * 2), (0.84 + 0.10 * thump) * big, 2.2), (rail(0.5 - st["spin"] * 2), (0.74 + 0.10 * pop) * big, 1.9)]
+            lenses = [(rail(st["spin"] * 2), (1.05 + 0.12 * thump) * big, 2.8), (rail(0.5 - st["spin"] * 2), (0.90 + 0.12 * pop) * big, 2.2)]
         elif scene == 2:
             lenses = [(np.array([x, y + 0.18 * (bob if x * y > 0 else 1 - bob)], np.float32),
                        (0.42 + 0.26 * (bob if x * y > 0 else 1 - bob)) * big, 2.5)
                       for x in (-1.15, 1.15) for y in (-1.2, 1.1)]
         else:
-            lenses = [(rail(q), (1.15 + 0.12 * thump) * big, 1.8), (rail(q) * 0.9, (0.36 + 0.12 * pop) * big, 1.9)]
+            lenses = [(rail(q), (1.45 + 0.15 * thump) * big, 2.6), (rail(q) * 0.7, (0.36 + 0.12 * pop) * big, 1.9)]
     elif act >= 2 and drive > 0.4:  # a colleague comes in from the other side
         lenses = [main, (rail(q + 0.5), (0.48 + 0.10 * bob) * big, 2.2)]
     else:
@@ -114,24 +114,22 @@ def render(f, rgb):
     off = np.abs(u - n - 0.5) * PITCH
     kind = (n + st["at"].edge) % 3
     turn = (n + st["at"].edge + ear.beats) % 2  # every other dot jumps on the kick
-    size = (0.024 + 0.030 * st["fat"] * drive + 0.034 * thump * turn + 0.022 * ear.rumble * drive
+    size = (0.022 + 0.026 * st["fat"] * drive + 0.036 * thump * turn + 0.014 * ear.rumble * drive
             + 0.012 * deep) * k["sweets"]
     shape = np.clip((size - off) / 0.010 + 0.5, 0, 1)
     core = np.clip(1 - off / size, 0, 1)
     plain = (0.16 + 0.44 * drive) * (1 - 0.35 * h.shine * drive) * st["near"]
-    glow = np.where(deep > 0, 0.72 + 0.28 * thump, plain * (0.8 + 0.7 * st["fat"] + 0.5 * thump * turn))
+    glow = np.where(deep > 0, 0.62 + 0.38 * thump, plain * (0.8 + 0.7 * st["fat"] + 0.5 * thump * turn))
     glow = glow * np.where(deep > 0, 0.35 + 0.65 * st["near"], 1.0)
     jelly = np.stack((c["lilac"], c["peach"], c["aqua"]))[kind]
     lit = shape * glow * alive * (0.55 + 0.45 * core)
     rgb += jelly * lit[:, None]
-    # the clap wipes the counter: a clean line along the front top and bottom, between the dots
-    counter = (st["at"].z > 0.85) * (np.abs(st["at"].y) > 0.9) * (st["axis"] == 0)
-    rgb += c["aqua"] * (counter * (1 - shape) * st["clap"] * drive * 0.55 * alive)[:, None]
     rgb *= s.light
 
     # The tune: the glass itself, and the sweets under it lit from inside
     tune = (0.35 * h.shine + 0.9 * pop) * alive * s.hero_light
     front = 0.25 + 0.75 * st["near"]
-    rgb += c["lemon"] * (deep * shape * core * tune * front)[:, None]
-    rgb += c["glass"] * (rim * front * (0.50 + 0.5 * pop + 0.2 * thump) * alive * s.hero_light)[:, None]
+    rgb += jelly * (deep * shape * tune * 0.5 * front)[:, None]
+    rgb += c["lemon"] * (deep * np.clip(core * 3 - 2, 0, 1) * tune * front)[:, None]
+    rgb += c["glass"] * (rim * front * (0.50 + 0.5 * pop + 0.4 * st["clap"]) * alive * s.hero_light)[:, None]
     f.light("inspect", c["glass"], 0.3 + 0.7 * pop)

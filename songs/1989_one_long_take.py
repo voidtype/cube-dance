@@ -129,9 +129,9 @@ def render(f, rgb):
             if again:
                 body, head = head, body
             if i == 0:  # the lead sings
-                body = body + (c["frame"] - body) * 0.75 * st["hot"]
+                body = body + (c["frame"] - body) * (0.3 + 0.6 * st["hot"])
             dancer(out, p, where[i], turn, body, head, 0.62 + 0.38 * s.ear.thump if i else 1.0,
-                   (1.2 if i == 0 else 0.92) + 0.12 * s.ear.thump)
+                   (1.15 if i == 0 else 0.7) + 0.12 * s.ear.thump)
         # Two more on each side of the street, on the same count
         z = st["deep"] - 1.2 * (where[1] - MARKS[1]) if s.since > 1.5 else st["deep"]
         for spot in (-0.45, 0.35):

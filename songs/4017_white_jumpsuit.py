@@ -12,38 +12,41 @@ API = 1
 SONG = {"title": "A Little Less Conversation (Original Mix)", "artist": "Elvis Presley, JXL", "bpm": 115.0, "seconds": 211}
 SWATCHES = {"suit": "#fff0dc", "ruby": "#ff0838", "turquoise": "#00c9bd", "gold": "#ffa310", "scarlet": "#ff2200"}
 KNOBS = {"swing": Knob(1.0, 0.2, 1.6), "studs": Knob(1.0, 0, 1.5)}
-ROWS = 10
+ROWS = 7
 
 
 def setup(cube):
     g = Place(cube)
     x, y, z = g.x, g.y, g.z
     ax, ay, az = np.abs(x), np.abs(y), np.abs(z)
-    front = z > 0.74
+    front = z > 0.71
     # How far from the belt, along the frame: up or down a post is 1, then 1 more to the middle of a rail
-    out = np.where((ax > 0.76) & (az > 0.76), ay, np.where(ax <= 0.76, 2 - ax, 2 - az)).astype(np.float32)
+    out = np.where((ax > 0.71) & (az > 0.71), ay, np.where(ax <= 0.71, 2 - ax, 2 - az)).astype(np.float32)
     row = np.clip((1 - y) / 2 * ROWS, 0, ROWS - 0.001)
-    upright = (ax > 0.76) & (az > 0.76)
+    upright = (ax > 0.71) & (az > 0.71)
     peak = np.minimum(g.gaps[:, 3], g.gaps[:, 7])
-    collar = (peak < 0.17) | (front & (ax > 0.76) & (y > 0.70)) | (front & (y > 0.8) & (ax > 0.62) & (ax + y > 1.62))
-    low = y < -0.78
+    collar = (peak < 0.17) | (front & (ax > 0.71) & (y > 0.58)) | (front & (y > 0.71) & (ax > 0.58))
+    low = y < -0.71
     # How far a foot has to slide in along the floor to reach each light: along the front, or away down the side
-    reach = np.where(low & front, 1 - ax, np.where(low & (ax > 0.76), (1 - z) * 0.5, 9.0)).astype(np.float32)
+    reach = np.where(low & front, 1 - ax, np.where(low & (ax > 0.71), (1 - z) * 0.5, 9.0)).astype(np.float32)
     return {
         "voice": Hero("voice", 180, 900), "horns": Hero("stab", 500, 1900), "score": Score(), "at": g,
         "x": x.astype(np.float32), "y": y.astype(np.float32), "z": z.astype(np.float32), "out": out,
         "row": row.astype(int), "stud": upright & (row % 1 > 0.22) & (row % 1 < 0.80), "rowf": row.astype(np.float32),
-        "upright": upright, "face": np.where(front, 1.0, 0.45).astype(np.float32), "front": front,
-        "collar": collar.astype(np.float32), "reach": reach, "right": x > 0,
+        "upright": upright, "cloth": np.where(front, 1.0, np.where(ax > 0.71, 0.55 * np.clip(z + 0.35, 0, 1), 0.0)).astype(np.float32),
+        "shoe": np.where(low & (ax > 0.71), 0.0, 1.0).astype(np.float32),
+        "face": np.where(front, 1.0, 0.45 * np.clip(z + 0.2, 0, 1)).astype(np.float32), "front": front,
+        "lid": y > 0.71, "collar": collar.astype(np.float32), "reach": reach, "right": x > 0,
         "leg": (front & upright & (y < -0.12)).astype(np.float32),
-        "bulb": ((ay > 0.8) & ~upright), "bulbs": (np.where(ax < 0.77, x, z) * 6 + 60).astype(np.float32),
+        "bulb": ((ay > 0.71) & ~upright), "bulbs": (np.where(ax < 0.71, x, z) * 6 + 60).astype(np.float32),
         "words": np.zeros(ROWS), "word": -1, "kicks": np.zeros(2), "roll": 0.0, "speed": 0.0, "side": 1.0,
         "tail": 0.0, "shots": [], "open": 0.0, "flap": 0.0, "march": 0.0,
     }
 
 
 def paint(rgb, how, colour):
-    rgb += how[:, None] * colour
+    on = np.flatnonzero(how > 0.004)  # most lights are off, so skip them
+    rgb[on] += how[on, None].astype(np.float32) * colour
 
 
 def render(f, rgb):
@@ -57,7 +60,7 @@ def render(f, rgb):
         m["words"][:] = 0
         m["kicks"][:] = 0
         m.update(roll=0.0, speed=0.0, open=0.0)
-    alive, drive = min(1.0, 3 * f.energy), s.drive
+    alive, drive = 1.0 if s.since < 3 else min(1.0, 3 * f.energy), s.drive
     x, y, face = m["x"], m["y"], m["face"]
     scene = ear.beats // 32 % 3
     caped = min(1.0, max(0.0, (s.since < 32) * 1.0, (s.storm - 0.7) * 5 if s.drops else 0.0))
@@ -83,18 +86,19 @@ def render(f, rgb):
     left, right = m["kicks"]
     hit = np.where(m["right"], right, left).astype(np.float32)
     suit = 1 - 0.75 * caped
-    paint(rgb, m["leg"] * (0.10 + 0.20 * drive + 0.65 * hit * drive) * alive * suit, c["suit"])
+    paint(rgb, m["leg"] * ((0.10 + 0.05 * drive) * m["shoe"] * (m["y"] % 0.12 < 0.05) + 0.85 * hit * drive) * alive * suit, c["suit"])
     if drive > 0.05:
         slide = np.clip((hit * 0.98 - m["reach"]) * 14, 0, 1) * drive * alive
         paint(rgb, slide * (0.35 + 0.65 * hit), c["suit"])
 
     # --- the belt, with its fringe swinging late ---
     waist = y + 0.05 - x * m["roll"]
-    belt = np.clip((0.15 - np.abs(waist)) * 30, 0, 1) * m["upright"]
-    links = 0.55 + 0.45 * (np.sin(waist * 62) > -0.2)
+    belt = np.clip((0.17 - np.abs(waist)) * 30, 0, 1) * m["upright"]
+    links = 0.75 + 0.35 * (np.abs(waist) < 0.05)
+    rgb *= (1 - 0.95 * belt * (1 - caped))[:, None].astype(np.float32)
     hang = y + 0.05 - x * m["tail"]
     fringe = (hang < -0.19) & (hang > -0.52) & (np.sin(hang * 75) > 0.25) & m["upright"]
-    paint(rgb, (belt * links * 0.95 + fringe * 0.42) * face * alive * (0.35 + 0.65 * drive) * (1 - 0.5 * caped), c["gold"])
+    paint(rgb, (belt * links * 1.05 + fringe * 0.42) * face * alive * (0.35 + 0.65 * drive) * (1 - 0.5 * caped), c["gold"])
 
     # --- studs down the posts ---
     m["march"] += step * (1.0 if scene == 1 else 0.0) * drive
@@ -127,14 +131,15 @@ def render(f, rgb):
         kneel = s.drops % 2 == 0
         nx, ny = (-0.75, 0.55) if kneel else (0.0, 1.05)
         angle = np.arctan2(np.abs(x - nx), ny - y) * (2 / np.pi)  # 0 is straight down, 1 is level with the neck
-        wide = (2.05 if kneel else 1.12) * m["open"] * (1 - 0.30 * m["flap"] * (s.since > 1))
-        pleat = angle * (6 if kneel else 9) + (1 - m["z"]) * 1.6 + 0.35 * m["flap"] * m["side"]
+        angle = np.where(m["lid"], 1.0 + 0.5 * (1 - np.abs(x)), angle)  # and along the shoulders to the neck
+        wide = (2.05 if kneel else 1.55) * m["open"] * (1 - 0.30 * m["flap"] * (s.since > 1))
+        pleat = angle * (3.2 if kneel else 4.6) + (1 - m["z"]) * 0.9 + 0.35 * m["flap"] * m["side"]
         fold = pleat % 1
-        spread = np.clip((wide - angle) * 25, 0, 1) * np.where(m["front"], 1.0, 0.60) * alive * caped
+        spread = np.clip((wide - angle) * 25, 0, 1) * m["cloth"] * alive * caped
         hem = np.clip(1 - np.abs(wide - angle) * 14, 0, 1) * m["front"] * caped * alive
-        white, red = fold < 0.24, (fold > 0.36) & (fold < 0.80)
+        white, red = fold < 0.26, (fold > 0.40) & (fold < 0.86)
         if kneel:
-            white, red = (fold > 0.36) & (fold < 0.66), fold < 0.24
+            white, red = (fold > 0.36) & (fold < 0.72), fold < 0.24
         paint(rgb, spread * white * (0.55 + 0.45 * m["flap"]) + hem, c["suit"])
         paint(rgb, spread * red * (0.50 + 0.40 * ear.rumble), c["scarlet"])
 

@@ -32,7 +32,7 @@ def setup(cube):
     return {"hero": Hero("stab", 300, 2000), "score": Score(), "x": x, "y": y, "z": z, "posts": posts,
             "front": (z > 0.7).astype(np.float32), "top": (y > 0.8).astype(np.float32), "brace": brace,
             "pillar": ((np.abs(x) > 0.7) & (np.abs(z) > 0.7)).astype(np.float32),
-            "tops": np.array([0.6, 0.0, 0.6, 0.0]), "blows": 0, "trolley": 0.0, "flow": 0.0, "hit": 9.0, "was": 0.0}
+            "tops": np.array([0.6, 0.0, 0.6, 0.0]), "blows": 0, "trolley": 0.0, "flow": 0.0, "low": np.flatnonzero(y < -0.4), "hit": 9.0, "was": 0.0}
 
 
 def lifted(p):
@@ -70,10 +70,13 @@ def render(f, rgb):
 
     # --- the river: slaps up the piers with the bass -------------------------------------------------
     level = -0.86 + 0.22 * ear.rumble * drive + calm * min(0.75, 0.10 + 0.012 * s.calm)
-    wave = 0.07 * np.sin(5 * x + 6.28 * st["flow"]) + 0.05 * np.sin(4 * z - 9 * st["flow"])
-    depth = y - level - wave
-    ink[:, 3] += cut(depth, 0.03) * (0.35 + 0.45 * calm + 0.35 * ear.rumble)
-    ink[:, 0] += cut(np.abs(depth) - 0.045, 0.02) * calm * 0.9
+    wet = st["low"] if calm < 0.05 else slice(None)
+    wx, wz = x[wet], z[wet]
+    wave = 0.07 * np.sin(5 * wx + 6.28 * st["flow"]) + 0.05 * np.sin(4 * wz - 9 * st["flow"])
+    depth = y[wet] - level - wave
+    chop = (1.7 * wx + 1.1 * wz - 2 * st["flow"]) % 1.0 < 0.34 + 0.5 * calm     # broken water, running past
+    ink[wet, 3] += cut(depth, 0.03) * chop * (1 - 0.8 * st["brace"][wet] * drive) * (0.45 + 0.35 * calm + 0.45 * ear.rumble)
+    ink[wet, 0] += cut(np.abs(depth) - 0.045, 0.02) * calm * 0.9
 
     # --- the piles and their hammers ------------------------------------------------------------------
     act = 3 if s.drops else min(3, s.opened // 32)
@@ -92,7 +95,7 @@ def render(f, rgb):
             p = 2 * p % 1.0
         yy = post["y"]
         under = now - yy
-        ring = np.where((under + 9) % 0.36 < 0.24, 1.0, 0.12)
+        ring = np.where((under + 9) % 0.36 < 0.19, 1.0, 0.0)
         shake = 1 + 0.9 * np.exp(-p / 0.12)
         idx = post["col"]
         still = calm * (0.55 if k < 2 else 0.25)
@@ -104,9 +107,11 @@ def render(f, rgb):
         ink[idx, 1] += block * (power * (0.85 + 0.4 * np.exp(-p / 0.1)) + 0.7 * still)
         # the shock goes down the pile and on along the river bed
         run = p * 5.5
-        fade = np.exp(-p / 0.33) * power
-        width = 0.20 if big else 0.10
-        ink[idx, 2] += cut(np.abs(under - run) - width, 0.03) * (yy < now + 0.06) * fade * 1.4
+        fade = np.exp(-p / 0.45) * power
+        width = 0.24 if big else 0.12
+        shock = cut(np.abs(under - run) - width, 0.03) * (yy < now + 0.06) * min(1.0, 1.3 * fade)
+        ink[idx, 0] *= 1 - shock
+        ink[idx, 2] += shock * 1.4
         gone = now + 1 + post["far"]
         ink[post["bed"], 2] += cut(np.abs(gone - run) - width * 1.4, 0.04) * fade * 1.3
 
@@ -132,7 +137,7 @@ def render(f, rgb):
             deck = np.maximum(top * 0.25, cut(np.abs(y - st["was"]) - 0.13, 0.03) * st["pillar"])
             slab = np.ones_like(slab)
         built = deck * cut(place - reach, 0.03) * slab
-        ink[:, 1] += built * flash * (0.40 + 0.35 * ear.thump)
+        ink[:, 1] += built * flash * (0.60 + 0.45 * ear.thump)
         ink[:, 2] += deck * cut(np.abs(place - reach) - 0.12, 0.03) * flash * 1.5
         if scene in (1, 3):                          # traffic: lamps one way in front, tail lights behind
             go = st["flow"] * 2.6

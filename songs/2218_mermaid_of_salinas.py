@@ -64,7 +64,7 @@ def render(f, rgb):
         st["slaps"] += 1
         st["speed"] = 2.6
     if ear.beat and drive > 0.4:
-        st["speed"] = max(st["speed"], 1.15 + 0.35 * s.storm)     # every kick makes the sheet jump
+        st["speed"] = max(st["speed"], 1.65 + 0.35 * s.storm)     # every kick makes the sheet jump
     st["speed"] -= 5.2 * beats * (0.45 if st["slap"] < 1.6 else 1.0)
     rest = -0.88 + 0.10 * calm
     st["level"] += st["speed"] * beats
@@ -84,7 +84,7 @@ def render(f, rgb):
     depth = y - st["level"] - chop
     sheet = cut(np.abs(depth + 0.22) - 0.22, 0.03)                 # a sheet, not a flood: it lifts off the floor
     pan = cut(y + 0.86, 0.03)
-    ink[:, 0] += np.maximum(sheet, 0.6 * pan) * alive * (0.45 + 0.25 * ear.rumble + 0.25 * ear.thump * drive)
+    ink[:, 0] += np.maximum(sheet, 0.6 * pan) * alive * (0.55 + 0.25 * ear.rumble + 0.10 * ear.thump * drive)
     ink[:, 3] += cut(np.abs(depth) - 0.03, 0.02) * alive * (0.35 + 0.4 * drive)
 
     # --- salt: creeps up the posts, and jumps out in splinters on the snare ------------------------------------------------
@@ -92,21 +92,21 @@ def render(f, rgb):
     st["crust"] += (crust - st["crust"]) * (1 - np.exp(-beats / 4))
     high = -0.86 + st["crust"] * (0.35 + 0.65 * st["grain"]) + 0.55 * st["burst"] * st["grain"] * drive
     salt = (y < high) & (st["grain"] > 0.55) & st["pillar"]
-    ink[:, 3] += salt * alive * (0.30 + 0.85 * st["burst"] * drive + 0.15 * calm)
+    ink[:, 3] += salt * alive * (0.35 + 0.55 * st["burst"] * drive + 0.15 * calm)
 
     # --- grit: what the slap threw up comes down -------------------------------------------------------------------------------
     st["out"] = np.exp(-max(0.0, st["slap"] - 1.5) / 3.0) * (st["slap"] > 0.8)
     if st["out"] > 0.03:
         lane = (st["grain"] * 7.0) % 1.0
         near = (y * 0.5 + 1.0 * st["fall"] * (0.8 + 0.4 * lane) + st["grain"] * 3) % 1.0
-        ink[:, 3] += (near < 0.16) * st["out"] * 0.85 * drive
+        ink[:, 3] += (near < 0.12) * st["out"] * 0.7 * drive
 
     # --- the tail -------------------------------------------------------------------------------------------------------------------
     st["wet"] = max(drive, st["wet"] * np.exp(-beats / 5), h.shine * 0.8)
     loose = s.storm if s.drops else 0.0
     st["swim"] += way * beats * loose * 0.25
     long = 1.05 + 0.75 * loose
-    if h.note:
+    if h.note and (not st["glints"] or st["glints"][-1] > 0.45):   # one glint well clear of the next
         st["glints"] = st["glints"][-3:] + [0.0]
     st["glints"] = [g + beats * 1.9 for g in st["glints"] if g < 2.0]
     body_dim = (1 - 0.35 * h.shine)
@@ -125,7 +125,7 @@ def render(f, rgb):
         coil = (angle + 2.6 * path - 0.25 * st["wind"] * (0.35 + drive)) % 1.0
         coil = np.where(np.abs(coil - 0.5) < duty * 0.75, 1.0, 0.0) * on
         plates = ((path * 11 + 0.5 * np.floor(angle * 6)) % 1.0 < 0.5).astype(np.float32)
-        lit = coil * share * alive * (0.28 + 0.42 * st["wet"] + 0.35 * ear.thump * drive) * s.light
+        lit = coil * share * alive * (0.28 + 0.50 * st["wet"] + 0.16 * ear.thump * drive) * s.light
         # flukes, a broad fan at the end of it, that flick on the beat
         fan = cut(np.abs(path - tip) - 0.13 - 0.07 * ear.thump * drive, 0.02) * share * alive
         ink[idx] *= (1 - 0.85 * np.maximum(coil, fan))[:, None]
@@ -134,8 +134,8 @@ def render(f, rgb):
         # the guitar: a wet glint that runs down the scales to the flukes
         for i, g in enumerate(st["glints"]):
             newest = i == len(st["glints"]) - 1
-            gleam = cut(np.abs(t - g) - 0.07 - 0.06 * h.level, 0.03) * on
-            power = share * alive * s.hero_light * (1.2 if newest else 0.7)
+            gleam = cut(np.abs(t - g) - 0.05 - 0.04 * h.level, 0.03) * on
+            power = share * alive * s.hero_light * (1.1 if newest else 0.8)
             ink[idx, 2] += gleam * power
             ink[idx, 3] += gleam * power * 0.7
 
@@ -145,7 +145,7 @@ def render(f, rgb):
         side = 1 if st["slaps"] % 2 else -1
         cx, cy = side * (1.9 - 3.8 * go), 1.0 - 1.6 * np.sin(np.pi * min(1.0, go))
         r = np.hypot(x - cx, y - cy)
-        r2 = np.hypot(x - cx - side * 0.55, y - cy - 0.35)
+        r2 = np.hypot(x - cx - side * 0.42, y - cy - 0.27)
         moon = cut(r - 1.05, 0.03) * (1 - cut(r2 - 0.95, 0.03)) * (0.45 + 0.55 * (z > -0.7))
         ink *= (1 - 0.9 * moon)[:, None]
         ink[:, 1] += moon * 1.0

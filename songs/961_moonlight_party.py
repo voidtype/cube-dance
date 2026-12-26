@@ -1,18 +1,19 @@
-"""Paper parasols on a lake pier at midnight. Three milk-white discs stand at different heights in the front of
-the frame, tilting and twirling, and their ribs throw a turning wheel of shadow on the ink-blue rails behind.
-Each kick pops one open, the snare lights coral lanterns along the pier, and the lead sets one parasol blazing and
-turns it by a rib. At a drop all three tip edge-on, become long thin lines, and open the other way up holding
-rippling pools of moonlight. After that one flips over on every beat.
+"""Paper parasols on a lake pier at midnight. Before the drop there's only one: a big milk-white disc with three dark
+ribs, standing in one corner of the front, twirling on the lead and popping wider on the kick, over a strip of ink-blue
+water. Every two bars it folds and opens again somewhere else.
+When the weight comes back everything goes black for a beat. Then one long white line snaps right round the front, all
+the parasols seen edge-on, and three big moon-blue discs open out of it the other way up, holding pools of moonlight.
+They flip on the kick, one after another, then circle the frame, then grow ribs and spin. The third time they open they
+are coral paper lanterns, and that belongs to that part alone.
 """
 import numpy as np
 from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "4069670_Moonlight_Party_Original_Mix", "artist": "", "bpm": 130.0, "seconds": 413}
-SWATCHES = {"ink": "#1420a8", "milk": "#fff2e2", "moon": "#7fb4ff", "coral": "#ff4a2e"}
-HOME = np.array([[-0.86, 0.42], [0.30, 0.92], [0.80, -0.50]], np.float32)   # where the three stand
-SIZE = np.array([0.72, 0.60, 0.80])
-RIBS = 9
+SWATCHES = {"ink": "#1420a8", "milk": "#fff2e2", "moon": "#3f86ff", "coral": "#ff4a2e"}
+ALONE = ((-0.50, 0.45), (0.52, 0.40), (0.48, -0.45), (-0.52, -0.40))   # where the one stands, in turn
+THREE = np.array([[-0.72, 0.36], [0.70, 0.52], [0.05, -0.76]], np.float32)
 
 
 def cut(d, soft=0.03):
@@ -23,107 +24,143 @@ def setup(cube):
     p = Place(cube)
     x, y, z = (v.astype(np.float32) for v in (p.x, p.y, p.z))
     front, back = np.flatnonzero(z > 0.7), np.flatnonzero(z < -0.7)
-    lamp = np.minimum(np.abs((x + 1.125) % 0.25 - 0.125), np.abs((z + 1.125) % 0.25 - 0.125))
-    on_rail = (y < -0.8) & (((np.abs(x) < 0.99) & (np.abs(z) > 0.7)) | (np.abs(x) > 0.7))
-    along = np.where(np.abs(z) > 0.7, x, z)
-    lantern = on_rail * cut(np.abs((along + 1.2) % 0.4 - 0.2) - 0.075, 0.02)
-    return {"hero": Hero("lead", 350, 1500), "score": Score(), "x": x, "y": y, "z": z, "lamp": lamp,
-            "faces": ((front, x[front], y[front], 1.0), (back, -x[back], y[back], 0.55)),
-            "lantern": lantern.astype(np.float32), "odd": (np.floor((along + 1.2) / 0.4) % 2).astype(np.float32),
-            "wheel": np.arctan2(y, x) / TAU, "behind": (z < 0.7).astype(np.float32),
-            "tilt": np.zeros(3), "goal": np.zeros(3), "spin": np.array([0.0, 0.3, 0.6]), "twirl": np.zeros(3),
-            "pop": np.zeros(3), "blaze": np.zeros(3), "drift": 0.0, "shade": 0.0, "one": 0, "beats": 0}
+    lap = np.arctan2(x[front], -y[front]) / TAU % 1.0      # round the front from the middle of the floor
+    rim = np.maximum(np.abs(x[front]), np.abs(y[front])) > 0.90
+    floor = np.flatnonzero(y < -0.8)
+    return {"hero": Hero("lead", 350, 1500), "score": Score(fade=False), "front": front, "lap": lap.astype(np.float32),
+            "rim": rim.astype(np.float32), "floor": floor, "fx": x[floor], "fz": z[floor],
+            "faces": ((front, x[front], y[front]), (back, -x[back], y[back])),
+            "tilt": np.zeros(3), "goal": np.zeros(3), "pop": np.zeros(3), "blaze": np.zeros(3), "twirl": 0.0, "spin": 0.0,
+            "orbit": 0.0, "orbit_to": 0.0, "drift": 0.0, "home": 0, "at": np.array(ALONE[0]), "fold": 1.0,
+            "steps": 0, "open": False, "since": 99.0, "waiting": False, "one": 0, "lost": 0.0, "loud": 0.0}
+
+
+def parasol(fx, fy, centre, size, lean, flat, spin, ribs, pools):
+    """A disc seen at a slant. Gives its paper and its rim."""
+    dx, dy = fx - centre[0], fy - centre[1]
+    ca, sa = float(np.cos(lean)), float(np.sin(lean))
+    u, v = dx * ca + dy * sa, (dy * ca - dx * sa) / flat
+    r = np.hypot(u, v)
+    paper = cut(r - size)
+    if ribs:
+        for k in range(3):
+            a = TAU * (spin + k / 3)
+            along, off = u * np.cos(a) + v * np.sin(a), np.abs(v * np.cos(a) - u * np.sin(a))
+            paper = paper * (1 - (along > 0) * cut(off - 0.075, 0.02))
+    if pools:                                              # one dark ring going out through the water
+        ring = (spin * 4) % 1.0 * 1.3 * size
+        paper = paper * (1 - 0.85 * cut(np.abs(r - ring) - 0.07, 0.02))
+    return paper, cut(np.abs(r - size + 0.05) - 0.05)
 
 
 def render(f, rgb):
     st, c = f.state, f.colour
     h = st["hero"]
     s = st["score"].follow(f, h)
-    ear, x, y = s.ear, st["x"], st["y"]
+    ear, drive = s.ear, s.drive
     way = 0 if f.freeze else -1 if f.reverse else 1
     beats = f.dt / s.span
     alive = min(1.0, 3 * f.energy)
-    drive = s.drive
-    calm = (1 - drive) * alive
     if f.discontinuity:
+        st.update(open=False, waiting=False, since=99.0, lost=0.0, loud=0.0, fold=1.0)
         st["goal"] = np.round(st["goal"])
         st["tilt"] = st["goal"].copy()
         st["blaze"][:] = st["pop"][:] = 0
 
-    # --- what the parasols do ----------------------------------------------------------------------
-    st["pop"] *= np.exp(-beats / 0.45)
-    st["blaze"] *= np.exp(-beats / 0.7)
-    st["twirl"] *= np.exp(-beats / 0.5)
-    if s.drop:
+    # --- when they open: a beat of black, the line, then the discs ---------------------------------------
+    st["since"] += beats
+    st["loud"] = st["loud"] + beats if drive > 0.8 and not st["open"] else 0.0
+    if s.drop or st["loud"] > 96:                         # or someone started the song in the middle of it
+        st.update(open=True, waiting=True, since=0.0, lost=0.0)
+    elif st["waiting"] and st["since"] > 0.5 and (ear.beat or st["since"] > 1.2):
+        st.update(waiting=False, since=0.0)
         st["goal"] = np.round(st["goal"]) + 1
-        st["tilt"] = st["goal"] - 0.5                 # edge-on, all of them, at once
-        st["pop"][:] = 0
-    elif ear.beat and drive > 0.4:
-        st["beats"] += 1
-        k = st["beats"] % 3
-        st["pop"][k] = 1.0
-        st["twirl"][k] = 1.0
-        if 8 < s.since < 900 or st["beats"] % 4 == 0:
-            st["goal"][k] += 1                        # over it goes
+        st["tilt"] = st["goal"] - 0.5                     # edge-on, all of them, at once
+    st["lost"] = st["lost"] + beats if drive < 0.5 else 0.0
+    if st["open"] and st["since"] > 24 and st["lost"] > 6:  # the weight has gone, so it's back to the one
+        st.update(open=False, fold=0.0)
+    if st["waiting"]:
+        return
+    since = st["since"]
+
+    for name, last in (("pop", 0.45), ("blaze", 0.7)):
+        st[name] *= np.exp(-beats / last)
+    st["twirl"] *= np.exp(-beats / 0.5)
+    hit = ear.beat or ear.kick and drive > 0.4
+    if hit:
+        st["steps"] += 1
     if h.note:
-        st["one"] = int(np.clip(3 * (1 - h.pitch), 0, 2)) if h.pitch < 0.95 else (st["one"] + 1) % 3
+        st["one"] = (st["one"] + 1) % 3
         st["blaze"][st["one"]] = 1.0
-        st["twirl"][st["one"]] = 1.5
-    if s.since > 0.6:
-        st["tilt"] += (st["goal"] - st["tilt"]) * (1 - np.exp(-beats / 0.28))
-    st["spin"] += way * beats * (0.05 + 0.10 * drive + 0.35 * st["twirl"]) * np.array([1, -1, 1])
-    st["shade"] += way * beats * (0.02 + 0.045 * drive)
+        st["twirl"] = 1.5
     st["drift"] += way * beats / 16
-    line = np.clip(1.6 - 1.4 * s.since, 0, 1)          # the moment they're only lines
-
-    ink = np.zeros((f.cube.n, 4), np.float32)          # ink, milk, moon, coral
-
-    # --- the pier behind them, and the shadow of the ribs going round it ------------------------------------
-    wheel = ((st["wheel"] + st["shade"]) * 6 + 0.25 * st["z"]) % 1.0
-    lit = cut(np.abs(wheel - 0.5) - 0.15 - 0.05 * ear.thump * drive, 0.03)
-    ink[:, 0] += lit * st["behind"] * alive * (0.42 + 0.40 * ear.thump * drive) * (1 - 0.8 * line)
-
-    # --- the lake under the pier, broken by the bass ------------------------------------------------------------
-    ripple = np.sin(9 * x + TAU * st["drift"] * 4) + np.sin(7 * st["z"] - TAU * st["drift"] * 3)
-    swell = -0.92 + 0.30 * ear.rumble * drive + 0.05 * ripple
-    ink[:, 0] += cut(y - swell, 0.03) * alive * 0.55
-    ink[:, 2] += cut(np.abs(y - swell) - 0.035, 0.02) * alive * (0.3 + 0.5 * ear.rumble) * (1 - 0.6 * calm)
-
-    # --- the snare lights every other lantern ------------------------------------------------------------------------
-    swap = np.abs(st["odd"] - (ear.beats // 2 % 2))
-    ink[:, 3] += st["lantern"] * swap * ear.crack * drive * 1.3
-    ink[:, 3] += st["lantern"] * calm * 0.28
-
-    # --- the parasols -------------------------------------------------------------------------------------------------
     sway = np.sin(TAU * (st["drift"] + np.array([0, 0.33, 0.67])))
-    glow = min(1.0, alive * 1.2) * s.light
-    ink *= (1 - 0.35 * h.shine) * s.light
-    for k in range(3):
-        turn = np.cos(np.pi * st["tilt"][k])
-        milk = turn > 0
-        lean = 0.5 * sway[k] + (0.5, -0.4, 0.9)[k] + 0.12 * st["pop"][k]
-        ca, sa = np.cos(lean), np.sin(lean)
-        flat = max(0.045, abs(turn) * (0.80 + 0.12 * np.sin(TAU * st["drift"] * 1.7 + 2 * k)))
-        size = SIZE[k] * (1 + 0.22 * st["pop"][k] * drive + 0.10 * calm) * f.size
-        long = size * (1 + 2.2 * line)
-        cx, cy = HOME[k] + 0.10 * calm * np.array([sway[k], sway[(k + 1) % 3]])
-        blaze = st["blaze"][k] * h.level ** 0.5 * s.hero_light if h.level > 0 else 0.0
-        for idx, fx, fy, share in st["faces"]:
-            dx, dy = fx - cx, fy - cy
-            u, v = (dx * ca + dy * sa) / long, (dy * ca - dx * sa) / (size * flat)
-            r = np.hypot(u, v)
-            disc = cut((r - 1) * size, 0.03)
-            rim = cut(np.abs(r - 0.95) * size - 0.05, 0.03)
-            ang = np.arctan2(v, u) / TAU
-            rib = ((ang * RIBS + st["spin"][k] * RIBS) % 1.0 < 0.62).astype(np.float32)
-            if milk or line > 0.01:
-                paper = np.maximum(disc * (0.05 + 0.95 * rib), 0.9 * rim)
-                bright = (0.50 + 0.22 * calm + 0.35 * st["pop"][k] * drive + 0.7 * line)
-                ink[idx, 1] += paper * share * glow * (bright + 0.8 * blaze)
-            else:                                      # upside down it holds a pool, with rings going out
-                ring = ((r * 2.6 - st["spin"][k] * 5) % 1.0 < 0.55).astype(np.float32)
-                pool = disc * (0.16 + 0.84 * ring)
-                bright = 0.62 + 0.45 * st["pop"][k] * drive
-                ink[idx, 2] += pool * share * glow * (bright + 0.3 * blaze)
-                ink[idx, 1] += (rim * 0.55 * glow + disc * ring * blaze * 0.8) * share
-    rgb += ink @ np.stack([c["ink"], c["milk"], c["moon"], c["coral"]])
+    front = st["front"]
+    lake = np.sin(9 * st["fx"] + TAU * st["drift"] * 4) + np.sin(7 * st["fz"] - TAU * st["drift"] * 3)
+
+    if not st["open"]:
+        # --- the one parasol, and the lake ---------------------------------------------------------------------
+        st["spin"] += way * beats * (0.03 + 0.05 * drive + 0.20 * st["twirl"])
+        if hit and st["steps"] % 8 == 0:                  # it folds and moves on
+            st["home"], st["fold"] = (st["home"] + 1) % 4, 0.0
+            st["at"] = np.array(ALONE[st["home"]])
+        if ear.kick:
+            st["pop"][0] = 1.0
+        st["fold"] = min(1.0, st["fold"] + beats / (0.7 if drive > 0.4 else 1.6))
+        flat = max(0.05, st["fold"] * (0.92 + 0.06 * sway[0]))
+        size = (0.86 + 0.13 * st["pop"][0] * drive) * f.size
+        idx, fx, fy = st["faces"][0]
+        paper, rim = parasol(fx, fy, st["at"], size, 0.6 + 0.3 * sway[1], flat, st["spin"], True, False)
+        glow = alive * (0.34 + 0.14 * st["pop"][0] * drive + 0.26 * st["blaze"].max() * h.level * s.hero_light)
+        rgb[idx] += c["milk"] * (np.maximum(paper, 0.8 * rim) * glow)[:, None]
+        wet = (lake > 0.2 - 1.1 * ear.rumble * max(drive, 0.3)).astype(np.float32)
+        wet *= 0.45 + 0.35 * ear.thump * drive
+        rgb[st["floor"]] += c["ink"] * (wet * alive)[:, None]
+        return
+
+    # --- three of them, the other way up -----------------------------------------------------------------------
+    coral = s.drops % 5 == 3                              # one part of the night is all lanterns
+    tone, ground = (c["coral"], c["coral"] * 0.45) if coral else (c["moon"], c["ink"] * 0.8)
+    act = int(max(0, since - 1)) // 32 % 3
+    if hit and since > 4:
+        k = st["steps"] % 3
+        st["pop"][k] = 1.0
+        if act == 1:
+            st["orbit_to"] += 1 / 12
+            if st["steps"] % 4 == 0:
+                st["goal"][k] += 1
+        elif act == 0 or st["steps"] % 2 == 0:
+            st["goal"][k] += 1                            # over it goes
+    if act != 1:
+        st["orbit_to"] = np.round(st["orbit_to"])         # home again
+    st["orbit"] += (st["orbit_to"] - st["orbit"]) * (1 - np.exp(-beats / 0.15))
+    st["spin"] += way * beats * (0.06 + 0.10 * drive + 0.15 * st["twirl"])
+    if since > 0.9:
+        st["tilt"] += (st["goal"] - st["tilt"]) * (1 - np.exp(-beats / 0.30))
+
+    if since < 2:
+        drawn = cut(np.abs(st["lap"] - 0.5) - 0.52 * min(1.0, since / 0.25), 0.01)   # it snaps shut round the front
+        line = drawn * st["rim"] * min(1.0, max(0.0, (2.0 - since) / 0.9))
+        rgb[front] += c["milk"] * line[:, None]
+    if since < 0.9:
+        return
+    rgb[st["floor"]] += ground * ((lake > 0.6) * alive * (0.4 + 0.5 * ear.rumble))[:, None]
+    a = TAU * st["orbit"]
+    ca, sa = np.cos(a), np.sin(a)
+    for side, (idx, fx, fy) in enumerate(st["faces"]):
+        water, white = np.zeros(len(idx), np.float32), np.zeros(len(idx), np.float32)
+        for k in range(3):
+            if side and k == 2:
+                continue                                  # only two at the back, faint
+            flat = max(0.07, abs(float(np.cos(np.pi * st["tilt"][k]))))
+            size = float(0.58 + 0.10 * st["pop"][k] + 0.03 * sway[k]) * f.size
+            x, y = THREE[k]
+            centre = (x * ca - y * sa, x * sa + y * ca)
+            paper, rim = parasol(fx, fy, centre, size, (0.5, -0.5, 0.0)[k] + 0.3 * sway[k], flat,
+                                 st["spin"] + k / 3, act == 2, act != 2)
+            water = np.maximum(water, paper * (0.72 + 0.28 * st["pop"][k]))
+            white = np.maximum(white, rim * (0.25 + 0.55 * ear.crack) + paper * 0.55 * st["blaze"][k] * h.level)
+        share = 0.45 if side else 1.0
+        up = max(alive, float(since < 6)) * share
+        rgb[idx] += tone * (water * up)[:, None] + c["milk"] * (white * up * s.hero_light)[:, None]
+    np.clip(rgb, 0, 1, out=rgb)

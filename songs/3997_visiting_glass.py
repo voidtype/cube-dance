@@ -1,16 +1,18 @@
-"""The glass in a prison visiting room, with you on one side of it. The front of the cube is the pane, a thin line of
-ice. A peach hand is pressed to the left of it and a petrol-green hand to the right, never quite level, and each word
-sung moves one of them nearer and fogs the pane from its corners. On the drop one swipe wipes the fog off, the hands
-slap the same spot, and square ripples ring out from it through the frame: the glass was warm all along. Then every
-kick is a slap. The hands race round the pane to meet, and the pane itself swings like a door.
+"""The glass in a prison visiting room, with you on one side of it. The front of the cube is the pane, so clean you can
+hardly see it. A peach hand is pressed to the left of it and a petrol-green hand to the right, never quite level, and
+each word sung moves one of them nearer and fogs the pane a little from its corners. On the drop one thick white bar
+wipes right across the front, and the hands slap the same spot. From there every kick is a slap, and each one sends two
+square ripples out through the frame, a peach one and a green one with black between them: the glass was warm all along.
+The hands race round the pane to meet, and then the pane swings like a door, so only one side of the cube is lit at a
+time.
 """
 import numpy as np
 from cube_dance.program import Knob
-from cube_dance.songkit import Hero, Place, Score, skin, turned
+from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Tell Me Why (Tv Rock Remix)", "artist": "Supermode", "bpm": 128.0, "seconds": 247}
-SWATCHES = {"ice": "#c4ecff", "peach": "#ff7a48", "petrol": "#00a088", "warm": "#ffb340", "fog": "#7f98a8"}
+SWATCHES = {"ice": "#c4ecff", "peach": "#ff7a48", "petrol": "#00a088", "fog": "#7f98a8"}
 KNOBS = {"fog": Knob(1.0, 0, 1.5), "ripples": Knob(1.0, 0.2, 1.5)}
 SPOTS = np.array([[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]], np.float32)  # floor, top, left, right
 
@@ -18,21 +20,24 @@ SPOTS = np.array([[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]], np.float32)
 def setup(cube):
     g = Place(cube)
     x, y, z = (v.astype(np.float32) for v in (g.x, g.y, g.z))
-    front = z > 0.74
+    front = z > 0.71
     # The way round the pane from the middle of the floor: 0 there, 1 in the middle of the top, + on the right
     ax = np.abs(x)
-    trip = np.where(y < -0.74, np.minimum(ax, 1), np.where(y > 0.74, 4 - np.minimum(ax, 1), 2 + y)) / 4
+    trip = np.where(y < -0.71, np.minimum(ax, 1), np.where(y > 0.71, 4 - np.minimum(ax, 1), 2 + y)) / 4
     trip = np.where(front, trip, 9.0).astype(np.float32)
     depth = (1 - z) / 2
     rings = np.stack([np.maximum(np.abs(x - a), np.abs(y - b)) + 1.3 * depth for a, b in SPOTS]).astype(np.float32)
     corner = np.minimum(1, np.maximum(0, 1.0 - g.arm)).astype(np.float32)  # 1 in a corner
     return {
         "voice": Hero("voice", 350, 1300), "score": Score(), "x": x, "y": y, "z": z, "front": front, "trip": trip,
-        "right": x > 0, "rings": rings, "corner": corner, "grain": g.grain, "xyz": cube.xyz.astype(np.float32),
+        "right": x > 0, "rings": rings, "corner": corner, "grain": g.grain,
+        "near": np.where(front, 1.0, 0.0).astype(np.float32),
         "rim": (front & ((np.abs(x) > 0.93) | (np.abs(y) > 0.93))).astype(np.float32),
+        # the sides the door can stand on, and how far each light is from its hinge: front, right, front, left
+        "sides": [(front, (1 + x) / 2), (x > 0.71, (1 - z) / 2), (front, (1 - x) / 2), (x < -0.71, (1 - z) / 2)],
         "face": np.where(front, 1.0, 0.6).astype(np.float32),
         "hands": np.array([0.42, 0.62]), "goal": np.array([0.42, 0.62]), "press": np.zeros(2), "turn": 0,
-        "fog": 0.0, "swipe": 9.0, "ripples": [], "warm": 0.0, "yaw": 0.0, "slap": 0.0, "spot": 0, "race": 0.0,
+        "fog": 0.0, "swipe": 9.0, "ripples": [], "door": 0, "swung": 9.0, "slap": 0.0, "spot": 0, "race": 0.0,
     }
 
 
@@ -43,15 +48,20 @@ def hand(gap):
     return (palm | fingers).astype(np.float32)
 
 
+def paint(rgb, how, colour):
+    on = np.flatnonzero(how > 0.004)  # most lights are off, so skip them
+    rgb[on] += how[on, None].astype(np.float32) * (colour if colour.ndim == 1 else colour[on])
+
+
 def render(f, rgb):
     m, c, k, dt = f.state, f.colour, f.knob, f.dt
     v = m["voice"]
     s = m["score"].follow(f, v)
     ear, step, drive = s.ear, dt / s.span, s.drive
-    alive = min(1.0, 3 * f.energy)
+    alive = 1.0 if s.since < 3 else min(1.0, 3 * f.energy)
     if f.discontinuity:
         m["ripples"].clear()
-        m.update(fog=0.0, swipe=9.0, warm=0.0, slap=0.0)
+        m.update(fog=0.0, swipe=9.0, slap=0.0)
     x, y, front, face = m["x"], m["y"], m["front"], m["face"]
     together = drive > 0.5 and (s.drops > 0 or s.storm > 0.5)  # slaps, not just longing
     scene = s.scene % 4 if together else -1
@@ -59,50 +69,61 @@ def render(f, rgb):
     # --- the drop: one swipe, then the slap ---
     if s.drop:
         m["swipe"], m["spot"] = 0.0, 0
-        m["ripples"] = [[0.0, 0, 1.0]]
-        m["slap"] = 1.0
+        m["ripples"], m["fog"] = [], 0.0
+        m["slap"] = 0.0
     m["swipe"] += step
-    m["warm"] += ((1.0 if together else 0.0) - m["warm"]) * (1 - np.exp(-step / (0.7 if together else 6.0)))
-    warm = m["warm"]
-    glass = c["ice"] + (c["warm"] - c["ice"]) * warm
-
     # --- fog, from the corners in, a little more with each word ---
     if v.note and not together:
         m["fog"] = min(1.0, m["fog"] + 0.035)
     m["fog"] *= np.exp(-step / (0.5 if together else 90.0))
     wiped = np.clip((x - (-1.2 + 3.0 * m["swipe"])) * 10, 0, 1) if m["swipe"] < 1 else 1.0
     if m["fog"] > 0.02:
-        thick = np.clip((m["corner"] + 1.25 * m["fog"] - 1.0) * 3, 0, 1) * (0.35 + 0.65 * m["grain"])
+        thick = np.clip((m["corner"] + 1.05 * m["fog"] - 1.0) * 3, 0, 1) * (0.35 + 0.65 * m["grain"])
         breath = 0.80 + 0.20 * np.sin(f.t * 0.9 + 3 * y)
-        rgb += c["fog"] * (thick * breath * face * alive * k["fog"] * 0.42 * wiped)[:, None]
+        paint(rgb, thick * breath * m["near"] * alive * k["fog"] * 0.10 * wiped, c["fog"])
 
-    # --- the pane: a thin line of light, shivering on the snare ---
-    rgb += glass * (m["rim"] * alive * (0.20 + 0.15 * v.level + 0.25 * ear.crack * drive) * (1 - 0.5 * warm))[:, None]
-    if scene in (2, 3):  # it swings on its hinge like a door, a quarter turn every two beats
-        m["yaw"] += step * np.pi / 4 * (1 if scene == 2 else -1)
-        door = skin(turned(m["xyz"], yaw=m["yaw"])[:, 2], 0.20)
-        rgb += c["ice"] * (door * face * alive * s.storm * (0.45 + 0.35 * ear.rumble))[:, None]
+    # --- the pane: a line you can hardly see, shivering on the snare ---
+    if not together:
+        paint(rgb, m["rim"] * alive * (0.035 + 0.04 * v.level + 0.10 * ear.crack * drive), c["ice"])
 
-    # --- square ripples from wherever the hands met ---
-    if ear.kick and drive > 0.3 and not s.drop:
-        if together:
-            m["spot"] = (0, ear.beats % 2, ear.beats % 4 // 2 * 1, ear.beats % 4)[scene]
-            m["slap"] = 1.0
-        m["ripples"] = m["ripples"][-3:] + [[0.0, m["spot"] if together else 0, 1.0 if together else 0.45]]
+    # --- the pane swings like a door: one side of the cube at a time, the rest is black ---
+    m["swung"] += step
+    only = 1.0
+    if scene in (2, 3) and m["swipe"] > 1:
+        if ear.beat and m["swung"] > (1.5 if scene == 2 else 0.6):
+            m["door"], m["swung"] = (m["door"] + (1 if scene == 2 else 3)) % 4, 0.0
+        side, hinge = m["sides"][m["door"]]
+        only = side * (hinge < 0.15 + m["swung"] / 0.28)  # it opens from the hinge
+        rim = only * np.clip((0.40 + m["swung"] - np.abs(hinge - m["swung"] / 0.28)) * 5, 0.25, 1)
+        paint(rgb, rim * alive * (0.42 + 0.40 * np.exp(-m["swung"] / 0.4)), c["ice"])
+
+    # --- two square ripples from wherever the hands met, one of each colour, black between them ---
     m["slap"] *= np.exp(-step / 0.35)
-    for ring in m["ripples"]:
-        ring[0] += step
-        far = ring[0] * 1.15
-        gap = far - m["rings"][ring[1]]
-        band = (np.abs(gap) < 0.12) * 1.0 + ((gap > 0.24) & (gap < 0.36)) * 0.55
-        fade = np.clip(1.15 - ring[0] / 2.9, 0, 1) * ring[2]
-        tint = glass if ring[2] > 0.5 else c["ice"]
-        rgb += tint * (band * fade * face * alive * k["ripples"] * (0.80 + 0.20 * ear.rumble)).astype(np.float32)[:, None]
-    m["ripples"] = [r for r in m["ripples"] if r[0] < 3.2]
-    if m["swipe"] < 1:  # the fist
-        fist = np.clip(1.6 - np.abs(x - (-1.2 + 3.0 * m["swipe"])) * 8, 0, 1)
-        rgb += c["ice"] * (fist * face * (1 - 0.4 * m["swipe"]))[:, None]
+    if together and m["swipe"] > 0.95 and ear.kick:
+        m["spot"] = (0, ear.beats % 2, 0, ear.beats % 4)[scene]
+        m["slap"] = 1.0
+        m["ripples"] = m["ripples"][-2:] + [[0.0, m["spot"], ear.beats % 2]]
+    if m["ripples"]:
+        square = np.zeros((2, f.cube.n), np.float32)
+        for ring in m["ripples"]:
+            ring[0] += step
+            gap = ring[0] * 1.16 + 0.17 - m["rings"][ring[1]]
+            fade = np.clip((2.6 - ring[0]) / 1.3, 0, 1)
+            np.maximum(square[ring[2]], (np.abs(gap) < 0.165) * fade, out=square[ring[2]])
+            np.maximum(square[1 - ring[2]], (np.abs(gap - 0.58) < 0.13) * fade, out=square[1 - ring[2]])
+        square[1] *= square[0] < 0.05
+        on = np.flatnonzero(square.max(axis=0) * only > 0.004)
+        power = (face * only if scene in (2, 3) else face)[on] * alive * min(1.0, k["ripples"]) * (0.80 + 0.20 * ear.rumble)
+        rgb[on] *= (1 - 0.9 * square[:, on].max(axis=0))[:, None]
+        rgb[on] += (square[0, on] * power)[:, None] * c["peach"] + (square[1, on] * power)[:, None] * c["petrol"] * 1.25
+        m["ripples"] = [one for one in m["ripples"] if one[0] < 2.6]
     rgb *= s.light
+
+    if m["swipe"] < 1.15:  # one thick white bar, wiped right across
+        at = -1.15 + 2.5 * m["swipe"] / 1.05
+        bar = np.clip((0.44 - np.abs(x - at)) * 14, 0, 1) * np.where(front, 1.0, 0.35)
+        rgb *= (1 - bar)[:, None]
+        rgb += np.array([1.0, 1.0, 1.0], np.float32) * bar[:, None]
 
     # --- the two hands ---
     m["press"] *= np.exp(-step / (1.8 if v.on else 0.7))
@@ -130,10 +151,10 @@ def render(f, rgb):
         side = m["right"] if one else ~m["right"]
         gap = m["trip"] - m["hands"][one]
         shape = hand(gap) * side
-        power = 0.55 + 0.35 * m["press"][one] + 0.35 * m["slap"] * together
-        shape *= alive * s.hero_light
+        power = 0.62 + 0.30 * m["press"][one] + 0.15 * ear.thump * drive + 0.35 * m["slap"] * together
+        shape *= alive * s.hero_light * (m["swipe"] > 0.9)
         rgb *= (1 - 0.92 * shape)[:, None]
-        rgb += tone * (shape * power * 1.1)[:, None]
+        paint(rgb, shape * power * 1.2, tone)
         # and the arm behind the glass
         arm = (np.abs(gap + 0.02) < 0.30) & side & (np.abs(gap) >= 0.20)
-        rgb += tone * (arm * alive * s.hero_light * (0.10 + 0.22 * m["press"][one]))[:, None]
+        paint(rgb, arm * alive * s.hero_light * (m["swipe"] > 0.9) * (0.16 + 0.24 * m["press"][one] + 0.14 * ear.thump * drive + 0.60 * m["slap"] * together), tone)

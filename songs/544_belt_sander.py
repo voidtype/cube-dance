@@ -19,7 +19,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Ruff Stuff", "artist": "Justin Martin", "bpm": 123.0, "seconds": 327}
-SWATCHES = {"grey": "#77808c", "tan": "#d8a25a", "copper": "#ff4a12", "hot": "#ffd2a0", "dust": "#5c3216"}
+SWATCHES = {"grey": "#77808c", "tan": "#d8a25a", "copper": "#ff4a12", "hot": "#ffc07a", "dust": "#5c3216"}
 LOOP = (1, 3, 7, 5, 4, 6, 2, 0, 1)  # the belt's way round, corner to corner
 CELLS = 26  # grains of the belt along one edge
 # The front rails in the order they're worked: which way they run, and which side they're on
@@ -42,7 +42,8 @@ def setup(cube):
         "hero": Hero("bass", 45, 260), "score": Score(), "at": at, "belt": belt, "on_belt": belt >= 0, "grit": grit.astype(np.float32),
         "strip": at.run % 8, "against": np.where(at.run % 2, 1.0, -1.0), "rails": rails, "off": corners.astype(np.float32),
         "work": front & (at.y < -0.72), "near": np.where(at.z > 0.72, 1.0, np.where(at.z > -0.72, 0.6, 0.35)).astype(np.float32),
-        "wear": np.zeros(cube.n, np.float32), "strokes": 0, "from": -0.7, "to": 0.7, "age": 9.0, "roll": 0.0, "burst": 9.0,
+        "wear": np.zeros(cube.n, np.float32), "strokes": 0, "from": -0.7, "to": 0.7, "age": 9.0, "roll": 0.0, "burst": 9.0, "power": 0.0,
+        "grain": np.repeat(rng.random(cube.n // 5 + 1), 5)[:cube.n].astype(np.float32),
         "metal": np.array([colour(SWATCHES[k]) for k in ("grey", "tan", "copper", "hot", "dust")]),
     }
 
@@ -53,11 +54,13 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
         m["wear"][:] = 0
-        m.update(age=9.0, burst=9.0)
+        m.update(age=9.0, burst=9.0, power=0.0)
     alive = min(1.0, 3 * f.energy)
-    full = float(np.clip(2 * max(s.storm, 0.9 * s.drive * (s.drops > 0)) - 0.8, 0, 1))
+    # The belt takes a moment to run down, so a short gap in the drums doesn't stop it
+    m["power"] = max(float(np.clip(3 * max(s.storm, s.drive * (s.drops > 0)) - 1.2, 0, 1)), m["power"] * np.exp(-beats / 5))
+    full = m["power"]
     scene = (s.scene + s.drops - 1) % 3 if s.drops else 0
-    near, wear, grain = m["near"], m["wear"], g.grain
+    near, wear, grain = m["near"], m["wear"], m["grain"]
     growl = h.level * alive
 
     # --- the beat: another stroke -----------------------------------------------------------
@@ -75,7 +78,7 @@ def render(f, rgb):
 
     # --- the block ------------------------------------------------------------------------------
     by_hand = max(1 - full, 0.9 * (scene == 2))
-    wear *= np.exp(-beats / 9)
+    wear *= np.exp(-beats / 4)
     if by_hand > 0.02:
         turn = (m["strokes"] // 8) % 4
         pairs = ((turn, place),) if full > 0.5 else ((turn, place), ((turn + 2) % 4, -place))
@@ -94,9 +97,9 @@ def render(f, rgb):
             fly = np.maximum(m["age"] - 0.3, 0)
             spray = (np.abs(far - 2.2 * fly) < 0.10 + 0.30 * fly) & (grain > 0.45 + 0.3 * fly) & ~block & (fly > 0) & (fly < 0.9)
             tan += spray * near * by_hand * alive * (1.1 - fly) * (0.3 + 0.7 * s.drive)
-        copper += wear * (wear > 0.06) * near * alive * (1 - 0.6 * full) * (0.35 + 0.45 * wear + 0.25 * ear.rumble) * (grey == 0)
+        copper += wear * (wear > 0.24) * near * alive * (1 - 0.6 * full) * (0.12 + 0.55 * wear + 0.15 * ear.rumble) * (grey == 0)
         # What hasn't been touched stays rough and dull, and rattles with the bass
-        dust += (grain > 0.72) * (wear < 0.1) * near * alive * (1 - full) * (0.25 + 0.75 * ear.rumble * s.drive)
+        dust += (grain > 0.86) * (wear < 0.1) * near * alive * (1 - full) * (0.25 + 0.75 * ear.rumble * s.drive)
 
     # --- the belt ----------------------------------------------------------------------------------
     m["roll"] += beats * full * (0.55 + 1.1 * kick + 0.7 * growl)
@@ -107,17 +110,17 @@ def render(f, rgb):
         cell = np.minimum((spot * CELLS).astype(int), 8 * CELLS - 1)
         grit = m["grit"][m["strip"], cell]
         k = k * on * near
-        tan += ((grit > 0.50) & (grit < 0.80)) * k * (0.45 + 0.35 * kick)
-        dust += ((grit > 0.30) & (grit <= 0.50)) * k * 0.7
-        copper += (grit >= 0.80) * k * (0.65 + 0.45 * kick)
+        tan += ((grit > 0.56) & (grit < 0.80)) * k * (0.60 + 0.40 * kick)
+        dust += ((grit > 0.38) & (grit <= 0.50) & (near == 1)) * k * 0.7
+        copper += (grit >= 0.80) * k * (0.85 + 0.40 * kick)
         # the glued seams, two to a belt
-        seam = (spot % 4.0) < 0.17
+        seam = (spot % 4.0) < 0.24
         hot += seam * k * 1.1
         # the workpiece under it
         work = m["work"] * full * alive
         teeth = (g.x * 7 + 2 * m["roll"]) % 1.0 < 0.55 + 0.45 * growl
         copper += work * teeth * (0.55 + 0.55 * kick) * (scene != 2)
-        hot += work * (np.abs(g.x) < 0.10 + 0.75 * growl) * h.shine * (0.35 + 0.65 * growl)
+        hot += work * (np.abs(g.x) < 0.08 + 0.55 * growl ** 2) * h.shine * (0.35 + 0.65 * growl)
         tan *= 1 - 0.8 * (hot > 0.4)
 
     # Grit off the corners with the snare

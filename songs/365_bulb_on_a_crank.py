@@ -18,7 +18,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Emerald City", "artist": "Hugh Hardie/Pola & Bryson", "bpm": 174.0, "seconds": 315}
-SWATCHES = {"emerald": "#00c853", "bottle": "#005a36", "mint": "#8dffc8", "brick": "#ffd000", "bulb": "#ffdca0"}
+SWATCHES = {"emerald": "#00c853", "bottle": "#005a36", "mint": "#38ffa0", "brick": "#ffd000", "bulb": "#ffb04a"}
 TOWERS = 8  # across the front
 
 
@@ -76,7 +76,7 @@ def render(f, rgb):
     want, tall = m["want"], m["tall"]
     if ear.beat:
         m["beat"], m["turn"] = 0.0, m["turn"] + 1
-        low, top = (0.15, 0.55 + 0.45 * min(1.0, s.opened / 96)) if full < 0.5 else (0.2, 1.1)
+        low, top = (0.15, 0.55 + 0.45 * min(1.0, s.opened / 96)) if full < 0.5 else (0.2, 1.0)
         some = rng.random(len(want)) < 0.25 + 0.35 * full
         want[some] = rng.uniform(low, top, int(some.sum()))
     if s.drive < 0.4:  # with no beat they sink back, slowly, each to its own height
@@ -108,8 +108,8 @@ def render(f, rgb):
     far = np.linalg.norm(ray, axis=1)
     facing = (ray * m["normal"]).sum(axis=1) / np.maximum(far, 0.1)
     glint = np.clip((np.abs(facing) - 0.72) * 9, 0, 1)
-    near = np.clip(1.6 - far / 0.75, 0, 1)
-    glitter = np.maximum(near, glint * np.clip(2.6 - far, 0, 1) * 0.8) if full > 0.3 else glint * 0.75
+    near = np.clip(2.0 - far / 0.72, 0, 1)
+    glitter = np.maximum(near, glint * np.clip(1.9 - far, 0, 1) * 0.6) if full > 0.3 else glint * 0.55
     split = (m["half"] == m["flip"]) * m["crack"] * (0.25 + 0.75 * s.drive)
     facet = m["facet"]
     shine, struck, tone = glitter[facet], split[facet], m["tone"][facet]
@@ -119,17 +119,18 @@ def render(f, rgb):
     stone = high < top
     tip = stone & (high > top - 0.10) & (m["post"] | (g.y > 0))
     k = alive * front
-    town = 0.65 + 0.35 * full
+    # Once the bulb is out, stone far from it is only a dark shape
+    town = 0.6 if full < 0.3 else 0.22 + 1.1 * np.clip(1.6 - far / 1.5, 0, 1)[facet]
     emerald = stone * tone * k * town * (0.42 + 0.33 * ear.thump * s.drive + 0.35 * shine)
-    bottle = stone * k * 0.35
-    mint = tip * k * 0.8 + stone * shine * k * (0.55 + 0.35 * full) + struck * k * (stone * 0.8 + 0.35 * full)
+    bottle = stone * k * 0.35 * town
+    mint = tip * k * (0.6 + 0.4 * full) + np.maximum(stone, full * (shine > 0.5)) * shine * k * (0.9 + 0.25 * ear.thump) + struck * stone * k * 0.8
 
     # --- the yellow brick road -----------------------------------------------------------------
     road = m["road"]
     lay = (road * 5 + m["walk"]) if full < 0.5 else (road * 5 - 2 * m["walk"])
-    bricks = (road < 1 + 2.1 * full) & (lay % 1.0 < 0.72)
+    bricks = (road < 1 + 2.1 * full * (scene == 2)) & (lay % 1.0 < 0.72)
     laid = (np.floor(lay) % 4 == 0)
-    brick = bricks * alive * (0.28 + 0.75 * laid * (0.4 + 0.6 * ear.thump)) * np.where(road < 1, 1.0, 0.75 * laid)
+    brick = bricks * alive * (0.22 * (1 - 0.7 * full) + 0.8 * laid * (0.4 + 0.6 * ear.thump)) * np.where(road < 1, 1.0, 0.75 * laid)
     gate = (road < 0.16) * alive * (0.5 + 0.5 * h.level)
     brick = np.maximum(brick, gate)
     plain = 1 - 0.8 * (brick > 0)
@@ -139,13 +140,15 @@ def render(f, rgb):
     lit = np.zeros_like(emerald)
     if full > 0.3 and s.drops:
         gap = np.hypot(g.x - bulb[0], g.y - bulb[1])
-        lit = m["faces"] * np.clip(1.5 - gap / 0.24, 0, 1) * alive * 1.3
+        lit = m["faces"] * np.clip(1.5 - gap / (0.30 + 0.25 * max(0.0, 1 - s.since / 3)), 0, 1) * alive * 1.5
+        dim = 1 - 0.95 * np.clip(lit, 0, 1)  # nothing green on the glass
+        emerald, bottle, mint, brick = emerald * dim, bottle * dim, mint * dim, brick * dim
         if s.since < 4:  # the curtain: black, parting from the middle, with a lit hem
-            open_ = 1.25 * np.clip(s.since / 1.6, 0, 1) ** 1.5
+            open_ = 1.25 * np.clip((s.since + 0.25) / 1.1, 0, 1)
             wide = np.abs(g.x)
             seen = wide < open_
             hem = (np.abs(wide - open_) < 0.07) * front * 0.9
-            emerald, bottle, brick = emerald * seen, bottle * seen + 0.25 * ~seen * (g.x * 9 % 1.0 < 0.3), brick * seen
+            emerald, bottle, brick = emerald * seen, bottle * seen + 0.6 * ~seen * (g.x * 9 % 1.0 < 0.3), brick * seen
             mint = mint * seen + hem
     drawn = np.stack((emerald, bottle, mint, brick, lit), 1) @ m["metal"]
     rgb += (drawn * (s.light * (1 - 0.22 * h.shine))).astype(np.float32)
@@ -154,12 +157,10 @@ def render(f, rgb):
     if h.note:
         m["step"] = (m["step"] + 3) % TOWERS
         m["needle"][m["step"]] = 1.0
-        if s.drive > 0.5:  # with the beat on, its reflection across the gate goes up too
-            m["needle"][TOWERS - 1 - m["step"]] = 1.0
     needle = m["needle"]
     held = max(0.0, h.level * h.on)
-    needle *= np.exp(-beats / 0.9)
-    needle[m["step"]] = max(needle[m["step"]], 0.9 * held)
+    needle *= np.exp(-beats / 0.45)
+    needle[m["step"]] = max(needle[m["step"]], 0.6 * held * (h.since < 0.8))
     if needle.max() > 0.03:
-        glow = needle[m["tower"]] * m["faces"] * alive * s.hero_light
-        rgb += (glow[:, None] * (0.75 * m["metal"][2] + 0.25)).astype(np.float32)
+        glow = needle[m["tower"]] * m["faces"] * alive * s.hero_light * (1 - 0.35 * full)
+        rgb += (glow[:, None] * (0.92 * m["metal"][2] + 0.08)).astype(np.float32)

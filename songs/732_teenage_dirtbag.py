@@ -2,8 +2,9 @@
 denim-blue dots pair off and swap partners round the top. When the voice sings, his light reaches
 along the bench to the empty seat, and on the big notes up the post where she'd come down.
 
-At the chorus one pink dot walks that whole post down, a step a beat, leaving it lit behind her, and
-sits at the other end. Then the bench becomes a seesaw: a tilted hoop of light, mustard on his side and
+At the chorus she's there all at once: pink fires down all four posts from ceiling to floor and the whole
+gym floor floods mustard, and the two trade places on the kick and the snare for eight bars, him and her, him
+and her. Then the bench becomes a seesaw: a tilted hoop of light, mustard on his side and
 pink on hers, that tips on the beat with the two of them riding its ends. The second chorus swings
 the seesaw round the hall. In the quiet verse the gym is empty and she comes down one sung word at a
 time, and in the last chorus everybody rides: two seesaws cross and the blue dots jump on.
@@ -48,10 +49,43 @@ def setup(cube):
     way[hers] = np.maximum(way[hers] * (way[hers] < 50), 0) * 0 + 2.05 + p[hers, 1] + H
     both = bench & hers
     way[both] = p[both, 0] + 0.75
-    return {"hero": Hero("voice"), "score": Score(), "at": Place(cube), "p": p, "way": way,
+    g = Place(cube)
+    return {"hero": Hero("voice"), "score": Score(), "at": g, "poles": np.flatnonzero((g.post | g.corner) & (g.up > 0.14)),
+            "ground": np.flatnonzero(g.up <= 0.14), "roof": np.flatnonzero((g.up > 0.9) & ~g.post & ~g.corner),
+            "hot": np.zeros(2), "count": 0, "p": p, "way": way,
             "bench": bench.astype(np.float32), "hers": hers.astype(np.float32), "top": (p[:, 1] > 1.05),
             "reach": 0.0, "steps": 0.0, "swing": 1.0, "tip": 1.0, "yaw": 0.0, "clock": 0.0, "sit": 99.0,
-            "swap": 1.0, "stomp": 0.0, "walked": 0.0, "hop": 0.0, "from": 0.0}
+            "swap": 1.0, "stomp": 0.0, "walked": 0.0, "hop": 0.0}
+
+
+def slam(f, rgb, st, s, beats):
+    """The chorus lands: pink posts and mustard floor, together once and then taking turns."""
+    c, g = f.colour, st["at"]
+    p = s.since
+    if s.drop:
+        st["count"], st["hot"][:] = 0, 1.0
+    elif s.ear.beat and p > 0.6:
+        st["count"] += 1
+        st["hot"][st["count"] % 2] = 1.0  # odd beats are the snare: his floor. Even ones the kick: her posts
+    st["hot"] *= np.exp(-beats / 0.75)
+    hers, his = st["hot"]
+    y = g.y[st["poles"]]
+    if p < 2:  # a white-hot head runs down inside the first two beats
+        head = 1.05 - 2.1 * min(1.0, p / 1.6)
+        hers = max(hers, 0.75)
+    else:      # then each kick drops a short one
+        head = 1.05 - 2.4 * (1 - hers) if hers > 0.3 else -9.0
+    level = 0.07 + 0.98 * hers
+    if s.drops >= 2 and p >= 2:  # later choruses: two posts a kick, opposite corners, swapping
+        mine = (g.quarter[st["poles"]] + st["count"] // 2) % 2 == 0
+        level = np.where(mine, level, 0.07 + 0.35 * hers)
+    rgb[st["poles"]] += c["pink"] * (np.ones(len(y), np.float32) * level)[:, None]
+    rgb[st["poles"]] += np.float32((1.0, 0.75, 0.85)) * ((np.abs(y - head) < 0.16) * 0.8)[:, None]
+    rgb[st["ground"]] += c["mustard"] * (0.07 + 1.0 * his)
+    # and the crowd up top jumps with the snare, all of them in the last chorus
+    n = g.around[st["roof"]] * 8 + (0.5 if st["count"] % 4 > 1 else 0.0)
+    crowd = (n % 1 < (0.75 if s.drops >= 3 else 0.42)) * (0.35 + 0.75 * his)
+    rgb[st["roof"]] += c["denim"] * (crowd * f.knob["crowd"])[:, None]
 
 
 def render(f, rgb):
@@ -64,16 +98,17 @@ def render(f, rgb):
     ease = lambda rate: 1 - np.exp(-beats * rate)
     st["clock"] += beats * (0.25 + 0.75 * min(1, 2 * f.energy))
     st["sit"] += beats
-    if s.drop:
-        st["sit"] = -8.0          # she needs eight beats to walk down
-        st["from"] = min(0.5, st["walked"] / 45)
     if f.pad["she sits"].pressed:
         st["sit"] = 0.0
     lonely = s.calm > 8 and s.storm < 0.5
     party = s.storm > 0.5 and s.drops > 0 and not lonely
     last = (s.drops >= 3 and party) or f.pad["everybody"].active
-    walking = st["sit"] < 0
     half = (s.ear.beats // 2) % 2
+    if party and s.since % 64 < 32 and s.since < 900:
+        slam(f, rgb, st, s, beats)
+        st["sit"], st["walked"] = 0.0, 0.0
+        rgb *= max(s.light, 0.0)
+        return
     st["stomp"] = max(s.ear.thump, st["stomp"] * np.exp(-beats * 1.2))
 
     # --- the others, up on the top rail --------------------------------------------------
@@ -83,13 +118,11 @@ def render(f, rgb):
     u = n / 2 + 0.145 * st["swap"] * (-1.0) ** n + (0.02 * st["clock"] if s.scene % 2 else 0.17)
     y = np.full(8, H, np.float32)
     crowd = (0.25 + 0.75 * min(1, 1.5 * f.energy)) * k["crowd"]
-    if last and not walking:      # everyone jumps down onto the floor rail and bounces
+    if last:      # everyone jumps down onto the floor rail and bounces
         y[:] = np.where(n % 2 == half, H, -H)
     size = 0.25 + 0.08 * st["stomp"] * (n % 2 == half)
     if lonely:
         crowd *= 0.0
-    if walking:
-        crowd *= 0.45
     if crowd > 0.01:
         rgb += (dots(p, ring(u, y), size * f.size).max(axis=1) * crowd)[:, None] * c["denim"]
 
@@ -110,11 +143,11 @@ def render(f, rgb):
         ca, sa = np.cos(st["yaw"]), np.sin(st["yaw"])
         side = p[:, 0] * ca + p[:, 2] * sa * (s.drops > 1)
         gap = np.abs(p[:, 1] - np.maximum(mid + side * tilt, -1.25)) * np.cos(np.arctan(tilt))
-        thick = 0.13 + 0.05 * st["stomp"]
+        thick = 0.20 + 0.07 * st["stomp"]
         band = np.clip(2 - 2 * gap / (2 * thick), 0, 1) * riding
         mine = side < 0
         under = p[:, 1] < np.maximum(mid + side * tilt, -1.25)  # the light it stands on
-        band = np.maximum(band, 0.20 * under * riding)
+        band = np.maximum(band, 0.42 * (0.6 + 0.4 * st["stomp"]) * under * riding)
         rgb += (band * mine)[:, None] * c["mustard"] + (band * ~mine)[:, None] * c["pink"]
         if last:
             gap2 = np.abs(p[:, 1] - np.minimum(0.35 - side * tilt, 1.25)) * np.cos(np.arctan(tilt))
@@ -127,22 +160,8 @@ def render(f, rgb):
         her = np.array([b[0], mid + far.max() * tilt, b[1]], np.float32)
         his[1], her[1] = np.clip(his[1], -H, H), np.clip(her[1], -H, H)
 
-    # --- she comes down the post ---------------------------------------------------------
     pink = 0.0
-    if walking:
-        down = 8 + st["sit"]
-        step = np.floor(down) + np.clip((down % 1) * 3, 0, 1)
-        head = H - 2 * H * (st["from"] + (1 - st["from"]) * np.clip(step / 7.2, 0, 1))
-        trail = st["hers"] * (p[:, 1] > head)
-        rgb += (trail * (0.55 + 0.45 * np.exp(-(p[:, 1] - head) * 2.0)))[:, None] * c["pink"]
-        # the hall turns to look: light runs out from her corner along the top, his bench comes on
-        off = np.maximum(np.abs(p[:, 0] - H), np.abs(p[:, 2] - H))
-        look = st["top"] * (off < down * 2.2) * np.clip(1.25 - down / 5, 0.0, 1)
-        rgb += (look * 0.95)[:, None] * c["denim"]
-        rgb += (st["bench"] * np.clip(1.15 - down / 9, 0.25, 1))[:, None] * c["mustard"]
-        her, pink = np.array([H, head, H], np.float32), 1.0
-        st["steps"] = 0.0
-    elif riding > 0:
+    if riding > 0:
         pink = 1.0
     elif lonely:      # a word, a step
         if h.note:
@@ -154,7 +173,7 @@ def render(f, rgb):
     if not lonely:
         st["walked"] = 0.0
 
-    rgb *= 1 - 0.35 * h.shine * (riding == 0) * (not walking)
+    rgb *= 1 - 0.35 * h.shine * (riding == 0)
     rgb *= s.light
 
     # --- his voice, reaching for the empty seat -------------------------------------------
@@ -162,7 +181,7 @@ def render(f, rgb):
     st["reach"] += (goal - st["reach"]) * ease(3.0 if goal > st["reach"] else 0.9)
     st["hop"] = 1.0 if h.note else st["hop"] * np.exp(-beats * 1.4)
     glow = np.zeros(len(p), np.float32)
-    if riding == 0 and not walking:
+    if riding == 0:
         w = st["way"]
         glow = (np.abs(w) < 90) * (w > 0) * (w < st["reach"]) * (0.22 + 0.78 * np.exp(-3 * np.abs(st["reach"] - w)))
         rgb += (glow * 0.85 * s.hero_light)[:, None] * c["mustard"]

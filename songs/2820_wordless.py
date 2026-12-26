@@ -60,6 +60,7 @@ def render(f, rgb):
     who, into = int(turn // 16), turn % 16
     goal = np.zeros(2)
     goal[who] = 1.0 if into < 12 else 0.0
+    goal[1 - who] = 0.0 if into < 12 else 0.5  # the other one draws breath as this one gives up
     if s.drops and s.calm < 1:  # between two drops they talk over each other
         goal[:] = 1.0 if into < 13 else 0.3
     for i in range(2):

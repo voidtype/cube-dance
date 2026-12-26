@@ -98,10 +98,11 @@ def render(f, rgb):
     px, py = loop(st["s"])
     use = np.arange(MANY) if blur < 0.5 else np.arange(FEW) * 3
     windows = scene == 1 and blur < 0.4
+    tails = []
     for j, i in enumerate(use):
         flare = st["flare"][j]
         soft = max(blur, 0.65 * flare if sharp else 0.0)
-        r = 0.075 + 0.02 * (1 - soft) + 0.50 * soft + (0.10 * flare if not sharp else 0.0)
+        r = 0.075 + 0.50 * soft + (0.10 * flare if not sharp else 0.0)
         if windows and flare < 0.08:
             continue
         cx, cy = px[i], py[i]
@@ -122,12 +123,18 @@ def render(f, rgb):
             hot = 0.04 + 0.22 * st["step"]
             part[k] += (colour + (c["head"] - colour) * hot) * (body * (0.85 + 0.15 * st["step"]) * s.light)[:, None]
         if not windows and soft < 0.3 and (scene == 0 or i % 3 == 0):   # tail lights: a streak behind, along its own side
-            many = 6 if scene == 2 else 3
-            t = np.arange(1, many + 1) * 0.075
-            tx, ty = loop(st["s"][i] - way * t * (1.0 if scene == 2 else np.sign(st["way"][i])))
-            for n in range(many):
-                k = np.flatnonzero(np.abs(mx - tx[n]) + np.abs(my - ty[n]) < 0.08)
-                part[k] = np.maximum(part[k], colour * ((0.75 - 0.11 * n) * s.light))
+            tails.append(i)
+
+    if tails:
+        i, n = np.array(tails), np.arange(6 if scene == 2 else 2)
+        heading = 1.0 if scene == 2 else np.sign(st["way"][i])[:, None]
+        tx, ty = (v.astype(np.float32).ravel() for v in loop(st["s"][i][:, None] - way * 0.075 * (n + 1) * heading))
+        near = np.abs(np.subtract.outer(mx, tx)) + np.abs(np.subtract.outer(my, ty)) < 0.08
+        dim = np.tile((0.75 - 0.11 * n) * s.light, len(i)).astype(np.float32)
+        odd = np.repeat(i % 2 == 1, len(n))
+        for which, name in ((~odd, "sodium"), (odd, "magenta")):
+            if which.any():
+                part = np.maximum(part, np.outer((near[:, which] * dim[which]).max(axis=1), c[name]).astype(np.float32))
 
     # --- a skyline: panes that switch on the beat ------------------------------------------
     st["fresh"] *= np.exp(-beats / 0.5)

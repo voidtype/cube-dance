@@ -28,7 +28,7 @@ def setup(cube):
     x, y, z = xyz.T
     limb = np.sqrt(1.15 - np.square(np.clip(y, -1, 1)))
     return {"hero": Hero("voice", 280, 900), "score": Score(), "x": x, "y": y, "z": z, "ball": ball,
-            "land": cut(near, 0.01) * 0.9 + 0.1, "front": (z > 0.7).astype(np.float32),
+            "land": np.maximum(cut(near, 0.01), (z > 0.7) * 0.75).astype(np.float32), "far": 0.42 * (z < 0.7), "front": (z > 0.7).astype(np.float32),
             "right": x / limb, "left": -x / limb, "post": ((np.abs(x) > 0.7) & (z > 0.7)).astype(np.float32),
             "gaps": [np.linalg.norm(xyz - q, axis=1) for q in CRATERS],
             "turn": 0.0, "goal": 0.0, "rings": [], "hits": 0, "fill": 0.0, "slow": 0.0, "tide": 0.0, "pitch": 0.5}
@@ -72,23 +72,23 @@ def render(f, rgb):
         edge = 1.05 - 2.1 * (st["fill"] + breath)
         lent = cut(edge - st["right"], 0.03) * land
         ink[:, 1] += lent * front * alive * (0.40 + 0.35 * ear.thump * drive)
-        ink[:, 2] += lent * (1 - front) * alive * 0.55
+        ink[:, 2] += lent * (1 - front) * (z < 0.2) * alive * 0.55
         ink[:, 3] += cut(np.abs(st["right"] - edge) - 0.035, 0.02) * front * alive * (0.25 + 0.6 * ear.crack * drive)
     else:
         scene = s.scene % 4
         a = TAU * st["turn"] + 0.05 * st["slow"]
         if scene == 1:                                   # two slices like an orange, going round
             across = np.abs(ball[:, 0] * np.cos(a) + ball[:, 1] * np.sin(a))
-            lit = cut(0.74 - 0.20 * st["tide"] - across, 0.02)
+            lit = cut(0.62 - 0.24 * st["tide"] + st["far"] - across, 0.02)
         elif scene == 2:                                 # belts that climb, wider with the bass
             belt = (y * 1.5 - 0.25 * np.floor(st["slow"]) + 0.2 * ball[:, 0]) % 1.0
-            lit = cut(np.abs(belt - 0.5) - 0.17 - 0.12 * st["tide"], 0.02)
+            lit = cut(np.abs(belt - 0.5) - 0.17 - 0.14 * st["tide"] + 0.4 * st["far"], 0.02)
         else:                                            # one half of the ball, seen by the neighbour
-            toward = ball[:, 0] * np.cos(a) + ball[:, 1] * np.sin(a) + 0.35 * ball[:, 2]
-            lit = cut(0.42 - 0.30 * st["tide"] - toward, 0.02)
+            toward = ball[:, 0] * np.cos(a) + ball[:, 1] * np.sin(a)
+            lit = cut(0.18 - 0.36 * st["tide"] + st["far"] - toward, 0.02)
         lit = lit * land
-        ink[:, 1] += lit * (0.62 + 0.38 * front) * (0.45 + 0.45 * ear.thump) * drive
-        ink[:, 2] += lit * 0.35 * drive
+        ink[:, 1] += lit * (0.62 + 0.38 * front) * (0.72 + 0.55 * ear.thump) * drive
+        ink[:, 3] += lit * front * (0.10 + 0.30 * ear.crack) * drive
         if scene == 3 or s.drops % 2 == 0:               # the neighbour herself goes by, only her edge
             lap = TAU * st["slow"] / 8
             d = np.sqrt(np.square(x - 1.5 * np.cos(lap)) + np.square(y - 1.5 * np.sin(lap)) + np.square(z - 0.9)) - 1.15
@@ -102,7 +102,7 @@ def render(f, rgb):
             continue
         keep.append(ring)
         size = 0.15 + 1.35 * ring[0]
-        hit = cut(np.abs(st["gaps"][ring[1]] - size) - 0.10, 0.03) * np.exp(-ring[0] / 0.55)
+        hit = cut(np.abs(st["gaps"][ring[1]] - size) - 0.15, 0.03) * min(1.0, 1.4 * np.exp(-ring[0] / 0.7))
         ink[:, 3] += hit * ring[2] * drive * (1.0 if borrowed else 0.55)
     st["rings"] = keep
 
@@ -126,5 +126,5 @@ def render(f, rgb):
         edge = 1.0 - 2.5 * slide ** 1.3
         dark = cut(st["right"] - edge, 0.03)
         ink *= (1 - 0.92 * dark)[:, None]
-        ink[:, 0] += cut(np.abs(st["right"] - edge) - 0.17, 0.03) * (0.35 + 0.65 * front) * 1.3
+        ink[:, 0] += cut(np.abs(st["right"] - edge) - 0.28, 0.03) * (0.4 + 0.6 * front) * 1.3
     rgb += ink @ np.stack([c["cream"], c["blue"], c["deep"], c["ice"]])
