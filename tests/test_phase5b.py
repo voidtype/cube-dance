@@ -177,3 +177,14 @@ def test_blackout_kills_output():
     mx.vparams.blackout = True
     mx.update(MODEL, 1 / 60, _f())
     assert float(MODEL.colors.sum()) == 0.0
+
+
+def test_crystal_never_starts_black(monkeypatch):
+    class NoLuck:  # every random seed misses
+        random = staticmethod(lambda shape: np.ones(shape))
+        choice = staticmethod(lambda places, n: places[:n])
+
+    from cube_dance.visuals.engine import effects
+    monkeypatch.setattr(effects, "_RNG", NoLuck)
+    crystal = effects.DLA(MODEL)
+    assert crystal.occ.reshape(-1)[crystal.vid].any()

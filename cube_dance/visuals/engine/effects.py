@@ -157,6 +157,7 @@ class DLA(Element):
         self.occ[g // 2, g // 2, g // 2] = True
         idx = np.clip((_u01(model) * g).astype(int), 0, g - 1)
         self.vid = (idx[:, 0] * g + idx[:, 1]) * g + idx[:, 2]
+        self.occ.reshape(-1)[_RNG.choice(self.vid, 6)] = True  # some on lights, or it could start black
         self.hue, self.sat = hue, sat
         self.field = np.zeros(model.n, np.float32)
 
