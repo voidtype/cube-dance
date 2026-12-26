@@ -21,12 +21,12 @@ FLOOR = np.array([[E, -E, 0], [E, -E, E], [0, -E, E], [-E, -E, E], [-E, -E, 0], 
 # Up a post, over the roof, down the far one and home along the floor
 OVER = np.array([[E, -E, E], [E, 0, E], [E, E, E], [0, E, E], [-E, E, E], [-E, E, 0], [-E, E, -E], [-E, 0, -E],
                  [-E, -E, -E], [0, -E, -E], [E, -E, -E], [E, -E, 0]])
-MAX = 7  # rings alive at once
+MAX = 6  # rings alive at once
 
 
 def setup(cube):
     p = cube.xyz.astype(np.float32)
-    return {"hero": Hero("voice", 350, 1200), "score": Score(), "at": Place(cube), "p": p, "floor": p[:, 1] < -0.95,
+    return {"hero": Hero("voice", 350, 1200), "score": Score(), "at": Place(cube), "p": p, "pp": np.square(p).sum(axis=1), "floor": p[:, 1] < -0.95,
             "go": 0.0, "hop": 0, "high": 1.0, "rings": [], "splash": 0.0, "level": -1.3, "act": 0, "gone": 999.0,
             "leap": 0.0, "trail": [], "sunk": 0.0, "wait": 0.0, "up": 0.0}
 
@@ -98,19 +98,21 @@ def render(f, rgb):
     st["level"] += ((top if lifted else -1.3) - st["level"]) * ease(1.6 if lifted else 3.0)
     level = st["level"] + 0.10 * ear.thump * st["up"]
     skin = np.clip(1.5 - np.abs(p[:, 1] - level) / 0.07, 0, 1)
-    rgb += c["lilac"] * (skin * st["up"] * (0.55 + 0.45 * ear.rumble))[:, None]
+    rgb += c["lilac"] * (skin * st["up"] * (0.80 + 0.40 * ear.rumble))[:, None]
     calm = st["floor"] & (np.abs(p[:, 1] + 1.3) < 0.05)
     rgb += c["still"] * (calm * (0.34 + 0.25 * ear.rumble) * (1 - 0.6 * st["up"]))[:, None]
 
     # --- the rings, each a hard line that goes on widening -----------------------------------------
     water = np.zeros(len(p), np.float32)
-    for ring in st["rings"]:
+    if st["rings"]:  # from every light to the middle of every ring, in one go
+        mid = np.stack([r[0] for r in st["rings"]]).astype(np.float32)
+        gaps = np.sqrt(np.maximum(st["pp"] - 2 * (mid @ p.T) + np.square(mid).sum(axis=1)[:, None], 0))
+    for j, ring in enumerate(st["rings"]):
         ring[1] += beats / (2.4 if lifted else 4.0)
         if ring[1] <= 0:
             continue
-        d = p - ring[0]
-        far = np.sqrt(np.einsum("ij,ij->i", d, d))
-        size, fade = 0.15 + ring[1] * 1.25, np.clip(1.15 - ring[1] / (2.1 * ring[2]), 0, 1)
+        far = gaps[j]
+        size, fade = 0.15 + ring[1] * 1.25, np.clip(1.25 - ring[1] / (2.1 * ring[2]), 0, 1)
         thin = 0.055 + 0.03 * ring[1]
         line = np.clip(1.6 - np.abs(far - size) / thin, 0, 1)
         if ring[1] > 0.45:  # and a fainter one inside it
@@ -119,7 +121,7 @@ def render(f, rgb):
     st["rings"] = [r for r in st["rings"] if r[1] < 2.4 * r[2]]
     if not lifted:
         water *= np.where(st["floor"], 1.0, 0.12)
-    k = f.knob["rings"] * (0.85 + 0.25 * ear.air)
+    k = f.knob["rings"] * (0.85 + 0.25 * ear.air + 0.30 * st["up"])
     rgb += c["lilac"] * (np.minimum(water, 1.0) * k)[:, None]
     if st["act"] >= 2:
         rgb += c["white"] * (np.clip(water - 1.05, 0, 0.9) * st["up"])[:, None]
@@ -127,7 +129,7 @@ def render(f, rgb):
 
     # --- the pebble ------------------------------------------------------------------------------
     st["trail"] = (st["trail"] + [stone])[-9:]
-    stones = [(stone, 1.0), (st["trail"][0], 0.30)]
+    stones = [(st["trail"][0], 0.35)] * (not rest) + [(stone, 1.0)]
     if st["act"] >= 2 and lifted:  # the other one goes round the other way
         other = _place(stops, -step - 1 + n * 1000, 1 - (part * part * (3 - 2 * part)), 1.0)
         stones.append((other, 0.9))
@@ -137,8 +139,8 @@ def render(f, rgb):
     for where, k in stones:
         d = (p - np.asarray(where, np.float32)) * np.float32([1.0, 1.35, 1.0])  # flat, like a pebble
         far = np.sqrt(np.einsum("ij,ij->i", d, d))
-        idx = np.flatnonzero(far < 0.6)
-        disc = np.clip((0.40 + 0.07 * st["splash"] - far[idx]) * 14, 0, 1)
+        idx = np.flatnonzero(far < 0.7)
+        disc = np.clip((0.41 + 0.07 * st["splash"] + 0.09 * st["up"] - far[idx]) * 14, 0, 1)
         rgb[idx] *= (1 - disc * k)[:, None]
         hot = np.clip((0.20 - far[idx]) * 8, 0, 1) * st["splash"]
         rgb[idx] += c["pebble"] * (disc * k * burn)[:, None] + c["white"] * (hot * k * burn * 0.6)[:, None]

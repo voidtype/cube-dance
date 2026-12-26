@@ -173,8 +173,8 @@ def render(f, rgb):
         for row, way in ((g.y > 0.72, 1), (g.y < -0.72, -1)):
             u = g.around * 12 - way * (st["shunt"] - 1 + ease) * 0.5
             cell, inn = np.floor(u).astype(int) % 12, u % 1.0
-            on = row & (cell % 3 == 0) & (inn > 0.05) & (inn < 0.95)
-            tone = np.where((cell % 2 == 0)[:, None], c["dusk"], c["brick"])
+            on = row & (cell % 3 != 2) & (inn > 0.05) & (inn < 0.95)
+            tone = np.where((cell % 3 == 0)[:, None], c["dusk"], c["brick"])
             lum += tone * (on * (0.6 + 0.4 * ear.thump))[:, None]
 
     # --- the arm, or the table tipping
@@ -227,7 +227,8 @@ def render(f, rgb):
     tone = c["raw"] if raw else c["lamp"]
     if st["leak"] > 0.05:
         wide = 0.030 + 0.045 * st["leak"]
-        crack = (st["seam"] < wide) & (far < reach)
+        # It needs a seam to run along: past the first pieces it only goes where some are down
+        crack = (st["seam"] < wide) & (far < reach) & (laid[st["piece"]] | (far < 0.3) | calm)
         rgb[crack] = tone * (min(1.0, 0.35 + st["leak"]) * s.hero_light)
     if raw:
         size = f.knob["hole"] * (0.75 + 0.75 * st["swell"])

@@ -50,7 +50,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, beats = s.ear, f.dt / s.span
     alive = min(1.0, 3 * f.energy)
-    p, corners = st["p"], cube.corner_xyz
+    p, corners = st["p"], cube.corner_xyz * 0.885     # the middle of the truss
     if f.discontinuity:
         st["trail"][:] = 0
         st["lip"], st["v"] = 0.0, 0.4
@@ -123,7 +123,7 @@ def render(f, rgb):
             if s.since < 4:                          # poured in down the posts, one a beat
                 t = np.clip(s.since - i, 0, 1)
                 q = corners[(2, 7, 3, 6)[i]].astype(np.float64).copy()
-                q[1] = 1.3 - 2.6 * t ** 2
+                q[1] = 1.15 - 2.3 * t ** 2
             elif swirl:
                 ring = SQUARE[1 if scene != 1 else 0][i % 2 if scene == 2 else 0]
                 w = (st["phase"] / 2 + (i if scene != 2 else 2 * (i // 2) + 0.5 * (i % 2))) % 4
@@ -149,13 +149,12 @@ def render(f, rgb):
     st["trail"] *= np.exp(-beats / (0.9 + 0.8 * storm))
     ball = np.zeros(cube.n, np.float32)
     wood = np.zeros(cube.n, np.float32)
-    size = 0.150 + 0.035 * h.level * (1 + 0.4 * storm)
+    size = 0.27 + 0.05 * h.level * (1 + 0.4 * storm)
     for i in range(count):
         far = p - st["xyz"][i].astype(np.float32)
         far = np.sqrt((far * far).sum(axis=1))
         np.maximum(ball, np.clip((size - far) * 30, 0, 1), out=ball)
-        np.maximum(wood, np.clip(1.25 - far / 0.62, 0, 1), out=wood)
-        # the light it throws on the metal, a bright dot that goes round it as it rolls
+        np.maximum(wood, np.clip(1.25 - far / 0.75, 0, 1), out=wood)
     st["trail"] = np.maximum(st["trail"], ball * 0.85)
     grain = 0.35 + 0.65 * st["grain"]
     rgb += c["walnut"] * (wood * st["wall"] * grain * (0.9 + 0.5 * ear.thump) * alive)[:, None]
@@ -163,8 +162,8 @@ def render(f, rgb):
     deep = 0.16 + 0.55 * ear.rumble * (0.35 + 0.65 * storm)
     shelf = (level > 0.05) & (level < 0.05 + deep)
     rgb += c["walnut"] * (shelf * grain * (0.35 + 0.40 * storm) * alive)[:, None]
-    line = lean < 0.030 + 0.012 * storm
-    rgb += c["brass"] * (line * (0.45 + 0.35 * ear.thump + 0.2 * storm) * alive)[:, None]
+    line = lean < 0.045 + 0.010 * storm
+    rgb += c["brass"] * (line * (0.65 + 0.30 * ear.thump + 0.15 * storm) * alive)[:, None]
 
     # --- rims of the holes --------------------------------------------------------------------------
     rim = st["rims"][st["at"].near] * cube.corners
@@ -175,6 +174,6 @@ def render(f, rgb):
     rgb *= s.light
     fade = max(s.hero_light, 0.0) * alive
     rgb *= (1 - 0.35 * h.shine * (1 - storm))
-    rgb += c["steel"] * (st["trail"] * (1 - ball) * (0.45 + 0.35 * storm) * fade)[:, None]
+    rgb += c["steel"] * (st["trail"] * (1 - ball) * (0.38 + 0.22 * storm) * fade)[:, None]
     rgb *= (1 - ball)[:, None]
     rgb += c["silver"] * (ball * (0.72 + 0.45 * max(h.level, st["glint"])) * fade)[:, None]

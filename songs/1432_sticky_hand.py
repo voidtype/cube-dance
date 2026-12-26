@@ -128,12 +128,17 @@ def render(f, rgb):
     if calm and s.togo < 20:  # one finger every four beats, the last holds till the end
         peel = np.clip(s.togo - np.array([15, 11, 7.5, 4.5, 0.5]) + 0.5, 0, 1)
     m["stick"] += (peel - m["stick"]) * (1 - np.exp(-beats / 0.12))
-    m["prints"] *= np.exp(-beats / 5)
+    m["prints"] *= np.exp(-beats / 6)
     m["pull"] += beats
 
     show = s.hero_light * alive
     for corner in np.flatnonzero(m["prints"] > 0.06):
-        rgb[m["palm"][corner]] += c["goo"] * (0.75 * m["prints"][corner] * alive * s.light)
+        mark = m["prints"][corner] * alive * s.light
+        rgb[m["palm"][corner]] += c["goo"] * (1.1 * mark)
+        for bit in (1, 2, 4):  # a whole handprint, wiped back as it dries
+            idx, along, _, side = m["routes"][corner, corner ^ bit]
+            smear = (along > 0.3) & (along < 0.35 + (0.75 + 0.2 * side) * min(1.0, 1.6 * m["prints"][corner]))
+            rgb[idx[smear]] += c["goo"] * (1.1 * mark)
 
     # --- the hands -------------------------------------------------------------------------
     for hand, tone, white in ((green, c["jelly"], c["gloss"]), (rose, c["pink"], c["blush"])):
@@ -142,14 +147,14 @@ def render(f, rgb):
         if hand["fly"] is not None:
             hand["fly"] += beats
             q = min(1.0, hand["fly"] / hand["last"])
-            hand["head"] = full * q**1.5
+            hand["head"] = full * q**1.15
             if q >= 1:
                 hand.update(at=path[-1], fly=None, slap=0.0, head=full)
         hand["slap"] += beats
         age, flying = hand["slap"], hand["fly"] is not None
         if not flying:  # the arm snaps after it, jiggles, and sags when nothing's going on
             jiggle = 0.35 * np.cos(TAU * age / 0.9) * np.exp(-age / 1.3)
-            hang = full if not raging and age > 2 else 1.2 + jiggle + 0.35 * h.level
+            hang = full if not raging and age > 2 else 2.2 + jiggle + 0.35 * h.level
             goal = max(0.0, full - hang)
             hand["tail"] += (goal - hand["tail"]) * (1 - np.exp(-beats / (0.22 if goal > hand["tail"] else 3.5)))
         if hand["on"] < 0.05:
@@ -171,10 +176,10 @@ def render(f, rgb):
             rel = (pos - tail) / long
             wide = fat + (1 - fat) * np.abs(2 * rel - 1) ** 5
             if calm:
-                wide = wide + 0.10 * np.sin(9 * pos - 5.0 * f.t) * (0.4 + h.level)
-            lit = (on & (rank < wide)) * (0.42 + 0.35 * h.level)
+                wide = 0.62 * wide + 0.09 * np.sin(9 * pos - 5.0 * f.t) * (0.4 + h.level)
+            lit = (on & (rank < wide)) * ((0.24 if calm else 0.60 if raging else 0.38) + 0.30 * h.level)
             if flying:
-                lit = lit * (0.55 + 0.9 * rel**2)
+                lit = lit * (0.8 + 0.9 * rel**2)
             for b in hand["beads"]:
                 near = on & (np.abs(head - 0.3 - b - pos) < 0.17)
                 lit = np.where(near, 0.9, lit)
@@ -190,7 +195,7 @@ def render(f, rgb):
             at, arm = hand["at"], path[-2]
             splash = np.exp(-age / 0.55)
             palm = m["palm"][at]
-            goo[palm] = np.maximum(goo[palm], 0.70 + 0.3 * max(h.level, splash))
+            goo[palm] = np.maximum(goo[palm], (0.45 if calm else 0.70) + 0.3 * max(h.level, splash))
             shine[palm] = 0.55 * splash + 0.25 * h.level * (1 - splash)
             finger = 0
             for bit in (1, 2, 4):
@@ -206,13 +211,13 @@ def render(f, rgb):
                     stuck = (m["stick"][j] if hand is green else 1.0) * (1 - lift)
                     reach = 0.3 + ((0.55 if j == 4 else 0.62 + 0.16 * (j % 2)) + 0.12 * h.level) * stuck
                     on = strip & (along < reach) & (along > 0.3) & (reach > 0.36)
-                    goo[idx[on]] = np.maximum(goo[idx[on]], 0.72)
+                    goo[idx[on]] = np.maximum(goo[idx[on]], 0.50 if calm else 0.75)
                     tip = on & (along > reach - 0.13)
                     goo[idx[tip]], shine[idx[tip]] = 1.0, 0.55
                 if age < 3:  # the splat: goo shoots out along all three edges, then draws back in
-                    star = 1.95 * np.clip(age / 0.12, 0, 1) * np.exp(-max(0.0, age - 0.12) / 0.75)
+                    star = (2.2 if raging else 1.3) * np.clip(age / 0.12, 0, 1) * np.exp(-max(0.0, age - 0.12) / (1.3 if raging else 0.75))
                     wet = (along < star) & (along > 0.3)
-                    goo[idx[wet]] = np.maximum(goo[idx[wet]], 0.85)
+                    goo[idx[wet]] = np.maximum(goo[idx[wet]], 0.95)
                     for k, far in enumerate((1.5, 2.2)):  # and drops fly on ahead
                         spot = 0.4 + far * (1 - np.exp(-age / 0.3))
                         drop = np.abs(along - spot) < 0.075

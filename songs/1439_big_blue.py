@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "The Big Blue", "artist": "Brookes Brothers", "bpm": 174.0, "seconds": 294}
-SWATCHES = {"cobalt": "#0a35ff", "deep": "#030f5c", "foam": "#d2efff", "song": "#12dcc8", "eye": "#ffb43c"}
+SWATCHES = {"cobalt": "#0a35ff", "foam": "#d2efff", "song": "#12dcc8", "eye": "#ffb43c"}
 KNOBS = {"blue": Knob(1.0, 0.3, 1.4), "song": Knob(1.0, 0.0, 1.4)}
 PADS = {"tail": Pad("fire", "foam"), "eye": Pad("hold", "eye")}
 LONG, HIGH, WIDE = 3.4, 1.08, 1.72  # half the whale, in metres
@@ -58,29 +58,30 @@ def render(f, rgb):
     if st["swim"] >= 1:
         st["swim"], st["pass"] = 0.0, st["pass"] + 1
     if s.drop:
-        st["stroke"], st["wake"][:], st["swim"] = 0.0, 0.0, 0.0
+        st["stroke"], st["wake"][:], st["swim"] = 0.05, 0.0, 0.0
+        st["level"][:] = REACH, -REACH
 
     # --- the flank: a darkness with cobalt light bending round it ---------------------------------
     if st["whale"] > 0.02:
         ahead, side = (at.x * 1.35, at.z * 1.35) if st["pass"] % 2 == 0 else (at.z * 1.35, -at.x * 1.35)
-        nose = -1.6 + st["swim"] * (2 * LONG + 3.0)  # where the head is
+        nose = 0.1 + st["swim"] * (2 * LONG - 0.2)  # where the head is. Some of it is always in the frame
         body = (ahead - nose + LONG) / LONG  # 1 at the head, 0 amidships, -1 at the tail
         girth = np.sqrt(np.clip(1 - body * body, 0, 1))
         tip = 0.18 * np.sin(st["swim"] * 19)
         off = np.hypot((p[:, 1] + 0.10 - tip * body) / HIGH, side / WIDE) - girth
         inside = off < 0
-        glow = np.where(inside, 0.0, np.exp(-off * 2.9))
+        glow = np.where(inside, 0.0, np.clip(1.25 * np.exp(-off * 3.6) - 0.25, 0, 1))
         lip = np.clip(1.4 - np.abs(off - 0.03) / 0.05, 0, 1)
-        k = st["whale"] * blue * (0.75 + 0.35 * ear.rumble)
+        near = float(np.clip(min(st["swim"], 1 - st["swim"]) * 24, 0, 1))  # it comes out of the dark, and goes
+        k = near * st["whale"] * blue * (0.75 + 0.35 * ear.rumble)
         reach = np.abs(body) < 1.12
-        rgb += c["cobalt"] * (glow * reach * k * 0.85)[:, None] + c["foam"] * (lip * reach * k * 0.35)[:, None]
-        rgb += c["deep"] * (0.20 * st["whale"] * ~inside)[:, None]
+        rgb += c["cobalt"] * (glow * reach * k * 0.80)[:, None] + c["foam"] * (lip * reach * k * 0.35)[:, None]
         if h.note and len(st["rings"]) < 6:
             st["rings"].append([1.0, h.pitch])
         for ring in st["rings"]:
             ring[0] -= beats * 0.17
             band = np.clip(1.5 - np.abs(body - ring[0]) / 0.045, 0, 1) * inside
-            rgb += c["song"] * (band * st["whale"] * f.knob["song"] * s.hero_light)[:, None]
+            rgb += c["song"] * (band * near * st["whale"] * f.knob["song"] * s.hero_light)[:, None]
         st["rings"] = [r for r in st["rings"] if r[0] > -1]
 
     # --- the tail: one flat blade, and the water it pulls along -------------------------------------
@@ -94,12 +95,12 @@ def render(f, rgb):
             # Down hard, then up
             go = phase / 0.42 if phase < 0.42 else 1 - (phase - 0.42) / 0.58
             go = go * go * (3 - 2 * go)
-            was, now = st["level"][one], 1.42 - 2.84 * go
+            was, now = st["level"][one], 1.27 - 2.54 * go
             st["level"][one] = now
             bins, wake = st["bins"], st["wake"][one]
             # What's lit falls after the blade and fades
             pull = np.clip((now - was), -0.4, 0.4) * 0.45
-            wake[:] = np.interp(bins - pull, bins, wake) * np.exp(-beats / 1.25)
+            wake[:] = np.interp(bins - pull, bins, wake) * np.exp(-beats / 2.6)
             wake[(bins >= min(was, now) - 0.02) & (bins <= max(was, now) + 0.02)] = 1.0
             if one:  # the calf keeps to one side of her
                 here = along > 0.45
@@ -112,7 +113,7 @@ def render(f, rgb):
             gap = np.abs(level - now)
             blade = np.clip((size - gap) * 30, 0, 1) * here
             tow = np.interp(level, bins, wake).astype(np.float32) * here * st["strand"]
-            rgb += (c["song"] if one else c["cobalt"]) * (np.clip(tow, 0, 1) ** 1.3 * (0.8 + 0.3 * ear.rumble) * k * blue)[:, None]
+            rgb += (c["song"] if one else c["cobalt"]) * (np.clip(tow, 0, 1) ** 1.3 * (0.95 + 0.3 * ear.rumble) * k * blue)[:, None]
             rgb *= (1 - 0.8 * blade * k)[:, None]
             rgb += c["foam"] * (blade * k * (0.72 + 0.28 * ear.crack))[:, None]
         # Its song still carries, a ring of light round the fluke's own depth

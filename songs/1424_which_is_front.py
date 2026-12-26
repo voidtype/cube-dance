@@ -1,7 +1,7 @@
 """The line drawing of a cube that can't decide which face is in front. A pen draws it edge by edge: one square
-bold cream, the one behind it thin dim plum, and four edges between them that fade from one to the other. On
+solid cream, the one behind it dashed plum the way hidden lines are drawn, and four edges between them. On
 the snare the two squares swap depth and nothing has moved. A breakdown melts them slowly through each other.
-At the drop both squares claim the front at once, bold cream, and the four edges between flick back and forth
+At the drop both squares claim the front at once, in double cream lines, and the four edges between flick back and forth
 like a jammed switch. After that the cube changes its mind about which way it faces, trades single corners, and
 turns into the impossible one, half of each square in front. In the second drop the switch sticks halfway."""
 import numpy as np
@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "Contradictions", "artist": "Alix Perez", "bpm": 172, "seconds": 344}
-SWATCHES = {"cream": "#ffe9bd", "plum": "#8c1470", "ink": "#ffffff"}
+SWATCHES = {"cream": "#ffd894", "plum": "#a01880", "ink": "#ffffff"}
 KNOBS = {"front": Knob(1.0, 0, 1.4), "behind": Knob(1.0, 0, 2.0)}
 PADS = {"swap": Pad("fire", "cream")}
 AXES = (2, 0, 1)  # front and back, then left and right, then up and down
@@ -20,7 +20,7 @@ AXES = (2, 0, 1)  # front and back, then left and right, then up and down
 def setup(cube):
     half = float(np.abs(cube.corner_xyz).max())
     xyz = np.asarray(cube.xyz)
-    bold, thin, along, edges = [], [], [], []
+    bold, thin, dash, along, edges = [], [], [], [], []
     for axis in range(3):
         others = [k for k in range(3) if k != axis]
         for a in (-1, 1):
@@ -29,9 +29,10 @@ def setup(cube):
                 mine = off < 0.45  # this edge with the corner pieces at its ends
                 middle = mine & (np.abs(xyz[:, axis]) < half * 0.6)
                 near = off[middle].min()
-                wide = middle | mine & np.asarray(cube.edges)
-                bold.append(wide | mine & (off < near + 0.10))
-                thin.append(mine & (off < near + 0.04))
+                outer = mine & (off < near + 0.04)
+                bold.append(outer | middle & (off > off[middle].max() - 0.04))  # a second line inside the first
+                thin.append(outer)
+                dash.append(outer & (np.floor((xyz[:, axis] / half + 1) * 7 + 0.25) % 2 == 0))
                 along.append(np.clip(xyz[:, axis] / half * 0.5 + 0.5, 0, 1))
                 signs = {others[0]: a, others[1]: b}
                 edges.append((axis, signs))
@@ -60,7 +61,7 @@ def setup(cube):
         pens.append(names)
     return {"hero": Hero("lead", 330, 700), "score": Score(), "faces": faces, "pens": pens,
             "bold": np.array(bold, np.float32).T.copy(), "thin": np.array(thin, np.float32).T.copy(),
-            "along": np.array(along, np.float32).T.copy(), "side": np.asarray(cube.corner_xyz) > 0,
+            "dash": np.array(dash, np.float32).T.copy(), "along": np.array(along, np.float32).T.copy(), "side": np.asarray(cube.corner_xyz) > 0,
             "drawn": 0.0, "face": 0, "front": 1.0, "goal": 1.0, "rest": 9.0, "switch": 1.0, "jam": 0,
             "turn": 0, "nib": 0.0, "melt": 0.0, "pulse": 0.0, "last": 0.0}
 
@@ -105,9 +106,9 @@ def render(f, rgb):
     pen = st["pens"][AXES[st["face"]]]
     cream, plum = np.zeros(12, np.float32), np.zeros(12, np.float32)
     front = k["front"] * alive * (0.62 + 0.20 * ear.rumble + 0.28 * st["pulse"])
-    behind = k["behind"] * alive * 0.42
+    behind = k["behind"] * alive * 0.60
     along = st["along"][:, between]  # 1 at the near end
-    lines = st["thin"][:, between]
+    lines, dashes = st["thin"][:, between], st["dash"][:, between]
 
     if scene in (0, 2) or scene == 3:
         behind *= 1.2
@@ -123,7 +124,7 @@ def render(f, rgb):
             reach = np.where(st["switch"] > 0.5, along > 0.52, along < 0.48)
         wide = st["bold"][:, between]
         rgb += c["cream"] * ((wide * reach).max(axis=1) * front * 1.2)[:, None]
-        rgb += c["plum"] * ((lines * ~reach).max(axis=1) * behind)[:, None]
+        rgb += c["plum"] * ((dashes * ~reach).max(axis=1) * behind)[:, None]
     elif scene == 2:
         # Only the corners argue. The drawing itself is a faint plum outline.
         plum[:] = behind * 0.8
@@ -151,18 +152,18 @@ def render(f, rgb):
             begun = {edge: min(1.0, max(0.0, drawn - 8 - i)) for i, (edge, _) in enumerate(pen[8:])}
             shown = lines * (along >= 1 - np.array([begun[e] for e in between], np.float32) - 1e-4)
             lean = (v * along + (1 - v) * (1 - along)) * shown
-            deep = lean.max(axis=1)
+            deep = np.where(lean > 0.5, lean, 0).max(axis=1)
             rgb += c["cream"] * (deep**2 * front * (0.45 if scene < 0 else 0.9))[:, None]
-            rgb += c["plum"] * (shown.max(axis=1) * (1 - deep) * behind)[:, None]
+            rgb += c["plum"] * ((shown * dashes).max(axis=1) * (deep == 0) * behind)[:, None]
         if drawn < 8:  # not drawn yet
             for i, (edge, _) in enumerate(pen[:8]):
                 if i >= int(drawn):
                     cream[edge] = plum[edge] = 0.0
 
     if cream.any():
-        rgb += c["cream"] * np.minimum(st["bold"] @ cream, front * 1.3)[:, None]
+        rgb += c["cream"] * np.minimum(st["bold" if storm else "thin"] @ cream, min(1.0, front * 1.3))[:, None]
     if plum.any():
-        rgb += c["plum"] * np.minimum(st["thin"] @ plum, behind)[:, None]
+        rgb += c["plum"] * np.minimum(st["dash"] @ plum, behind)[:, None]
     rgb *= s.light
 
     # --- the pen ---
@@ -172,7 +173,7 @@ def render(f, rgb):
         far_on = drawn % 1.0
         colour = c["cream"] if drawn < 4 else c["plum"]
         path = st["along"][:, edge] if up else 1 - st["along"][:, edge]
-        rgb += colour * (st["thin"][:, edge] * (path < far_on) * alive * 0.8)[:, None]
+        rgb += colour * (st["thin" if drawn < 4 else "dash"][:, edge] * (path < far_on) * alive * 0.8)[:, None]
         tip = st["thin"][:, edge] * np.clip(1.5 - np.abs(path - far_on) / 0.05, 0, 1)
     else:
         if h.note:

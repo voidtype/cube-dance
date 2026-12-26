@@ -14,13 +14,13 @@ SWATCHES = {"hash": "#8cffb0", "block": "#ff8c10", "seal": "#fff2dc", "orphan": 
 KNOBS = {"blocks": Knob(1.0, 0, 1.4), "hashing": Knob(1.0, 0, 1.6)}
 PADS = {"stamp": Pad("fire", "seal")}
 CHAIN = (0, 4, 6, 2, 3, 7, 5, 1)  # every corner once, each a neighbour of the last
-# The forks: two rival roads each, corner to corner, then how many blocks long they are
+# The forks: two rival roads each, corner to corner, how many blocks long they are, and the trunk they left
 FORKS = (
-    ((0, 2), (5, 7), 7),              # up opposite posts
-    ((4, 6), (1, 3), 7),              # the other two
-    ((2, 6, 7), (2, 3, 7), 12),       # both ways round the roof to the far corner
-    ((3, 1), (6, 4), 7),              # down opposite posts
-    ((0, 1, 3), (0, 4, 6), 12),       # along the ground then up
+    ((0, 2), (5, 7), 7, (0, 4, 5)),              # up opposite posts
+    ((4, 6), (1, 3), 7, (4, 0, 1)),              # the other two
+    ((2, 6, 7), (2, 3, 7), 12, (0, 2)),       # both ways round the roof to the far corner
+    ((3, 1), (6, 4), 7, (3, 2, 6)),              # down opposite posts
+    ((0, 1, 3), (0, 4, 6), 12, (1, 0)),       # along the ground then up
 )
 ORDER = (0, 1, 9, 2, 3, 9, 4, 0, 9, 2, 1, 9)  # one a scene, 9 is whole corners
 
@@ -58,10 +58,11 @@ def setup(cube):
         keep = (off < off.min() + 0.05) & ~np.asarray(cube.corners)[where]
         links.append((where[keep], along[keep].astype(np.float32)))
     return {"hero": Hero("lead", 300, 900), "score": Score(), "links": links,
-            "roads": [(_road(cube, a, n), _road(cube, b, n), n) for a, b, n in FORKS],
+            "roads": [(_road(cube, a, n), _road(cube, b, n), n) for a, b, n, _ in FORKS],
+            "trunks": [_road(cube, stops, 5 * (len(stops) - 1)) for *_, stops in FORKS],
             # dots are eight lights long, so they still read from the back of the crowd
             "dot": (np.arange(cube.n) // 6).astype(int), "luck": rng.random(cube.n // 6 + 1).astype(np.float32),
-            "guess": 0.0, "chain": [], "at": 0, "work": 0.0, "fork": None, "scene": -1, "flare": 0.0}
+            "guess": 0.0, "chain": [], "at": 0, "work": 0.0, "fork": None, "scene": -1, "flare": 0.0, "check": 0.0}
 
 
 def _new_fork(st, kind, rng):
@@ -90,7 +91,7 @@ def render(f, rgb):
     storm = s.storm > 0.5 and s.drops > 0
     st["flare"] = 1.0 if h.note or ear.snap else st["flare"] * np.exp(-beats / 0.5)
     hashing = k["hashing"] * alive * (0.55 + 0.45 * max(st["flare"], h.level))
-    solid = k["blocks"] * alive * (0.80 + 0.20 * ear.thump) * s.hero_light
+    solid = k["blocks"] * alive * ((1.0 if storm else 0.75) + 0.20 * ear.thump) * s.hero_light
     if s.drop:
         st["chain"].clear()
         st["scene"] = -1
@@ -171,10 +172,15 @@ def render(f, rgb):
                 rgb[where] += c["hash"] * ((number == tall) * _dots(st, where, 0.45) * hashing)[:, None]
         if fork["won"] and fork["cut"] > fork["tall"][1 - fork["best"]] + 1 and ear.beat:
             _new_fork(st, fork["kind"], rng)
-        busy = _dots(st, slice(None), 0.03) * f.cube.corners
-        rgb += c["hash"] * (busy * hashing * 0.7)[:, None]
+        busy = _dots(st, slice(None), 0.05)
+        rgb += c["hash"] * (busy * hashing * 0.8)[:, None]
+        # The history they agree on: old blocks, solid, checked again one by one as the kick goes down them
+        where, number, full, link = st["trunks"][fork["kind"]]
+        check = np.clip(1.5 - np.abs(number - (st["check"] % 1.0) * (number.max() + 2)), 0, 1)
+        st["check"] += beats / 2
+        rgb[where] += c["block"] * ((full + 0.8 * link) * solid * (0.38 + 0.25 * ear.thump + 0.5 * check))[:, None]
         # The hit itself: every corner slams shut once, then the race is on
-        slam = np.exp(-s.since / 0.7)
+        slam = np.exp(-s.since / 1.3)
         if slam > 0.02:
             rgb[f.cube.corners] += c["block"] * (slam * solid) + c["seal"] * (slam**3 * 0.6)
         rgb *= s.light

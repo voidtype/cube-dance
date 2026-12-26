@@ -7,11 +7,11 @@ through and moves house. The quiet part is what it sees, a dark cube of red dots
 thread takes hold of the whole cube, one huge copper screw going down in quarter turns.
 """
 import numpy as np
-from cube_dance.songkit import Hero, Place, Score, inside, turned
+from cube_dance.songkit import Hero, Place, Score, inside
 
 API = 1
 SONG = {"title": "Botfly", "artist": "Audio", "bpm": 174.0, "seconds": 402}
-SWATCHES = {"eye": "#ff0418", "wing": "#66708f", "copper": "#ff6a1c", "hot": "#fff0c8", "steel": "#b8dcff"}
+SWATCHES = {"eye": "#ff0418", "wing": "#8b93bd", "copper": "#ff6a1c", "hot": "#fff0c8", "steel": "#b8dcff"}
 E = 1.15
 HOUSES = (7, 4, 3, 5)  # the corners it screws into, in turn
 
@@ -54,11 +54,11 @@ def dart(st, to):
 def fly(rgb, st, c, at, lean, bright, look, blur):
     """Wings first, then the black block cut out of them, then the eyes."""
     p = st["xyz"] - at
-    far = np.sqrt((p * p).sum(axis=1))
+    flat = np.cos(lean) * p[:, 0] - np.sin(lean) * p[:, 2]
     for way in (-1, 1):
-        for ghost, dim in ((0.0, 1.0), (1.0, 0.45), (-1.0, 0.45)):
-            q = turned(p, lean, 0.0, way * (0.52 + 0.20 * blur * ghost))
-            blade = inside(np.abs(q[:, 1]) - 0.055, 0.012) * (q[:, 0] * way * -1 > 0.25) * (far < 2.5)
+        for ghost, dim in ((0.0, 1.0), (1.0, 0.55), (-1.0, 0.55)):
+            tip = way * (0.52 + 0.20 * blur * ghost)
+            blade = inside(np.abs(np.cos(tip) * p[:, 1] - np.sin(tip) * flat) - 0.085, 0.012) * (flat * way < -0.2)
             add(rgb, c["wing"], blade * dim * bright)
     block = np.abs(p).max(axis=1) < 0.44
     rgb[block] = 0.0
@@ -142,12 +142,16 @@ def render(f, rgb):
         lip = (climb >= 0.17) & (climb < 0.20 + 0.05 * grind)
         add(rgb, c["copper"], thread * (0.45 + 0.30 * grind + 0.45 * look))
         add(rgb, c["hot"], lip * (0.25 + 0.75 * grind))
+    elif not boring and s.drive > 0.4 and s.opened > 32 and st["go"] > 0.5:
+        # before the drop it only tries the metal: a short bite wherever it stops
+        turns = (house["arm"] * 3.0 + house["which"] / 3 + ear.beats / 4) % 1
+        add(rgb, c["copper"], (turns < 0.40) * (house["arm"] < 1.0) * (house["arm"] > 0.42) * (0.35 + 0.35 * ear.thump + 0.4 * look) * alive)
     elif boring and left > 3:
         depth = 0.75 + 1.65 * min(1.0, st["turn"] / 26)
         arm = house["arm"]
         turns = (arm * 3.0 + house["which"] / 3 + angle / (2 * np.pi)) % 1
         thread = (turns < 0.40) & (arm < depth) & (arm > 0.42)
-        add(rgb, c["copper"], thread * (0.40 + 0.35 * grind + 0.5 * look))
+        add(rgb, c["copper"], thread * (0.55 + 0.35 * grind + 0.4 * look))
         tip = (np.abs(arm - depth) < 0.05 + 0.06 * grind)
         add(rgb, c["hot"], tip * (0.4 + 0.6 * grind))
     if boring and left <= 3:  # through: the last of the metal flies off
@@ -172,7 +176,7 @@ def render(f, rgb):
     lean = 0.6 + (np.pi / 2) * (st["sit"] % 4) + 0.15 * np.sin(st["clock"] * np.pi / 4)
     if boring and left > 3:
         lean = angle
-    fly(rgb, st, c, at, lean, (0.95 if not boring else 0.45) * keep, look * keep, st["blur"])
+    fly(rgb, st, c, at, lean, (1.15 if not boring else 0.6) * keep, look * keep, st["blur"])
     if boring and left > 3:  # the slot in its back shows each quarter turn
         d = (house["angle"] - angle + np.pi / 4) % np.pi
         slot = (house["far"] < 0.75) & (d < 0.42)

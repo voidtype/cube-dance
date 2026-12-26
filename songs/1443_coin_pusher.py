@@ -76,13 +76,15 @@ def render(f, rgb):
     steps = int((s["now"] + beats) * TICKS) - int(s["now"] * TICKS)
     s["now"] += beats
     if score.drop:
+        # what was hanging there lets go all at once
+        s["pour"][:] = np.arange(KEEP) < FALL * np.sqrt(max(0.35, s["hang"])) * TICKS
         s["hang"], s["fill"] = 0.12, 0.0
     give = 0.0
     if paying:
-        burst = score.since < 5
+        burst = score.since < 8
         beat4 = score.since % 4
-        give = 1.0 if burst else (0.85 if beat4 < 1.6 else 0.10) if score.scene % 2 == 0 else (0.8 if score.since % 2 < 0.8 else 0.05)
-        s["fill"] = min(1.0, s["fill"] + 0.03 * beats * (0.3 + give))
+        give = 1.0 if burst else (0.95 if beat4 < 2.5 else 0.20) if score.scene % 2 == 0 else (0.95 if score.since % 2 < 1.2 else 0.15)
+        s["fill"] = min(1.0, s["fill"] + (0.12 if score.since < 7 else 0.02) * beats * (0.3 + give) * (score.since > 1.5))
     if steps > 0:
         steps = min(steps, KEEP)
         s["pour"] = np.concatenate((np.full(steps, give, np.float32), s["pour"][:-steps]))
@@ -93,13 +95,13 @@ def render(f, rgb):
         much = s["pour"][np.clip((s["age"][i] * TICKS).astype(int), 0, KEEP - 1)]
         slot = left * 5.5 + s["lane"][i] * 7
         toss = s["dice"][(np.floor(slot).astype(int) * 37 + s["run"][i] * 101) % 4096]
-        disc = (slot % 1.0 < 0.72) & (toss < much)
-        bright = toss < 0.16 * much
-        rgb[i] += ((c["gold"] * (0.75 + 0.25 * pulse)) * (disc & ~bright)[:, None] + c["shine"] * (disc & bright)[:, None]) * alive
+        disc = (slot % 1.0 < 0.82) & (toss < much)
+        bright = toss < 0.30 * much
+        rgb[i] += ((c["gold"] * (1.05 + 0.25 * pulse)) * (disc & ~bright)[:, None] + c["shine"] * (disc & bright)[:, None]) * alive
     # what's piled up in the tray
     if s["fill"] > 0.02:
         tray = (s["floor"] | (s["rearfloor"] if jackpot else False)) & (np.abs(s["x"]) > 1 - s["fill"])
-        rgb += c["gold"] * (tray * coins(s, s["x"]) * 0.42 * alive)[:, None]
+        rgb += c["gold"] * (tray * coins(s, s["x"]) * (0.60 + 0.30 * ear.thump) * alive)[:, None]
     # --- ledge, bed and lip
     rail, z = s["rail"], s["z"]
     ledge = rail & (z < edge)
@@ -107,14 +109,14 @@ def render(f, rgb):
     rgb += c["steel"] * ((ledge * 0.40 + s["back"] * 0.22 + nose * 0.6) * alive)[:, None]
     bed = rail & (z > edge + 0.02) & ~s["lip"]
     rgb += c["deep"] * (bed * coins(s, z - 0.5 * s["bed"] - 0.10 * s["push"]) * 0.75 * alive)[:, None]
-    grip = 1.0 if not paying else 0.55
+    grip = 1.0 if not paying else 1.6
     lip = s["lip"] * coins(s, s["x"])
     long = s["hang"] * (1 + 0.16 * s["sway"]) + 0.06 * s["sway"]
     droop = s["post"] & s["front"] & (1 - s["up"] < long * (0.8 + 0.35 * s["lane"]))
     rim = droop & (1 - s["up"] > long * (0.8 + 0.35 * s["lane"]) - 0.07)
     hanging = np.maximum(lip, droop * coins(s, s["up"] + 0.05 * s["sway"]))
-    rgb += c["gold"] * (hanging * (0.42 + 0.30 * ear.thump * score.drive) * grip * alive)[:, None]
-    rgb += c["shine"] * (rim * 0.5 * grip * alive * s["sway"])[:, None]
+    rgb += c["gold"] * (hanging * (0.30 + 0.22 * ear.thump * score.drive) * grip * alive)[:, None]
+    rgb += c["shine"] * (rim * 0.5 * alive * s["sway"])[:, None]
     # --- the jackpot: bulbs along the back, and one giant coin on its edge
     if jackpot:
         s["lamps"] += beats
@@ -123,8 +125,8 @@ def render(f, rgb):
         s["spin"] += beats * (0.10 + 0.06 * h.level) * 2 * np.pi
         p = turned(s["xyz"], yaw=s["spin"], pitch=np.pi / 2 + 0.22)
         face = np.abs(p[:, 1])
-        rgb[face < 0.17] = c["gold"] * (0.8 * alive)
-        rgb[face < 0.085] = c["shine"] * alive
+        rgb[face < 0.26] = c["gold"] * (0.8 * alive)
+        rgb[face < 0.13] = c["shine"] * alive
     rgb *= score.light
     # --- the coins being rolled in: along the back, round the corner, up to the ledge
     keep = []
