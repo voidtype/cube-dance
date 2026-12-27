@@ -72,10 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="With --dj-link-udp, restrict reception to the /24 subnet of this local adapter IP.")
     p.add_argument("--track-controls", default=None, metavar="PATH",
                    help="JSON file storing per-track lighting controls (auto-recalled on LINK track change; press B to bind).")
-    p.add_argument("--genre-looks", action="store_true",
-                   help="Change program with each song, by its genre. Looks saved with B come first.")
+    p.add_argument("--no-autopilot", action="store_true",
+                   help="Don't pick a look for each song. Autopilot does that by itself; O or the menu switches it while running.")
+    p.add_argument("--genre-looks", action="store_true", help="No longer needed: autopilot does this.")
     p.add_argument("--song-programs", default=None, metavar="FOLDER",
-                   help="Folder of programs made for one song each (they have a SONG). The best match on air is loaded.")
+                   help="Folder of programs made for one song each (they have a SONG), if not songs in this project.")
     p.add_argument("--profile", default=None, metavar="NAME",
                    help="Whose looks to play, made if it's new. Otherwise the last one used. L changes it while running.")
     p.add_argument("--profiles", default=None, metavar="FOLDER", help="Where the profiles are (default: profiles in this project).")
@@ -379,9 +380,6 @@ def main(argv: list[str] | None = None) -> int:
         audio_file = CdjSound()
         ns.dj_link_udp, ns.dj_link_bind = True, HOST
         print("[cdj] following the Simple CDJ app on this computer")
-        songs = Path(__file__).resolve().parents[1] / "songs"
-        ns.genre_looks = True
-        ns.song_programs = ns.song_programs or (str(songs) if songs.is_dir() else None)
     elif ns.mix is not None:
         if len(ns.mix) not in (0, 2) or ns.live or ns.audio or ns.demo:
             parser.error("--mix takes two files or no files and selects its own audio input")
@@ -410,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
         if not Path(ns.program).is_file() or ns.visual == "vu" or ns.show:
             parser.error("--program needs an existing file and cannot be combined with --visual vu or --set")
         ns.preset = str(Path(ns.program).resolve())
+
+    from .app import SONGS
+
+    ns.song_programs = ns.song_programs or (str(SONGS) if SONGS.is_dir() else None)
 
     if ns.profile:
         from .profiles import Profiles
@@ -451,7 +453,9 @@ def main(argv: list[str] | None = None) -> int:
         record_auto=ns.record, record_fps=ns.record_fps, record_dir=ns.record_dir,
         dj_link_port=ns.dj_link, dj_link_demo=ns.dj_link_demo,
         dj_link_udp=ns.dj_link_udp, dj_link_announce=ns.dj_link_announce, dj_link_bind=ns.dj_link_bind,
-        track_controls_path=ns.track_controls, genre_looks=ns.genre_looks,
+        track_controls_path=ns.track_controls, genre_looks=True,
+        # A program or a night picked on the command line is what they came for
+        autopilot=not (ns.no_autopilot or ns.program or ns.show),
         song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
         profile=ns.profile, profiles_folder=ns.profiles,
         boards=ns.boards, led_sink=sink, led_watch=watch, map_config=ns.map_config,

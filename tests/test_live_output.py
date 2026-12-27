@@ -68,7 +68,8 @@ def night(tmp_path):
         (tmp_path / f"{name.replace(' ', '_').lower()}.py").write_text(SHOW % (name, artist))
     now = SimpleNamespace(track=None)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
-                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
+                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, autopilot=True, _fading={}, _take_channels=lambda deck: None,
+                          _nameless_at=None, _auto_pick=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _last_focus=0, genre_looks=True,
                           songs=SongPrograms(tmp_path), f1=SimpleNamespace(mark_dirty=lambda: None),
                           audio=SimpleNamespace(sound_live=True), _on_air_track=lambda: now.track, _reset_pickup=lambda: None, _say=lambda text: said.append(text), said=(said := []))

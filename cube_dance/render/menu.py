@@ -96,18 +96,19 @@ class Menu:
                 p.text((14 * k, (y + HEAD / 2 + 3) * k), row.upper(), font=small, fill=DIM, anchor="lm")
                 y += HEAD
                 continue
-            name, words, key, on = row
+            name, words, key, on, *under = row
+            left = 22 if under else 0  # it belongs to the line above
             if self.at == name:
                 p.rectangle((6 * k, y * k, (WIDTH - 6) * k, (y + ROW - 1) * k), fill=PICKED)
             middle = y + ROW / 2
             if on is not None:  # a switch
-                p.rounded_rectangle((14 * k, (middle - 7) * k, 40 * k, (middle + 7) * k), 7 * k, fill=ACCENT if on else "#37404a")
-                x = 33 if on else 21
+                p.rounded_rectangle(((14 + left) * k, (middle - 7) * k, (40 + left) * k, (middle + 7) * k), 7 * k, fill=ACCENT if on else "#37404a")
+                x = left + (33 if on else 21)
                 p.ellipse(((x - 5) * k, (middle - 5) * k, (x + 5) * k, (middle + 5) * k), fill="#0b111c" if on else DIM)
-            room = (WIDTH - 50 - 70) * k
+            room = (WIDTH - 50 - 70 - left) * k
             while font.getlength(words) > room and len(words) > 2:
                 words = words[:-2].rstrip() + "…"
-            p.text((50 * k, middle * k), words, font=font, fill=INK, anchor="lm")
+            p.text(((50 + left) * k, middle * k), words, font=font, fill=INK, anchor="lm")
             p.text(((WIDTH - 14) * k, middle * k), key, font=small, fill=DIM, anchor="rm")
             self.spots.append((y, y + ROW, name))
             y += ROW

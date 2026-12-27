@@ -120,8 +120,10 @@ uv run cube-dance --live --dj-link-udp                       # listen only
 uv run cube-dance --live --dj-link-udp --dj-link-announce    # real CDJs
 ```
 
-Add `--genre-looks` to change program with every new song, by its genre ([which programs](docs/programs.md#programs-for-genres)).
-Add `--song-programs songs` to load a program made for the song itself (the [songs](songs) folder has over 2,000, listed in [docs/shows.csv](docs/shows.csv)), and
+**Autopilot** is on when the app starts. Each new song gets the look made for it (the [songs](songs) folder has over 2,000,
+listed in [docs/shows.csv](docs/shows.csv)), or else one for [its genre](docs/programs.md#programs-for-genres). It has channel 1, and
+fades channels 2, 3 and 4 down when a song changes. You can bring them back up to play with until the next song, or
+switch off **Turn others down** under Autopilot in the menu. `O` turns autopilot off and on, and `--no-autopilot` starts without it. Add
 `--match-tolerance 0-1` to set how loosely a song may match ([how it works](docs/programs.md#programs-for-one-song)).
 Add `--track-controls looks.json` to save a look per track. Press `B` while a track plays on
 air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its
@@ -130,7 +132,7 @@ another edit of it, next plays on air. This needs a mixer that reports which dec
 In a mix the old song keeps the lights until its fader is down. Press MASTER on the other deck, once it's on air, to hand them over sooner.
 
 To pick a song's look by hand, press `F`, type part of its title or artist and press `Enter`. It loads on
-the selected deck and works without `--song-programs` or any decks. After trying another look, `G` or
+the selected deck and works without any decks. After trying another look, `G` or
 `BROWSE` twice on the F1 goes back to the one for the song that's playing.
 
 The decks take one line each at the bottom left. Click it, or press `I`, for waveforms and tags. It opens by itself when a
@@ -450,7 +452,7 @@ orbit):
 | Scroll                          | zoom   |
 
 **Always available:** `R` reset view · `V` record clip · `C` F1 controls · `N` cycle the
-focused deck's preset · `F` find a song's look · `G` back to the playing song's look · `U` hide everything but the cube · `H` hide or show the menu · `0` blackout · `Esc` leave full screen, or twice to quit.
+focused deck's preset · `O` autopilot · `F` find a song's look · `G` back to the playing song's look · `U` hide everything but the cube · `H` hide or show the menu · `0` blackout · `Esc` leave full screen, or twice to quit.
 With audio: `K` play/pause · `J` restart. With no audio: `P` pause/resume the placeholder
 pattern.
 
@@ -572,7 +574,7 @@ leaves the cube dark.
 **The show.** Find the sound input with `--list-audio-inputs` and check it with `--input-test --input-device "NAME"`. Then:
 
 ```bash
-uv run --no-sync cube-dance --live --input-device "NAME" --dj-link-udp --dj-link-announce --dj-link-bind 169.254.10.1 --song-programs songs --genre-looks --sacn
+uv run --no-sync cube-dance --live --input-device "NAME" --dj-link-udp --dj-link-announce --dj-link-bind 169.254.10.1 --sacn
 ```
 
 On a Mac, `start-the-night.command` does the same with the settings at the top of the file. It keeps the display

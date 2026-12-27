@@ -96,7 +96,8 @@ def test_app_loads_the_songs_own_program_and_survives_a_broken_one(folder):
     info = SimpleNamespace(genre="Techno")
     deck = SimpleNamespace(number=1, source="USB", title="", artist="Luke", bpm=124., elapsed=1., remaining=299., info=info)
     app = SimpleNamespace(visual=DeckMixer(MODEL), controls=ControlState(), track_controls=TrackControlStore(),
-                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, _nameless_at=None, _auto_pick=None,
+                          profiles=Profiles("/nonexistent"), _use_profile_controls=lambda: None, autopilot=True, _fading={}, _take_channels=lambda deck: None,
+                          _nameless_at=None, _auto_pick=None,
                           _last_recalled_track=None, _auto_track=None, _song_look=None, _auto_look=None, _say=print, _reset_pickup=lambda: None, genre_looks=True,
                           songs=SongPrograms(folder), f1=SimpleNamespace(mark_dirty=lambda: None),
                           audio=SimpleNamespace(sound_live=True),

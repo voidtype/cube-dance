@@ -121,6 +121,9 @@ class CubeWindow(mglw.WindowConfig):
     dj_link_announce: bool = False
     dj_link_bind: str = ""
     track_controls_path: str | None = None
+    autopilot: bool = True  # picks the look for each song by itself
+    clear_channels: bool = True  # and turns channels 2, 3 and 4 down when it does
+    _fading: dict = {}  # channels it's turning down, and where it left each fader
     genre_looks: bool = False
     song_programs: str | None = None
     match_tolerance: float = 0.5
@@ -485,6 +488,7 @@ class CubeWindow(mglw.WindowConfig):
         order = list(presets.PRESET_ORDER)
         n = len(order)
         c.p_mod = n  # encoder wraps modulo the preset count (clean wrap in both directions)
+        self._fade_channels(dt)
         mx.volumes = list(c.faders)
         focus = int(c.focus_deck) % mx.n_decks
 
@@ -535,6 +539,37 @@ class CubeWindow(mglw.WindowConfig):
                 mx.set_knob(focus, i, cur)
 
         c.dispatch(mx.surface)
+
+    def _take_channels(self, deck: int) -> None:
+        """Turn the other channels down, so the look autopilot has just picked is all there is, and point the knobs at it."""
+        if not (self.autopilot and self.clear_channels):
+            return
+        c = self.controls
+        if c.faders[deck] <= 0.005:
+            c.faders[deck] = 0.85  # or there would be nothing to see
+        self._fading = {i: c.faders[i] for i in range(self.visual.n_decks) if i != deck and c.faders[i] > 0}
+        c.focus_deck = deck
+        self.f1.mark_dirty()
+
+    def _fade_channels(self, dt: float) -> None:
+        """Turn channels down over a second. A fader that somebody moves is theirs."""
+        if not self._fading:
+            return
+        faders = self.controls.faders
+        self._fading = {i: v for i, v in self._fading.items() if abs(faders[i] - v) < 1e-6}
+        for i, v in list(self._fading.items()):
+            faders[i] = self._fading[i] = max(0.0, v - dt)
+            if not faders[i]:
+                del self._fading[i]
+        self.f1.mark_dirty()
+
+    def _toggle_autopilot(self) -> None:
+        self.autopilot = not self.autopilot
+        if self.autopilot:  # start with the song that's on
+            self._last_recalled_track = self._auto_track = None
+        else:
+            self._fading = {}
+        self._say("Autopilot on: each song gets its own look, on channel 1" if self.autopilot else "Autopilot off: pick the looks yourself")
 
     def _bump_focus_preset(self) -> None:
         """Keyboard `N`: advance the selected deck's preset (same as the encoder)."""
@@ -821,7 +856,10 @@ class CubeWindow(mglw.WindowConfig):
         mixing, heard = isinstance(self.visual, DeckMixer), self.audio is not None
         rows: list = []
         if mixing:
-            rows += ["Look", ("find", "Find a song's look", "F", None), ("back", "This song's look", "G", None),
+            rows += ["Look", ("autopilot", "Autopilot", "O", self.autopilot)]
+            if self.autopilot:
+                rows.append(("clear", "Turn others down", "", self.clear_channels, True))
+            rows += [("find", "Find a song's look", "F", None), ("back", "This song's look", "G", None),
                      ("next", "Next look", "N", None), ("profiles", "Profiles and genres", "L", None),
                      ("controls", "Knobs and pads", "C", self.show_controls)]
         rows += ["View", ("orbit", "Orbit the cube", "Tab", self.mode == "orbit"), ("reset", "Reset the view", "R", None)]
@@ -847,14 +885,18 @@ class CubeWindow(mglw.WindowConfig):
     def _menu_do(self, name: str) -> None:
         """The same as the key beside it."""
         keys = self.wnd.keys
-        if name == "record":
+        if name == "clear":
+            self.clear_channels = not self.clear_channels
+            if not self.clear_channels:
+                self._fading = {}
+        elif name == "record":
             self._record_next = True
         elif name == "quit":
             if time.monotonic() - self._quit_at < 4:
                 self._quit_next = True
             self._quit_at = time.monotonic()
         else:
-            key = {"find": keys.F, "back": keys.G, "next": keys.N, "profiles": keys.L, "controls": keys.C, "orbit": keys.TAB,
+            key = {"autopilot": keys.O, "find": keys.F, "back": keys.G, "next": keys.N, "profiles": keys.L, "controls": keys.C, "orbit": keys.TAB,
                    "reset": keys.R, "free": keys.M, "decks": keys.I, "clean": keys.U, "play": keys.K, "restart": keys.J,
                    "pause": keys.P, "dark": keys.NUMBER_0}[name]
             self._key(key, keys.ACTION_PRESS, keys)
@@ -930,6 +972,8 @@ class CubeWindow(mglw.WindowConfig):
                 self._bump_focus_preset()
             elif key == keys.F and isinstance(self.visual, DeckMixer):
                 self._open_search()
+            elif key == keys.O and isinstance(self.visual, DeckMixer):
+                self._toggle_autopilot()
             elif key == keys.L and isinstance(self.visual, DeckMixer):
                 self._keys_down.clear()
                 self.profile_panel.toggle()
@@ -1295,7 +1339,7 @@ class CubeWindow(mglw.WindowConfig):
         self._use_profile_controls()
         profile = self.profiles.current
         auto = self.genre_looks or profile.editable
-        if not again and (not (auto or self.songs or self.track_controls.has_any())
+        if not again and (not self.autopilot or not (auto or self.songs or self.track_controls.has_any())
                           or self.audio is None or not self.audio.sound_live):
             return False
         songs = self._song_library() if again else self.songs
@@ -1312,14 +1356,16 @@ class CubeWindow(mglw.WindowConfig):
         # Its details are usually on their way, so give them a moment before taking it as unknown
         self._nameless_at = time.monotonic() if nameless and not late else None
         found = self.track_controls.match(**details)
-        deck = int(self.controls.focus_deck) % self.visual.n_decks
-        faders = list(self.controls.faders)[:self.visual.n_decks]
-        if faders[deck] <= 0.005 < max(faders):  # the chosen F1 channel is down: use the one that's up
-            deck = faders.index(max(faders))
-        if self._auto_look:  # replace the last song's look where it's showing, wherever the focus went
-            last, name = self._auto_look
-            if self.visual.preset_name[last] == name and faders[last] > 0.005:
-                deck = last
+        deck = 0  # autopilot has the first channel, and the others are for playing with
+        if not self.autopilot:  # asked for by hand: put it where it will be seen
+            deck = int(self.controls.focus_deck) % self.visual.n_decks
+            faders = list(self.controls.faders)[:self.visual.n_decks]
+            if faders[deck] <= 0.005 < max(faders):  # the chosen F1 channel is down: use the one that's up
+                deck = faders.index(max(faders))
+            if self._auto_look:  # replace the last song's look where it's showing, wherever the focus went
+                last, name = self._auto_look
+                if self.visual.preset_name[last] == name and faders[last] > 0.005:
+                    deck = last
         known = lambda name: self._look_file(name) is not None
         chosen = profile.for_song(details["title"], details["artist"], known, self.visual.preset_name[deck])
         if chosen:
@@ -1328,6 +1374,7 @@ class CubeWindow(mglw.WindowConfig):
             self._auto_track = track_id
             if self._show_look(deck, chosen):
                 self._song_look = (deck, chosen)
+                self._take_channels(deck)
                 self._say(f"MAPPED: {details['title']} has its own look, {chosen}")
                 return True
         if found is None or found[0].kind == "genre":
@@ -1336,6 +1383,7 @@ class CubeWindow(mglw.WindowConfig):
             if details["title"] or details["genre"]:  # not while a deck's details are being fetched again
                 self._auto_track = track_id
             if self._load_song_program(deck, details, songs):
+                self._take_channels(deck)
                 return True
         if found is None:
             look, showing = None, self.visual.preset_name[deck]
@@ -1349,6 +1397,7 @@ class CubeWindow(mglw.WindowConfig):
                         break
                     look = profile.for_genre(details["genre"], look, known, details["bpm"])
                 if look:
+                    self._take_channels(deck)
                     self._auto_pick = (track_id, look)
                     print(f"[profile] {look} for {details['title'] or 'an unnamed song'} ({details['genre'] or 'no genre'})")
                 return look is not None
@@ -1360,6 +1409,7 @@ class CubeWindow(mglw.WindowConfig):
                 print(f"[track] {look} for {details['title'] or details['genre']!r}")
             return look is not None
         binding, score = found
+        self._fading = {}
         if binding.kind == "track":
             self._auto_track = None
         files = {p.name: p for p in songs.programs if not p.preset} if songs else {}
@@ -1429,6 +1479,7 @@ def run(
     dj_link_bind: str = "",
     track_controls_path: str | None = None,
     genre_looks: bool = False,
+    autopilot: bool = True,
     song_programs: str | None = None,
     match_tolerance: float = 0.5,
     profile: str | None = None,
@@ -1457,6 +1508,7 @@ def run(
     CubeWindow.dj_link_bind = dj_link_bind
     CubeWindow.track_controls_path = track_controls_path
     CubeWindow.genre_looks = genre_looks
+    CubeWindow.autopilot = autopilot
     CubeWindow.song_programs = song_programs
     CubeWindow.match_tolerance = match_tolerance
     CubeWindow.profile = profile
