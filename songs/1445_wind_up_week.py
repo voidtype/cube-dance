@@ -1,11 +1,11 @@
-"""A pull-back toy car and the working week. A tomato-red block is dragged backwards along one floor
-edge, five stiff clicks, a ratchet tick lit for each day, and its yellow spring is squeezed tighter
-inside it. In the breakdown the spring is all there is: one huge coil on the four posts, pressed down
-towards the floor. The drop lets go. The coil bursts upwards and the car is off, up the wall and
-upside down along the roof with its skid marks behind it, then doughnuts on the floor with smoke
-winding up out of them, then a race against a blue one, then it's wound up and flung again bar by bar.
-The second drop flips it: doughnuts on the ceiling, and two cars looping the loop across each other.
-The bass is its headlamp: a hard beam thrown ahead of the car, opening on every note.
+"""A pull-back toy car and the working week. A tomato-red block is dragged backwards along the front
+floor edge, five stiff clicks, a ratchet tick lit over it for each day, its yellow spring squeezed
+tighter inside. In the breakdown the spring is all there is: one huge coil on the four posts, pressed
+towards the floor. The drop lets go: the coil bursts upwards and the car laps the front face, up the
+post, upside down along the roof and down again, lurching on every kick, while the frame's springs
+bounce under it. Then doughnuts, red and blue nose to tail with smoke winding up, a head-on race, and it's wound
+up and flung again bar by bar. The second drop starts on the ceiling. Snares burn tyre marks into
+opposite corners, and the bass is the headlamp, a hard beam thrown ahead of the car on every note.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -18,38 +18,27 @@ KNOBS = {"speed": Knob(1.0, 0.3, 1.6), "lamp": Knob(1.0, 0, 1.4)}
 PADS = {"let go": Pad("fire", "tomato"), "wind": Pad("hold", "spring")}
 
 LONG = 0.62  # of the car, in edges
-FLOOR = (1, 5, 4, 0)  # corners round the floor
-LOOPS = ((1, 5, 7, 3), (5, 4, 6, 7), (4, 0, 2, 6), (0, 1, 3, 2))  # floor, wall, roof, wall: one for each side
-ACROSS = ((4, 0, 2, 6), (0, 1, 3, 2), (1, 5, 7, 3), (5, 4, 6, 7))
+FRONT = ((1, 5, 7, 3), (5, 1, 3, 7))  # laps of the front face from the floor, one each way
+OVER = ((3, 7, 5, 1), (7, 3, 1, 5))  # and from the roof
+CROSS = ((1, 7), (5, 3))  # opposite corners of the front
 
 
 class Car:
-    """A nose position along an endless road of edges."""
+    """A nose position along an endless lap of edges."""
 
     def __init__(self, road):
-        self.road, self.nose = tuple(road), 0.5
+        self.start(road)
 
-    def corner(self, k):
-        return self.road[k % len(self.road)]
+    def start(self, road, nose=0.5):
+        self.road, self.nose = tuple(road), nose
 
-    def swap(self, road):
-        """Change to another loop at a corner they share, without a jump."""
-        k = int(np.floor(self.nose)) + 1
-        here = self.corner(k)
-        if here in road:
-            at = road.index(here)
-            self.old = (self.road, k)
-            self.road = tuple(road[(at + i - k) % len(road)] for i in range(len(road)))
-
-    def legs(self, cube, back):
-        """(lights, how far behind the nose) for the stretch from one edge ahead to ``back`` behind."""
+    def legs(self, cube, back, behind=0):
+        """(lights, how far behind the nose) from one edge ahead to ``back`` behind it.
+        ``behind`` is 1 for the same lap on the far face."""
         first, last = int(np.floor(self.nose - back)), int(np.floor(self.nose)) + 1
         for k in range(first, last + 1):
-            road = self.road
-            old = getattr(self, "old", None)
-            if old and k < old[1]:
-                road = old[0]
-            idx, along = cube.route(road[k % len(road)], road[(k + 1) % len(road)])
+            n = len(self.road)
+            idx, along = cube.route(self.road[k % n] ^ behind, self.road[(k + 1) % n] ^ behind)
             yield idx, self.nose - (k + along)
 
 
@@ -70,7 +59,7 @@ class Weight:
             self.heavy = False
         # Cued straight into the middle of a loud part: nothing came back, but it's plainly here
         self.full = self.full + beats if ear.drive > 0.9 and f.energy > 0.3 else 0.0
-        here = not self.heavy and self.full > 64 and ear.beat and s.togo > 8
+        here = not self.heavy and self.full > 8 and ear.beat and s.togo > 90
         fired = s.drop or back or here
         if fired:
             self.heavy, self.light_for, self.since = True, 0.0, 0.0
@@ -80,14 +69,14 @@ class Weight:
 
 def setup(cube):
     g = Place(cube)
-    return {"hero": Hero("bass", 60, 300), "score": Score(), "weight": Weight(), "at": g, "car": Car(LOOPS[0]), "rival": Car(ACROSS[0]),
-            "beat": 0, "wound": 0.0, "back": 0.0, "go": 0.0, "scene": -1, "spin": 0.0, "beam": 0.0,
-            "coil": 0.0, "burst": 99.0, "side": 0, "marks": [], "seen": 0, "home": 0.0, "power": 0.0}
+    return {"hero": Hero("bass", 60, 300), "score": Score(), "weight": Weight(), "at": g, "car": Car(FRONT[0]), "rival": Car(FRONT[1]),
+            "beat": 0, "wound": 0.0, "scene": -1, "spin": 0.0, "beam": 0.0,
+            "coil": 0.0, "burst": 99.0, "side": 0, "marks": [], "cross": 0}
 
 
-def draw_car(f, rgb, car, paint, wound, skid, glow=1.0):
+def draw_car(f, rgb, car, paint, wound, skid, glow=1.0, behind=0):
     c = f.colour
-    for idx, d in car.legs(f.cube, LONG + skid):
+    for idx, d in car.legs(f.cube, LONG + skid, behind):
         body = (d > 0) & (d < LONG)
         if body.any():
             i, q = idx[body], d[body] / LONG
@@ -105,27 +94,36 @@ def draw_car(f, rgb, car, paint, wound, skid, glow=1.0):
             rgb[idx] += paint * (mark * (1 - np.clip(t, 0, 1)) * 0.75 * glow)[:, None]
 
 
-def coil(rgb, g, c, height, glow):
+def coil(rgb, g, c, height, glow, thick=0.34):
     """Seven turns of a square spring on the posts, from the floor to ``height``."""
     h = g.up - 0.02
     turn = h / max(height, 0.05) * 7 - g.around  # it climbs one turn for each time round
-    on = (h > 0) & (turn > -0.5) & (turn < 6.5) & (turn % 1.0 < (0.34 + 0.2 * (height < 0.4)))
+    on = (h > 0) & (turn > -0.5) & (turn < 6.5) & (turn % 1.0 < (thick + 0.2 * (height < 0.4)))
     rgb += c["spring"] * (on & (g.post | g.corner))[:, None] * glow
 
 
-def doughnut(rgb, g, c, spin, upside, smoke, paint, second=0.0):
-    """The car as a wedge going round on the spot, and its smoke winding away from the floor."""
+def doughnut(rgb, g, c, spin, upside, smoke, puff):
+    """Four cars nose to tail round one ring, red and blue, and their smoke winding away from it."""
     up = 1 - g.up if upside else g.up
-    lag = (spin - g.around) % 1.0
-    car = (up < 0.19) & (lag < 0.2)
-    nose = (up < 0.17) & (lag < 0.022)
-    climb = np.abs(up - 0.06 - 0.55 * (lag - 0.17) * smoke)
-    trail = (lag > 0.18) * (climb < 0.07) * (1.05 - lag)
-    late = np.abs(up - 0.06 - 0.55 * (lag + 0.83) * smoke)
-    trail = np.maximum(trail, (late < 0.035) * 0.45 * np.clip(1.1 - 0.6 * lag, 0, 1) * smoke)
-    rgb += c["chalk"] * trail[:, None] * 0.95
-    rgb[car] = paint
-    rgb[nose] = c["lamp"]
+    turn = (spin - g.around) % 1.0 * 4
+    lag = turn % 1.0  # 0 at a nose, 1 at the next one
+    body = (up < 0.24) & (lag < 0.62)
+    # Each trail climbs one step for every car that has gone by, higher as the scene goes on
+    climb = (up - 0.24) / 0.2 - lag
+    trail = (up > 0.24) & (climb % 1.0 < 0.42) & (up < 0.3 + 0.75 * smoke)
+    rgb += c["chalk"] * (trail * (0.45 + 0.55 * puff) * (1.1 - 0.6 * up))[:, None]
+    red = turn.astype(int) % 2 == 0
+    rgb[body & red], rgb[body & ~red] = c["tomato"], c["rival"]
+    rgb[(up < 0.24) & (lag < 0.1)] = c["lamp"]
+
+
+def ratchet(f, rgb, car, days, thump):
+    """Five short bars along the edge across from the car, one lit for each day."""
+    idx, along = f.cube.route(car.road[0] ^ 2, car.road[1] ^ 2)
+    slot = (along - 0.14) / 0.144
+    cell, part = np.floor(slot), slot % 1.0
+    bar = (part < 0.62) & (cell >= 0) & (cell < 5)
+    rgb[idx] += f.colour["chalk"] * (bar * (0.07 + 0.38 * (cell < days) + 0.55 * (cell == days - 1) * max(thump, 0.35)))[:, None]
 
 
 def lamp(f, rgb, g, s, bearing, floor, open_, level):
@@ -145,8 +143,7 @@ def render(f, rgb):
     w = st["weight"]
     let_go = w.follow(f, s) or f.pad["let go"].pressed
     if let_go:
-        st["burst"], st["go"], st["back"] = 0.0, 1.0, 0.0
-        st["car"].road, st["car"].nose, st["car"].old = LOOPS[w.count % 4], 0.3, None
+        st["burst"] = 0.0
         st["scene"] = -1
     st["burst"] += f.dt / s.span
     st["beam"] = max(st["beam"] * np.exp(-f.dt / (0.55 * s.span)), 1.0 if h.note else 0.0, 0.6 * h.level * h.on)
@@ -160,50 +157,52 @@ def render(f, rgb):
 
     if raging:
         scene = (part + (1 if second else 0)) % 4
+        laps = OVER if second else FRONT
+        rival = st["rival"]
         if scene != st["scene"]:
             st["scene"] = scene
-            car.nose, car.old, car.road = 0.3, None, LOOPS[(part + w.count) % 4]
-            st["rival"].road, st["rival"].nose = ACROSS[(part + w.count) % 4], 0.8
-            st["go"], st["marks"] = 1.0, []
-        if scene == 0 or scene == 2:
-            st["go"] = max(0.45, st["go"] - f.dt / s.span / 40)
-            if ear.kick:
-                st["go"] = min(1.0, st["go"] + 0.09)
-            car.nose += step * 0.62 * st["go"]
-            draw_car(f, rgb, car, c["tomato"], 1 - st["go"], 2.4)
+            car.start(laps[part % 2], 0.3)
+            rival.start(laps[1 - part % 2], 0.3)
+            st["marks"] = []
+        # The springs under the frame: every kick squashes them and lights them up
+        if scene != 1:
+            coil(rgb, g, c, 1.08 - 0.5 * ear.thump, 0.22 + 0.55 * ear.thump, 0.3)
+        lurch = step * (0.34 + 0.9 * ear.thump)
+        if scene in (0, 2):
+            car.nose += lurch
+            draw_car(f, rgb, car, c["tomato"], 0.7 * ear.thump, 0.0, 0.6, behind=1)
+            draw_car(f, rgb, car, c["tomato"], 0.7 * ear.thump, 2.2 if scene == 0 else 1.2)
             if scene == 2 or second:
-                st["rival"].nose += step * 0.52 * (1.45 - st["go"])
-                draw_car(f, rgb, st["rival"], c["rival"], 0.3, 1.8)
+                rival.nose += step * (0.34 + 0.9 * ear.crack)
+                draw_car(f, rgb, rival, c["rival"], 0.3, 1.2)
         elif scene == 1:
-            st["spin"] = (st["spin"] + step * (0.25 + 0.1 * ear.thump)) % 1.0
-            doughnut(rgb, g, c, st["spin"], second, min(1.6, 0.3 + (w.since % 32) / 16), c["tomato"])
+            st["spin"] = (st["spin"] + lurch * 0.5) % 1.0
+            doughnut(rgb, g, c, st["spin"], second, min(1.0, 0.3 + (w.since % 32) / 16), ear.thump)
         else:
-            # Wound up for five beats and flung across for three, on a new side each time
+            # Wound up for five beats and flung round the front for three, the other way each time
             if ear.beat and beat == 0:
                 st["side"] += 1
-                car.road, car.nose, car.old = LOOPS[st["side"] % 4], 0.98, None
-                st["back"] = 0.0
+                car.start(laps[st["side"] % 2], 0.98)
             if beat < 5:
                 aim = 0.98 - 0.075 * (beat + 1)
                 car.nose += (aim - car.nose) * (1 - np.exp(-f.dt / 0.03))
                 st["wound"] = (beat + 1) / 5
+                ratchet(f, rgb, car, beat + 1, ear.thump)
             else:
-                car.nose += step * 1.05
+                car.nose += step * 1.15
                 st["wound"] = max(0.0, st["wound"] - step * 0.5)
-            draw_car(f, rgb, car, c["tomato"], st["wound"], 0.0 if beat < 5 else 1.8)
-        # Every snare burns a pair of tyre marks into the corner it's nearest
+            skid = 0.0 if beat < 5 else 2.4
+            draw_car(f, rgb, car, c["tomato"], st["wound"], skid, 0.6, behind=1)
+            draw_car(f, rgb, car, c["tomato"], st["wound"], skid)
+        # Every snare burns a pair of tyre marks into opposite corners of the front
         if ear.snap:
-            k = int(round(car.nose))
-            spot = car.corner(k) if scene != 1 else FLOOR[int(st["spin"] * 4) % 4]
-            st["marks"] = st["marks"][-2:] + [[0.0, spot]]
+            st["cross"] = 1 - st["cross"]
+            st["marks"] = st["marks"][-2:] + [[0.0, spot] for spot in CROSS[st["cross"]]]
     else:
         st["scene"] = -1
-        # The week: five clicks back along one floor edge, then it slips forward and starts again
-        busy = min(1.0, s.opened / 8)
-        side = st["beat"] // 64 % 4 if s.drive > 0.4 else 0
-        a, b = FLOOR[side], FLOOR[(side + 1) % 4]
-        if car.road != (a, b, a, b) or car.nose > 1.05:
-            car.road, car.nose, car.old = (a, b, a, b), 0.98, None
+        # The week: five clicks back along the front floor edge, then it slips forward and starts again
+        if car.road != FRONT[0] or car.nose > 1.05:
+            car.start(FRONT[0], 0.98)
         days = min(5, beat + 1)
         aim = 0.98 - 0.068 * days if beat < 7 else 0.98
         shake = 0.006 * np.sin(f.t * 60) * (4 < beat < 7) * ear.rumble
@@ -212,16 +211,9 @@ def render(f, rgb):
         dim = 1.0 if not calm else 0.0
         if dim:
             draw_car(f, rgb, car, c["tomato"], st["wound"], 0.0)
-            # The ratchet: five short bars along the roof edge over it, one for each day
-            idx, along = f.cube.route(a | 2, b | 2)
-            slot = (along - 0.14) / 0.144
-            cell, part = np.floor(slot), slot % 1.0
-            bar = (part < 0.62) & (cell >= 0) & (cell < 5)
-            lit = cell < days
-            fresh = cell == days - 1
-            rgb[idx] += c["chalk"] * (bar * (0.07 + 0.38 * lit + 0.55 * fresh * max(ear.thump, 0.35)))[:, None]
-            if s.opened > 32 or w.count:  # the shadow of a second car, wound up opposite
-                m = f.cube.route(a ^ 5, b ^ 5)
+            ratchet(f, rgb, car, days, ear.thump)
+            if s.opened > 32 or w.count:  # the shadow of a second car, wound up behind
+                m = f.cube.route(0, 4)
                 q = m[1] - (aim - 0.6)
                 rim = ((np.abs(q) < 0.02) | (np.abs(q - LONG) < 0.02))
                 rgb[m[0]] += c["rival"] * (rim * (0.4 + 0.6 * ear.crack))[:, None]
@@ -232,7 +224,7 @@ def render(f, rgb):
                 squeeze = max(squeeze, 1 - s.togo / 32)
             st["coil"] += (squeeze - st["coil"]) * (1 - np.exp(-f.dt / 0.4))
             breathe = 0.03 * np.sin(TAU * f.t / (8 * s.span)) + 0.05 * h.level
-            coil(rgb, g, c, np.clip(1.0 - 0.82 * st["coil"] + breathe, 0.12, 1.1), 0.35 + 0.5 * st["coil"])
+            coil(rgb, g, c, np.clip(1.0 - 0.82 * st["coil"] + breathe, 0.12, 1.1), 0.4 + 0.5 * st["coil"], 0.45)
 
     if f.pad["wind"].held:
         coil(rgb, g, c, 0.35, 0.8)
@@ -240,7 +232,7 @@ def render(f, rgb):
     for mark in st["marks"]:
         mark[0] += f.dt / s.span
         gap = g.gaps[:, mark[1]]
-        two = (np.abs(gap - 0.13) < 0.018) | (np.abs(gap - 0.21) < 0.018)
+        two = (np.abs(gap - 0.13) < 0.032) | (np.abs(gap - 0.25) < 0.032)
         rgb += c["chalk"] * (two * 0.8 * np.exp(-mark[0] / 0.9))[:, None]
 
     # Let go: the coil bursts open, up past the roof

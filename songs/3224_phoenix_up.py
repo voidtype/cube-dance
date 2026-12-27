@@ -13,7 +13,7 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "07 - Phoenix up", "artist": "", "bpm": 128, "seconds": 283}
-SWATCHES = {"grey": "#5c6680", "scarlet": "#f0100c", "gold": "#ffb412", "quill": "#ff5a06", "hot": "#fff0d0"}
+SWATCHES = {"grey": "#7a1010", "scarlet": "#f0100c", "gold": "#ff4018", "quill": "#ff2404", "hot": "#ffe0d4"}
 KNOBS = {"rock": Knob(1.0, 0.3, 2.0), "quills": Knob(1.0, 0.0, 1.5)}
 PADS = {"burst": Pad("fire", "quill"), "bird": Pad("hold", "gold")}
 

@@ -10,7 +10,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "Untz Untz (Extended Mix)", "artist": "Dimitri Vegas, Like Mike, Vini Vici, Liquid Soul", "bpm": 138.0, "seconds": 326}
 SWATCHES = {"fold": "#55ff05", "root": "#008b39", "uv": "#7100ff",
-            "saliva": "#cb94ff", "vowel": "#e5ff72"}
+            "saliva": "#cb94ff", "vowel": "#a8ff60"}
 
 
 def setup(cube):

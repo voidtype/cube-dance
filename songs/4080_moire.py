@@ -7,7 +7,7 @@ from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "Sex Style", "artist": "Astrix", "bpm": 143.0, "seconds": 410}
-SWATCHES = {"ink": "#ff008b", "shadow": "#7300ee", "mint": "#03ffba",
+SWATCHES = {"ink": "#ff008b", "shadow": "#b00060", "mint": "#03ffba",
             "foil": "#c6ffeb"}
 
 

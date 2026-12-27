@@ -4,7 +4,7 @@ import mido
 import numpy as np
 import pytest
 
-from cube_dance import presets
+from cube_dance import presets, spare
 from cube_dance.check_program import trace
 from cube_dance.control.midi import MidiInput, feedback
 from cube_dance.control.state import ControlState
@@ -38,14 +38,15 @@ def test_geometry_helpers_cover_real_map_without_using_wire_order():
 def test_rgb_is_not_evolved_or_scaled_by_engine():
     bridge = Bridge()
     sc = bridge.load_code((ROOT / "examples/bands.py").read_text(encoding="utf-8"))
-    assert sc["ok"] and not sc["knobs"] and not sc["triggers"]
+    # It has no controls of its own, so all of them are the ones that do nothing until they're used
+    assert sc["ok"] and [k["label"] for k in sc["knobs"]] == list(spare.KNOBS)
+    assert [t["label"] for t in sc["triggers"]] == list(spare.PADS)
     bridge.feat[1:4] = [0.13, 0.81, 0.0]
     bridge.step(11)
     assert np.all(bridge.out == bridge.feat[1:4])
     bridge.set_flag("blackout", True)
     bridge.step(11.01)
     assert not bridge.out.any()
-    assert not any(any(rgb) for _, rgb, _ in bridge.surface.cells())
 
 
 def test_knobs_pad_events_and_independent_state():

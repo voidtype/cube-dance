@@ -15,7 +15,7 @@ from cube_dance.songkit import Hero, Place, Score, turned
 
 API = 1
 SONG = {"title": "Nirvana", "artist": "Reinier Zonneveld HI-LO", "bpm": 130.0, "seconds": 384}
-SWATCHES = {"paper": "#ffe2bd", "ink": "#1d2a78", "gold": "#ff9a26", "white": "#fff3d8"}
+SWATCHES = {"paper": "#ffd4c8", "ink": "#78080c", "gold": "#ff2408", "white": "#ffe8e0"}
 
 GAP = 0.12  # how much of the circle is missing
 # What the burning stroke does, eight bars each, for the first, second and later drops

@@ -20,6 +20,9 @@ Tell Claude or ChatGPT what the music should do to the cube. Give it the
 The smallest [working file](examples/bands.py) is just a version and a draw function.
 You can paint every LED freely or use helpers for the posts, edges and corners.
 
+Over 2,000 songs have a show of their own. [Search them all](docs/shows.csv), or see [our favourites](docs/favourite-shows.md).
+After adding shows, rebuild the list with `python tools/index_shows.py`.
+
 Drag a trusted Python file onto the [desktop browser preview](https://voidtype.github.io/cube-dance/play/)
 or run it locally with demo audio. Only run code you've reviewed. The checker also executes Python.
 
@@ -118,7 +121,7 @@ uv run cube-dance --live --dj-link-udp --dj-link-announce    # real CDJs
 ```
 
 Add `--genre-looks` to change program with every new song, by its genre ([which programs](docs/programs.md#programs-for-genres)).
-Add `--song-programs songs` to load a program made for the song itself (the [songs](songs) folder has nearly 300), and
+Add `--song-programs songs` to load a program made for the song itself (the [songs](songs) folder has over 2,000, listed in [docs/shows.csv](docs/shows.csv)), and
 `--match-tolerance 0-1` to set how loosely a song may match ([how it works](docs/programs.md#programs-for-one-song)).
 Add `--track-controls looks.json` to save a look per track. Press `B` while a track plays on
 air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its

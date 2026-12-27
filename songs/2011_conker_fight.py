@@ -1,8 +1,11 @@
 """A conker fight. Two glossy brown conkers hang at the bottom of the frame on white laces that run down the posts.
 One is drawn slowly back up its post, waits, whistles down and clips the other on the beat, then it's the other's turn,
-and every hit leaves one more cream crack across the top of the cube. The drop is the clean strike: a conker bursts,
-its shards fly up the posts and its empty lace whirls round the top rail. Then the winner is swung right round the
-frame on a long lace, and then they fight again at double time. In a breakdown two new ones hatch from green husks."""
+and every hit leaves one more cream crack across the top of the cube. When the weight goes, so does everything but
+one white string, drawn back along a post from the corner it is about to hit. The drop is the smash there: the post
+goes white and amber shards burst out of it across all four posts, and every kick throws another lot. The first
+smash comes from a bottom corner, the second from a top one the other way, the third from two corners at once.
+Under the shards an empty lace whirls round the top, then the winner is swung right round the frame, then they fight
+at double time. In a breakdown two new ones hatch from green husks."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU
 
@@ -15,40 +18,68 @@ REST = 0.135          # how far each conker hangs from the middle of the bottom 
 BALL = 0.125
 
 
-class Turn:
-    """Hears the track step up to full weight. This song has no map on the deck, so the ear has to do it."""
+# Where each smash happens: the corners hit, and the far end of the post the string is drawn back along
+SMASHES = (((5, 7),), ((3, 1),), ((7, 5), (0, 2)))
 
-    def __init__(self, step=1.4):
-        self.step = step
+
+class Turn:
+    """Hears the low end go missing and the hit that brings it back. This song has no map on the deck, so the ear
+    has to do it."""
+
+    def __init__(self):
         self.clear()
 
     def clear(self):
-        self.fast = self.slow = self.wide = self.full = 1e-3
-        self.since, self.drops, self.heard = 999.0, 0, 0.0
-        self.drop = self.heavy = False
-        self.storm = 0.0
+        self.full = self.bright = 1e-3
+        self.low = self.high = self.mean = self.heard = self.bare = self.was = 0.0
+        self.since, self.drops = 999.0, 0
+        self.drop = self.heavy = self.long = False
+        self.storm = self.dark = 0.0
 
     def follow(self, f, s):
         beats = f.dt / s.span
         if f.discontinuity:
             self.clear()
         wave = f.audio.wave
-        loud = f.audio.bass * 0.3 if wave is None or len(wave) < 16 else \
-            float(np.sqrt(np.mean(np.square(np.asarray(wave).mean(axis=1)))))
-        self.fast += (loud - self.fast) * (1 - np.exp(-beats / 0.8))
-        self.wide += (loud - self.wide) * (1 - np.exp(-beats / 3))
-        self.slow += (loud - self.slow) * (1 - np.exp(-beats / np.clip(self.heard, 1, 13)))
-        self.full = max(self.wide, self.full * np.exp(-beats / 4000))
-        self.heard = self.heard + beats if loud > 0.004 else 0.0
+        if wave is None or len(wave) < 32:
+            low, high = f.audio.bass * 0.3, f.audio.treble * 0.05
+        else:                              # a short average keeps the low end, what's left over is the rest
+            mono = np.asarray(wave, np.float32).mean(axis=1)
+            deep = mono
+            for _ in range(2):
+                total = np.cumsum(deep)
+                deep = (total[12:] - total[:-12]) / 12
+            low, high = float(np.sqrt(np.square(deep).mean())), float(np.sqrt(np.square(mono[12:-12] - deep).mean()))
+        ease = 1 - np.exp(-beats)
+        self.low += (low - self.low) * ease
+        self.high += (high - self.high) * (1 - np.exp(-beats / 2))
+        self.mean += (low - self.mean) * (1 - np.exp(-beats / 3))
+        self.heard = self.heard + beats if self.low > 0.004 else 0.0
         self.since = min(999.0, self.since + beats)
-        up = self.heard > 24 and self.fast > self.step * self.slow and self.fast > 0.86 * self.full and s.ear.rumble > 0.45
-        self.drop = bool(self.since > 40 and f.audio.beat < 0.5 and up)
+        self.long = self.was > 7.9 or self.long and self.was > 4
+        hit = low > (0.70 if self.drops else 0.78 if self.long else 1.12) * self.full
+        self.drop = bool(hit and self.was > 4 and self.heard > 16 and self.since > 24)
+        self.full = max(self.full * np.exp(-beats / 4000), low if self.heard > 1 else 0.0)
+        self.bright = max(self.bright, self.high)
+        thin = self.low < 0.17 * self.full and self.heard > 6
         if self.drop:
             self.since, self.heavy = 0.0, True
+            self.was = self.bare = self.dark = 0.0
+            self.storm = 1.0
             self.drops += 1
-        elif self.since > 12:
-            self.heavy = self.drops > 0 and self.wide > (0.60 if self.heavy else 0.78) * self.full
+        elif thin:
+            self.bare += beats
+            self.was = min(8.0, max(self.was, self.bare))
+        else:
+            self.bare, self.was = 0.0, max(0.0, self.was - beats)
+        if self.since > 12:
+            self.heavy = self.drops > 0 and self.mean > (0.30 if self.heavy else 0.42) * self.full
         self.storm += (self.heavy - self.storm) * (1 - np.exp(-beats / (0.3 if self.heavy else 3)))
+        # How far everything has gone out. A fill just before the drop doesn't bring it back.
+        goal = float(np.clip((0.15 - self.low / self.full) / 0.08, 0, 1)) if self.bare > 3 else 0.0
+        if self.was > 4 and not thin:
+            goal = self.dark
+        self.dark += (goal - self.dark) * (1 - np.exp(-beats / (1.0 if goal > self.dark else 0.6)))
         return self
 
 
@@ -79,10 +110,22 @@ def setup(cube):
             best[key] = (far, part)
     for _, part in best.values():
         thin[part] = True
+    # The posts seen from every corner a smash starts at: edges to travel, and which post it hits
+    posts = np.flatnonzero(at.post)
+    smash = []
+    for hits in SMASHES:
+        trips = [np.abs(cube.xyz[posts] - np.sign(cube.corner_xyz[a]) * 1.3).sum(axis=1) / 2.6 for a, _ in hits]
+        strings = []
+        for a, b in hits:
+            idx, along = cube.route(a, b)
+            strings.append((idx[thin[idx]], along[thin[idx]], idx, along))
+        smash.append({"trip": np.min(trips, axis=0).astype(np.float32), "own": np.min(trips, axis=0) < 0.99,
+                      "string": strings})
     order = rng.permutation(len(cracks))
-    return {"hero": Hero("stab", 300, 1800), "score": Score(), "turn": Turn(1.5), "at": at, "way": way, "thin": thin,
+    return {"hero": Hero("stab", 300, 1800), "score": Score(), "turn": Turn(), "at": at, "way": way, "thin": thin,
+            "posts": posts, "smash": smash, "volleys": [], "fly": 0.0, "drawn": 0.0,
             "cracks": [cracks[i] for i in order], "count": 0, "new": 0.0, "clock": 0.0, "hit": 9.0, "who": 0,
-            "top": at.up > 0.9, "burst": 99.0, "swing": 0.0, "whirl": 0.0, "last": 0, "twang": 0.0, "husk": 0.0}
+            "top": at.up > 0.9, "swing": 0.0, "whirl": 0.0, "last": 0, "twang": 0.0, "husk": 0.0}
 
 
 def gap(way, v):
@@ -117,27 +160,25 @@ def render(f, rgb):
     tn = st["turn"].follow(f, s)
     ear, beats, way = s.ear, f.dt / s.span, st["way"]
     if f.discontinuity:
-        st["count"], st["burst"] = 0, 99.0
+        st["count"], st["drawn"] = 0, 0.0
+        st["volleys"].clear()
     scene = int(tn.since // 32) % 3 if tn.storm > 0.3 and tn.drops else -1
     fast = scene == 2
     st["clock"] += beats * (2 if fast else 1)
     if ear.beat:
         st["clock"] += 0.35 * (round(st["clock"]) - st["clock"])
     if tn.drop:
-        st["clock"], st["burst"], st["count"], st["hit"], st["last"] = 0.0, 0.0, 0, 0.0, 0
+        st["clock"], st["count"], st["hit"], st["last"] = 0.0, 0, 0.0, 0
     go = int(st["clock"] // 8)
     if go != st["last"]:                 # the strike
         st["last"], st["hit"] = go, 0.0
         if f.energy > 0.05:
             st["count"], st["new"] = st["count"] % len(st["cracks"]) + 1, 1.0
-            if fast:
-                st["burst"] = 0.0
     if tn.drop:
         st["husk"] = 0.0
     st["hit"] += beats
-    bare = tn.drops > 0 and tn.storm < 0.15 and tn.since > 24 and s.drive < 0.3
+    bare = tn.drops > 0 and tn.storm < 0.15 and tn.bare > 6 and tn.high < 0.36 * tn.bright
     st["husk"] += (bare - st["husk"]) * (1 - np.exp(-beats / 4))
-    st["burst"] += beats
     st["new"] *= np.exp(-beats / 1.5)
     st["twang"] = max(st["twang"] * np.exp(-beats / 0.5), 1.0 if h.note else 0.0)
 
@@ -150,18 +191,37 @@ def render(f, rgb):
                 idx = idx[:max(2, int(len(idx) * min(1.0, 1.6 - fresh * 1.4 + 0.2)))]
             rgb[idx] += c["crack"] * (0.40 + 0.7 * fresh + 0.14 * ear.crack)
 
-    # --- the burst: shards torn off up both posts, slowing as they go ---------------------------------
-    b = st["burst"]
-    if b < 9 or scene == 0:
-        since = b if scene != 0 else b % 8
-        reach = 2.15 * (1 - np.exp(-since / 1.6))
-        d = gap(way, 0.5)
-        chip = (d * 3.2 - reach * 3.2 + g.lane * 3) % 1.0 < 0.50 * (1 - since / 9) + 0.06
-        ring = (d < reach + 0.05) & (d > reach * 0.35 - 0.05) & chip
-        heat = np.clip(1 - since / 8, 0, 1)
-        on = np.flatnonzero(ring)
-        mix = (g.lane[on] < 0.35)[:, None]
-        rgb[on] += np.where(mix, c["crack"], c["shard"]) * (0.25 + 0.85 * heat)
+    # --- the smash: shards burst from one corner across all four posts, and every kick throws more ------
+    volleys, storming = st["volleys"], tn.storm > 0.3 and tn.drops > 0
+    st["fly"] += beats * (1.6 if fast else 1.1)
+    if tn.drop:
+        volleys.clear()
+        volleys.append(0.0)
+    elif storming and ear.beat and tn.since > 0.6:
+        volleys.append(0.0)
+        del volleys[:-3]
+    for k in range(len(volleys)):
+        volleys[k] += beats
+    if storming and volleys:
+        hit = st["smash"][min(tn.drops, 3) - 1]
+        trip, lane = hit["trip"], g.lane[st["posts"]]
+        glow = np.zeros(len(trip), np.float32)
+        for age in volleys:
+            behind = age * 2.4 + 0.25 - trip     # edges since the front went by
+            glow = np.maximum(glow, (behind > 0) * np.exp(-np.maximum(behind, 0) / 1.5) * np.exp(-age / 3))
+        first = np.exp(-tn.since / 1.5)
+        if first > 0.02:                       # the first lot is everywhere at once
+            glow = np.maximum(glow, (trip < 0.6 + 7 * tn.since) * first)
+        chip = (trip * 3.0 - st["fly"] + lane * 5) % 1.0 < 0.40 + 0.25 * first + (0.08 if tn.drops > 2 else 0)
+        light = (chip * (0.30 + 0.75 * glow) * tn.storm * (0.8 if scene > 0 else 1.0)).astype(np.float32)
+        shards = np.where((lane < 0.3)[:, None], c["crack"], c["shard"]) * light[:, None]
+        white = np.exp(-tn.since / 0.8) if tn.since < 6 else 0.0
+        if white:                              # the post that was hit
+            shards = np.maximum(shards, hit["own"][:, None] * np.float32(white))
+        rgb[st["posts"]] += shards
+        if tn.drops > 2 and tn.since < 8:      # the biggest one runs on along the top as well
+            run = g.around * 8 % 1.0 < 0.55
+            rgb += c["shard"] * (st["top"] & run)[:, None] * np.float32(np.exp(-tn.since / 3))
 
     # --- the empty lace whirls round the top rail -------------------------------------------------------
     if scene == 0:
@@ -171,10 +231,23 @@ def render(f, rgb):
             wave = 0.965 + 0.035 * np.sin(tail * 30 - st["whirl"] * 9)
             whip = st["top"] * (tail < 0.36) * (0.35 + 0.65 * (1 - tail / 0.36)) + (tail < 0.055) * (g.up > 0.42) * g.post
             rgb += c["lace"] * (whip * wave * 0.95)[:, None]
-    rgb *= s.light
+    rgb *= s.light * (1 - tn.dark) ** 2
+
+    # --- the string for the next smash, drawn back along its post in the dark -----------------------------
+    if tn.dark > 0.02 and f.energy > 0.02:
+        st["drawn"] = min(1.0, st["drawn"] + beats / 9)
+        shake = 0.8 + 0.2 * np.sin(st["fly"] * 24) * st["drawn"]
+        for idx, along, whole, way_up in st["smash"][min(tn.drops, 2)]["string"]:
+            end = 0.15 + 0.80 * st["drawn"]
+            on = along < end
+            rgb[idx[on]] += c["lace"] * np.float32(tn.dark * shake)
+            rgb[whole[np.abs(way_up - end) < 0.05]] = c["conker"] * np.float32(1.2 * tn.dark)
+    elif tn.dark < 0.02:
+        st["drawn"] = 0.0
 
     # --- the conkers and their laces, last ----------------------------------------------------------------
-    light = (0.75 + 0.3 * ear.thump) * s.hero_light
+    alone = (1 - tn.dark) ** 2
+    light = (0.75 + 0.3 * ear.thump) * s.hero_light * alone
     if scene == 1:                         # the winner's lap: swung right round, a lap every eight beats, then four
         st["swing"] += beats * (0.5 if tn.since % 32 < 16 else 1.0) * (1 if tn.drops % 2 else -1)
         turn = 1 if tn.drops % 2 else -1
@@ -199,11 +272,13 @@ def render(f, rgb):
         run = (way - 0.5) * side % 4       # 0 in the middle of the bottom, 1.5 at the top corner
         lace = st["thin"] & (run > out + BALL) & (run < 1.5) & (np.abs(way - top % 4) > 0.02)
         hum = 0.45 + 0.75 * st["twang"] * (0.5 + 0.5 * np.sin(run * 26 - st["clock"] * 2 * TAU))
-        rgb[lace] = c["lace"] * (hum[lace] * 0.8 * s.hero_light)[:, None]
-        conker(rgb, st, c, v, light + 0.5 * np.exp(-st["hit"] / 0.5), max(st["twang"], back * mine), side)
+        if alone < 0.02:                   # out: only the string is left
+            continue
+        rgb[lace] = np.maximum(rgb[lace], c["lace"] * (hum[lace] * 0.8 * s.hero_light * alone)[:, None])
+        conker(rgb, st, c, v, light + 0.5 * np.exp(-st["hit"] / 0.5) * alone, max(st["twang"], back * mine), side)
         if st["husk"] > 0.02:               # a new one, in its green husk
             d = gap(way, v)
             spike = (((way + g.z * 0.5) * 21 + g.lane * 2) % 1.0 < 0.42) & (d > BALL * 1.15 + 0.28 * (1 - st["husk"])) & (d < 0.42)
             rgb[spike] = c["husk"] * (st["husk"] * (0.5 + 0.5 * h.level) * s.hero_light)
-    if st["hit"] < 0.6 and scene != 0:     # the clack
+    if st["hit"] < 0.6 and scene != 0 and tn.dark < 0.3:     # the clack
         rgb += c["crack"] * (np.clip((0.05 + 0.3 * st["hit"] - gap(way, 0.5)) / 0.02, 0, 1) * (1 - st["hit"] / 0.6))[:, None]

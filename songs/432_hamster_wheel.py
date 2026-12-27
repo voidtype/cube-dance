@@ -5,7 +5,9 @@ wheel and is carried round with it. When a rung passes a corner of the cube, tha
 Intro: one rim, him, and not much else. Breakdown: the wheel only rocks and he dozes at the bottom.
 Drop: the wheel stops dead and he doesn't. He goes over the top, twice round, legs in the air, and
 then it rolls again. Every eight bars the wheel lies another way: facing you, sideways, three of them
-in it at once, flat like a plate. In the second drop two of them loop opposite ways and cross at the top.
+in it at once, flat like a plate. In the second drop two of them loop opposite ways and cross at the top. The
+third is the pink one: the wheel tips flat and is flung round all four sides of the cube, twice, before he
+gets it rolling again. Through every drop the rungs run together into long bright bars.
 """
 import numpy as np
 
@@ -45,11 +47,20 @@ def _gap(way, turn):
     return np.abs((way - turn + 0.5) % 1.0 - 0.5)
 
 
+def _which(track, heard):
+    """Which drop this is. The deck knows it even if the song was joined halfway, otherwise it's what was heard."""
+    if track is None or track.elapsed is None or not track.phrases:
+        return heard
+    kinds = [""] + [q.kind for q in track.phrases]
+    return max(heard, sum(q.kind == "chorus" and was != "chorus" and q.time < track.elapsed + 0.5
+                          for q, was in zip(track.phrases, kinds)))
+
+
 def setup(cube):
     return {"hero": Hero("voice", 280, 1100), "score": Score(),
             "wheels": (_wheel(cube, 2, 0, 1), _wheel(cube, 0, 2, 1), _wheel(cube, 1, 0, 2)),
             "roll": 0.0, "rate": 0.0, "lead": 0.0, "want": 0.0, "step": 0.0, "hop": 0.0, "loop": 99.0,
-            "way": 1.0, "seeds": [], "rock": 0.0, "scene": 0}
+            "way": 1.0, "seeds": [], "rock": 0.0, "scene": 0, "nth": 0, "hush": 1.0}
 
 
 def render(f, rgb):
@@ -61,7 +72,10 @@ def render(f, rgb):
     if f.discontinuity:
         st["seeds"].clear()
         st.update(loop=99.0, lead=0.0, want=0.0)
-    second = s.drops >= 2 and s.drops % 2 == 0
+    if s.drop:
+        st["nth"] = _which(f.track, s.drops)
+    second = s.drops > 0 and st["nth"] > 0 and st["nth"] % 2 == 0
+    pink = s.drops > 0 and st["nth"] % 4 == 3
     calm = s.calm > 4 and s.since > 12
     scene = s.scene % 4 if s.drops else 0
     inside = (s.ear.beats - s._began) % 32
@@ -103,28 +117,39 @@ def render(f, rgb):
     if h.note and not looping and clear:
         st["seeds"] = st["seeds"][-3:] + [[0.0, at - roll]]
 
-    w = st["wheels"][(0, 1, 0, 2)[scene]]
+    flung = pink and looping and st["laps"] == 2     # flat, and round all four sides
+    w = st["wheels"][2 if flung else (0, 1, 0, 2)[scene]]
+    candy = c["seed"] if pink else c["candy"]
     both = s.drops > 0 and not calm
 
     # --- the wheel -------------------------------------------------------------------
     turned = (w["way"] - roll) % 1.0
     if second and scene != 2:  # its two rims turn against each other
         turned = np.where(w["back"], (w["way"] + roll) % 1.0, turned)
-    cell = turned * RUNGS
-    rung = (cell % 1.0) < 0.25
-    pale = rung & (cell.astype(int) % 4 == 0)  # one rung in four is ice, so you can see it turn
+    long = both and s.storm > 0.6              # in a drop they join up into three long bars
+    cell = turned * (3 if long else RUNGS)
+    rung = (cell % 1.0) < (0.38 if long else 0.25)
+    pale = rung & (cell.astype(int) % (3 if long else 4) == 0)  # one of them is ice, so you can see it turn
     where = w["front"] * 1.0 + (w["back"] & w["outer"]) * (0.8 if both else 0.0) + w["bar"] * (0.9 if both else 0.0)
     if calm:
         where = where * (_gap(w["way"], FLOOR) < 0.19)
     if not s.drops and s.opened < 32 and not calm:
         where = where * (_gap(w["way"], FLOOR) < 0.13 + 0.012 * s.opened)  # the ring builds up from under him
-    glow = (0.5 + 0.45 * s.ear.thump) * (0.35 if stopped and looping else 1.0) * (0.5 if calm else 1.0)
-    glow *= k["wheel"] * alive * (1 - 0.35 * h.shine)
-    rgb += c["candy"] * ((rung & ~pale) * where * glow)[:, None]
+    glow = ((0.72 + 0.35 * s.ear.thump) if long else (0.5 + 0.45 * s.ear.thump)) * (0.5 if stopped and looping else 1.0) * (0.5 if calm else 1.0)
+    glow *= k["wheel"] * alive * (1 - (0.15 if long else 0.35) * h.shine)
+    if flung:                                  # a third of the ring at a time, a hard white-hot front and a long tail
+        go = st["loop"] / 8
+        front = way * 2 * (1 - (1 - go) ** 1.6)
+        back = (way * (front - w["way"])) % 1.0
+        ring = np.clip(1.15 - back / 0.55, 0, 1) * (back < 0.36)
+        hit = np.exp(-st["loop"] / 0.45) * w["bar"]     # and all four posts at once as it goes
+        rgb += c["seed"] * (np.maximum(ring, hit) * alive * 1.1)[:, None] + c["ice"] * ((back < 0.05) * 0.8 * alive)[:, None]
+        glow = 0.0
+    rgb += candy * ((rung & ~pale) * where * glow)[:, None]
     rgb += c["ice"] * (pale * where * glow * 0.8)[:, None]
     if looping and st["laps"] == 2:  # brakes: the whole near rim, one hard ice-blue line, dying away
         grip = np.exp(-st["loop"] / 0.9)
-        rgb += c["candy"] * (w["front"] & w["outer"])[:, None] * (1.0 * grip)
+        rgb += candy * (w["front"] & w["outer"])[:, None] * (1.0 * grip)
 
     # Seeds ride round with the rungs
     for seed in st["seeds"]:
@@ -133,7 +158,9 @@ def render(f, rgb):
         if left > 0:
             on = (_gap(w["way"], seed[1] + roll) < 0.02) & (w["front"] | w["bar"])
             rgb[on] = c["seed"] * (min(1.0, 1.6 * left) * alive * (0.5 if looping else 1.0))
-    rgb *= s.light
+    # The two bars before a drop sink to a third, so that it has somewhere to come from
+    st["hush"] += ((0.33 if s.togo < 8 else 1.0) - st["hush"]) * (1 - np.exp(-beats / (0.05 if s.since < 1 else 0.6)))
+    rgb *= s.light * (1.0 if s.since < 1 else st["hush"])
 
     # --- the hamster, last -----------------------------------------------------------
     size = 0.20 * k["hamster"] * f.size
@@ -153,7 +180,7 @@ def render(f, rgb):
         u, v = _spot(turn)
         far = np.hypot(w["u"] - u, w["v"] - v)
         body = np.clip((size * big * (1 + 0.45 * st["hop"]) - far) * 14, 0, 1) * near
-        clear = np.clip((size * big + 0.16 - far) * 14, 0, 1) * near
+        clear = np.clip((size * big + (0.16 if not flung else 0.08) - far) * 14, 0, 1) * near
         rgb *= (1 - clear)[:, None]
         rgb += (c["peach"] + (c["belly"] - c["peach"]) * 0.75 * st["hop"] ** 2)[None] * (body * bright)[:, None]
         # Two pairs of legs, swapping over as he trots and flung wide when he's in the air

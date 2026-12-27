@@ -1,56 +1,76 @@
-"""Black turns out to be a crowd. A blot of black ink sits at the foot of each post, nothing but a pale rim. Water climbs
-through it as it does through damp paper, and the ink pulls apart into four flat bands, rust, olive, plum and teal, each
-stopping at its own height. Every note belongs to one of the four by its pitch, and that band alone soaks bright and wide.
-The drop turns the water round: the bands slide back down woven through one another, splash out along the floor and
-pack themselves into black, two posts at a time. Later they spread as rings from the corners, run sideways round the cube at four speeds, and race the posts;
-the next drop does it all upside down."""
+"""Black turns out to be a crowd. A blot of black ink sits at the foot of each post, nothing but a pale rim. Water
+climbs through it as it does through damp paper, and the ink pulls apart into four flat bands, rust, olive, plum and
+teal, each stopping at its own height. Every note belongs to one of the four by its pitch, and that band alone soaks
+bright and wide. Before the drop the bass runs dry and the ink is sucked down to nothing. On the hit it bursts out
+of the tops of the posts along the beams, spatters the floor and drains back, then slides down woven through itself
+and packs into black, two posts at a time. Later they spread as rings from the corners, run sideways round the cube
+at four speeds, and race the posts; every later drop is one single ink tipped over the top edge and poured down the
+posts to the floor, and then all of it upside down."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Mat Zo & Olan - Illusion of Depth - 09 Colours", "artist": "", "bpm": 125.0, "seconds": 346}
-SWATCHES = {"rust": "#E04408", "olive": "#8E9A00", "plum": "#A8148E", "teal": "#00AC98", "water": "#CFE6FF",
+SWATCHES = {"rust": "#FF5410", "olive": "#D6DC00", "plum": "#A8148E", "teal": "#00AC98", "water": "#CFE6FF",
             "ink": "#160A30"}
 
 INKS = ("rust", "olive", "plum", "teal")
 STOP = np.array([0.30, 0.50, 0.70, 0.90])   # how far each ink travels before it gives up
+LIFT = np.array([0.62, 0.58, 0.44, 0.44])   # the low bands need more light to stay clean
 LAPS = np.array([1.0, -2.0, 3.0, -1.0]) / 32  # sideways, laps a beat
 
 
 class Turn:
-    """Hears the track step up to full weight. This song has no map on the deck, so the ear has to do it."""
+    """Hears the bass run dry and flood back. This song has no map on the deck, so the ear has to do it."""
 
-    def __init__(self, step=1.4):
-        self.step = step
+    def __init__(self):
+        self.count, self.fed, self.sub = 0, 0.0, 1e-4       # these outlive a jump: it's still the same song
         self.clear()
 
     def clear(self):
         self.fast = self.slow = self.wide = self.full = 1e-3
         self.since, self.drops, self.heard = 999.0, 0, 0.0
+        self.low = self.dry = self.thirst = self.pull = self.storm = 0.0
         self.drop = self.heavy = False
-        self.storm = 0.0
 
     def follow(self, f, s):
         beats = f.dt / s.span
         if f.discontinuity:
             self.clear()
         wave = f.audio.wave
-        loud = f.audio.bass * 0.3 if wave is None or len(wave) < 16 else \
-            float(np.sqrt(np.mean(np.square(np.asarray(wave).mean(axis=1)))))
-        self.fast += (loud - self.fast) * (1 - np.exp(-beats / 0.8))
+        loud = low = f.audio.bass * 0.3
+        if wave is not None and len(wave) >= 96:
+            mono = np.asarray(wave, np.float64).mean(axis=1)
+            total = np.cumsum(mono)
+            loud = float(np.sqrt(np.mean(np.square(mono))))
+            low = float(np.sqrt(np.mean(np.square((total[24:] - total[:-24]) / 24))))
+        self.fast += (loud - self.fast) * (1 - np.exp(-beats / 0.5))
         self.wide += (loud - self.wide) * (1 - np.exp(-beats / 3))
-        self.slow += (loud - self.slow) * (1 - np.exp(-beats / np.clip(self.heard, 1, 13)))
+        self.slow += (loud - self.slow) * (1 - np.exp(-beats / 13))
         self.full = max(self.wide, self.full * np.exp(-beats / 4000))
+        self.low += (low - self.low) * (1 - np.exp(-beats / 0.4))
+        self.sub = max(self.sub * np.exp(-beats / 2000), self.sub + max(0.0, self.low - self.sub) * (1 - np.exp(-beats / 4)))
         self.heard = self.heard + beats if loud > 0.004 else 0.0
         self.since = min(999.0, self.since + beats)
-        up = self.heard > 24 and self.fast > self.step * self.slow and self.fast > 0.86 * self.full and s.ear.rumble > 0.45
-        self.drop = bool(self.since > 40 and f.audio.beat < 0.5 and up)
+        gone = self.low < 0.35 * self.sub
+        self.fed = min(99.0, self.fed + beats * (self.low > 0.6 * self.sub))
+        self.dry = min(8.0, self.dry + beats) if gone else max(0.0, self.dry - beats / 2)
+        self.thirst = self.thirst + beats if gone and loud > 0.004 else max(0.0, min(self.thirst, 8.0) - 2 * beats)
+        first = self.low > 2 * self.sub and self.heard > 40     # the first bass of all is only the song starting
+        self.drop = bool(self.heard > 24 and self.dry > 1 and self.since > 24 and not first
+                         and self.low > 0.75 * self.sub and self.fast > 1.22 * self.slow)
         if self.drop:
-            self.since, self.heavy = 0.0, True
+            self.since, self.heavy, self.dry, self.thirst = 0.0, True, 0.0, 0.0
             self.drops += 1
+            self.count += 1
         elif self.since > 12:
             self.heavy = self.drops > 0 and self.wide > (0.60 if self.heavy else 0.78) * self.full
         self.storm += (self.heavy - self.storm) * (1 - np.exp(-beats / (0.3 if self.heavy else 3)))
+        if self.drop:
+            self.storm = 1.0
+        # the bass has gone: the ink is sucked back down, and creeps out again if nothing comes of it
+        want = np.clip((self.thirst - 1) / 5, 0, 1) * np.clip((40 - self.thirst) / 16, 0, 1) * (self.fed > 24)
+        self.pull += (want - self.pull) * (1 - np.exp(-beats / 0.3))
         return self
 
 
@@ -63,7 +83,7 @@ def setup(cube):
     x, z = (np.clip(cube.xyz[:, 0] / 1.3, -1, 1) + 1) / 2, (np.clip(cube.xyz[:, 2] / 1.3, -1, 1) + 1) / 2
     lap = np.choose(np.stack((z, 1 - x, 1 - z, x)).argmin(axis=0), (x, 1 + z, 3 - x, 4 - z)) / 4
     rag = (at.lane - 0.5) * 0.05                             # paper never wicks quite evenly
-    return {"hero": Hero("lead", 300, 1500), "score": Score(), "turn": Turn(1.35), "at": at, "tall": tall,
+    return {"hero": Hero("lead", 300, 1500), "score": Score(), "turn": Turn(), "at": at, "tall": tall,
             "which": which, "pair": pair, "flat": flat, "roof": at.up[flat] > 0.5, "lap": (lap % 1.0).astype(np.float32), "rag": rag.astype(np.float32), "strand": (at.lane * 7).astype(int),
             "wet": 0.0, "soak": np.zeros(4)}
 
@@ -89,6 +109,51 @@ def bands(rgb, idx, u, places, half, inks, gain, strand, sense=1.0, loop=False):
         rgb[idx[on]] = inks[i] * ((0.62 + 0.38 * sense * d[on] / half[i]) * gain[i])[:, None]
 
 
+def hit(f, rgb, tn, soak, light):
+    """The first two bars. Once, all four inks burst out of the tops of the posts along the beams and splash over the
+    floor, then drain back into the feet. After that it's a single ink, tipped over the top edge and poured down."""
+    st, g, q = f.state, f.state["at"], tn.since
+    tall, flat, roof, rag = st["tall"], st["flat"], st["roof"], st["rag"]
+    inks = [f.colour[n] for n in INKS]
+    arm, up = np.clip(g.arm[flat], 0, 1.05) + rag[flat], g.up[tall] + rag[tall]
+    level = (1.15 - 0.25 * smooth(q / 3) + 0.25 * f.state["score"].ear.thump) * light
+    strand = st["strand"]
+    if tn.count < 2:
+        out = 0.55 + 0.50 * (1 - np.exp(-q / 0.18))              # already half way along on the first frame
+        back = smooth((q - 1.5) / 5.5)
+        edge = out * (1 - back)
+        ink = (np.clip(arm / max(edge, 0.05), 0, 0.999) * 4).astype(int)
+        for i in range(4):                                       # flat bands along the beams, rust at the front
+            here = (ink == 3 - i) & (arm < edge)
+            top = np.flatnonzero(here & roof)
+            rgb[flat[top]] = inks[i] * level * (1 + 0.4 * soak[i])
+            low = np.flatnonzero(here & ~roof & ((strand[flat] + (arm * 9).astype(int)) % 3 > 0))
+            rgb[flat[low]] = inks[i] * level                     # the floor is spattered, not painted
+        rgb[flat] += f.colour["water"] * ((np.abs(arm - edge) < 0.035) * (0.9 * level * (1 - back)))[:, None]
+        surface = 1.02 - 0.9 * smooth((q - 2.0) / 6.0)           # the posts empty behind it, from the top
+        k = np.clip((up / max(surface, 0.1)) * 4, 0, 3.99).astype(int)
+        for i in range(4):
+            on = np.flatnonzero((k == i) & (up < surface) & (up > 0.12) & (up < 0.88) & (up / max(surface, 0.1) * 4 % 1 > 0.12))
+            rgb[tall[on]] = inks[i] * level * (0.55 + 0.45 * soak[i])
+    else:
+        one = inks[(2, 3, 0, 1)[tn.count % 4]]
+        full = 0.6 + 0.45 * (1 - np.exp(-q / 0.15))
+        gone = smooth((q - 3.0) / 3.0)
+        on = np.flatnonzero(roof & (arm < full) & (arm > 1.1 * gone - 0.02))
+        rgb[flat[on]] = one * level
+        fall = 0.86 - 0.86 * np.clip(q / 3.2, 0, 1) ** 1.5       # down the posts, faster as it goes
+        lag = 0.16 * ((strand[tall] % 3) - 1) * np.clip(q, 0, 1) * (q < 3.2)
+        empty = 1.02 - 0.95 * smooth((q - 3.4) / 4.4)
+        on = np.flatnonzero((up > fall + lag) & (up < empty))
+        rgb[tall[on]] = one * level * 0.9
+        rgb[tall] += f.colour["water"] * ((np.abs(up - fall - lag) < 0.03) * (q < 3.3) * level)[:, None]
+        if q > 3.0:                                              # and out over the floor
+            wide = 1.05 * (1 - np.exp(-(q - 3.0) / 0.35)) * (1 - smooth((q - 5.5) / 2.5))
+            on = np.flatnonzero(~roof & (arm < wide))
+            rgb[flat[on]] = one * level
+            rgb[flat] += f.colour["water"] * ((~roof & (np.abs(arm - wide) < 0.035)) * level)[:, None]
+
+
 def render(f, rgb):
     st, c, h, g = f.state, f.colour, f.state["hero"], f.state["at"]
     s = st["score"].follow(f, h)
@@ -107,31 +172,34 @@ def render(f, rgb):
     elif f.energy > 0.03:
         st["wet"] = min(1.0, st["wet"] + beats / 112)
     tall, rag = st["tall"], st["rag"]
-    upside = tn.drops > 1 and tn.drops % 2 == 0 and storming
+    upside = tn.count > 1 and storming
     up = g.up[tall] + rag[tall]
     up = 1 - up if upside else up
 
     if not storming:
         # --- water climbs, quick at first and then slower and slower, as it does in paper ------------------
-        front = 0.95 * np.sqrt(st["wet"] * (1 - 0.12 * st["which"]))
+        left = 1 - smooth(tn.pull)
+        front = 0.95 * np.sqrt(st["wet"] * (1 - 0.12 * st["which"])) * left
         dry = up > front
         for i in range(4):                                   # each post is a little behind the last one
             half = (0.025 + 0.045 * front) * (1 + 0.55 * soak[i])
             d = up - STOP[i] / 0.95 * front
             on = np.flatnonzero((np.abs(d) < half) & (up > 0.13))
             rgb[tall[on]] = inks[i] * ((0.75 + 0.25 * d[on] / half[on])
-                                       * (0.30 + 0.75 * soak[i] + 0.12 * ear.thump) * s.hero_light)[:, None]
+                                       * (LIFT[i] + 0.55 * soak[i] + 0.12 * ear.thump) * s.hero_light)[:, None]
         rgb[tall] += c["water"] * ((np.abs(up - front) < 0.012) * (0.55 + 0.3 * ear.air) * s.light)[:, None]
         # damp paper: a breath of light under the water line
         rgb[tall] += c["water"] * (~dry * (up > 0.13) * 0.012)[:, None]
-        packed = np.zeros(len(tall))
+        packed = np.full(len(tall), 1 - left)
     else:
         scene = int(tn.since // 32) % 4
-        heavy = float(np.clip((tn.wide - 0.15) / 0.08, 0, 1))   # the floor and ceiling only join in at full weight
+        heavy = 1.0 if tn.since < 12 else float(np.clip((tn.wide - 0.15) / 0.08, 0, 1))   # the floor and ceiling only join in at full weight
         gain = (0.80 + 0.25 * ear.thump + 0.45 * soak) * (0.75 + 0.35 * heavy) * s.light
         fat = (0.08 + 0.03 * heavy) * (1 + 0.35 * soak)
         packed = np.zeros(len(tall))
-        if scene == 0:
+        if tn.since < 8:
+            hit(f, rgb, tn, soak, max(s.light, float(tn.since < 1)))
+        elif scene == 0:
             # --- the water turned round. Down through one another, into black, and out again ----------------
             for pair in (0, 1):
                 q = tn.since % 16

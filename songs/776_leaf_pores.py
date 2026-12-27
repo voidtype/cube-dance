@@ -14,7 +14,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Breathe", "artist": "InntRaw", "bpm": 131.0, "seconds": 222}
-SWATCHES = {"leaf": "#06a024", "wet": "#00ff3c", "vapour": "#f0fff6", "dew": "#7dffd0"}
+SWATCHES = {"leaf": "#06a024", "wet": "#00ff3c", "vapour": "#f0fff6", "dew": "#60ff90"}
 B = 168                                   # places along an edge
 POSTS, LOW, HIGH = [0, 2, 4, 6], [1, 7, 8, 9], [3, 5, 10, 11]
 FRONT = [0, 2, 10, 1]                     # the four pores the crowd sees straight on

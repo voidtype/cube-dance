@@ -7,7 +7,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Baby Shake It", "artist": "Macon", "bpm": 151, "seconds": 190}
-SWATCHES = {"sash": "#8300ff", "acid": "#baff00", "heel": "#fe0582", "coin": "#dcffce"}
+SWATCHES = {"sash": "#c00018", "acid": "#ff1010", "heel": "#ff0a82", "coin": "#ffd0e0"}
 
 
 def setup(cube):

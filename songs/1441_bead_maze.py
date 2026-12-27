@@ -1,8 +1,9 @@
 """The bead maze from a waiting room. Three bent wires, red, blue and yellow, each go up a post, over the
 roof and down another post, with fat wooden beads threaded on them. A hand shoves each stack up its hump, a
-notch for every chord, until the top bead teeters on the crest and rolls back. At the drop the hand lets the
-lot go: they tip over one by one, race down the far side, clack into a pile and get shoved back the other
-way. For the second drop the maze is turned round, with more beads and faster hands."""
+notch for every chord, until the top bead teeters on the crest and rolls back. In a breakdown one wire is
+left with a single slow bead on it. At the drop the wires close into loops, every post they climb lights up on
+all its strips, and fat clusters of beads, a quarter of a post long, race the whole way round, floor and all.
+Every drop bends the wires into another route and another colour of bead leads."""
 import numpy as np
 from cube_dance.songkit import Hero, Score
 
@@ -10,7 +11,40 @@ API = 1
 SONG = {"title": "Dema Beats - Original Mix", "artist": "Calibre", "bpm": 175.01, "seconds": 331}
 SWATCHES = {"red": "#ff1808", "blue": "#0838ff", "yellow": "#ffb000", "wood": "#ffd9a0", "green": "#00c840"}
 WIRES = ((1, 3, 7, 5), (4, 6, 2, 0), (5, 7, 6, 4))  # the corners each wire goes through
+ROUTES = (  # the closed loops of each drop, the colour of each, and which colour leads
+    (((1, 3, 7, 5), (4, 6, 2, 0), (5, 7, 6, 4)), ("red", "blue", "yellow"), "wood"),
+    (((0, 2, 3, 1), (7, 3, 1, 5), (0, 4, 6, 2)), ("blue", "green", "red"), "yellow"),
+    (((2, 3, 7, 6), (1, 0, 4, 5)), ("yellow", "red"), "blue"),
+    (((1, 3, 7, 5, 4, 6, 2, 0),), ("blue",), "green"),  # one wire up and down all four posts
+)
 MOST, GAP = 7, 0.19                                # beads on a wire, and a bead's width in edges
+
+
+def nth(f, s):
+    """Which drop this is: the deck knows how many choruses went by, otherwise count what was heard."""
+    song = f.track
+    if song is None or not song.phrases or song.elapsed is None:
+        return max(1, s.drops), False
+    was, n, total = "", 0, 0
+    for p in song.phrases:
+        if p.kind == "chorus" and was != "chorus":
+            total += 1
+            n += p.time <= song.elapsed + 0.5
+        was = p.kind
+    return max(1, n), n == total and total > 1
+
+
+def bend(cube, corners):
+    """A closed loop: its lights, how far round each one is in edges, and which are on posts."""
+    lights, far = [], []
+    for j, a in enumerate(corners):
+        idx, along = cube.route(a, corners[(j + 1) % len(corners)])
+        lights.append(idx)
+        far.append(j + along)
+    lights, first = np.unique(np.concatenate(lights), return_index=True)
+    far = np.concatenate(far)[first].astype(np.float32)
+    level = np.where(np.abs(cube.xyz[lights][:, [0, 2]]).min(axis=1) > 0.95, 0.30, 0.07).astype(np.float32)
+    return lights, far, level, len(corners)
 
 
 def setup(cube):
@@ -46,7 +80,8 @@ def setup(cube):
     return {"hero": Hero("stab", 250, 1600), "score": Score(), "ways": ways,
             "v": np.tile(np.arange(MOST) * GAP, (3, 1)) + 0.05, "speed": np.zeros((3, MOST)), "clack": np.zeros((3, MOST)),
             "hand": np.array([0.3, 0.0, 0.15]), "goal": np.array([0.3, 0.0, 0.15]), "back": np.zeros(3, bool),
-            "wait": np.zeros(3), "hit": np.zeros(3), "turn": 0, "twang": 0.0}
+            "wait": np.zeros(3), "hit": np.zeros(3), "turn": 0, "twang": 0.0,
+            "loops": [[bend(cube, r) for r in one[0]] for one in ROUTES], "lap": 0.0, "push": 0.0, "way": 0, "lone": 0.0}
 
 
 def roll(s, beats, count, pushing, pace):
@@ -105,6 +140,40 @@ def render(f, rgb):
         # the weight wins a little back, more when the stack is nearly there
         s["goal"] -= beats * (0.018 + 0.05 * np.clip(s["goal"] / crest, 0, 1) ** 4)
         s["goal"][:] = np.clip(s["goal"], 0, 1.75)
+    # --- a drop: every wire is a loop and fat clusters race round all of it
+    if score.drop:
+        s["way"], s["lap"], s["push"] = (nth(f, score)[0] - 1) % 4, 0.0, 1.0
+    if score.drops and score.since < 64:
+        s["push"] = max(s["push"] * np.exp(-beats / 0.5), score.ear.thump)
+        s["lap"] += beats * (0.35 + 0.45 * s["push"])
+        names, lead = ROUTES[s["way"]][1:]
+        level = alive * score.light * (0.45 + 0.55 * score.drive)
+        hit = 1 + 1.2 * np.exp(-score.since / 1.5)
+        loops = s["loops"][s["way"]]
+        for (idx, far, base, size), name in zip(loops, names):
+            rgb[idx] = c[name] * (base * level * hit * (0.8 + 0.4 * s["push"]))[:, None]
+        for j, ((idx, far, base, size), name) in enumerate(zip(loops, names)):
+            q = (far - (-1 if j % 2 else 1) * s["lap"] - 0.6 * j) % 2.0  # a cluster on every other edge
+            if j % 2:
+                q = 2.0 - q
+            on = np.flatnonzero(q < 0.42)
+            w = q[on] / 0.14
+            bead = np.abs(w % 1 - 0.5) < 0.42  # three beads touching
+            front = w >= 2
+            tone = np.where(front[:, None], c[lead], c[name])
+            rgb[idx[on]] = tone * (bead * alive * score.hero_light * (0.85 + 0.15 * s["push"]))[:, None]
+        s["hand"][:] = s["goal"][:] = 0.0
+        return
+    # --- a breakdown: one wire, one bead, taking its time
+    if score.opened >= 32 and score.drive < 0.4 and score.calm > 4:
+        s["lone"] += beats / 16 * (1 + 0.5 * h.level)
+        k = score.drops % 3
+        at = 1.5 - 1.35 * np.cos(np.pi * s["lone"])
+        paint = (c["red"], c["blue"], c["yellow"])[k]
+        bead = np.abs(along[k] - at) < 0.10
+        rgb[lights[k]] = paint * (own[k] * 0.16 * alive * score.light)[:, None]
+        rgb[lights[k][bead]] = c["wood"] * ((0.7 + 0.3 * h.level) * alive * score.hero_light)
+        return
     s["wait"] -= beats
     roll(s, beats, count, letgo, pace)
     done = s["v"][:, 0] > 2.9 - count * GAP

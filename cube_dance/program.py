@@ -9,6 +9,7 @@ import numpy as np
 
 from .fast import HELPERS, quicker
 from .geometry import CORNER_SIGNS, build_edges
+from .spare import KNOBS as SPARE_KNOBS, PADS as SPARE_PADS, Spare, fill
 from .visuals.base import Features
 
 
@@ -237,9 +238,18 @@ class Program:
             k: Trigger(k, self.rgb(k), None, hold=v.mode == "hold") for k, v in self.pads.items()
         }
         engine.trigger_order = list(self.pads)
+        # The slots it leaves empty get controls that work on any picture
+        self.spare = Spare(self.cube, fill(self.knobs, SPARE_KNOBS), fill(self.pads, SPARE_PADS))
+        engine.knob_spec += [Control(k, k, SPARE_KNOBS[k]) for k in self.spare.knobs]
+        engine.knob_vals = [k.default for k in engine.knob_spec]
+        engine.triggers.update({k: Trigger(k, self.rgb(k), None, hold=SPARE_PADS[k] == "hold") for k in self.spare.pads})
+        engine.trigger_order += self.spare.pads
         engine.program = self
 
     def rgb(self, label):
+        if label not in self.pads:
+            shade = 255 if self.spare.lit(label) else 110
+            return (shade, shade, shade)
         pad = self.buttons[label]
         rgb = self.swatches.get(self.pads[label].swatch, (1.0, 1.0, 1.0))
         value = self.lights.get(label)
@@ -247,7 +257,12 @@ class Program:
             value = np.asarray(rgb) * (1.0 if pad.active else 0.74)
         return tuple(int(255 * x + 0.5) for x in value)
 
+    def active(self, label):
+        return self.spare.lit(label) if label not in self.pads else self.buttons[label].active
+
     def press(self, label, strength):
+        if label not in self.pads:
+            return _SpareRelease(self.spare, label) if self.spare.press(label) else None
         p, spec = self.buttons[label], self.pads[label]
         p.pressed, p.strength = True, strength
         self.events.append((label, "press", strength))
@@ -291,6 +306,7 @@ class Program:
                 raise ValueError("render must write finite RGB into the supplied (N,3) float32 array")
             if self.turn is not None:
                 out[:] = out[self.turn]
+            self.spare.draw(dict(zip(self.spare.knobs, eng.knob_vals[len(self.knobs):])), audio, dt, out)
             if vp.mono:
                 out[:] = out.max(axis=1, keepdims=True)
             self.lights = frame.lights
@@ -311,6 +327,15 @@ class _Release:
             p.held = p.active = False
             p.released = True
             self.program.events.append((self.label, "release", 0.0))
+
+
+@dataclass
+class _SpareRelease:
+    spare: Spare
+    label: str
+
+    def release(self):
+        self.spare.release(self.label)
 
 
 def install(engine, ns):

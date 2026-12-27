@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Era, Jesse Bloch - The Mass (Extended)", "artist": "", "bpm": 135, "seconds": 234}
-SWATCHES = {"iron": "#33508c", "crimson": "#ff0a18", "gold": "#ffc030", "torch": "#ff6a10", "rust": "#7a1a08"}
+SWATCHES = {"iron": "#7a0a10", "crimson": "#ff0a18", "gold": "#ff4a20", "torch": "#ff2a08", "rust": "#7a1008"}
 PI, TAU = np.pi, 2 * np.pi
 
 

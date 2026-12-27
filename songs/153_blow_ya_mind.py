@@ -17,7 +17,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "2-19. Lock 'N Load - Blow Ya Mind (Club Caviar Remix)", "artist": "", "bpm": 137.97, "seconds": 187}
-SWATCHES = {"gum": "#ff1f86", "star": "#ffd000", "eye": "#fff4e6", "rim": "#00d8ff", "violet": "#6a14ff", "lime": "#9dff00"}
+SWATCHES = {"gum": "#ff1f86", "star": "#30e8ff", "eye": "#fff4e6", "rim": "#00d8ff", "violet": "#0090ff", "lime": "#ff7ab8"}
 KNOBS = {"stars": Knob(1.0, 0, 1.5), "lid": Knob(1.0, 0.2, 1.4)}
 PADS = {"star": Pad("fire", "star"), "bubble": Pad("fire", "gum")}
 

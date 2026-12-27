@@ -11,8 +11,8 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Tell Me Why - MEDUZA Extended Remix", "artist": "Supermode/MEDUZA", "bpm": 126.0, "seconds": 508}
-SWATCHES = {"copper": "#ff6a14", "paper": "#a83206", "violet": "#a312ff", "plum": "#4a0890", "wet": "#eaf4ff",
-            "sap": "#c8ff70"}
+SWATCHES = {"copper": "#ff6a14", "paper": "#a83206", "violet": "#1450ff", "plum": "#0828a0", "wet": "#eaf4ff",
+            "sap": "#ffd0a0"}
 FAR = 4.6  # metres from the root to the last skin
 FINE = 100  # steps in a metre. An onion is only depth and side, so it's drawn once for each step
 

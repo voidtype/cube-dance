@@ -144,7 +144,7 @@ class Surface:
                     continue
                 active = key in self.held or self.flash.get(key, 0.0) > self.clock
                 if eng.program:
-                    active |= eng.program.buttons[label].active
+                    active |= eng.program.active(label)
                     rgb = eng.program.rgb(label)
                 else:
                     rgb = eng.triggers[label].color

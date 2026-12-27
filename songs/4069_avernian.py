@@ -19,7 +19,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Avernian", "artist": "Kobosil", "bpm": 133.0, "seconds": 323}
-SWATCHES = {"ash": "#e9ecf2", "bone": "#a9b4c8", "sulphur": "#c9b400", "ochre": "#7a5200"}
+SWATCHES = {"ash": "#ffdcd4", "bone": "#c8584a", "sulphur": "#ff0c04", "ochre": "#7a0600"}
 
 FLIGHT, HANG = 6.0, 0.9  # beats on the wing, then beats without beating
 FLOCK = 12

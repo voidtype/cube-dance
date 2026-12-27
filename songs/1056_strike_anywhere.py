@@ -7,8 +7,8 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Firestarter - Empirion Mix", "artist": "The Prodigy/Empirion", "bpm": 140.01, "seconds": 471}
-SWATCHES = {"head": "#ff0815", "coal": "#b51502", "fire": "#ff5806",
-            "sulphur": "#ffdf57", "tip": "#fff1d4", "root": "#3531ff"}
+SWATCHES = {"head": "#ff0815", "coal": "#8f0a00", "fire": "#ff2a04",
+            "sulphur": "#ff6a3a", "tip": "#ffd9c8", "root": "#b00010"}
 
 
 def setup(cube):

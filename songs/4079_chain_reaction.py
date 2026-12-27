@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "Kernkraft 400", "artist": "Zombie Nation", "bpm": 140.08, "seconds": 285}
 SWATCHES = {"ion": "#133dff", "arc": "#00b9ff", "atom": "#ffee16",
-            "core": "#ffffad", "shard": "#ff4403"}
+            "core": "#ffffad", "shard": "#ffb000"}
 
 
 def setup(cube):

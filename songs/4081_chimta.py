@@ -2,13 +2,14 @@
 jingles together, high calls above and low replies below. Vermilion heels drive
 the jaws wide at the drop and peacock tassels whip out of the hinges. Only
 loose, ringing brass remains in the break. The return turns the instrument
-on end and sets the two pairs playing against one another."""
+on end and sets the two pairs playing against one another. For the last drop
+the whole cube is one brass bell, struck by every kick."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Punjabi", "artist": "Timmy Trumpet/Dimatik", "bpm": 149.92, "seconds": 210}
-SWATCHES = {"brass": "#ffac09", "glint": "#fff394", "heel": "#ff1024", "silk": "#00dab7"}
+SWATCHES = {"brass": "#ffb000", "glint": "#ffe07a", "heel": "#e06a00", "silk": "#0a6cff"}
 
 
 def setup(cube):
@@ -28,8 +29,21 @@ def setup(cube):
     return dict(score=Score(), horn=Hero("lead", 300, 855), groups=groups,
                 joints=joints, diag=cube.diagonals[joints], high=y[joints] > 0,
                 close=z[joints] > 0, slope=x[joints]*y[joints] > 0,
-                start=0, time=0., kick=4., clap=4., low=0., hand=0,
+                start=0, time=0., kick=4., bell=4., clap=4., low=0., hand=0,
                 ring=np.full(2, 9.), key=np.array([.27, .66]), count=0)
+
+
+def last_drop(f, drops):
+    """Is this the final run of choruses, or anything after it?"""
+    t = f.track
+    if t is None or not t.phrases or t.elapsed is None:
+        return drops >= 5
+    start, before = None, None
+    for p in t.phrases:
+        if p.kind == "chorus" and before != "chorus":
+            start = p.time
+        before = p.kind
+    return start is not None and start > 60 and t.elapsed >= start - .05
 
 
 def render(f, rgb):
@@ -38,7 +52,7 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     e, dt = s.ear, f.dt / s.span
     if f.discontinuity:
-        st.update(kick=4., clap=4., time=0., hand=0, start=0, count=0, low=0.)
+        st.update(kick=4., bell=4., clap=4., time=0., hand=0, start=0, count=0, low=0.)
         st["ring"][:] = 9
     if s.drop:
         st["start"] = e.beats
@@ -50,6 +64,14 @@ def render(f, rgb):
     if e.snap:
         st["hand"] ^= 1
     st["low"] += (e.rumble - st["low"]) * (1 - np.exp(-dt * 9))
+    if last_drop(f, s.drops):
+        # Nothing but the kick: every light at once, one colour, dark in between.
+        # A double kick rings the bell once: never more than three flashes a second.
+        st["bell"] = 0. if st["kick"] == 0. and st["bell"] > .8 else st["bell"] + dt
+        hit = min(1., 3.6*f.energy) * np.exp(-max(0., st["bell"] - .12) / .24)
+        if hit > .02:
+            rgb[:] = c["brass"] * hit
+        return
     beat = e.beats - st["start"]
     eight = (beat // 8) % 4
     turn = (s.scene + s.drops // 2) % 3

@@ -13,7 +13,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "01-liquid_soul_and_victor_ruiz-crazy_people_(victor_ruiz_remix)", "artist": "", "bpm": 135, "seconds": 198}
-SWATCHES = {"bone": "#fff1d2", "paper": "#d8c39a", "oxblood": "#a80a12", "wet": "#ff2a1c"}
+SWATCHES = {"bone": "#ffe4d8", "paper": "#d86a58", "oxblood": "#a80a12", "wet": "#ff2a1c"}
 
 # Balls of ink that melt into a figure: out from the crease, up, front to back, size
 FIGURES = np.array([

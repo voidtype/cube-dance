@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Cryptic Speech - Original Mix", "artist": "UMEK", "bpm": 131.0, "seconds": 354}
-SWATCHES = {"olive": "#8f8a24", "drab": "#3a3d0c", "speech": "#f6f8dc", "acid": "#86ff00", "cut": "#d8ffe0"}
+SWATCHES = {"olive": "#2a8a1c", "drab": "#0c3d10", "speech": "#e0ffe4", "acid": "#00ff2a", "cut": "#b0ffc0"}
 N, FINE = 256, 32  # how much of the sentence is kept, and steps in a beat
 
 

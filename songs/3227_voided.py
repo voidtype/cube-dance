@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "VOIDED", "artist": "Cirez D", "bpm": 125.98, "seconds": 463}
-SWATCHES = {"lilac": "#a58be0", "paper": "#ffffff", "ink": "#4a12c8", "burn": "#ff4a1c"}
+SWATCHES = {"lilac": "#c01818", "paper": "#ffe0d8", "ink": "#8c0008", "burn": "#ff1c08"}
 
 
 def letters(u, v):

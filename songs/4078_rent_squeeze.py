@@ -7,8 +7,8 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Big City Life - Odd Mob Remix", "artist": "Luude/Mattafix/Odd Mob", "bpm": 140, "seconds": 142}
-SWATCHES = {"glass": "#1241ff", "sign": "#00bde5", "rent": "#ff4204",
-            "room": "#ffcf62", "cab": "#ff1360"}
+SWATCHES = {"glass": "#1241ff", "sign": "#2a80ff", "rent": "#ff4204",
+            "room": "#ffa050", "cab": "#ff5a14"}
 
 
 def setup(cube):

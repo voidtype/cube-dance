@@ -1,13 +1,36 @@
-"""White headlights go broadside on a magenta road. The pitched hook yanks
+"""White headlights go broadside on a white road, with no colour until the drop. The pitched hook yanks
 the steering wheel, cutting two black tracks through the light. A clap shakes
-gold foil over the bend. On the drop the car does doughnuts so tight that the
-road winds up one front upright. A second coil comes down to race it home."""
+foil over the bend. On the drop a solid heart swells out of the middle on every
+kick, painting the cube pink. The pink burns to red, then black, as the next one grows.
+Halfway through the drop the hearts burst out of the corners instead, a new corner every beat.
+The last drop has a tone that never stops rising, so white bands never stop climbing through it."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Tokio Drift x Hollaback Girl [Macon RMX]", "artist": "", "bpm": 148.0, "seconds": 311}
-SWATCHES = {"road": "#fc0072", "burn": "#8600fa", "foil": "#ffbd23", "beam": "#cbfaff"}
+SWATCHES = {"road": "#fc0072", "burn": "#c80010", "foil": "#ff2a10", "beam": "#ffd0e0", "heart": "#ff0008",
+            "white": "#ffffff", "cool": "#c4d2ff"}
+
+
+SWELL = .58  # of a beat, for a heart to grow from the middle to the last corner
+
+
+def heart(x, y, z):
+    """How big a solid heart round the middle has to be to reach each light, 0 to 1."""
+    big = size_of(x, y, z)
+    return ((big - big.min()) / np.ptp(big)).astype(np.float32)
+
+
+def size_of(x, y, z):
+    small, big = np.full(len(x), .01), np.full(len(x), 9.)
+    y = y + .12
+    for _ in range(20):
+        size = (small + big) / 2
+        a, b, c = (x/size)**2, y/size, (z/size)**2
+        inside = (a + .3*c + b*b - 1)**3 - (a + .1*c)*b**3 <= 0
+        big, small = np.where(inside, size, big), np.where(inside, small, size)
+    return big
 
 
 def setup(cube):
@@ -34,7 +57,10 @@ def setup(cube):
         lo, _ = cube.route(1 if side < 0 else 5, 0 if side < 0 else 4)
         hi, _ = cube.route(3 if side < 0 else 7, 2 if side < 0 else 6)
         lanes.append((side, lo, hi, (1-z[lo])*.5, (1-z[hi])*.5))
-    return dict(lanes=lanes, score=Score(), riff=Hero("lead", 424, 975), low=low, high=high,
+    # Top left, bottom right, top right, bottom left. Each heart fills about half the front.
+    bursts = [(size_of(x - a, y - b, z - 1) / 1.5).astype(np.float32) for a, b in ((-.9, .8), (.9, -.8), (.9, .8), (-.9, -.8))]
+    return dict(height=((y - y.min()) / np.ptp(y)).astype(np.float32), climb=0., bursts=bursts, corner=0, was=0, depth=z, dice=np.random.default_rng(946), noise=np.ones(len(x), np.float32), tick=-1, ring=0, oh=9.,
+                reach=heart(x, y, z)*SWELL, new=9., old=9., lanes=lanes, score=Score(), riff=Hero("lead", 424, 975), low=low, high=high,
                 street=street, wheel=wheel, top=top, posts=posts,
                 dash=np.cos(top*24) > .18, foil=g.grain[high], crossed=cube.diagonals[high],
                 beat0=0, steering=1, side=1, gear=.5, slip=0., drift=0.,
@@ -44,6 +70,101 @@ def setup(cube):
 def mix(rgb, ix, a, ca, b, cb, d, cd):
     for j in range(3):
         rgb[ix, j] = a*ca[j] + b*cb[j] + d*cd[j]
+
+
+def place(f, s):
+    """Beats since this drop landed, beats to the next one, how long this drop is, and the kind of phrase."""
+    t = f.track
+    if t is None or not t.phrases or t.elapsed is None:
+        return s.since, s.togo, 64., ""
+    since, togo, long, kind, before = 999., 99., 999., "", ""
+    for p in t.phrases:
+        beats = (t.elapsed - p.time) / s.span
+        if p.kind == "chorus" and before != "chorus":
+            if beats >= -.05:
+                since, start = beats, p.time
+            elif togo == 99.:
+                togo = -beats
+        if beats >= 0:
+            kind = p.kind
+        if p.kind == "chorus" and since < 999. and togo == 99.:
+            long = (p.end - start) / s.span
+        before = p.kind
+    return since, togo, long, kind
+
+
+def static(f, st, s, togo, build, dt, rgb):
+    """White noise, new on every hit of the snare roll. The dots thin out to nothing."""
+    tick = int(f.audio.beat * 4)
+    if tick != st["tick"]:
+        st["tick"] = tick
+        st["noise"] = st["dice"].random(len(rgb), dtype=np.float32)
+    # The roll stops eight beats out. By then only a few dots are left.
+    many = .34 * min(1., max(0., togo - 1.) / (build - 4))**1.25
+    dots = (st["noise"] < many).astype(np.float32)
+    # O-o-o-o-o: every sung note is a ring, and each one is further back.
+    st["oh"] += dt
+    if st["riff"].note and st["oh"] > .4:
+        st["ring"] = 0 if st["oh"] > 2.5 else (st["ring"] + 1) % 5
+        st["oh"] = 0.
+    if togo > 2:
+        ring = np.abs(st["depth"] - (1 - .5*st["ring"])) < .13
+        dots[ring] = np.maximum(dots[ring], max(0., 1 - st["oh"]/.8) * min(1., togo/24))
+    on = min(1., 3.3*f.energy) if togo > 8 else 1.
+    rgb[:] = f.colour["white"] * (dots*on)[:, None]
+
+
+def burst(f, st, since, dt, rgb):
+    """The second half of a drop: a heart bursts out of one corner, and out of another on the next beat."""
+    rest = since % 32 >= 29.9
+    st["new"] += dt
+    st["old"] += dt
+    if not rest and ((st["score"].ear.kick and st["new"] > .8) or st["new"] > 1.12):
+        st["old"], st["new"] = st["new"], 0.
+        st["was"], st["corner"] = st["corner"], st["corner"] + 1
+    slow = 2. if since % 32 >= 28.6 else 1.
+    rgb[:] = 0
+    for corner, clock in ((st["was"], st["old"]), (st["corner"], st["new"])):
+        far = st["bursts"][corner % 4]
+        age = clock - far*.62
+        lit = (age >= 0) & (far < 1)
+        red = np.clip((age[lit] - .16) / .26, 0., 1.)[:, None]
+        glow = np.clip((.95*slow - age[lit]) / (.5*slow), 0., 1.) * (1 - .45*far[lit]) * min(1., 3.3*f.energy)
+        rgb[lit] = np.maximum(rgb[lit], (f.colour["road"]*(1 - red) + f.colour["heart"]*red) * glow[:, None])
+
+
+def riser(f, st, dt, rgb):
+    """The Shepard tone under the last drop. White bands climb for ever: each fades in at the
+    floor and out at the ceiling, with the next one already on its way."""
+    st["climb"] = (st["climb"] + dt / 6) % 1.
+    where = (st["height"] - st["climb"]) * 3 % 1.  # three bands, evenly spaced
+    band = np.clip((.17 - np.abs(where - .5)) * 14, 0., 1.)
+    band *= (.12 + .88*np.sin(np.pi * st["height"])) * min(1., 3.3*f.energy)
+    rgb *= (1 - band)[:, None]
+    rgb += f.colour["white"] * band[:, None]
+
+
+def hearts(f, st, s, since, dt, rgb):
+    """Pink where a heart has just passed, then red, then black, middle first."""
+    st["new"] += dt
+    st["old"] += dt
+    # The last two beats of every 32 are left alone. The heart before them burns out slowly.
+    rest = since % 32 >= 29.9
+    # One heart to a beat. If a fill hides the kick, the beat sends the next one.
+    if s.drop or not rest and ((s.ear.kick and st["new"] > .8) or st["new"] > 1.12):
+        st["old"], st["new"] = st["new"], 0.
+    if since % 32 >= 28.6:
+        age = st["new"] - st["reach"]
+        age = np.where(age < 0, st["old"] - st["reach"], age)
+        red = np.clip((age - .14) / .24, 0., 1.)[:, None]
+        slow = np.clip((2.3 - age) / 1.9, 0., 1.) * (age >= 0) * min(1., 3.3*f.energy)
+        rgb[:] = (f.colour["road"]*(1 - red) + f.colour["heart"]*red) * slow[:, None]
+        return
+    age = st["new"] - st["reach"]
+    age = np.where(age < 0, st["old"] - st["reach"], age)
+    red = np.clip((age - .14) / .24, 0., 1.)[:, None]
+    glow = np.clip((.8 - age) / .4, 0., 1.) * (age >= 0) * min(1., 3.3*f.energy)
+    rgb[:] = (f.colour["road"]*(1 - red) + f.colour["heart"]*red) * glow[:, None]
 
 
 def render(f, rgb):
@@ -56,6 +177,23 @@ def render(f, rgb):
                   clap=4., kick=4., bass=0., spin=0., travel=0.)
     if s.drop:
         st.update(beat0=e.beats, drift=0., spin=0., travel=0.)
+    since, togo, long, kind = place(f, s)
+    dropped = kind == "chorus" if kind else s.drops > 0 and s.since < 64 and s.drive > .5
+    if dropped or s.drop:
+        if since >= long / 2 and not s.drop:
+            burst(f, st, since, dt, rgb)
+        else:
+            hearts(f, st, s, since, dt, rgb)
+        if kind and togo == 99.:
+            riser(f, st, dt, rgb)
+        return
+    build = 16 if kind == "intro" else 64
+    if togo <= build:
+        static(f, st, s, togo, build, dt, rgb)
+        return
+    # Only whites between the drops, so the pink and red belong to the hearts.
+    c = {"road": c["cool"]*.62, "burn": c["cool"]*.45, "foil": c["white"]*.8, "beam": c["white"]}
+    st["new"] = st["old"] = 9.
     beat = e.beats - st["beat0"]
     lap, move = (beat // 8) % 4, s.scene % 4
     boost = min(1., max(0., (11 - s.since)/3))

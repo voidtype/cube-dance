@@ -15,7 +15,7 @@ from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "Cirez D - Mokba", "artist": "", "bpm": 126, "seconds": 375}
-SWATCHES = {"coat": "#8c0014", "boot": "#ff1c06", "gold": "#ffb428", "snow": "#fff2dc"}
+SWATCHES = {"coat": "#8c0014", "boot": "#ff1c06", "gold": "#ff5020", "snow": "#ffe4d8"}
 
 
 def setup(cube):

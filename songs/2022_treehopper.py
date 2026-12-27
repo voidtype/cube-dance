@@ -3,8 +3,10 @@ stem with a thorn-shaped insect sat at each end. Every note is a shiver. It leav
 of fine lime ripples, runs down the stem, and the other one answers in amber. In the breakdown they creep
 towards each other. At the drop their tremors meet and lock: the stem stands in fixed, fat beads with
 black nodes between them, each bead swinging lime side up, amber side down, over once a beat. The other
-three stems of the patch hum along, then the wave bends down the stalks. The second drop is two whole
-arches, one lime and one amber, shaking against each other while the insects leap from node to node."""
+three stems of the patch hum along, then the wave bends down the stalks. In the second drop the tremor has jumped to
+the far side of the patch: the right-hand arch, the back stalk and the floor swing in beads twice as long, while
+the front stem they started on goes dark. Later two whole arches, one lime and one amber, shake against each
+other while the insects leap from node to node."""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
@@ -28,12 +30,26 @@ def joined(*parts):
     return tuple(np.concatenate(v) for v in zip(*parts))
 
 
+def visit(f):
+    """Which chorus of the song this is, if the deck knows: a jump into the last one still gets the last one's look."""
+    song, count, was = f.track, 0, False
+    if song and song.elapsed is not None:
+        for part in song.phrases:
+            if part.time > song.elapsed + 0.2:
+                break
+            count, was = count + (part.kind == "chorus" and not was), part.kind == "chorus"
+    return count
+
+
 def setup(cube):
     x, y, z = cube.xyz.T
     front = z > 0.95
     stems = [beam(cube, 3, 7), beam(cube, 2, 6), beam(cube, 0, 4), beam(cube, 1, 5)]
     arch = [joined(beam(cube, a, b, 0, 1 / 3), beam(cube, b, c, 1 / 3, 1 / 3), beam(cube, c, d, 2 / 3, 1 / 3))
             for a, b, c, d in ((1, 3, 7, 5), (0, 2, 6, 4))]
+    # Where the second drop jumps to: over the right-hand side, the stalk behind it, and round the floor
+    away = {"side": joined(beam(cube, 7, 6, 0, 0.5), beam(cube, 6, 4, 0.5, 0.5)), "stalk": beam(cube, 2, 0),
+            "floor": joined(beam(cube, 1, 5, 0, 0.5), beam(cube, 5, 4, 0.5, 0.5))}
     # The thorn on an insect's back: wide in the corner, a spike running down the stalk
     down = np.clip((1.35 - y) / 1.25, 0, 1)
     thorns = []
@@ -41,7 +57,7 @@ def setup(cube):
         lean = ((x * sx - 1.15) + (z - 1.15)) / 0.36  # the outside strips run further down, so it ends in a point
         lit = front & (x * sx > 0.9) & (y > 0.62 - 0.75 * np.clip(lean, -0.4, 1))
         thorns.append((np.flatnonzero(lit), down[lit]))
-    return {"hero": Hero("stab"), "score": Score(), "at": Place(cube), "stems": stems, "arch": arch,
+    return {"hero": Hero("stab"), "score": Score(), "at": Place(cube), "stems": stems, "arch": arch, "away": away,
             "far": [[beam(cube, 7, 5), beam(cube, 3, 1)], [beam(cube, 6, 4), beam(cube, 2, 0)]], "thorns": thorns,
             "ripples": [], "shiver": np.zeros(2), "turn": 0, "swing": 1.0, "creep": 0.0, "hop": 0.0, "to": 0.0,
             "fat": 0.0, "clock": 0.0, "burst": 0.0}
@@ -114,7 +130,7 @@ def render(f, rgb):
         scene = s.scene % 4
         lime, amber, hot = c["lime"], c["amber"], c["pith"]
         dim = c["stem"] * 1.3
-        if s.drops % 2 == 1:
+        if s.drops % 2 == 1 and visit(f) < 2:
             # The stem itself, then its stalks, then the whole patch of four stems
             n = (9, 9, 15, 12)[scene]
             standing(rgb, st["arch"][0], n, swing, fat, lime, amber, hot, power)
@@ -123,6 +139,11 @@ def render(f, rgb):
             else:
                 for i, other in enumerate(st["stems"][1:]):
                     standing(rgb, other, 3 + 2 * (scene - 1), swing if i == 1 else -swing, fat, lime, dim, lime, 0.65 * power)
+        elif scene % 2 == 0:
+            n, there = (4, 6)[scene // 2], st["away"]  # two or three beads to an edge, where the first drop had more
+            standing(rgb, there["side"], n, swing, fat, lime, amber, hot, 1.15 * power)
+            standing(rgb, there["floor"], n, -swing, fat, lime, c["stem"] * 3, hot, power)
+            standing(rgb, there["stalk"], n // 2, -swing, fat, amber, lime, hot, power)
         else:
             n = (12, 6, 18, 9)[scene]
             standing(rgb, st["arch"][0], n, swing, fat, lime, dim, hot, power)

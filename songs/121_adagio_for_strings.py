@@ -23,8 +23,8 @@ from cube_dance.program import Knob, Pad
 
 API = 1
 SONG = {"title": "Adagio For Strings - Brennan Heart; HI-LO; Project Zeitgeist", "artist": "", "bpm": 150, "seconds": 203}
-SWATCHES = {"vault": "#4a10e0", "gold": "#ffa318", "amber": "#ff6a00", "rosin": "#fff0c8",
-            "ruby": "#f00a38", "cobalt": "#0a3cff"}
+SWATCHES = {"vault": "#9a0010", "gold": "#ff2a0c", "amber": "#ff0c00", "rosin": "#ffe0d4",
+            "ruby": "#f0001c", "cobalt": "#600008"}
 KNOBS = {"melody": Knob(1.0, 0, 1.5), "orchestra": Knob(1.0, 0, 1.5), "glass": Knob(1.0, 0, 1.5)}
 PADS = {"pluck": Pad("fire", "rosin"), "rose": Pad("hold", "ruby")}
 

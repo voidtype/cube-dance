@@ -2,10 +2,12 @@
 Its pen, a white point, goes once round the cube a bar and leaves one fine magenta loop, a tilted ring. Each
 bar's loop is turned an eighth from the last, so eight bars build a neat flower; then the page is wiped.
 
-At the drop the wheel jumps its teeth. The pen flies off in dead straight turquoise lines, one for each stab
-of the synth, each shooting across the cube and only just grazing the circle the flower sits in, so they pile
-up into a hard fence round it. The fence stands upright first, then lies on its side, then the other side.
-In the second drop the lines come in parallel pairs and the whole fence turns with the kick."""
+Until the drop there is no turquoise at all. Then the wheel jumps its teeth and a hard turquoise frame snaps on,
+full-length posts and floor, and is struck again every eight beats on another side. From it the pen flies off in
+dead straight lines, one for each stab of the synth, each just grazing the circle the flower sits in, so they
+pile up into a fence round it: upright first, then on its side, then the other side.
+In the second drop all the posts burst at once, crossing pairs of them are struck every four beats with white
+tips shooting up, the lines come in parallel pairs and the whole fence turns with the kick."""
 import numpy as np
 from cube_dance.songkit import TAU, Hero, Place, Score
 
@@ -13,7 +15,18 @@ API = 1
 SONG = {"title": "Tangents", "artist": "Culture Shock", "bpm": 174, "seconds": 254}
 SWATCHES = {"loop": "#ff1493", "line": "#00f0d8", "pen": "#ffffff", "wheel": "#7a3cff"}
 PETALS, TURN = 8, 3          # each loop is three eighths on, so neighbours never sit side by side
-LINES = 7
+LINES = 5
+
+
+def visit(f):
+    """Which chorus of the song this is, if the deck knows: a jump into the last one still gets the last one's look."""
+    song, count, was = f.track, 0, False
+    if song and song.elapsed is not None:
+        for part in song.phrases:
+            if part.time > song.elapsed + 0.2:
+                break
+            count, was = count + (part.kind == "chorus" and not was), part.kind == "chorus"
+    return count
 
 
 def setup(cube):
@@ -26,7 +39,11 @@ def setup(cube):
         away = 0.70 * y - 0.72 * (x * np.cos(a) + z * np.sin(a))
         loops.append(np.clip(1.6 - np.abs(away) / 0.032, 0, 1))
     top = (y > 0.95)
-    return {"hero": Hero("stab"), "score": Score(), "at": Place(cube), "p": p,
+    # the frame: posts by corner in the order you'd walk round, and the floor side after each
+    skin = np.maximum(np.abs(x), np.abs(z)) > 1.31   # only the outside strips, so there's dark between them
+    post = [np.flatnonzero((x * a > 0.93) & (z * b > 0.93) & skin) for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    low = [np.flatnonzero((y < -0.93) & (q > 1.31) & (np.abs(w) < 0.93)) for q, w in ((z, x), (x, z), (-z, x), (-x, z))]
+    return {"post": post, "low": low, "hero": Hero("stab"), "score": Score(), "at": Place(cube), "p": p,
             "around": (th / TAU % 1.0).astype(np.float32), "loops": np.array(loops, np.float32), "on": [np.flatnonzero(v) for v in loops],
             "teeth": (top & (np.maximum(np.abs(x), np.abs(z)) > 1.24)).astype(np.float32),
             "comb": (np.where(np.abs(x) > np.abs(z), z, x) / 0.26 % 1.0 < 0.45).astype(np.float32), "top": top,
@@ -50,7 +67,9 @@ def render(f, rgb):
         s_["kick"] = 1.0
     s_["kick"] *= np.exp(-beats / 0.4)
     storm = s.storm if s.drops else 0.6 * s.storm
-    second = s.drops >= 2
+    second = s.drops >= 2 or visit(f) >= 2
+    free = s.drops > 0 and s.storm > 0.7         # the chorus: the only place turquoise is allowed
+    s_["flash"] = 1.0 if h.note else s_["flash"] * np.exp(-beats / 0.3)
 
     # --- the flower. The pen is the clock: a loop a bar, eight loops a page.
     s_["go"] = (s_["go"] + way * beats / 4 * (0.0 if alive < 0.05 else 1.0)) % (2 * PETALS)
@@ -62,7 +81,7 @@ def render(f, rgb):
     now = s_["on"][n]                            # the loop under the pen
     turn = s_["around"][now]
     fresh = np.exp(-((at - turn) % 1.0) / 0.12)
-    ink[now] += s_["loops"][n][now] * (((turn < at) == page) * (0.42 + 0.9 * fresh))
+    ink[now] += s_["loops"][n][now] * (((turn < at) == page) * (0.42 + 0.9 * fresh + 0.5 * s_["flash"]))
     calm = 1 - s.drive
     rgb += c["loop"] * (np.minimum(ink, 1.3) * alive * (0.62 + 0.38 * calm + 0.35 * s_["kick"] * s.drive) * (1 - 0.72 * storm * (s.drops > 0))).astype(np.float32)[:, None]
 
@@ -88,9 +107,9 @@ def render(f, rgb):
 
     # --- the tangents: the hero. Upright planes that touch a circle, so on the frame they're dead straight.
     s_["fence"] += way * beats * TAU / 64 * (0.6 + 2.2 * s_["kick"]) * second
-    if h.note and (storm > 0.3 or s.drive > 0.5 and s.scene % 2 == 1) or s.drop:
-        keep = LINES if s.drops and storm > 0.3 else 2   # before the drop, never more than a couple
-        for k in range(4 if s.drop else 1):              # on the drop, four at once: a whole box round the circle
+    if h.note and free or s.drop:
+        keep = LINES
+        for k in range(2 if s.drop else 1):              # on the drop, two at once
             s_["shot"] += 6 if s.drop else 1
             k = s_["shot"]
             s_["lines"] = s_["lines"][-(keep - 1):] + [[0.0, TAU * (k * 3 % 8) / 8 + 0.21, k % 2 * 2 - 1]]
@@ -103,7 +122,7 @@ def render(f, rgb):
     for i, one in enumerate(s_["lines"]):
         one[0] += beats
         old = one[0]
-        fade = float(np.exp(-max(0.0, old - 1.0) / 1.9))
+        fade = float(np.exp(-max(0.0, old - 1.0) / 1.7))
         if fade < 0.04:
             continue
         ca, sa = float(np.cos(one[1] + s_["fence"])), float(np.sin(one[1] + s_["fence"]))
@@ -117,6 +136,28 @@ def render(f, rgb):
         np.maximum(bar, line * fade, out=bar)
         if old < 0.6:
             np.maximum(tip, line * (along > head - 0.7), out=tip)
-    loud = alive * s.hero_light * (0.30 + 0.80 * (storm if s.drops else 0.4 * s.drive))
+    loud = alive * s.hero_light * (0.30 + 0.80 * storm)
     rgb += c["line"] * (bar * float(loud * (0.75 + 0.45 * h.level)))[:, None]
     rgb += c["pen"] * (tip * loud * 0.9)[:, None]
+
+    # --- the frame, struck like the ring itself. All of it on the drop, then a side at a time.
+    if free and s.since < 900:
+        gap = 4 if second else 8
+        turn, old = int(s.since // gap), s.since % gap
+        glow = float(np.exp(-max(0.0, old - (2.5 if turn == 0 else 1.0)) / (1.2 if second else 2.5)))
+        if turn == 0:
+            sides = s_["post"] if second else s_["post"][:3] + s_["low"][:2]
+        elif second:
+            sides = [s_["post"][turn % 2], s_["post"][turn % 2 + 2]]
+        else:                                    # one face: two posts and the floor between them
+            k = turn % 4
+            sides = [s_["post"][k], s_["post"][(k + 1) % 4], s_["low"][k]]
+        if glow > 0.04:
+            loud = np.float32(alive * s.hero_light * glow)
+            for on in sides:
+                rgb[on] = np.maximum(rgb[on], c["line"] * loud)
+        if second and old < 1.6:                 # the white tips, up from the floor
+            high = -1.4 + 2.9 * old / 1.2
+            for on in sides:
+                tip = on[np.abs(p[on, 1] - high) < 0.22]
+                rgb[tip] = c["pen"] * np.float32(alive * s.hero_light)

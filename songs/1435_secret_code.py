@@ -4,7 +4,9 @@ answer along the floor. Wrong, wrong, nearly. Every guess stays lit and the next
 square is the shield, a thin grey line with something behind it. On the drop it swings open, down
 through the whole cube, and the code has a violet in it, a colour nobody had tried. All the guesses crumble
 down the posts. After that every guess is right: the whole row closes into a violet ring and rises to the
-code. The second time the board is upside down, the code is under the floor, and the pegs fall upwards.
+code, and the board never empties: four rows stay on the posts and keep reshuffling. The second time the board is upside
+down, the code is under the floor, and the pegs fall upwards. The last time it's solved: four whole columns land at
+once, each in its own colour of the code, with the white pegs saying right, right, right across the floor.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, slab, skin, turned
@@ -16,6 +18,8 @@ SWATCHES = {"ruby": "#e0002c", "teal": "#00b39a", "ochre": "#e88a00", "white": "
             "slate": "#8fa0b8"}
 NAMES = ("ruby", "teal", "ochre", "white", "violet")
 ROWS = 7
+STAY = 4                                       # rows that stay on the posts once the code is out
+SOLVED = 16                                    # beats that the finished board stands in the last drop
 
 
 def setup(cube):
@@ -38,13 +42,30 @@ def setup(cube):
             "high": high.astype(np.float32), "pace": pace + 0.4 * chunk, "top": ring((3, 5, 10, 11), 1.2),
             "floor": ring((1, 7, 8, 9), -1.2), "pegs": np.full((ROWS, 4), -1), "age": np.full((ROWS, 4), 99.0),
             "row": 0, "col": 0, "code": np.array([0, 4, 2, 1]), "keys": 0, "said": 99.0, "gap": 9.0,
-            "ruin": np.full((ROWS, 4), -1), "fall": 99.0, "turn": 0.0, "rings": [], "tune": 0.0, "rain": []}
+            "ruin": np.full((ROWS, 4), -1), "fall": 99.0, "turn": 0.0, "rings": [], "tune": 0.0, "rain": [], "part": 0,
+            "final": False, "solved": False}
 
 
-def crumble(st):
+def crumble(st, rng=None):
+    """All the guesses fall. With the code out, the lower rows come straight back in a new order."""
     st["ruin"], st["fall"] = st["pegs"].copy(), 0.0
     st["pegs"][:] = -1
     st["row"] = st["col"] = 0
+    if rng is not None:
+        for r in range(STAY):
+            st["pegs"][r] = np.roll(st["code"], r + int(rng.integers(4)))
+            st["age"][r] = -1.0 - 0.4 * r      # in beats: not there yet, a row at a time
+        st["row"] = STAY
+
+
+def chapter(f, s):
+    """Which drop this is, and whether it's the last. The deck knows even if the DJ starts in the middle."""
+    if f.track and f.track.phrases and f.track.elapsed is not None:
+        song = f.track.phrases
+        starts = [q.time for i, q in enumerate(song) if q.kind == "chorus" and not (i and song[i - 1].kind == "chorus")]
+        n = sum(t < f.track.elapsed + 0.5 for t in starts)
+        return max(1, n), n > 1 and n == len(starts)
+    return s.drops, s.drops > 2
 
 
 def render(f, rgb):
@@ -58,15 +79,27 @@ def render(f, rgb):
         st["pegs"][:] = -1
         st["row"] = st["col"] = 0
         st["fall"], st["said"], st["rings"], st["rain"] = 99.0, 99.0, [], []
+        st["part"], st["final"], st["solved"] = 0, False, False
     storm = s.storm if s.drops else 0.0
     party = storm > 0.55
-    under = s.drops > 0 and s.drops % 2 == 0       # the board turned over
     if s.drop:
-        crumble(st)
+        st["part"], st["final"] = chapter(f, s)
         st["code"] = rng.permutation(5)[:4]
         if 4 not in st["code"]:
             st["code"][s.drops % 4] = 4
         st["turn"] = 0.0
+        crumble(st, rng)
+        st["solved"] = st["final"]
+        if st["solved"]:
+            st["code"] = rng.permutation([0, 1, 2, 4])     # white is only for the pegs that say right
+            # nothing left to guess: every column is right, all the way up
+            st["pegs"][:], st["row"], st["fall"] = st["code"], ROWS, 99.0
+            st["age"][:] = -0.07 * np.arange(ROWS)[:, None]
+    elif st["solved"] and s.since > SOLVED:
+        st["solved"] = False
+        crumble(st, rng)
+    solved = st["solved"]
+    under = st["part"] % 2 == 0 and st["part"] > 0 and not st["final"]       # the board turned over
     post, which = st["post"], st["which"]
     high = ROWS - st["high"] if under else st["high"]
 
@@ -74,9 +107,9 @@ def render(f, rgb):
     st["gap"] += beats
     st["age"] += beats
     push = h.note or h.on and st["gap"] > 2.0
-    if push and st["gap"] > 0.45 and not s.drop and s.since > 1.5:
+    if push and st["gap"] > 0.45 and not s.drop and s.since > 1.5 and not solved:
         if st["row"] >= ROWS:
-            crumble(st)
+            crumble(st, rng if storm > 0.3 else None)
         r, k = st["row"], st["col"]
         peg = int(st["code"][k]) if party else (int(np.clip(h.pitch * 4, 0, 3.99)) + r + k) % 4
         st["pegs"][r, k], st["age"][r, k], st["gap"] = peg, 0.0, 0.0
@@ -88,18 +121,27 @@ def render(f, rgb):
             if party:
                 st["rings"] = st["rings"][-1:] + [[0.0, r]]
 
+    # the rows that stay keep changing places, a post every other beat
+    if party and not solved and ear.beat and ear.beats % 2 == 0 and s.since > 6:
+        k = ear.beats // 2 % 4
+        st["pegs"][:STAY, k] = np.roll(st["pegs"][:STAY, k], 1)
+        st["age"][:STAY, k] = 0.12
+
     # --- the pegs --------------------------------------------------------------------------------
     r = np.clip(high.astype(int), 0, ROWS - 1)
     part = high - r
-    peg = (part > 0.14) & (part < 0.86)
+    rim = 0.05 if solved else 0.14
+    peg = (part > rim) & (part < 1 - rim)
     age = st["age"][r, which]
-    hot = np.exp(-age / 0.9)
+    hot = np.exp(-np.maximum(age, 0) / 0.9)
     last = (r == (st["row"] if st["col"] else st["row"] - 1))
-    keep = np.where(last, 0.62, 0.30 + 0.12 * storm)
+    keep = np.where(last, 0.62, 0.30 + 0.28 * storm)
+    if solved:
+        keep = 0.88 + 0.22 * ear.thump
     held = h.level * (age <= st["gap"] + 1e-6) * h.on
     glow = np.minimum(1.1, np.maximum(keep + 0.7 * hot, 1.1 * held))
     slide = np.clip(age / 0.22, 0, 1)               # it's pushed in from the middle of the hole
-    peg = peg & (np.abs(part - 0.5) < 0.12 + 0.24 * slide)
+    peg = peg & (age >= 0) & (np.abs(part - 0.5) < 0.12 + (0.5 if solved else 0.24) * slide)
     colour = st["pegs"][r, which]
     lead = max(s.hero_light, 0.0)
     rgb[post] += paint[colour] * (peg * glow * alive * lead)[:, None]
@@ -124,13 +166,13 @@ def render(f, rgb):
         st["tune"] += beats
         shift = (int(st["tune"]) // 4 if s.scene % 2 else 0)
         who = st["code"][(side + shift) % 4]
-        length = 0.62 + 0.24 * max(ear.rumble, ear.thump)
+        length = 0.70 if solved else 0.62 + 0.24 * max(ear.rumble, ear.thump)
         open_ = np.clip((s.since - 0.05) / 0.4, 0, 1)
         block = np.abs(along) < length * open_
         new = who == 4                             # the colour nobody tried
         beat = 0.55 + 0.45 * ear.thump
         dim = 1 - 0.35 * h.shine
-        rgb[m] += paint[who] * (block * np.where(new, 1.15, 0.75 * beat * dim) * storm * alive * s.light)[:, None]
+        rgb[m] += paint[who] * (block * np.where(new | solved, 1.15 if not solved else 0.9 + 0.2 * ear.thump, 0.75 * beat * dim) * storm * alive * s.light)[:, None]
         # and drops of it run down the posts on the beat
         if ear.beat and s.since > 6 and s.scene % 2 == 1:
             st["rain"] = st["rain"][-5:] + [[0.0, ear.beats % 4]]
@@ -163,6 +205,13 @@ def render(f, rgb):
         lit = np.abs(high - y) < 0.20
         rgb[post] += c["violet"] * (lit * 1.1 * alive * s.light)[:, None]
     st["rings"] = [g for g in st["rings"] if g[1] + 3.5 * max(0.0, g[0] - 0.3) ** 1.4 < ROWS + 1]
+
+    # --- solved: white pegs, right, right, right, two sides of the floor and then the other two ---------
+    if solved:
+        m, side, along = st["floor"]
+        now = int(s.since)
+        dot = np.abs((along * 2.0) % 1.0 - 0.5) < 0.18
+        rgb[m] += c["white"] * (dot * ((side + now) % 2 == 0) * (1.1 * np.exp(-(s.since - now) / 0.7)) * alive)[:, None]
 
     # --- the answer: little key pegs, one side after another ----------------------------------------
     st["said"] += beats

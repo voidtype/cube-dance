@@ -10,7 +10,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Cerebral", "artist": "Boys Noize/Pilo", "bpm": 130.0, "seconds": 256}
-SWATCHES = {"contact": "#d4ecff", "trace": "#12ff3a", "wave": "#6a00ff"}
+SWATCHES = {"contact": "#d0ffdc", "trace": "#12ff3a", "wave": "#008a2c"}
 PERIODS = np.array([7, 11, 5, 13, 9, 17, 6, 15])  # in sixteenths: no two contacts share one
 PAPER = 512
 

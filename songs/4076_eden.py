@@ -7,8 +7,8 @@ from cube_dance.songkit import Hero, Score, Place
 
 API = 1
 SONG = {"title": "Paradise", "artist": "HI-LO, DANNY AVILA", "bpm": 133.0, "seconds": 163}
-SWATCHES = {"scale": "#00b354", "leaf": "#94ef09", "fruit": "#ff0024",
-            "gold": "#ffb429", "fang": "#fff5cf", "root": "#006b40"}
+SWATCHES = {"scale": "#c80a08", "leaf": "#ff2a10", "fruit": "#ff0024",
+            "gold": "#ff6a48", "fang": "#ffe0d4", "root": "#6b0408"}
 
 
 def setup(cube):

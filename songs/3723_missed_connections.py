@@ -7,7 +7,7 @@ from cube_dance.songkit import Hero, Score, Place
 
 API = 1
 SONG = {"title": "MHATLP(HI-LO Radio Edit)", "artist": "Oliver Heldens, Da Hool, HI-LO", "bpm": 128.0, "seconds": 240}
-SWATCHES = {"lime": "#b6ff05", "orange": "#ff4605", "silver": "#bbd6f3", "tin": "#4a6396", "pip": "#fffdd4"}
+SWATCHES = {"lime": "#ff9a1c", "orange": "#ff4605", "silver": "#bbd6f3", "tin": "#4a6396", "pip": "#fffdd4"}
 
 
 def setup(cube):

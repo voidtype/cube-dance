@@ -16,8 +16,8 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "MERTHER", "artist": "Mau P", "bpm": 128, "seconds": 189}
-SWATCHES = {"tea": "#ff8a0a", "china": "#cfe6ff", "cobalt": "#1430ff", "mint": "#00e08a",
-            "cherry": "#ff0f3c", "lilac": "#a23cff"}
+SWATCHES = {"tea": "#ff8a0a", "china": "#cfe6ff", "cobalt": "#1430ff", "mint": "#40a0ff",
+            "cherry": "#ff5000", "lilac": "#4a70ff"}
 KNOBS = {"tea": Knob(1.0, 0, 1.4), "plates": Knob(1.0, 0, 1.4), "chairs": Knob(1.0, 0, 1.4)}
 PADS = {"change places": Pad("fire", "mint"), "tablecloth": Pad("fire", "cherry"),
         "upside down": Pad("hold", "lilac")}

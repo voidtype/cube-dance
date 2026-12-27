@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "0402 - Sander Van Doorn - Ninety", "artist": "", "bpm": 132, "seconds": 428}
-SWATCHES = {"walnut": "#a82a04", "maple": "#ffb14a", "brass": "#fff2cc", "baize": "#00a050"}
+SWATCHES = {"walnut": "#a81004", "maple": "#ff3a1c", "brass": "#ffd8c8", "baize": "#8c0010"}
 PER = 4  # blocks to an edge
 
 

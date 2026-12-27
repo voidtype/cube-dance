@@ -1,10 +1,12 @@
 """A tin robot fly. Its body is a black block cut out of the light, with a honeycomb of red dots for eyes and
 two smoky wings, flat sheets that show only where they slice the frame and blur wider as the hats get busy.
 It darts in dead straight lines from corner to corner, leaving a cold streak, and stops dead. The drop lands
-it on one corner brace, where it screws itself in: a quarter turn a beat, the copper thread biting further
+it full size: two whole posts and the roof between them turn into its striped white and orange body, with
+big red eyes in the corners. After two bars that breaks up into dashes and it settles on one corner brace, where it screws itself in: a quarter turn a beat, the copper thread biting further
 along the three edges each time, and every growl of the bass squirts sparks. Every eight bars it breaks
 through and moves house. The quiet part is what it sees, a dark cube of red dots. From the second drop the
-thread takes hold of the whole cube, one huge copper screw going down in quarter turns.
+thread takes hold of the whole cube, one huge copper screw going down in quarter turns. The last time it
+lands on the far side and beats both wings across whole faces.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, inside
@@ -15,6 +17,21 @@ SONG = {"title": "Botfly", "artist": "Audio", "bpm": 174.0, "seconds": 402}
 SWATCHES = {"eye": "#ff0418", "wing": "#8b93bd", "copper": "#ff6a1c", "hot": "#fff0c8", "steel": "#b8dcff"}
 E = 1.15
 HOUSES = (7, 4, 3, 5)  # the corners it screws into, in turn
+SIDES = ((2, 1), (0, 1), (0, -1), (2, -1))  # the side of the cube its whole body lands on, drop by drop
+
+
+def nth(f, s):
+    """Which drop this is: the deck knows how many choruses went by, otherwise count what was heard."""
+    song = f.track
+    if song is None or not song.phrases or song.elapsed is None:
+        return max(1, s.drops), False
+    was, n, total = "", 0, 0
+    for p in song.phrases:
+        if p.kind == "chorus" and was != "chorus":
+            total += 1
+            n += p.time <= song.elapsed + 0.5
+        was = p.kind
+    return max(1, n), n == total and total > 1
 
 
 def setup(cube):
@@ -37,9 +54,19 @@ def setup(cube):
         drill.append(dict(angle=np.arctan2(d @ up, d @ side).astype(np.float32), arm=arm.astype(np.float32),
                           which=np.abs(d).argmax(axis=1), far=np.sqrt((d * d).sum(axis=1))))
     grain = cube.rng.random((40, 3, 64)).astype(np.float32)
+    bodies = []
+    for axis, sign in SIDES:
+        deep, wide, y = sign * xyz[:, axis], xyz[:, 2 - axis], xyz[:, 1]
+        body = np.flatnonzero((deep > 0.94) & ((np.abs(wide) > 0.94) | (y > 0.94)))
+        down = (1.35 - y[body]) + np.maximum(0, 1.35 - np.abs(wide[body])) * (y[body] > 0.94)
+        eyes = (y[body] > 0.72) & (np.abs(wide[body]) > 0.72)
+        back = 1.35 - deep
+        wing = np.flatnonzero((np.abs(wide) > 0.94) & (back > 0.45))
+        bodies.append((body, down.astype(np.float32), eyes, place[body] % 14 / 14, wing,
+                       np.arctan2(y[wing], back[wing] + 0.3).astype(np.float32)))
     return {"hero": Hero("bass", 60, 420), "score": Score(), "at": Place(cube), "xyz": xyz, "corner": corner,
             "comb": comb, "drill": drill, "grain": grain, "sit": 7, "was": 3, "go": 9.0, "rest": 0.0, "rng": cube.rng,
-            "streak": 0.0, "turn": 0, "twist": 9.0, "sparks": [], "clock": 0.0, "blur": 0.0, "since": 0,
+            "streak": 0.0, "turn": 0, "twist": 9.0, "sparks": [], "clock": 0.0, "bodies": bodies, "side": 0, "last": False, "blur": 0.0, "since": 0,
             "eyes": np.sin(xyz @ np.array([[1.7], [2.3], [1.3]], np.float32))[:, 0], "dots": comb & (place % 12 < 2)}
 
 
@@ -93,6 +120,9 @@ def render(f, rgb):
     # --- where it is: off in a straight line, then dead still
     if s.drop:
         st["since"], st["turn"], st["twist"] = ear.beats, 0, 9.0
+        n, last = nth(f, s)
+        st["last"] = last or n % 4 == 0
+        st["side"] = 3 if st["last"] else (n - 1) % 3
         dart(st, HOUSES[0])
         st["go"] = 0.5  # already landing
     elif ear.beat:
@@ -172,12 +202,31 @@ def render(f, rgb):
     st["sparks"] = [x for x in st["sparks"] if x[0] < 4]
     rgb *= s.light
 
+    # --- landing: its whole body on one side of the cube, held, then broken into dashes
+    hold = 16 if st["last"] else 9
+    if s.drops and s.since < hold + 4:
+        body, down, eyes, dash, wing, slope = st["bodies"][st["side"]]
+        gone = np.clip((s.since - hold) / 4, 0, 1)
+        rgb *= 0.15 + 0.85 * gone
+        beat = 0.82 + 0.18 * ear.thump
+        if st["last"]:
+            tip = 0.85 * np.cos(np.pi * s.since)  # up and down again in two beats
+            rgb[wing] = c["steel"] * ((np.abs(slope - tip) < 0.30) * 0.9 * (1 - gone))[:, None]
+        whole = dash < 1 - gone if gone < 1 else dash < 0
+        stripe = (down + 0.10 * np.sin(np.pi * s.since / 2)) % 0.9 < 0.5  # the bands of its belly
+        tone = np.where(stripe[:, None], c["hot"], c["copper"])
+        tone[eyes] = c["eye"]
+        level = whole * np.where(eyes, 0.75 + 0.25 * look, beat) * alive
+        rgb[body] = np.maximum(rgb[body], tone * level[:, None])
+        if gone <= 0:
+            return
+
     # --- the fly, on top of everything
     keep = max(s.hero_light, 0.15 * (s.hero_light > 0.01)) * alive
     lean = 0.6 + (np.pi / 2) * (st["sit"] % 4) + 0.15 * np.sin(st["clock"] * np.pi / 4)
     if boring and left > 3:
         lean = angle
-    fly(rgb, st, c, at, lean, (1.15 if not boring else 0.6) * keep, look * keep, st["blur"])
+    fly(rgb, st, c, at, lean, (0.5 if not boring else 0.6) * keep, look * keep, st["blur"])
     if boring and left > 3:  # the slot in its back shows each quarter turn
         d = (house["angle"] - angle + np.pi / 4) % np.pi
         slot = (house["far"] < 0.75) & (d < 0.42)

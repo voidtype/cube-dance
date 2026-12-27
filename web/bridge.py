@@ -240,8 +240,8 @@ class Bridge:
                     "label": k.label,
                     "effect": k.effect,
                     "value": float(v),
-                    "low": ranges[i].low if ranges else 0.0,
-                    "high": ranges[i].high if ranges else 1.0,
+                    "low": ranges[i].low if i < len(ranges) else 0.0,
+                    "high": ranges[i].high if i < len(ranges) else 1.0,
                 }
                 for i, (k, v) in enumerate(zip(eng.knob_spec, eng.knob_vals))
             ],

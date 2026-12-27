@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score, box, skin, turned
 
 API = 1
 SONG = {"title": "1998 (Victor Ruiz Extended Remix)", "artist": "Binary Finary", "bpm": 136, "seconds": 499}
-SWATCHES = {"earth": "#8a4312", "ice": "#38b6ff", "paper": "#fff1dc", "lilac": "#8f7bff", "deep": "#123a8c"}
+SWATCHES = {"earth": "#c2601a", "ice": "#38b6ff", "paper": "#fff1dc", "lilac": "#5a90ff", "deep": "#123a8c"}
 KNOBS = {"riff": Knob(1.0, 0, 1.5), "paper": Knob(1.0, 0, 1.5)}
 PADS = {"unfold": Pad("fire", "paper")}
 BLADES = 7

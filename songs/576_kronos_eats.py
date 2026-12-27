@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Kronos", "artist": "HI-LO", "bpm": 126.0, "seconds": 287}
-SWATCHES = {"bone": "#ffe6c0", "furnace": "#ff2200", "coal": "#8a0500", "molten": "#ff8a28"}
+SWATCHES = {"bone": "#ffd0c0", "furnace": "#ff1400", "coal": "#8a0500", "molten": "#ff4a20"}
 TAU = 2 * np.pi
 
 

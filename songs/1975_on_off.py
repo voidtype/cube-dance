@@ -8,7 +8,7 @@ from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "On Off (Original Mix)", "artist": "Cirez D", "bpm": 127.98, "seconds": 547}
-SWATCHES = {"bone": "#fff0d6", "sulphur": "#e6f000"}
+SWATCHES = {"bone": "#ffe8e0", "sulphur": "#ff1005"}
 ROUND = (5, 4, 0, 1)  # the four feet, going round the floor
 
 

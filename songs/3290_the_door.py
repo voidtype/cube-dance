@@ -10,7 +10,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "The Door (Original Mix)", "artist": "Space 92", "bpm": 131.0, "seconds": 378}
-SWATCHES = {"ember": "#ff4708", "coal": "#8a1200", "bronze": "#ff9a1e", "gold": "#ffd34a", "iron": "#ffe9c8"}
+SWATCHES = {"ember": "#ff1a08", "coal": "#8a0600", "bronze": "#ff3418", "gold": "#ff6a4a", "iron": "#ffdcd0"}
 
 
 def setup(cube):

@@ -12,8 +12,8 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Devon - Oliver Huntemann Remix", "artist": "Oliver Schories, Oliver Huntemann", "bpm": 127.0, "seconds": 398}
-SWATCHES = {"peat": "#6a2a0c", "slate": "#2c5068", "amber": "#ffa416", "heather": "#a828ff", "granite": "#b9c6cf",
-            "pale": "#f0b8ff"}
+SWATCHES = {"peat": "#6a0c04", "slate": "#8a0a10", "amber": "#ff2a0a", "heather": "#ff0620", "granite": "#c86a5c",
+            "pale": "#ffc4b4"}
 
 
 def _fog(rng):

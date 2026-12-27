@@ -9,8 +9,8 @@ from cube_dance.songkit import Place, Hero, Score
 
 API = 1
 SONG = {"title": "03-ferry_corsten-rock_your_body_rock_(space_motion_extended_remix)", "artist": "", "bpm": 126.0, "seconds": 396}
-SWATCHES = {"clay": "#f13912", "fault": "#ff9252", "shale": "#90150a", "ice": "#2bb7ff",
-            "edge": "#aff1ff", "paper": "#fff8ec", "fold": "#506fa4"}
+SWATCHES = {"clay": "#f13912", "fault": "#ff5a30", "shale": "#90150a", "ice": "#2bb7ff",
+            "edge": "#aff1ff", "paper": "#fff8ec", "fold": "#2b60c0"}
 
 
 def setup(cube):

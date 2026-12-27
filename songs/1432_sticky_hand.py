@@ -1,9 +1,9 @@
-"""A stretchy sticky toy hand. A jelly-green palm is slapped onto a top corner with its fingers spread along the
-edges, and its long arm sags down the post and away over the floor, thinning and trembling, blobs of light
-sliding down it with the voice. In the build the fingers peel off one at a time. At the drop it snaps back to the
-floor, whips round the cube and slaps the opposite corner with a wet splat, then keeps slapping, leaving sticky
-prints. Later a pink hand joins on the far corner, then one hand tumbles corner to corner on every beat, then the
-two are stuck to each other and pull at one stretched edge, and neither can let go.
+"""A stretchy sticky toy hand. A jelly-green palm is slapped onto a top corner and in a breakdown all that's left of
+its arm is one thin strand, dangling down the post and trembling, with blobs of light sliding down it with the voice.
+In the build the fingers peel off one at a time. A beat before the drop it lets go in the dark, whips round the cube,
+and slaps the nearest post with a wet splat exactly on the hit. The strands it leaves stay stretched and bright, and it
+slaps again every bar. Later a pink hand joins on the far corner, then one hand tumbles corner to corner on every beat,
+then the two are stuck to each other and pull at one stretched edge, and neither can let go.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
@@ -43,7 +43,7 @@ def setup(cube):
     return {"hero": Hero("voice", 280, 1200), "score": Score(), "routes": routes, "rng": cube.rng,
             "palm": [np.asarray(c) for c in cube.corner], "hands": [new_hand(HOME), new_hand(0)],
             "prints": np.zeros(8), "stick": np.ones(5), "count": 0, "tap": np.full(5, 9.0),
-            "goo": np.zeros(cube.n, np.float32), "shine": np.zeros(cube.n, np.float32), "pull": 0.0, "resting": 0.0}
+            "goo": np.zeros(cube.n, np.float32), "shine": np.zeros(cube.n, np.float32), "pull": 0.0, "thrown": False, "resting": 0.0}
 
 
 def new_hand(at):
@@ -66,6 +66,17 @@ def way(rng, a, b):
     return path
 
 
+def home(at):
+    """From any corner down to the floor, round it, and up the near post."""
+    path = [at] if not at & 2 else [at, at ^ 2]
+    floor = [5, 4, 0, 1]
+    k = floor.index(path[-1])
+    while len(path) < 3 or path[-1] != 5:
+        k = (k + 1) % 4
+        path.append(floor[k])
+    return path + [HOME]
+
+
 def render(f, rgb):
     m, c = f.state, f.colour
     h = m["hero"]
@@ -74,7 +85,7 @@ def render(f, rgb):
     green, rose = m["hands"]
     if f.discontinuity:
         m["hands"][:] = green, rose = new_hand(HOME), new_hand(0)
-        m["prints"][:] = 0
+        m["prints"][:], m["thrown"] = 0, False
     alive = min(1.0, 5 * f.energy)
     raging = bool(s.drops) and s.storm > 0.45
     song = f.track
@@ -83,12 +94,19 @@ def render(f, rgb):
     calm = not raging and s.drive < 0.45
 
     # --- letting go and slapping -----------------------------------------------------------
+    if s.togo < 0.95 and s.since > 19 and not m["thrown"]:
+        m["thrown"] = True                     # it leaves early, so that it lands on the hit
+        m["prints"][green["at"]] = 1.0
+        throw(green, home(green["at"]), max(0.25, s.togo))
+    if s.togo > 4 and s.since > 2:
+        m["thrown"] = False
     if s.drop:
-        at = green["at"]
-        low = at & ~2
-        # down to the floor, round two sides of it, and up onto the opposite corner
-        throw(green, [at, low, low ^ 4, low ^ 5, (at ^ 5) | 2] if at & 2 else way(rng, at, at ^ 7), 0.95)
-        m["prints"][at] = 1.0
+        if not m["thrown"]:
+            m["prints"][green["at"]] = 1.0
+            green["path"] = home(green["at"])
+        full = (len(green["path"]) - 1) * SIDE
+        green.update(at=HOME, fly=None, slap=0.0, head=full, tail=max(0.0, full - 2 * SIDE))
+        m["thrown"] = False
         m["count"] = 0
     elif ear.beat:
         m["count"] += 1
@@ -101,7 +119,7 @@ def render(f, rgb):
                 back = green["path"][-2]
                 turns = [at ^ b for b in (1, 2, 4) if at ^ b != back]
                 throw(green, [at, turns[int(rng.integers(len(turns)))]], 0.6)
-            elif scene == 3 and n % 8 == 3 or scene < 2 and n % 2 == 1:
+            elif scene == 3 and n % 8 == 3 or scene < 2 and n % 4 == 3:
                 to = at ^ (int((3, 5, 6)[int(rng.integers(3))]))
                 throw(green, way(rng, at, to), 0.92)
                 m["prints"][at] = 1.0
@@ -128,17 +146,19 @@ def render(f, rgb):
     if calm and s.togo < 20:  # one finger every four beats, the last holds till the end
         peel = np.clip(s.togo - np.array([15, 11, 7.5, 4.5, 0.5]) + 0.5, 0, 1)
     m["stick"] += (peel - m["stick"]) * (1 - np.exp(-beats / 0.12))
-    m["prints"] *= np.exp(-beats / 6)
+    m["prints"] *= np.exp(-beats / (9 if raging else 5))
     m["pull"] += beats
 
-    show = s.hero_light * alive
+    # On the hit it's at full level at once, and in the dark before it you see only the whip
+    show = max(s.hero_light, float(s.since < 2), 0.8 * (m["thrown"] and green["fly"] is not None)) * alive
+    stain = c["goo"] * 1.1 if not raging else 0.62 * c["jelly"]
     for corner in np.flatnonzero(m["prints"] > 0.06):
-        mark = m["prints"][corner] * alive * s.light
-        rgb[m["palm"][corner]] += c["goo"] * (1.1 * mark)
+        mark = m["prints"][corner] * alive * max(s.light, float(s.since < 2))
+        rgb[m["palm"][corner]] += stain * mark
         for bit in (1, 2, 4):  # a whole handprint, wiped back as it dries
             idx, along, _, side = m["routes"][corner, corner ^ bit]
             smear = (along > 0.3) & (along < 0.35 + (0.75 + 0.2 * side) * min(1.0, 1.6 * m["prints"][corner]))
-            rgb[idx[smear]] += c["goo"] * (1.1 * mark)
+            rgb[idx[smear]] += stain * mark
 
     # --- the hands -------------------------------------------------------------------------
     for hand, tone, white in ((green, c["jelly"], c["gloss"]), (rose, c["pink"], c["blush"])):
@@ -148,13 +168,15 @@ def render(f, rgb):
             hand["fly"] += beats
             q = min(1.0, hand["fly"] / hand["last"])
             hand["head"] = full * q**1.15
+            if hand is green and m["thrown"]:
+                hand["tail"] = max(0.0, hand["head"] - 2.0)      # a tight whip, not a wall of light
             if q >= 1:
                 hand.update(at=path[-1], fly=None, slap=0.0, head=full)
         hand["slap"] += beats
         age, flying = hand["slap"], hand["fly"] is not None
         if not flying:  # the arm snaps after it, jiggles, and sags when nothing's going on
             jiggle = 0.35 * np.cos(TAU * age / 0.9) * np.exp(-age / 1.3)
-            hang = full if not raging and age > 2 else 2.2 + jiggle + 0.35 * h.level
+            hang = full if not raging and age > 2 else (4.6 if raging else 2.2) + jiggle + 0.35 * h.level
             goal = max(0.0, full - hang)
             hand["tail"] += (goal - hand["tail"]) * (1 - np.exp(-beats / (0.22 if goal > hand["tail"] else 3.5)))
         if hand["on"] < 0.05:
@@ -174,10 +196,10 @@ def render(f, rgb):
             if not on.any():
                 continue
             rel = (pos - tail) / long
-            wide = fat + (1 - fat) * np.abs(2 * rel - 1) ** 5
-            if calm:
-                wide = 0.62 * wide + 0.09 * np.sin(9 * pos - 5.0 * f.t) * (0.4 + h.level)
-            lit = (on & (rank < wide)) * ((0.24 if calm else 0.60 if raging else 0.38) + 0.30 * h.level)
+            wide = (max(fat, 0.55) if raging else fat) + (1 - fat) * np.abs(2 * rel - 1) ** 5
+            if calm:                              # one strand, that trembles
+                wide = 0.06 + 0.08 * (np.sin(9 * pos - 5.0 * f.t) > 0.8) * (h.level > 0.3)
+            lit = (on & (rank < wide)) * ((0.62 if calm else 0.86 if raging else 0.38) + 0.30 * h.level)
             if flying:
                 lit = lit * (0.8 + 0.9 * rel**2)
             for b in hand["beads"]:
@@ -195,7 +217,7 @@ def render(f, rgb):
             at, arm = hand["at"], path[-2]
             splash = np.exp(-age / 0.55)
             palm = m["palm"][at]
-            goo[palm] = np.maximum(goo[palm], (0.45 if calm else 0.70) + 0.3 * max(h.level, splash))
+            goo[palm] = np.maximum(goo[palm], (0.40 if calm else 0.80) + 0.3 * max(h.level, splash))
             shine[palm] = 0.55 * splash + 0.25 * h.level * (1 - splash)
             finger = 0
             for bit in (1, 2, 4):
@@ -209,13 +231,13 @@ def render(f, rgb):
                 for j, strip in pairs:
                     lift = np.exp(-np.square((m["tap"][j] - 0.25) / 0.16)) * 0.6
                     stuck = (m["stick"][j] if hand is green else 1.0) * (1 - lift)
-                    reach = 0.3 + ((0.55 if j == 4 else 0.62 + 0.16 * (j % 2)) + 0.12 * h.level) * stuck
+                    reach = 0.3 + ((0.55 if j == 4 else 0.62 + 0.16 * (j % 2)) + 0.12 * h.level) * stuck * (0.6 if calm else 1)
                     on = strip & (along < reach) & (along > 0.3) & (reach > 0.36)
-                    goo[idx[on]] = np.maximum(goo[idx[on]], 0.50 if calm else 0.75)
+                    goo[idx[on]] = np.maximum(goo[idx[on]], 0.30 if calm else 0.85)
                     tip = on & (along > reach - 0.13)
-                    goo[idx[tip]], shine[idx[tip]] = 1.0, 0.55
+                    goo[idx[tip]], shine[idx[tip]] = (0.6, 0.2) if calm else (1.0, 0.55)
                 if age < 3:  # the splat: goo shoots out along all three edges, then draws back in
-                    star = (2.2 if raging else 1.3) * np.clip(age / 0.12, 0, 1) * np.exp(-max(0.0, age - 0.12) / (1.3 if raging else 0.75))
+                    star = (2.2 if raging else 1.3) * np.clip(0.6 + age / 0.12, 0, 1) * np.exp(-max(0.0, age - 0.12) / (1.3 if raging else 0.75))
                     wet = (along < star) & (along > 0.3)
                     goo[idx[wet]] = np.maximum(goo[idx[wet]], 0.95)
                     for k, far in enumerate((1.5, 2.2)):  # and drops fly on ahead

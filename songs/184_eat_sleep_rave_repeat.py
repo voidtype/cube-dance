@@ -23,8 +23,8 @@ from cube_dance.songkit import Hero, Place, Score, ball, box, inside, skin, slab
 API = 1
 SONG = {"title": "Eat Sleep Rave Repeat - Original Mix", "artist": "Fatboy Slim, Riva Starr, Beardyman",
         "bpm": 128, "seconds": 326}
-SWATCHES = {"plate": "#ffe2ac", "sauce": "#ff2a08", "pillow": "#6a48ff", "dream": "#c9b8ff",
-            "acid": "#9dff00", "pink": "#ff0a78", "tape": "#ff8a00"}
+SWATCHES = {"plate": "#ffe2ec", "sauce": "#ff0a50", "pillow": "#00a838", "dream": "#b8ffc8",
+            "acid": "#40ff20", "pink": "#ff0a78", "tape": "#ff5aa0"}
 KNOBS = {"rewind": Knob(1.0, 0.3, 2.0), "voice": Knob(1.0, 0.2, 1.4)}
 PADS = {"rave": Pad("hold", "acid"), "repeat": Pad("hold", "tape")}
 EAT, SLEEP, RAVE, REPEAT = range(4)

@@ -16,7 +16,7 @@ from cube_dance.songkit import Hero, Place, Score, Walkers, skin
 
 API = 1
 SONG = {"title": "Mercury", "artist": "Hi-lo, Space 92, Oliver Heldens", "bpm": 130.0, "seconds": 225}
-SWATCHES = {"steel": "#2446c8", "silver": "#aebfd6", "ice": "#eef8ff", "violet": "#5a3cff"}
+SWATCHES = {"steel": "#c00814", "silver": "#ff7a64", "ice": "#ffe4dc", "violet": "#ff0a2a"}
 
 
 def setup(cube):

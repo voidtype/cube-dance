@@ -11,7 +11,7 @@ from cube_dance.songkit import Hero, Score, ball
 
 API = 1
 SONG = {"title": "Push The Tempo (Odd Mob Extended)", "artist": "Sub Focus, Katy B", "bpm": 136.0, "seconds": 268}
-SWATCHES = {"rice": "#fff4f0", "wood": "#d98a4a", "hand": "#ff3a4c", "steam": "#6a78b8"}
+SWATCHES = {"rice": "#ffe8ee", "wood": "#ff6aa0", "hand": "#ff102c", "steam": "#b00838"}
 ROUND = np.array([0.0, 1.0, 3.0, 2.0])  # the posts in order, going round: x-z-, x-z+, x+z+, x+z-
 
 

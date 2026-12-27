@@ -1,156 +1,134 @@
-"""Berlin in July. One gold post is the Victory Column, the angel on the corner above it. Flatbed trucks, hot
-pink and white with dark gaps between the speakers, crawl round its foot, and the crowd is a line of dots
-bobbing on the other three posts. Every stab runs a gold ring up the column, one drum at a time. At the drop
-the angel opens: gold wings unfold, feather by feather, along both upper edges and beat with the music while
-the trucks sound their horns. Second time she takes off and flies the upper square, wings behind her."""
+"""Green code on a black screen. Streams of it run along the top edges, down the posts and out over the floor, a pale
+character leading each one, and every kick makes them longer. The riff types: one character for each stab, along the top
+rail and then the bottom one, behind a blinking cursor. When the bass goes it's bullet time: the rain hangs in the air
+and only moves when the riff does. The drop bursts out of the middle of the doorway and bends the code as it passes.
+After each eight bars the code changes: a downpour, two halves taking turns, bullets, and a scan that reads the room.
+"""
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "The Love Parade", "artist": "MARK BLAIR", "bpm": 138, "seconds": 344}
-SWATCHES = {"gold": "#ffb000", "pink": "#ff0f7b", "white": "#fff4ea", "crowd": "#22c8ff", "bronze": "#6b3200"}
-FOOT, ANGEL = 5, 7                       # the nearest post: its bottom and its top corner
-FLOOR, SKY = (5, 1, 0, 4), (7, 3, 2, 6)  # the bottom and the top square, going round
-DRUMS = 6
+SWATCHES = {"code": "#00e83a", "deep": "#00a028", "lead": "#b8ffc4", "type": "#4dff6a"}
+CELLS = 20      # characters to an edge
+LINE = 26       # characters in a line of typing
 
 
-def add(rgb, tone, much, where=None):
-    """Add a colour where there's any of it. ``where`` says which lights ``much`` is about."""
-    lit = np.flatnonzero(much > 0.004)
-    rgb[lit if where is None else where[lit]] += much[lit, None].astype(np.float32) * tone
-
-
-def lap(cube, corners):
-    """All the lights of a square and how far round it each one is, 0 to 4."""
-    spots, far = [], []
-    for k, a in enumerate(corners):
-        idx, along = cube.route(a, corners[(k + 1) % 4])
-        mine = (along >= 0.06) & (along < 0.94) | np.isin(idx, cube.corner[a])
-        spots.append(idx[mine]), far.append(k + np.where(np.isin(idx[mine], cube.corner[a]), np.minimum(along[mine], 0.06), along[mine]))
-    return np.concatenate(spots), np.concatenate(far).astype(np.float32)
+def mixed(*parts):
+    """The same odd number from 0 to 1 for the same parts, each time."""
+    total = sum(p * k for p, k in zip(parts, (12.9898, 78.233, 37.719)))
+    return np.abs(np.sin(total) * 43758.5453) % 1.0
 
 
 def setup(cube):
     at = Place(cube)
-    post = np.flatnonzero(at.post & (at.x > 0.8) & (at.z > 0.8))
-    others = np.flatnonzero(at.post & ~((at.x > 0.8) & (at.z > 0.8)))
-    trucks, sky = lap(cube, FLOOR), lap(cube, SKY)
-    wing = (sky[1] + 2) % 4 - 2  # from the angel: ahead of her is above 0, the other way below
-    rank = at.quarter[others] * 2 + (at.lane[others] > 0.5)  # two rows of people on every post
-    return {"hero": Hero("stab", 320, 1600), "score": Score(), "at": at, "column": post, "up": at.up[post],
-            "angel": cube.corner[ANGEL], "foot": cube.corner[FOOT], "others": others, "high": at.up[others], "rank": rank,
-            "trucks": trucks, "sky": sky[0], "wing": wing, "round": sky[1],
-            "drive": 0.0, "rings": [], "horn": 0.0, "span": 0.0, "flap": 0.0, "fly": 0.0, "hop": np.zeros(2), "glory": 0.0,
-            "fall": 0.0, "since": 9.0}
+    p = cube.xyz / 1.3
+    axis = np.abs(p).argmin(axis=1)
+    u = np.abs(p[np.arange(cube.n), axis])
+    # the way the rain goes: 4 is the middle of a top edge, 3 to 1 is down a post, 0 the middle of a bottom edge
+    path = np.where(at.post | at.corner, 2 + p[:, 1], np.where(p[:, 1] > 0, 4 - u, u)).astype(np.float32)
+    front = p[:, 2] > 0.7
+    half = np.where(at.post | at.corner, p[:, 0] >= 0, p[np.arange(cube.n), axis] >= 0)
+    stream = at.run * 2.0 + half
+    cell = np.floor(path * CELLS)
+    who = mixed(stream, 3.0)
+    rail = front & ~at.post & ~at.corner
+    column = np.clip(np.floor((p[:, 0] / 0.86 + 1) / 2 * LINE), 0, LINE - 1).astype(int)
+    burst = np.sqrt(p[:, 0]**2 + p[:, 1]**2 + (1.0 - p[:, 2])**2)
+    return {"hero": Hero("stab", 300, 2000), "score": Score(), "cell": cell.astype(np.float32), "who": who.astype(np.float32),
+            "size": (17 + 13 * mixed(stream, 9.0)).astype(np.float32), "pace": (0.7 + 0.6 * mixed(stream, 5.0)).astype(np.float32),
+            "glyph": mixed(stream, cell).astype(np.float32), "bit": mixed(np.floor(path * CELLS * 4), stream + 2) > 0.22,
+            "dim": np.where(front, 1.0, 0.5).astype(np.float32), "left": p[:, 0] < 0, "y": p[:, 1].astype(np.float32),
+            "burst": burst.astype(np.float32), "column": column, "words": mixed(column, 4.0 + (p[:, 1] > 0)) > 0.12,
+            "top": rail & (p[:, 1] > 0), "bottom": rail & (p[:, 1] < 0),
+            "fallen": 0.0, "typed": 0, "rings": [], "thick": 0.2, "push": 0.0, "clock": 0.0}
 
 
 def render(f, rgb):
-    st, c, dt = f.state, f.colour, f.dt
+    st, c = f.state, f.colour
     h = st["hero"]
     s = st["score"].follow(f, h)
-    ear, beats = s.ear, dt / s.span
+    ear, beats = s.ear, f.dt / s.span
     if f.discontinuity:
-        st["rings"], st["span"], st["fly"], st["horn"] = [], 0.0, 0.0, 0.0
+        st["rings"], st["typed"] = [], 0
     alive, storm = min(1.0, 3 * f.energy), s.storm
-    calm, raging, second = 1 - storm, storm > 0.55, s.drops >= 2
-    act = s.scene % 4
-    st["since"] += beats
+    raging = storm > 0.55
+    scene = (s.scene + 2 * max(0, s.drops - 1)) % 4 if raging else -1
+    st["clock"] += beats
 
-    # --- the crowd: dots that hop on the beat, one row and then the other ---------------------------
-    st["hop"] *= np.exp(-beats / 0.45)
-    if ear.kick and s.drive > 0.4:
-        st["hop"][int(ear.beats) % 2] = 1.0
-    if ear.snap:
-        st["hop"][1 - int(ear.beats) % 2] = .94
-    crowd = (0.25 + 0.55 * s.drive) * alive * (1 - 0.35 * storm)
-    if raging and act == 2:
-        crowd *= 1.7
-    row = st["rank"] % 2
-    lift = 0.075 * st["hop"][row] + 0.012 * np.sin(np.pi / 4 * s.ear.beats)
-    tall = 0.42 if not raging else 0.95 if act == 2 else 0.55  # the crowd climbs the lamp posts
-    place = (st["high"] - lift) * 7 + 0.5 * row
-    dots = np.clip((0.20 - np.abs(place % 1.0 - 0.5)) * 14, 0, 1) * (st["high"] < tall)
-    near_pink = (np.floor(place) + st["rank"]) % 3 == 0
-    add(rgb, c["crowd"], dots * ~near_pink * crowd * 0.75, st["others"])
-    add(rgb, c["pink"], dots * near_pink * crowd * 0.75, st["others"])
+    # --- how fast it rains. With no drums it hangs, and the riff knocks it on
+    if h.note:
+        st["push"] = 1.0
+    st["push"] *= np.exp(-beats / 0.22)
+    hanging = 1 - min(1.0, s.drive / 0.4)
+    rise = max(0.0, 1 - s.togo / 32) if s.togo < 32 else 0.0
+    going = 5 + 6 * storm + 5 * ear.thump if hanging < 0.5 else 0.5 + (9 + 14 * rise) * st["push"]
+    if scene == 1:
+        going = 24 * ear.thump
+    if s.since < 2 and s.drops:  # the burst holds everything still for a moment
+        going *= 0.25
+    st["fallen"] += beats * going
+    goal = 1.0 if raging else 0.5 + 0.45 * rise if hanging > 0.5 else 0.4 + 0.4 * s.drive
+    st["thick"] += (goal - st["thick"]) * (1 - np.exp(-beats / (0.5 if s.since < 2 else 3)))
 
-    # --- the trucks: blocks of speakers with gaps between them ----------------------------------------
-    st["drive"] = (st["drive"] + beats * (0.04 + 0.05 * s.drive + 0.05 * storm + 0.14 * ear.thump)) % 4
-    st["horn"] *= np.exp(-beats / 0.8)
-    if s.drop or raging and ear.beat and (ear.beats - s._began) % 16 == 0:
-        st["horn"] = 1.0
-    spots, far = st["trucks"]
-    many = 3 if s.opened < 64 and not s.drops else 4
-    place = (far - st["drive"]) % (4 / many)
-    long = 0.31 + 0.38 * ear.rumble
-    stack = np.floor(place / long * 5)
-    on = (place < long) * (place / long * 5 % 1.0 > 0.22)
-    white = stack % 2 == 1
-    boom = 0.40 + 0.60 * ear.thump
-    haul = alive * (0.45 + 0.35 * s.drive)
-    add(rgb, c["pink"], on * ~white * haul * boom, spots)
-    add(rgb, c["white"], on * white * haul * (0.30 + 0.35 * ear.thump + 0.5 * st["horn"]), spots)
-    head = np.abs(place - long - 0.05) < 0.035  # headlights, and the horn sounding out in front
-    add(rgb, c["white"], head * haul, spots)
-    blast = np.abs(place - long - 0.05 - 0.30 * (1 - st["horn"])) < 0.05
-    add(rgb, c["gold"], blast * st["horn"] * storm, spots)
+    # --- the code
+    behind = (st["cell"] + st["fallen"] * st["pace"] + 60 * st["who"]) % st["size"]  # characters since the leader went by
+    tail = 6 + 6 * storm + (9 + 11 * storm) * ear.thump * s.drive + 7 * st["push"] * hanging
+    if scene == 1:  # the two halves take turns
+        tail = np.where(st["left"] == (ear.beats % 2 == 0), 12 + 18 * ear.thump, 5.0)
+    there = st["who"] < st["thick"]
+    shape = np.clip(1 - behind / tail, 0, 1) * there
+    changing = (st["glyph"] * 7 + np.floor(st["clock"] * 2) * 0.37 * (st["glyph"] > 0.6)) % 1.0
+    ink = shape * (0.45 + 0.55 * changing) * st["bit"]
+    leader = there & (behind < 2.0)
 
-    # --- a breakdown: paper hearts and confetti coming down past the column -------------------------------
-    st["fall"] += beats * 0.10
-    if s.calm > 4:
-        bits = (st["high"] * 1.5 + st["fall"] + st["at"].lane[st["others"]] * 1.5) % 0.75 < 0.05
-        add(rgb, c["pink"], bits * (st["high"] > 0.42) * 0.7 * alive * min(1.0, (s.calm - 4) / 8), st["others"])
-
-    # --- the angel's wings, along both upper edges ----------------------------------------------------------
+    # --- bursts out of the doorway: a bright edge, and behind it the code is swept away
     if s.drop:
-        st["flap"], st["fly"] = 0.0, 0.0
-    st["flap"] += beats
-    flying = raging and second and act % 2 == 0
-    st["fly"] = (st["fly"] + beats / 8) % 4 if flying else st["fly"] * np.exp(-beats / 1.5) if st["fly"] < 2 else 4 - (4 - st["fly"]) * np.exp(-beats / 1.5)
-    if st["fly"] >= 4:
-        st["fly"] -= 4
-    beat = 0.5 + 0.5 * np.cos(np.pi * st["flap"])  # one stroke every two beats
-    if raging:
-        reach = (0.95, 0.55, 0.80, 1.0)[act] * (1.0 if act % 2 else 0.72 + 0.28 * beat)
-    else:
-        reach = 0.16 * s.drive if s.opened > 32 else 0.0  # folded, but you can tell
-    st["span"] += (reach - st["span"]) * (1 - np.exp(-beats / (0.35 if reach > st["span"] else 1.0)))
-    span = st["span"] * (1 - 0.67 * ear.crack)
-    if span > 0.02:
-        wing = (st["round"] - st["fly"] + 2) % 4 - 2 if st["fly"] > 0.01 else st["wing"]
-        out = np.abs(wing)
-        feather = out / 0.125 - 0.45 * ear.air * np.sign(wing)
-        blade = feather % 1.0 < 0.72 - 0.30 * np.clip(out / max(span, 0.1), 0, 1)  # thinner towards the tip
-        inside = out < span
-        ripple = 0.55 + 0.45 * np.cos(np.pi * (st["flap"] - 1.6 * out))
-        glow = np.clip(1.25 * storm + 0.5 * calm, 0, 1) * alive
-        add(rgb, c["gold"], inside * blade * glow * (0.40 + 0.60 * ripple), st["sky"])
-        add(rgb, c["bronze"], inside * ~blade * glow * 0.26, st["sky"])
-        tip = np.abs(out - span) < 0.045
-        add(rgb, c["white"], tip * glow, st["sky"])
-        if act == 3 and raging:  # and she lets the feathers go, down the far posts
-            drop = (st["high"] + st["flap"] * 0.12 + st["at"].lane[st["others"]]) % 0.5 < 0.06
-            add(rgb, c["gold"], drop * storm * 0.8, st["others"])
+        st["rings"] = [[0.75, 1.0]]
+    elif scene == 2 and ear.beat and ear.beats % 2 == 0:
+        st["rings"].append([0.75, 0.7])
+    elif raging and ear.beat and (ear.beats - s._began) % 32 == 0:
+        st["rings"].append([0.75, 0.9])
+    edge = np.zeros_like(ink)
+    for ring in st["rings"]:
+        ring[0] += beats * (0.55 + 0.35 * ring[1])
+        gap = st["burst"] - ring[0]
+        edge = np.maximum(edge, np.clip(1.3 - np.abs(gap) / 0.10, 0, 1) * ring[1])
+        ink = ink * np.where((gap < -0.10) & (gap > -0.45), 0.25, 1.0)
+    st["rings"] = [r for r in st["rings"] if r[0] < 3.2][-4:]
 
-    rgb *= s.light * (1 - 0.20 * h.shine)
+    # --- the scan: a bright line that reads the room from the floor to the roof and back
+    if scene == 3:
+        level = 1 - 2 * abs(((s.since / 8) % 2) - 1)
+        near = np.clip(1.4 - np.abs(st["y"] - level) / 0.12, 0, 1)
+        edge = np.maximum(edge, near * 0.85)
+        ink = ink * (0.55 + 0.45 * (st["y"] < level))
 
-    # --- the column: dim bronze drums, and a gold ring for every stab ---------------------------------------
-    up = st["up"]
-    drum = up * DRUMS % 1.0 > 0.16
-    st["glory"] += (storm - st["glory"]) * (1 - np.exp(-beats / 0.5))
-    rgb[st["column"]] += c["gold"] * ((0.16 + 0.22 * st["glory"] + 0.20 * h.level) * drum * max(alive, 0.15) * s.hero_light)[:, None].astype(np.float32)
-    if h.note and st["since"] > 0.20:
-        st["since"] = 0.0
-        st["rings"] = st["rings"][-5:] + [0.0]
-    st["rings"] = [r + beats / 0.9 for r in st["rings"] if r < 1.15]
-    for r in st["rings"]:
-        step = np.floor(r * DRUMS)
-        gap = step - np.floor(up * DRUMS)
-        light = np.where(gap == 0, 1.0, np.where((gap > 0) & (gap < 3), 0.35 / np.maximum(gap, 1), 0)) * drum
-        add(rgb, c["white"], light * 0.55 * alive * s.hero_light, st["column"])
-        add(rgb, c["gold"], light * 0.9 * alive * s.hero_light, st["column"])
-    # The angel herself: always lit, brightest when a ring reaches her
-    got = max((1 - abs(r - 1.05) * 6 for r in st["rings"]), default=0.0)
-    here = np.clip(0.20 + 0.45 * st["glory"] + 0.6 * max(got, 0), 0, 1) * max(alive, 0.15) * s.hero_light
-    rgb[st["angel"]] += c["gold"] * np.float32(here) * np.float32(0.25 if flying else 1.0)
-    rgb[st["foot"]] += c["gold"] * np.float32(0.20 * alive * s.hero_light)
+    # in a drop there's code on every light: old characters that light up again with the kick
+    ink = np.maximum(ink, storm * st["bit"] * changing * (0.10 + 0.42 * ear.thump) * (edge < 0.1)) if storm > 0.05 else ink
+    glow = (0.80 + 0.35 * storm + 0.30 * ear.thump * s.drive) * alive * s.light * st["dim"]
+    old = shape < 0.45
+    rgb += c["deep"] * (ink * old * glow * 1.5)[:, None]
+    rgb += c["code"] * (ink * ~old * glow * 1.25)[:, None]
+    rgb += c["lead"] * (leader * glow * 0.9)[:, None]
+    rgb += c["lead"] * (edge * st["bit"] * alive * s.light * st["dim"])[:, None]
+    hats = (st["glyph"] + st["clock"] * 0.618) % 1.0 < 0.05 * ear.air
+    rgb += c["type"] * (hats * glow * 0.8)[:, None]
+
+    # --- the riff types. Two lines, then the screen clears and it starts again
+    if h.note:
+        st["typed"] = (st["typed"] + 1) % (2 * LINE + 1)
+    if s.drop:
+        st["typed"] = 0
+    show = alive * s.hero_light * (1 - 0.55 * storm)
+    for k, name in enumerate(("top", "bottom")):
+        done = st["typed"] - k * LINE
+        if done < 0:
+            continue
+        line, column = st[name], st["column"]
+        rgb[line] *= 1 - 0.75 * show
+        new = np.exp(-np.abs(done - 1 - column) / 1.5) * (0.4 + 0.6 * st["push"])
+        rgb += c["type"] * (line * (column < done) * st["words"] * (0.6 + 0.6 * new) * show)[:, None]
+        if done < LINE:
+            blink = 1.0 if f.audio.beat < 0.5 else 0.15
+            rgb += c["lead"] * (line * (column == done) * blink * show)[:, None]

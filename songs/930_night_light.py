@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Children", "artist": "Robert Miles", "bpm": 137.1, "seconds": 243}
-SWATCHES = {"cream": "#ffe2a8", "dusk": "#2f55d8", "lilac": "#8a5cf0", "rose": "#e0609a", "ember": "#ff9a48"}
+SWATCHES = {"cream": "#ffe2a8", "dusk": "#2f55d8", "lilac": "#4a78f0", "rose": "#ff9a60", "ember": "#ff9a48"}
 SIDE, TALL = 128, 128  # the pictures: 128 dots to one side of the cube, four sides to a strip
 
 

@@ -26,7 +26,7 @@ from cube_dance.songkit import Hero, Place, Score, inside, slab, turned
 API = 1
 SONG = {"title": "Addicted To Bass - Valentino Khan Remix", "artist": "Farrago, Amelie Lens, Valentino Khan",
         "bpm": 145.0, "seconds": 242}
-SWATCHES = {"steel": "#8fb4ff", "gun": "#3048ff", "acid": "#b4ff00", "key": "#c8f6ff", "rust": "#ff3a12"}
+SWATCHES = {"steel": "#ff7a68", "gun": "#b80010", "acid": "#ff1a08", "key": "#ffd8d0", "rust": "#ff3a12"}
 KNOBS = {"key": Knob(1.0, 0, 1.5), "cuffs": Knob(1.0, 0.2, 1.5)}
 PADS = {"lock": Pad("fire", "acid"), "key": Pad("hold", "key")}
 TEETH = 24  # round one cuff, six to a side

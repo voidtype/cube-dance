@@ -1,12 +1,13 @@
-"""Picking a lock, very tenderly. Five short brass pins sit crooked along the top front edge. A hair-thin silver
-pick comes up the left post and noses along to one of them, and every soft note eases that pin a little straighter,
-until it sits with a blue glint. The right post is the wrench: it fills with steel a fifth at a time. Then one slips,
-and all but one fall and land on the floor.
+"""Picking a lock, very tenderly. Five fat brass pins sit crooked along the top front edge. A silver pick comes up
+the left post and noses along to one of them, with a heavy white-blue slug of light sliding along the floor beneath it,
+and every soft note eases that pin a little straighter, until it sits with a blue glint. The right post is the wrench: it
+fills with steel a fifth at a time. Then one slips, and all but one fall and land on the floor.
 
-At the drop the barrel turns. That whole edge, pins and all, swings round the cube in heavy quarter turns with a
-click at each stop. Eight bars later the five pins are five wheels of a combination, each turning at its own pace
-until their notches line up and flash blue, and after that the bolts shoot across, one edge at a time. The second
-drop has two barrels turning against each other.
+At the drop the four posts are the big pins: all of them stand up white at once, and the slug shoots round the floor and
+knocks them down one by one to an amber stump. The stumps stay lit while the barrel turns: that whole top edge, small
+pins and all, swings round the cube in heavy quarter turns with a click at each stop. Later the five pins are five wheels
+of a combination, turning until their notches line up and flash blue, and after that the bolts shoot across, one edge at
+a time. In the second drop the slug strikes from the opposite side and two barrels turn against each other.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -14,7 +15,7 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Tenderly", "artist": "Disclosure", "bpm": 128.0, "seconds": 304}
-SWATCHES = {"brass": "#d98a1c", "steel": "#aebfd0", "glint": "#2f8dff", "ice": "#d5efff", "oil": "#3a1c04"}
+SWATCHES = {"brass": "#ffa020", "steel": "#aebfd0", "glint": "#2f8dff", "ice": "#d5efff", "slug": "#6fb4ff"}
 KNOBS = {"brass": Knob(1.0, 0.2, 1.5), "glint": Knob(1.0, 0.2, 1.5)}
 PADS = {"slip": Pad("fire", "steel")}
 SLOT = np.array([-0.88, -0.44, 0.0, 0.44, 0.88], np.float32)
@@ -27,13 +28,19 @@ def setup(cube):
     x, y, z = cube.xyz.astype(np.float32).T
     near = np.abs(x[:, None] - SLOT)
     top, front, foot = np.abs(y - 1.3) < 0.12, np.abs(z - 1.3) < 0.12, np.abs(y + 1.3) < 0.12
+    at = Place(cube)
+    post, ring = np.flatnonzero(at.post | at.corner), np.flatnonzero(y < -0.95)
+    u, v = (np.clip(x / 1.3, -1, 1) + 1) / 2, (np.clip(z / 1.3, -1, 1) + 1) / 2
+    # once round the floor, 0 at the front left corner, a quarter for each side
+    lap = np.choose(np.stack((1 - v, 1 - u, v, u)).argmin(axis=0), (u, 2 - v, 3 - u, 3 + v)) / 4 % 1.0
     # Each corner's lacing belongs to the posts, so the edges stay thin
     return {
-        "hero": Hero("voice", 330, 1000), "score": Score(), "at": Place(cube),
+        "hero": Hero("voice", 330, 1000), "score": Score(), "at": at,
         "x": x, "y": y, "slot": near, "pin": near.argmin(1), "from": near.min(1),
-        "edge": np.flatnonzero(top & front), "floor": np.flatnonzero(foot & front),
-        "left": np.flatnonzero((np.abs(x + 1.3) < 0.08) & (np.abs(z - 1.3) < 0.08)),
-        "right": np.flatnonzero((np.abs(x - 1.3) < 0.10) & (np.abs(z - 1.3) < 0.10)),
+        "edge": np.flatnonzero((y > 0.95) & (z > 0.95)), "floor": np.flatnonzero((y < -0.95) & (z > 0.95)),
+        "post": post, "ring": ring, "lap": lap[ring].astype(np.float32), "postlap": (np.round(lap[post] * 4) / 4 % 1.0).astype(np.float32),
+        "left": np.flatnonzero((x < -0.95) & (z > 0.95) & (np.abs(y) < 1.0)),
+        "right": np.flatnonzero((x > 0.95) & (z > 0.95) & (np.abs(y) < 1.3)),
         "turn": np.arctan2(y, z) / (2 * np.pi) - 0.125,  # round the barrel, 0 at the top front edge
         "depth": np.maximum(np.abs(y), np.abs(z)),
         "beats": 0.0, "lift": np.zeros(5, np.float32), "set": np.zeros(5, bool), "glow": np.zeros(5, np.float32),
@@ -50,6 +57,37 @@ def ease(x):
 
 def gap(a, b):
     return np.abs((a - b + 0.5) % 1.0 - 0.5)
+
+
+def knock(f, rgb, s, two, punch, alive):
+    """The four posts stand up as white pins and the slug goes round the floor and fells them, one a beat and a half.
+    What's left of each is an amber stump, which stays for the whole drop."""
+    st, c, q = f.state, f.colour, s.since
+    post, g = st["post"], st["at"]
+    lap, up = st["postlap"], g.up[post]
+    start, way = (0.5, -1.0) if two else (0.0, 1.0)      # the second time from the far corner, the other way round
+    turn = (lap - start) * way % 1.0
+    rank = np.round(turn * 4).astype(int) % 4            # the order the slug comes to them in
+    hit = 1.0 + 1.5 * rank
+    fall = np.clip((q - hit) / 0.45, 0, 1) ** 2          # it topples quicker and quicker
+    stump = 0.30 + 0.05 * punch
+    tall = 1.06 - (1.06 - stump) * fall
+    here = up < tall
+    white = fall < 0.02
+    flash = np.exp(-np.maximum(q - hit, 0) / 0.6) * (q > hit)
+    if q < 8:
+        rgb[post] += c["ice"] * (here * white * (1.1 * alive))[:, None]
+    down = here * ~white if q < 8 else here
+    rgb[post] += c["brass"] * (down * (0.62 + 0.25 * punch + 0.4 * flash) * alive)[:, None]
+    rgb[post] += c["ice"] * (here * ~white * (up > tall - 0.07) * (0.9 * (1 - fall) + 0.35) * alive)[:, None]
+    if q < 8:                                            # the slug itself, and the streak behind it
+        place = start + way * np.clip((q - 1.0) / 6.0, -0.04, 0.84)
+        d = ((st["lap"] - place) * way + 0.5) % 1.0 - 0.5
+        slug = np.abs(d) < 0.05
+        streak = np.clip(1 + d / 0.22, 0, 1) * (d < 0) * (q > 1) * 0.55
+        ring = st["ring"]
+        rgb[ring] = np.where(slug[:, None], 0, rgb[ring])
+        rgb[ring] += c["slug"] * ((slug * 1.1 + streak * ~slug) * alive)[:, None] + c["ice"] * (slug * 0.25 * alive)[:, None]
 
 
 def render(f, rgb):
@@ -109,10 +147,10 @@ def render(f, rgb):
         e, x = st["edge"], st["x"][st["edge"]]
         shiver = 0.018 * np.sin(23 * t + 2 * np.arange(5)) * (1 - done) * (st["nudge"] > 0.2)
         at = SLOT + CROOK * (1 - lift) + shiver
-        half = 0.075 + 0.075 * lift
+        half = 0.12 + 0.07 * lift
         off = np.abs(x[:, None] - at)
         body = np.clip((half - off) * 40 + 0.5, 0, 1)
-        tone = (0.65 + 0.35 * lift) * (1 - 0.6 * done)
+        tone = (0.85 + 0.25 * lift) * (1 - 0.6 * done)
         rgb[e] += c["brass"] * (body @ tone.astype(np.float32) * brass * alive)[:, None]
         rgb[e] += c["glint"] * (body @ (done * (0.55 + 0.25 * ear.thump) + 0.9 * st["glow"]).astype(np.float32) * glint * alive)[:, None]
         rgb[e] += c["ice"] * (body @ (st["glow"] ** 2).astype(np.float32) * glint)[:, None]
@@ -122,19 +160,24 @@ def render(f, rgb):
         if landed.max() > 0.02:
             e2 = st["floor"]
             roll = SLOT + 0.10 * np.sin(4 * fell) * np.exp(-fell / 2)
-            rgb[e2] += c["brass"] * ((np.abs(st["x"][e2][:, None] - roll) < 0.08) @ landed * 1.1)[:, None]
+            rgb[e2] += c["brass"] * ((np.abs(st["x"][e2][:, None] - roll) < 0.17) @ landed * 1.1)[:, None]
         # The wrench: steel up the right post, a fifth for each that's sitting
         r = st["right"]
         full = -1.3 + 2.6 * float(done.sum()) / 5
-        rgb[r] += c["steel"] * ((st["y"][r] < full) * (0.30 + 0.5 * st["click"] + 0.15 * ear.thump * s.drive) * alive)[:, None]
+        rgb[r] += c["steel"] * ((st["y"][r] < full) * (0.50 + 0.5 * st["click"] + 0.15 * ear.thump * s.drive) * alive)[:, None]
         bite = np.abs(st["y"][r] - (-1.3 + 2.6 * (done.sum() + 0.5) / 5)) < 0.05
         rgb[r] += c["steel"] * (bite * 0.45 * st["nudge"] * alive)[:, None]
         rgb *= s.light
         # The pick, up the left post and along to its tip
-        thin = 0.16 + 0.5 * st["nudge"]
+        # The slug: a third of the floor, sliding under the tip of the pick
+        e3 = st["floor"]
+        slug = np.abs(st["x"][e3] - 0.75 * st["tip"]) < 0.46
+        rgb[e3] = np.where(slug[:, None], 0, rgb[e3])
+        rgb[e3] += c["slug"] * (slug * (0.70 + 0.35 * st["nudge"]) * alive * s.hero_light)[:, None]
+        thin = 0.45 + 0.5 * st["nudge"]
         rgb[st["left"]] += c["steel"] * (thin * 0.55 * alive * s.hero_light)
         shaft = (x < st["tip"]) * (body.sum(1) < 0.3)
-        tip = np.abs(x - st["tip"]) < 0.045
+        tip = np.abs(x - st["tip"]) < 0.07
         rgb[e] += c["steel"] * ((shaft * thin * 0.4 + 0.2 * tip) * alive * s.hero_light)[:, None]
         rgb[e] += c["ice"] * (tip * (0.55 + 0.6 * st["nudge"]) * alive * s.hero_light)[:, None]
         return
@@ -143,7 +186,12 @@ def render(f, rgb):
     st["lift"][:], st["set"][:], st["tip"] = 0, False, -1.3
     st["rest"] = 2.0
     scene = s.scene % 3
-    two = s.drops >= 2
+    song = f.track
+    two = s.drops >= 2 or bool(song and song.duration and song.elapsed > 0.45 * song.duration)
+    knock(f, rgb, s, two, punch=max(ear.thump, st["click"]), alive=alive)
+    if s.since < 8:
+        rgb *= max(s.light, float(s.since < 1))
+        return
     x, turn, depth = st["x"], st["turn"], st["depth"]
     pins = np.clip((0.15 - st["from"]) * 40 + 0.5, 0, 1)
     ends = np.abs(x) > 1.2
@@ -163,7 +211,7 @@ def render(f, rgb):
             d = gap(turn, a)
             bar = d * depth < 0.030
             tail = np.clip(1 - ((turn - a) * -way % 1.0) / 0.17, 0, 1) * ends * (go < 0.98)
-            rgb += c["brass"] * ((bar * (1 - pins) * (0.62 + 0.45 * punch) + 0.45 * tail) * brass)[:, None]
+            rgb += c["brass"] * ((bar * (1 - pins) * (0.75 + 0.45 * punch) + 0.75 * tail) * brass)[:, None]
             rgb += c["glint"] * (bar * pins * ~ends * (0.7 + 0.5 * punch) * glint)[:, None]
             rgb += c["ice"] * (bar * pins * ~ends * (0.15 + 0.7 * st["nudge"]))[:, None]
         # The stop it hits: the four corners of both end faces, on the click
@@ -180,7 +228,7 @@ def render(f, rgb):
         wheel = (st["from"] < 0.13) * ~ends
         notch = wheel * (gap(turn, a) < 0.10)
         notch2 = wheel * (gap(turn, a + 0.5) < 0.10) if two else 0 * notch
-        rgb += c["brass"] * (wheel * (0.20 + 0.12 * ear.thump) * brass)[:, None]
+        rgb += c["brass"] * (wheel * (0.42 + 0.15 * ear.thump) * brass)[:, None]
         rgb += (c["glint"] if home else c["ice"]) * (np.maximum(notch, notch2) * (0.75 + 0.45 * punch))[:, None]
         # The frame they sit in: both end faces, dull, and lit steel when they line up
         rgb += c["steel"] * (ends * (0.05 + 0.75 * st["line"] * home))[:, None]
@@ -197,11 +245,8 @@ def render(f, rgb):
         head = -1.36 + 2.72 * out
         there = x * flip
         bolt = ~ends * (there < head)
-        rgb += c["brass"] * (bolt * (0.42 + 0.35 * np.exp(-since)) * brass)[:, None]
+        rgb += c["brass"] * (bolt * (0.65 + 0.35 * np.exp(-since)) * brass)[:, None]
         rgb += c["ice"] * (~ends * (np.abs(there - head) < 0.10) * 1.0)[:, None]
         hit = np.exp(-np.maximum(since - 0.3, 0) / 0.35) * (since > 0.28)
         rgb += c["glint"] * ((there > 1.15) * hit * (gap(turn * 4, 0) < 0.3) * 1.1 * glint)[:, None]
-    if s.since < 3:  # it gives: a blue ring runs out along the barrel from the middle pin
-        ring = np.abs(np.abs(x) - 0.55 * s.since) < 0.10
-        rgb += c["glint"] * (ring * np.exp(-s.since / 1.5) * 1.2 * glint)[:, None]
     rgb *= s.light

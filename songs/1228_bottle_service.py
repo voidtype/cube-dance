@@ -15,8 +15,8 @@ from cube_dance.songkit import Hero, Score, skin, slab, turned
 API = 1
 CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "06 - Bottle Service", "artist": "", "bpm": 128.0, "seconds": 283}
-SWATCHES = {"steel": "#b8dcff", "glass": "#00802e", "foil": "#ffab1a", "foam": "#fff6e4", "rose": "#ff2468",
-            "candle": "#ff7a18", "label": "#ffe2a8"}
+SWATCHES = {"steel": "#c0ffd8", "glass": "#00802e", "foil": "#ff6a80", "foam": "#fff6e4", "rose": "#ff2468",
+            "candle": "#ff4a50", "label": "#ffd0d8"}
 RING = [5, 4, 0, 1]  # posts in order round the cube
 COLLAR = 0.70
 

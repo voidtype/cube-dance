@@ -9,8 +9,8 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Crank It Up", "artist": "HI-LO", "bpm": 126.0, "seconds": 281}
-SWATCHES = {"bore": "#b4320e", "spark": "#ffde62", "oil": "#063eff",
-            "gas": "#539aff", "nickel": "#dfedda"}
+SWATCHES = {"bore": "#b4320e", "spark": "#ffb050", "oil": "#063eff",
+            "gas": "#539aff", "nickel": "#dfe8ff"}
 
 
 def setup(cube):

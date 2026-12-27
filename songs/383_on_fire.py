@@ -12,7 +12,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "On Fire", "artist": "Astrix", "bpm": 147, "seconds": 384}
 SWATCHES = {"hot": "#fff0b0", "flame": "#ff6a00", "ember": "#a01000",
-            "ice": "#c8f4ff", "gas": "#0070ff", "dusk": "#3000b0"}
+            "ice": "#c8f4ff", "gas": "#0070ff", "dusk": "#0028b0"}
 TAU = 2 * np.pi
 
 

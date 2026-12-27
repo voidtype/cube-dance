@@ -9,7 +9,7 @@ from cube_dance.songkit import Hero, Score
 API = 1
 CROWD_TURN = 1  # its best side faces the crowd
 SONG = {"title": "Firmament (Extended Mix)", "artist": "Funkin Matt", "bpm": 132.0, "seconds": 401}
-SWATCHES = {"ice": "#dcefff", "indigo": "#4a26ff", "violet": "#9a2cff", "deep": "#1474ff"}
+SWATCHES = {"ice": "#dcefff", "indigo": "#4a26ff", "violet": "#3a50ff", "deep": "#1474ff"}
 START = np.array([1, 1, -1], np.float32) / np.sqrt(3)  # the pole star's corner, at the front once it's turned
 OVER = np.array([2, -1, 1], np.float32) / np.sqrt(6)  # it swings this way, down across the front
 AXLE = np.cross(START, OVER).astype(np.float32)

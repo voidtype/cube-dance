@@ -10,7 +10,7 @@ from cube_dance.songkit import TAU, Hero, Place, Score
 
 API = 1
 SONG = {"title": "Slap", "artist": "Umek", "bpm": 127.0, "seconds": 440}
-SWATCHES = {"dough": "#ffc878", "flour": "#fff6e8", "oil": "#ff6a00", "chilli": "#ff1500"}
+SWATCHES = {"dough": "#ff5a30", "flour": "#ffe0d4", "oil": "#ff2600", "chilli": "#ff0800"}
 KNOBS = {"pull": Knob(1.0, 0.3, 1.5), "dust": Knob(1.0, 0.0, 1.5)}
 PADS = {"slap": Pad("fire", "flour"), "broth": Pad("hold", "oil")}
 SCENES = ((0, 1, 2, 3), (1, 0, 3, 2), (2, 3, 0, 1))  # curtain, skipping rope, whirl, a slap a beat

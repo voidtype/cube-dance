@@ -8,7 +8,7 @@ from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "Riff", "artist": "Sander Van Doorn", "bpm": 135.0, "seconds": 423}
-SWATCHES = {"lacquer": "#ff2408", "oxblood": "#5e0418", "ivory": "#fff2d8", "brass": "#c98a1e"}
+SWATCHES = {"lacquer": "#ff2408", "oxblood": "#5e0418", "ivory": "#ffe0d4", "brass": "#ff4a24"}
 BEADS, WIDE, GAP, END = 4, 0.105, 0.245, 0.84
 SUM = (0, 3, 5, 6, 1, 2, 4, 7)  # the order the rods are counted in
 
