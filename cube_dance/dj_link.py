@@ -329,6 +329,8 @@ class DirectLinkMonitor:
     _bundles: dict[int, object] = {}
     _env_cache: dict[object, object] = {}
     _following: int | None = None
+    _was_master: int | None = None
+    _picked: int | None = None  # the deck whose MASTER button was pressed while it could be heard
     _phrases = None
 
     _announce = False
@@ -538,11 +540,27 @@ class DirectLinkMonitor:
                 if p.is_playing and p.is_on_air and p.status_fresh(now, snap.stale_timeout)]
         if not live:
             return None
-        num = prefer if prefer in live else live[0]
+        picked = self._pick(snap, live)
+        num = picked if picked is not None else prefer if prefer in live else live[0]
         if self._track_key(snap, snap.players[num]) != self._loaded.get(num):
             return None  # the display hasn't caught up with a new track
         deck = next((d for d in self._cached.decks if d.number == num), None)
         return None if deck is None else (deck, self._bundles.get(num))
+
+    def _pick(self, snap, live) -> int | None:
+        """The deck the DJ chose by making it MASTER while it was on air, for as long as it's heard.
+
+        Only a change counts: whichever deck was master to begin with, or became it with its
+        fader down, says nothing about what the lights should follow.
+        """
+        master = getattr(snap, "master", None)
+        if master is not None and master != self._was_master:
+            if self._was_master is not None and master in live:
+                self._picked = master
+            self._was_master = master
+        if self._picked not in live:
+            self._picked = None
+        return self._picked
 
     def active_tempo(self) -> tuple[float, float | None, float | None] | None:
         """``(BPM now, place in the beat 0-1, the track's own BPM)`` of the heard deck."""
@@ -561,7 +579,10 @@ class DirectLinkMonitor:
             return (p is not None and p.is_playing and p.status_fresh(now, snap.stale_timeout)
                     and (p.is_on_air or not snap.on_air_known))
 
-        if not (snap.on_air_known and heard(self._following)):
+        picked = self._pick(snap, [n for n in snap.players if heard(n)]) if snap.on_air_known else None
+        if picked is not None:
+            self._following = picked
+        elif not (snap.on_air_known and heard(self._following)):
             self._following = snap.active_player if heard(snap.active_player) else None
         return snap, now, snap.players[self._following] if self._following is not None else None
 

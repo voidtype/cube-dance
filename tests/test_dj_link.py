@@ -336,3 +336,43 @@ def test_heard_deck_reports_its_tempo_with_the_pitch_fader():
     assert blt.active_tempo() == (126.5, None)
     blt._latest = now - 5, blt._latest[1]
     assert blt.active_tempo() is None
+
+
+def test_pressing_master_on_air_moves_the_lights_to_that_deck():
+    from types import SimpleNamespace
+
+    from cube_dance.dj_link import DirectLinkMonitor
+
+    def deck():
+        return SimpleNamespace(is_playing=True, is_on_air=True, status_fresh=lambda t, s: True)
+
+    one, two = deck(), deck()
+    snap = SimpleNamespace(players={1: one, 2: two}, on_air_known=True, active_player=1, stale_timeout=2.0, master=1)
+    m = DirectLinkMonitor.__new__(DirectLinkMonitor)
+    m._rx = SimpleNamespace(snapshot=lambda: snap)
+    m._track_key, m._loaded = (lambda snap, p: "song"), {1: "song", 2: "song"}
+    m._cached = SimpleNamespace(decks=[SimpleNamespace(number=1), SimpleNamespace(number=2)])
+
+    def both(last=1):  # the show and the beat must follow the same deck
+        m._heard_player()
+        look = m.on_air_deck(prefer=last)[0].number
+        assert look == m._following
+        return look
+
+    two.is_on_air = False
+    assert both() == 1
+    two.is_on_air = True  # mixing in: stay with the old song
+    assert both() == 1
+    snap.master = 2
+    assert both() == 2 and both() == 2  # MASTER pressed: now, not when the old one's fader closes
+    snap.master = None  # nobody, for a moment, while it's handed over
+    assert both() == 2
+    snap.master = 1
+    assert both(2) == 1  # and back
+    two.is_on_air = False
+    snap.master = 2  # made master in the headphones
+    assert both() == 1
+    two.is_on_air = True
+    assert both() == 1  # it was no signal then, so it isn't one now
+    one.is_playing, snap.active_player = False, 2
+    assert both() == 2

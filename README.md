@@ -124,6 +124,7 @@ Add `--track-controls looks.json` to save a look per track. Press `B` while a tr
 air to save the current presets, faders and knobs for it, or `Shift+B` to save them for its
 genre. A song's own look wins over its genre's. They come back when that track, or
 another edit of it, next plays on air. This needs a mixer that reports which decks are on air.
+In a mix the old song keeps the lights until its fader is down. Press MASTER on the other deck, once it's on air, to hand them over sooner.
 
 To pick a song's look by hand, press `F`, type part of its title or artist and press `Enter`. It loads on
 the selected deck and works without `--song-programs` or any decks. After trying another look, `G` or
