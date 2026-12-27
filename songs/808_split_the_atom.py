@@ -79,6 +79,14 @@ def render(f, rgb):
     apart *= 1 - whole * whole * (3 - 2 * whole)
     hush = float(np.clip((10 - s.togo) / 9, 0, 1)) if s.togo < 10 else float(np.clip((cut - 60) / 3, 0, 1)) * (cut < 70)
 
+    # --- the nucleus -----------------------------------------------------------------------------------
+    if apart < 0.98:
+        size = 0.93 + (0.04 + 0.12 * drive) * thump + 0.05 * swell - 0.05 * hush
+        core = np.clip((size - r) * 18, 0, 1) * front * (1 - apart)
+        rim = np.clip((size + 0.13 - r) * 18, 0, 1) * front * (1 - apart)
+        over(rgb, rim, c["ice"] * 0.0, 1.0)  # a black edge keeps it tight
+        over(rgb, core * alive, c["hot"], (0.65 + 0.35 * max(thump, swell)) * (1 - 0.5 * hush))
+
     # --- the orbits ----------------------------------------------------------------------------------
     st["spin"] += beats * np.array([0.42, -0.33, 0.27]) * (0.35 + 0.65 * drive) * (1 - 0.7 * hush)
     bound = 1 - np.clip(apart * 1.5, 0, 1)
@@ -90,7 +98,7 @@ def render(f, rgb):
         n = n / np.sqrt((n * n).sum())
         d = v @ n
         if bound > 0.02:
-            ring = np.clip((0.115 - np.abs(d)) * 22, 0, 1) * bound
+            ring = np.clip((0.15 - np.abs(d)) * 22, 0, 1) * bound
             over(rgb, ring * alive * (0.30 + 0.70 * front), c["cobalt"], (0.6 + 0.4 * drive) * (1 - 0.75 * hush))
             turn = 2 * np.pi * (clock / (4 + i) + i / 3)
             u = np.array([-n[1], n[0], 0], np.float32)
@@ -102,14 +110,6 @@ def render(f, rgb):
             push = 0.95 * flown * (1 if i != 1 else -1)
             ring = np.clip((0.15 - np.abs(d - push)) * 22, 0, 1) * np.clip(3 - 0.8 * flown, 0, 1)
             over(rgb, ring * apart * alive * (0.45 + 0.55 * front), c["cobalt"], 0.9)
-
-    # --- the nucleus -----------------------------------------------------------------------------------
-    if apart < 0.98:
-        size = 1.07 + (0.10 + 0.13 * drive) * thump + 0.07 * swell - 0.055 * hush
-        core = np.clip((size - r) * 18, 0, 1) * front * (1 - apart)
-        rim = np.clip((size + 0.13 - r) * 18, 0, 1) * front * (1 - apart)
-        over(rgb, rim, c["ice"] * 0.0, 1.0)  # a black edge keeps it tight
-        over(rgb, core * alive, c["hot"], (0.65 + 0.35 * max(thump, swell)) * (1 - 0.5 * hush))
 
     # --- the pieces ---------------------------------------------------------------------------------------
     tilt = 0.125 if st["cuts"] % 2 else 0.375  # which diagonal
@@ -140,7 +140,7 @@ def render(f, rgb):
                 gone = ((st["lap"] - start) * way) % 1.0
                 tail = 0.5 * one[0] - gone
                 over(rgb, np.clip(1 - tail / 0.15, 0, 1) * (tail > 0) * front * apart * alive * min(1, 3 * (1.3 - one[0])), c["ice"], 0.9)
-        base = 0.74 if len(places) == 4 else 0.92
+        base = 0.74 if len(places) == 4 else 0.84
         for turn, side, much in places:
             x, y = corner(turn)
             gap = np.sqrt(np.square(v - np.array([x * apart, y * apart, 0], np.float32)).sum(1))

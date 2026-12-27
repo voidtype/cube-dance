@@ -135,8 +135,8 @@ def render(f, rgb):
         st["seats"][:], st["in"][:], st["gone"][:], st["sat"][:] = 1, 1, 0, 0
         st["walk"] = np.arange(7) * 6 / 7 + st["walk"][0]
     leap = float(np.exp(-max(0.0, st["up"] - 4) / 2.0))
-    st["met"] = st["met"] or s.opened > 16
-    full = s.drive > 0.5 or leap > 0.3
+    st["met"] = st["met"] or s.opened > 64
+    full = st["met"] and (s.drive > 0.5 or leap > 0.3)
     st["other"] += (full - st["other"]) * (1 - np.exp(-beats / (0.15 if full else 2.0)))
 
     if not fight:

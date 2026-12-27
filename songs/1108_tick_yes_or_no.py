@@ -40,7 +40,7 @@ def setup(cube):
             "no": ((x > 0.05) * face).astype(np.float32),
             "rest": np.flatnonzero(z < 0.7),
             "face": face.astype(np.float32),
-            "u": (stroke(x, y, z), stroke(-x, y, z)),
+            "u": tuple(np.minimum(stroke(w * x, y, z), stroke(-w * x, y, -z)) for w in (1, -1)),
             "ink": np.zeros(cube.n, np.float32),
             "edge": np.abs(np.abs(x) - 1 + 0.10).astype(np.float32), "age": 99.0, "head": 0.0, "far": TICK, "way": 0,
             "hop": 0, "slide": 1.0, "lean": -0.5, "aim": -0.5, "scrib": 0.0, "roll": 0.0, "look": 0.0,
@@ -82,7 +82,7 @@ def render(f, rgb):
 
     # Two empty boxes. The kick fills yes from the floor up, the snare fills no from the top down.
     hover = 0.5 + 0.5 * np.tanh(st["lean"] * 5)
-    alone = float(np.clip((s.since - 4) / 2, 0, 1))    # the big tick has the front to itself
+    alone = float(np.clip((s.since - 3) / 1.5, 0, 1))    # the big tick has the front to itself
     calm = 0.42 * (1 - busy) * heard * near
     power = 0.75 * alone * (0.3 + 0.7 * near)
     for box, here, env, colour in (("yes", 1 - hover, st["kick"], "aqua"), ("no", hover, st["snap"], "coral")):
@@ -112,8 +112,8 @@ def render(f, rgb):
 
     # YES. A tick on every bar, and a far bigger one on the drop.
     ink = st["ink"]
-    ink *= np.exp(-beats / 2.0)
-    if s.drop or ticking and ear.beat and st["age"] > 3.5:
+    ink *= np.exp(-beats / (12.0 if s.since < 8 else 2.2))   # the big one stays wet
+    if s.drop or ticking and ear.beat and st["age"] > 3.5 and s.since > 7.5:
         st["age"], st["head"] = 0.0, -0.3
         st["notes"] += 1
         st["way"] = 0 if s.drop or s.drops < 2 else st["notes"] % 2
@@ -121,7 +121,7 @@ def render(f, rgb):
     st["age"] += beats
     if st["age"] < 4:
         was = st["head"]
-        now = float(np.interp(st["age"], (0, 0.7, 1.0, 2.2, 3.0), (0, 1.0, 1.1, TICK, st["far"])))
+        now = float(np.interp(st["age"], (0, 0.4, 0.6, 1.5, 2.2) if s.since < 4 else (0, 0.7, 1.0, 2.2, 3.0), (0, 1.0, 1.1, TICK, st["far"])))
         now = max(now, was)
         u = st["u"][st["way"]]
         ink[(u >= was - 0.12) & (u <= now + 0.12) & (u <= st["far"] + 0.1)] = 1.0

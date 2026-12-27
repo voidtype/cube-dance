@@ -37,6 +37,9 @@ def setup(cube):
     return {"hero": Hero("stab", 260, 1900), "score": Score(), "at": at, "p": p, "front": front.astype(np.float32),
             "tents": tents, "clock": 0.0, "aim": np.array([0.7, 2.3, 1.4, 1.6]), "to": np.array([0.7, 2.3, 1.4, 1.6]),
             "shouts": [], "jerk": 9.0, "found": 0.0, "turn": 0, "drift": 0.0,
+            "near": np.flatnonzero(at.z > -0.45),
+            "far": [np.sqrt(np.square(p - np.array(k, np.float32)).sum(1)).astype(np.float32)
+                    for k in ((-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))],
             "who": [np.sqrt(np.square(p - np.array([sx, 1, 1], np.float32)).sum(1)) for sx in (1, -1)]}
 
 
@@ -52,9 +55,9 @@ def beam(p, src, aim, start, spread):
     d = aim - src
     d = d / (np.sqrt((d * d).sum()) + 1e-6)
     v = p - src
-    along = v @ d
-    off = np.sqrt(np.maximum((v * v).sum(1) - along * along, 0))
-    return np.clip((start + spread * along - off) * 16, 0, 1) * (along > -0.05)
+    along, far = v @ d, np.einsum("ij,ij->i", v, v)
+    off = np.sqrt(np.maximum(far - along * along, 0))
+    return np.clip((start + spread * along - off) * 16, 0, 1) * (along > -0.05), np.sqrt(far)
 
 
 def render(f, rgb):
@@ -92,7 +95,6 @@ def render(f, rgb):
         over(rgb, inside * alive * hush, c[name], glow * (0.45 + 0.55 * drive))
 
     # --- shouts: a hard shell of sound rolling out from whoever is calling -----------------------
-    corners = ((-1, -1, 1), (1, -1, 1), (1 - 2 * side, 1, 1))
     crew = 4 if storm > 0.5 else 1 + min(2, s.opened // 32) if drive > 0.4 else 1
     if s.drops and drive > 0.4:
         crew = max(crew, 3)
@@ -126,7 +128,7 @@ def render(f, rgb):
         one[0] += beats
     st["shouts"] = [one for one in st["shouts"] if one[0] < 2.2][-4:]
     for age, k, loud in st["shouts"]:
-        gap = np.sqrt(np.square(p - np.array(corners[k], np.float32)).sum(1))
+        gap = st["far"][k + side if k == 2 else k]
         r = 1.5 * age
         ring = np.clip((r - gap) * 12, 0, 1) * np.clip((gap - r + 0.45) * 12, 0, 1)
         tone = c["lime"] if k == 2 else c[CREW[k]]
@@ -136,7 +138,9 @@ def render(f, rgb):
     walk = np.clip(u / 4, 0, 1) if drive > 0.4 else np.clip(u / 6, 0, 1)
     way = 1 if lap % 2 == 0 else -1
     wide = (0.13 + 0.05 * h.level + 0.03 * thump) * (0.35 + 0.65 * hush)
-    lit = np.zeros(g.n, np.float32)
+    near = st["near"]  # the torches only show towards the crowd
+    lit, part, shine = np.zeros(len(near), np.float32), rgb[near], (0.25 + 0.75 * front[near]) * alive * hush
+    q = p[near]
     for i in range(crew):
         if storm > 0.5:
             src = np.array([(-1, 1, 1, -1)[i], -1, (1, 1, -1, -1)[i]], np.float32)
@@ -145,14 +149,15 @@ def render(f, rgb):
             x = way * (1 - 2 * (i % 2)) * (-0.95 + 1.9 * walk) * (1.0 if i < 2 else 0.35)
             src = np.array([x, -0.92 + 0.10 * abs(np.sin(np.pi * clock)), 0.97], np.float32)
             on = 0.45 + 0.55 * (walk >= 1 or i != lap % crew)
-        ray = beam(p, src, spot(st["aim"][i]), 0.09, wide)
-        ray *= (0.25 + 0.75 * front) * on * alive * hush
+        ray, head = beam(q, src, spot(st["aim"][i]), 0.09, wide)
+        ray *= shine * on
         both = np.minimum(ray, lit)
         lit = np.maximum(lit, ray)
-        over(rgb, ray, c[CREW[i]], 0.72 + 0.28 * max(h.level, thump))
-        over(rgb, both * 0.7, c["torch"], 1.0)
-        head = np.sqrt(np.square(p - src).sum(1))
-        over(rgb, np.clip((0.24 + 0.14 * thump * drive - head) * 14, 0, 1) * alive * hush, c[CREW[i]], 1.0)
+        over(part, ray, c[CREW[i]], 0.72 + 0.28 * max(h.level, thump))
+        over(part, both * 0.7, c["torch"], 1.0)
+        over(part, np.clip((0.24 + 0.14 * thump * drive - head) * 14, 0, 1) * alive * hush, c[CREW[i]], 1.0)
+
+    rgb[near] = part
 
     # --- and there he is ----------------------------------------------------------------------------
     rgb *= s.light

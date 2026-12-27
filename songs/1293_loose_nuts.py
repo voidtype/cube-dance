@@ -2,8 +2,11 @@
 
 The posts and the front rails are bolts with a fine zinc-green thread. On every hit a big hexagon nut jerks
 a quarter turn along its bolt, trembling with the bass, until it runs off the end, falls and clangs in the
-corner. At the drop the deck the nuts were holding, a thick slab of tungsten yellow, falls into the cube and
-rocks: it sags on each kick and tips to the other side on each snare, while nuts rain down the posts. Then
+corner. When the drums stop they don't: they creep round on their own until the next hit jerks them on.
+
+At the drop the thread goes dark and the deck the nuts were holding, a thick slab of tungsten yellow right
+across the top, comes down flat through the whole cube in four beats, hits the floor and is thrown back up.
+There it rocks: it sags on each kick and tips to the other side on each snare, while nuts rain down the posts. Then
 the nuts go back up, spinning. The second drop has a deck above and a deck below, trying to meet.
 """
 import numpy as np
@@ -42,7 +45,7 @@ def setup(cube):
             "along": P[rows, axis][beam], "lane": (6.28 * g.lane).astype(np.float32), "ys": Y[threads],
             "goal": [0.15, 0.50, 0.70, 0.35, 0.10, 0.45], "at": [0.15, 0.50, 0.70, 0.35, 0.10, 0.45],
             "fall": [-1.0] * 6, "bang": [0.0] * 6, "spin": 0.0, "clock": 0.0, "wait": 9.0, "hits": 0,
-            "level": 0.6, "speed": 0.0, "tip": 0.0, "tips": 0.4, "rain": 0.0, "deck": 0.0}
+            "level": 0.6, "speed": 0.0, "tip": 0.0, "tips": 0.4, "rain": 0.0, "deck": 0.0, "plunge": 9.0}
 
 
 def nut(rgb, bolt, at, half, turn, c, power):
@@ -67,6 +70,7 @@ def render(f, rgb):
     alive = float(min(1.0, 3 * f.energy))
     if f.discontinuity:
         st["fall"], st["bang"], st["deck"] = [-1.0] * 6, [0.0] * 6, 0.0
+        st["plunge"] = 9.0
     st["clock"] = t = (st["clock"] + beats) % 4096
     st["wait"] += beats
     storm = s.storm > 0.62
@@ -75,8 +79,15 @@ def render(f, rgb):
     scene = s.scene % 3 if storm else 0
     second = s.drops >= 2
     if s.drop:  # the first one off is at the front, and the deck comes down
-        st["level"], st["speed"], st["tips"], st["fall"][1] = 1.35, -5.0, 0.55, 0.0
-        st["bang"] = [1.0] * 6
+        st["level"], st["speed"], st["tips"], st["fall"][1] = 1.15, 0.0, 0.55, 0.0
+        st["bang"], st["deck"], st["plunge"] = [0.0] * 6, 1.0, 0.0
+        deck = 1.0
+    down = st["plunge"] < 4  # four beats from the ceiling to the floor
+    if down:
+        st["plunge"] += beats
+        st["level"], st["speed"], st["tip"] = 1.10 - 2.15 * min(1.0, st["plunge"] / 4) ** 1.7, 0.0, 0.0
+        if st["plunge"] >= 4:  # it lands, and is thrown back up
+            st["speed"], st["bang"] = 9.0, [1.0] * 6
 
     # --- the shaking ---
     hit = (ear.kick or ear.snap or ear.beat) and st["wait"] > 0.42 and drive > 0.3
@@ -88,6 +99,9 @@ def render(f, rgb):
             if (k + st["hits"]) % 2 == 0 or fierce:
                 st["goal"][k] += STEP
         st["spin"] += 1
+    # Nothing is hitting them: they creep round by themselves, an eighth of a turn a beat, until something does
+    creep = STEP * 0.5 * beats * min(1.0, max(0.0, st["wait"] - 1.5))
+    st["goal"] = [g + creep for g in st["goal"]]
     move = 1 - float(np.exp(-beats / 0.10))
     for k in range(6):
         st["bang"][k] *= float(np.exp(-beats / 0.45))
@@ -104,16 +118,18 @@ def render(f, rgb):
     if ear.snap and st["wait"] < 0.05:
         st["tips"] = -st["tips"]
     step = min(beats, 0.15)
-    st["speed"] += (-30 * (st["level"] - 0.62) - 5.5 * st["speed"]) * step
-    st["level"] += st["speed"] * step
-    st["tip"] += (st["tips"] - st["tip"]) * (1 - float(np.exp(-beats / 0.22)))
+    if not down:
+        st["speed"] += (-30 * (st["level"] - 0.62) - 5.5 * st["speed"]) * step
+        st["level"] += st["speed"] * step
+        st["tip"] += (st["tips"] - st["tip"]) * (1 - float(np.exp(-beats / 0.22)))
     st["rain"] = (st["rain"] + beats * (0.42 + 0.25 * bass) * (-1 if scene == 2 else 1)) % 1.0
 
     # --- threads and the humming beams ---
     i = st["threads"]
     turning = float(np.mean(st["at"])) * 9 + (t * 1.5 if scene == 2 else 0)
     thread = (st["turn"] - turning) % 1.0 < 0.20
-    rgb[i] += c["zinc"] * (thread * (0.20 + 0.20 * bass * drive + 0.35 * (scene == 2)) * (1 - 0.55 * deck * (scene != 2)))[:, None]
+    hush = 0.04 + 0.96 * min(1.0, max(0.0, (s.since - 8) / 4))  # nearly out for eight beats after a drop
+    rgb[i] += c["zinc"] * (thread * hush * (0.20 + 0.20 * bass * drive + 0.35 * (scene == 2)) * (1 - 0.55 * deck * (scene != 2)))[:, None]
     i = st["beam"]
     hum = np.abs(((st["along"] * 1.5 + 0.06 * bass * np.sin(9 * t + st["lane"][i])) % 1.0) - 0.5) < 0.05 + 0.09 * bass
     rgb[i] += c["sag"] * (hum * (0.40 + 0.5 * ear.thump * drive) * (1 - deck))[:, None]
@@ -125,18 +141,24 @@ def render(f, rgb):
     if deck > 0.02:
         lean = st["tip"] * X + 0.16 * float(np.sin(0.8 * t)) * Z
         shiver = 0.05 * bass * np.sign(np.sin(14 * (X + Z) + 9 * t))
-        thick = 0.24 + 0.10 * bass
+        thick = 0.36 if down else 0.24 + 0.10 * bass
+        if down:
+            lean, shiver = 0.0, 0.0
         gap = np.abs(Y - st["level"] - lean - shiver) - thick
         slab = np.clip(-gap * 25, 0, 1)
-        if second or scene == 1:  # the other jaw, tipping against it
+        if (second or scene == 1) and not down:  # the other jaw, tipping against it
             low = np.abs(Y + st["level"] + 0.12 + lean - shiver) - thick * 0.8
             slab = np.maximum(slab, np.clip(-low * 25, 0, 1))
             gap = np.minimum(np.abs(gap), np.abs(low))
         lip = np.clip(1.5 - np.abs(gap) / 0.05, 0, 1)
         part = deck * (0.35 if scene == 2 else 1.0)
         rgb *= (1 - slab * part)[:, None]
-        rgb += (c["sag"] + (c["tungsten"] - c["sag"]) * (0.45 + 0.55 * float(ear.thump))) * (slab * part * 0.95)[:, None]
+        rgb += (c["sag"] + (c["tungsten"] - c["sag"]) * (1.0 if down else 0.45 + 0.55 * float(ear.thump))) * (slab * part * 0.95)[:, None]
         rgb += c["tungsten"] * (lip * part * 0.6)[:, None]
+        if down:  # solid yellow, and the glow it drags down behind it
+            rgb += c["tungsten"] * (slab * 0.6)[:, None]
+            wake = np.clip(1 - (Y - st["level"] - thick) / 1.5, 0, 1) * (Y > st["level"] + thick)
+            rgb += c["sag"] * (wake * 0.45)[:, None]
 
     # Between the drops it runs at full power with the deck gone: only its rim is left, still rocking,
     # and there are two nuts to a post.
@@ -149,6 +171,8 @@ def render(f, rgb):
 
     # --- nuts ---
     for k, bolt in enumerate(st["bolts"]):
+        if down and k == 4:
+            continue  # nothing in front of the deck while it falls
         turn = st["at"][k] / STEP / 4
         if deck > 0.5 and k < 4:
             for j in range(3 if scene != 1 else 2):
@@ -160,7 +184,7 @@ def render(f, rgb):
             at = 1.0 - 1.05 * (st["fall"][k] / 0.95) ** 2
             turn = at * 4
         late = max(0.15, min(1.0, s.togo / 14)) if s.togo < 14 and k != 1 else 1.0
-        nut(rgb, bolt, at, HALF * (1 if k < 4 else 1.6), turn, c, late * (0.45 + 0.35 * drive + 0.20 * float(ear.thump)))
+        nut(rgb, bolt, at, HALF * (1 if k < 4 else 1.6), turn, c, late * (0.62 + 0.20 * drive + 0.18 * float(ear.thump)))
         if mad and k < 4:
             nut(rgb, bolt, (at + 0.5) % 1.0, HALF * 0.8, -turn, c, 0.8)
     for k in range(4):
@@ -170,4 +194,5 @@ def render(f, rgb):
     rgb *= 0.35 + 0.65 * alive
     if s.togo < 12 and s.since > 16:
         rgb *= 0.40 + 0.60 * s.togo / 12
-    rgb *= 0.4 * s.light + 0.6 * s.hero_light
+    if s.since > 0.5:
+        rgb *= 0.4 * s.light + 0.6 * s.hero_light

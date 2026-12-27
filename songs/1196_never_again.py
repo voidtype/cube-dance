@@ -2,8 +2,9 @@
 bottom corner, its thin tail curling up the post and along the top. The snare smacks the bulb square on and it
 only rings: steel-blue bands inside it, and a hard blue shell of sound that runs off through the frame. The voice
 is at the far end, two warm fingers holding the tail, reaching along the rail and down the post as it sings.
-The drop is one snip up there: a crack runs down the curl and the unbreakable part is white powder, thrown
-across the cube and hanging in the air. The second time there are four, and each one sets off the next.
+The drop is one snip up there. The fingers fly apart, the bulb is a solid white burst, and one thick shell of
+light crosses to the far corner with darkness behind it. Only then does it crumble into drifts of powder. The second
+time there are four, each setting off the next, and the powder is violet, cut in two by a slow pair of scissors.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -43,15 +44,17 @@ def setup(cube):
     front = z > 1.0
     rail = np.flatnonzero(front & (y > 1.0))                # one finger lies along the top front rail
     post = np.flatnonzero(front & (x < -1.0) & (y <= 1.0))  # the other hangs down the front left post
-    flake = rng.random(cube.n // 5 + 1).astype(np.float32)[np.arange(cube.n) // 5]  # chunks big enough to see from afar
-    dust = np.flatnonzero(flake < 0.62)
+    grain = np.zeros(cube.n, np.float32)                    # powder falls in chunks a dozen lights long
+    for part in cube.runs:
+        part = np.arange(cube.n)[part]
+        size = len(part) / max(1, round(len(part) / 12))
+        chunk = (np.arange(len(part)) / size).astype(int)
+        grain[part] = rng.random(chunk[-1] + 1)[chunk]
     return {"hero": Hero("voice", 300, 1200), "score": Score(), "drops": drops,
             "rail": rail, "rail_at": x[rail] + 1.3, "post": post, "post_at": 1.0 - y[post],
-            "dust": dust, "grain": flake[dust] / 0.62, "dy": at.up[dust].astype(np.float32),
-            "dx": at.x[dust].astype(np.float32), "dz": at.z[dust].astype(np.float32),
-            "dgap": [one["gap"][dust] for one in drops],
-            "blow": 0, "since": 9.0, "rings": [], "puffs": [], "gone": 0, "drift": 0.0, "snip": 9999.0,
-            "squeeze": 0.2, "mend": 0.0}
+            "grain": grain, "dy": at.up.astype(np.float32), "dx": at.x.astype(np.float32), "dz": at.z.astype(np.float32),
+            "blow": 0, "since": 9.0, "rings": [], "puffs": [], "drift": 0.0, "snip": 9999.0,
+            "squeeze": 0.2, "hold": 0.4, "mend": 0.0}
 
 
 def draw_drop(f, rgb, st, one, whole, tailed, level, c):
@@ -61,7 +64,7 @@ def draw_drop(f, rgb, st, one, whole, tailed, level, c):
     r = one["gap"][idx] / (SIZE * (1 + 0.14 * ear.thump))   # each kick swells the belly
     glass = r < 1
     body = np.zeros((len(idx), 3), np.float32)
-    body += c["deep"] * (0.45 + 0.55 * ear.rumble)
+    body += c["deep"] * (0.22 + 0.70 * ear.rumble)
     body[(r + 0.4 * st["drift"]) % 0.30 < 0.05 + 0.10 * ear.rumble] = c["steel"] * 0.65
     for ring in st["rings"]:                 # each blow runs in to the heart and back out, blue then violet
         if ring < 3.1:
@@ -78,14 +81,15 @@ def render(f, rgb):
     s = st["score"].follow(f, h)
     ear, step = s.ear, f.dt / s.span
     if f.discontinuity:
-        st["rings"], st["puffs"], st["gone"], st["snip"], st["mend"], st["since"] = [], [], 0, 9999.0, 0.0, 9.0
+        st["rings"], st["puffs"], st["snip"], st["mend"], st["since"] = [], [], 9999.0, 0.0, 9.0
     alive = min(1.0, 5 * f.energy)
-    second = s.drops > 0
+    # The later drop, by count or because the deck is already past the middle of the song
+    here, whole = getattr(f.track, "elapsed", None), getattr(f.track, "duration", None)
+    second = s.drops > 0 and s.drops % 2 == 0 or bool(here and whole and here > 0.5 * whole)
     if s.drop or f.pad["snip"].pressed:
-        st["snip"], st["puffs"], st["gone"], st["mend"], st["rings"] = 0.0, [], 0, 0.0, []
-        st["squeeze"] = -0.2
+        st["snip"], st["puffs"], st["mend"], st["rings"] = 0.0, [], 0.0, []
     elif st["snip"] > 5000 and s.storm > 0.85:   # joined in the middle of a chorus: it's already powder
-        st["snip"], st["gone"] = 30.0, 9
+        st["snip"] = 30.0
     st["snip"] = min(9999.0, st["snip"] + step)
     st["since"] += step
     st["drift"] += step * (0.10 + 0.25 * ear.rumble)
@@ -95,21 +99,20 @@ def render(f, rgb):
         st["mend"] = min(1.0, st["mend"] + step * (f.energy > 0.03) / 20)
     st["rings"] = [r + step for r in st["rings"] if r < 4]
 
-    chain = st["drops"] if second else st["drops"][:1]
     if (ear.snap and ear.crack > 0.5 and st["since"] > 0.9) or f.pad["hammer"].pressed:
         st["since"], st["blow"] = 0.0, st["blow"] + 1
         if not broken:
             st["rings"] = st["rings"][-2:] + [0.0]
-        elif st["snip"] > 4:                 # nothing left to hit: the blow just throws up the powder again
+        elif st["snip"] > 8:                 # nothing left to hit: the blow just throws up the powder again
             st["puffs"] = st["puffs"][-2:] + [[0.0, st["blow"] % 2]]
-    many = 4 if s.drops else 2 if s.opened > 64 else 1  # there are more on the table each time
+    many = 4 if s.drops or second else 2 if s.opened > 64 else 1  # there are more on the table each time
 
     if not broken:
         # --- The unbreakable drop. It draws itself first, tail last.
         grow = st["mend"]
         for n in range(many):
             draw_drop(f, rgb, st, st["drops"][n], min(1.0, grow * 2), max(0.0, grow * 2 - 0.9),
-                      alive * (0.95 if n < 2 else 0.5), c)
+                      alive * (0.95 if n < 2 else 0.4), c)
         struck = st["drops"][st["blow"] % min(many, 2)]
         for ring in st["rings"]:             # the sound of it, running off through the frame
             reach = SIZE + 0.05 + 1.25 * ring
@@ -121,68 +124,75 @@ def render(f, rgb):
             rgb[box < 0.64 - 0.12 * t] *= 0.25
             rgb[(box < 0.64 - 0.12 * t) & (box > 0.36 - 0.12 * t)] = c["glass"] * float(np.exp(-t / 0.32)) * alive
     else:
-        # --- Snip. The crack goes down the hair, the bulb goes, and what's left is powder.
-        t = st["snip"]
-        for n, one in enumerate(chain):
-            mine = t - 1.5 * n
-            if mine < 0:                     # still waiting its turn, whole
-                draw_drop(f, rgb, st, one, 1.0, 1.0, 0.9, c)
-            elif mine < 0.35:                # the crack, white, from the fingers to the belly
-                edge = 1 - mine / 0.35
-                idx, far = one["tail"], one["along"]
-                rgb[idx] += c["glass"] * (0.5 * (far < edge) + 1.0 * (np.abs(far - edge) < 0.22))[:, None]
-                body = one["bulb"]
-                r = one["gap"][body] / SIZE
-                rgb[body] += c["glass"] * ((r < 1) * (0.45 + 0.55 * (r > 1.1 - 0.9 * (1 - edge))))[:, None]
-            elif st["gone"] <= n:
-                st["gone"] = n + 1
-                st["puffs"] = st["puffs"][-3:] + [[0.0, n]]
-        grain, dy = st["grain"], st["dy"]
-        scene = s.scene % 4
-        white = np.zeros(len(grain), np.float32)
-        opening = t < 14
-        for puff in st["puffs"]:             # a hard shell of powder thrown out from where a bulb was
+        # --- Snip. First it's solid light, and only afterwards powder.
+        t, grain, dy, dx, dz = st["snip"], st["grain"], st["dy"], st["dx"], st["dz"]
+        main, spice = (c["stress"], c["glass"]) if second else (c["glass"], c["steel"])
+        if second:
+            for n, which in enumerate((0, 3, 1, 2)):   # front, back, front, back: each sets off the next
+                one, mine = st["drops"][which], t - 1.5 * n
+                if mine < 0:                 # still waiting its turn, whole but hardly there
+                    draw_drop(f, rgb, st, one, 1.0, 1.0, 0.3, c)
+                elif mine < 3:
+                    reach = 1.55 - 0.55 * np.exp(-mine / 0.25)
+                    left = 1.0 if mine < 1.5 else 1.0 - (mine - 1.5) / 1.5
+                    on = (one["gap"] < reach) & (grain <= left)
+                    rgb[on] = c["stress"] * (0.5 + 0.5 * left)
+                    rgb[on & (one["gap"] < reach * (0.72 if mine < 1.5 else 0.0))] = c["glass"]
+        elif t < 6:
+            gap = st["drops"][0]["gap"]
+            if t < 2:                        # the bulb goes, a solid ball of white bigger than it ever was
+                rgb[gap < 1.55 - 0.45 * np.exp(-t / 0.25)] = c["glass"]
+            else:                            # one thick shell crosses to the far corner, nothing behind it
+                edge = 1.55 + 0.95 * (t - 2)
+                rgb[(gap < edge) & (gap > edge - 0.9)] = c["steel"]
+                rgb[(gap < edge) & (gap > edge - 0.55)] = c["glass"]
+        if t < 0.5:                          # the crack that started it, down the hair from the fingers
+            one = st["drops"][0]
+            rgb[one["tail"]] = np.maximum(rgb[one["tail"]], c["glass"] * ((one["along"] < 1.2 - 2.4 * t) * 1.0)[:, None])
+
+        settled = float(np.clip(t - 5, 0, 1))
+        if settled > 0:
+            scene, wide = s.scene % 4, 0.10 * ear.rumble
+            if second and scene % 2 == 0:    # the scissors: two sheets that cross, opening and closing
+                angle = 0.8 + 0.45 * np.sin(st["drift"] * 2.5)
+                a, b, lean = np.cos(angle) * dx, np.sin(angle) * (2 * dy - 1), 0.2 * dz
+                drift = np.minimum(np.abs(a + b + lean), np.abs(a - b + lean)) < 0.20 + wide
+            elif scene == 1:                 # a torch beam swings through it
+                swing = 0.6 * np.sin(st["drift"] * 1.7)
+                drift = np.abs(dx * np.cos(swing) + dz * np.sin(swing) - 0.25 * (2 * dy - 1)) < 0.30 + wide
+            elif scene == 2:                 # it lies like snow along the front, low and high
+                drift = (dz > 0.1) & ((dy < 0.16 + wide) | (dy > 0.86))
+            elif scene == 3:                 # for a moment the powder remembers its shape
+                drift = np.minimum(st["drops"][0]["gap"], st["drops"][1]["gap"]) < SIZE * (0.72 + 0.3 * ear.thump)
+            else:                            # one deep sheet sinking slowly, leaning over
+                drift = (dy + 0.14 * dx + st["drift"] * 0.6) % 1.15 < 0.34 + wide
+            powder = drift * (grain < 0.86) * (0.62 + 0.38 * ear.rumble)
+            # Every kick throws a drift off the floor and up the two front posts
+            bank = (dz > 0.3) & (dy < 0.06 + 0.66 * ear.thump * (0.7 + 0.3 * grain))
+            powder = np.maximum(powder, bank * (0.4 + 0.6 * ear.thump))
+            powder = powder * (settled * k["powder"] * max(alive, 0.2))
+            rgb += np.where((grain > 0.66)[:, None], spice, main) * powder[:, None]
+        for puff in st["puffs"]:             # the snare: a smaller solid shell from one front corner, then the other
             puff[0] += step
-            if puff[0] < 4:
-                reach = 0.45 + 4.4 * (1 - np.exp(-puff[0] / 1.5))
-                gap = st["dgap"][puff[1]]
-                shell = (gap < reach) & (gap > reach - (1.2 if opening else 0.62))
-                white += shell * (grain < 1.0 - 0.14 * puff[0]) * (1.0 - puff[0] / 4)
-        st["puffs"] = [p for p in st["puffs"] if p[0] < 4]
-        # What hangs there: specks in slow sheets, each going in and out as it turns
-        wide = 0.10 * ear.rumble
-        if scene == 1:                       # a torch beam swings through it
-            swing = np.sin(st["drift"] * 1.7) * 1.1
-            hang = np.abs(st["dx"] * np.cos(swing) + st["dz"] * np.sin(swing) - 0.25 * dy) < 0.20 + wide
-        elif scene == 2:                     # it lies like snow on whatever is level
-            hang = (dy < 0.12 + wide) | (dy > 0.90)
-        else:
-            hang = (dy * 2.2 + 0.35 * st["dx"] - st["drift"]) % 1 < 0.17 + wide
-        turn = (grain * 11 + st["drift"] * (0.6 + grain)) % 1
-        white += hang * (turn < 0.60) * 0.7
-        # Every kick lifts what has settled on the floor, a drift on the front that jumps up the posts
-        bank = dy < (0.10 + 0.62 * ear.thump * (0.55 + 0.45 * grain)) * (0.7 + 0.3 * st["dz"])
-        white += bank * (0.35 + 0.5 * ear.thump)
-        if opening:                          # the air is thick with it, and thins out
-            white += (st["dgap"][0] < 1.0 + 1.3 * t) * (grain < 0.55 - 0.035 * t) * 0.7 * (t > 0.35)
-        white = np.minimum(white, 1) * k["powder"] * max(alive, 0.2)
-        tint = np.where((grain > 0.62)[:, None], c["stress"] if second else c["steel"], c["glass"])
-        rgb[st["dust"]] += tint * white[:, None]
-        if scene == 3 and t > 3:             # for a moment the powder remembers its shape
-            for one in st["drops"][:2]:
-                idx = one["bulb"]
-                rim = np.abs(one["gap"][idx] - SIZE * (0.6 + 0.4 * ear.thump)) < 0.09
-                rgb[idx[rim]] = c["stress"] * 0.95
-        if st["since"] < 1.2 and t > 4:      # the hammer still falls, on nothing: just its empty outline
+            gap, edge = st["drops"][puff[1]]["gap"], 0.5 + 3.4 * (1 - np.exp(-puff[0] / 1.3))
+            on = (gap < edge) & (gap > edge - 0.55)
+            rgb[on] = np.maximum(rgb[on] * 0.4, main * (max(0.0, 1 - puff[0] / 3) * alive))
+        st["puffs"] = [p for p in st["puffs"] if p[0] < 3]
+        if st["since"] < 1.2 and t > 8:      # the hammer still falls, on nothing: just its empty outline
             rim = np.abs(st["drops"][st["blow"] % 2]["box"] - 0.66) < 0.07
             rgb[rim] = c["steel"] * float(np.exp(-st["since"] / 0.5))
-    rgb *= (1 - 0.35 * h.shine) * s.light
+    rgb *= (1 - (0.0 if broken and st["snip"] < 7 else 0.3) * h.shine) * s.light
 
     # --- The voice: two warm fingers at the far end, holding the hair between them
-    want = 0.03 if h.on else 0.16
-    st["squeeze"] += (want - st["squeeze"]) * (1 - np.exp(-step / 0.4))
+    # When it's snipped they let go: one flies along the rail, the other down the post, and they stay apart.
+    if broken:
+        want = 0.95 + 0.25 * np.sin(st["drift"] * 1.3) + 0.55 * np.exp(-st["snip"] / 1.5)
+    else:
+        want = 0.03 if h.on else 0.16
+    st["squeeze"] += (want - st["squeeze"]) * (1 - np.exp(-step / (0.10 if broken else 0.4)))
+    st["hold"] += (0.25 + 0.6 * float(np.clip(h.pitch, 0, 1)) - st["hold"]) * (1 - np.exp(-step / 0.8))
     open_, reach = max(0.0, st["squeeze"]), 0.25 + 0.95 * h.level
-    middle = 0.42 + 0.16 * float(np.clip(h.pitch, 0, 1))
+    middle = 0.3 if broken else st["hold"]
     warm = alive * s.hero_light * (0.18 + 0.95 * h.level)
     for idx, way in ((st["rail"], st["rail_at"] - middle), (st["post"], st["post_at"])):
         on = (way > open_) & (way < open_ + reach)

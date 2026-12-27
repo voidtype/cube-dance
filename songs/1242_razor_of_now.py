@@ -106,19 +106,19 @@ def render(f, rgb):
     front = st["front"]
     ahead = d > 0
     if pouring:
-        shape = dice < np.where(front, 0.56 + 0.1 * st["kick"], 0.24)
+        shape = dice < np.where(front, 0.46 + 0.1 * st["kick"], 0.15)
         close = np.clip(1.9 - d / 1.25, 0, 1) * ahead  # how nearly it's happening
         strong = np.where(front, 1.0, 0.6) * hold * alive
         bright = shape * ahead * strong
         rgb += c["grey"] * (bright * (1 - close) * 0.40)[:, None]
         vivid = np.where(paint[:, None], c["green"], c["orange"])
         rgb += vivid * (bright * close * (0.62 + 0.3 * st["kick"]))[:, None]
-        rgb += c["ash"] * ((dice < 0.4) * ~ahead * strong * 0.5)[:, None]
+        rgb += c["ash"] * ((dice < 0.25) * ~ahead * strong * 0.5)[:, None]
     else:
         still = np.where(front, 1.0, 0.75) * alive * hold
         rgb += c["grey"] * ((dice < np.where(front, 0.42, 0.22)) * ahead * still * 0.30)[:, None]
         fade = np.clip(1.1 + d / 2.6, 0.25, 1)
-        rgb += c["ash"] * ((dice < np.where(front, 0.62, 0.3)) * ~ahead * still * fade * 0.62)[:, None]
+        rgb += c["ash"] * ((dice < np.where(front, 0.5, 0.2)) * ~ahead * still * fade * 0.62)[:, None]
 
     # --- the touch: green just ahead, burnt orange just behind ---
     wide = (0.20 + 0.22 * st["voice"] + 0.15 * st["kick"]) * (1.9 if slash else 1.0)

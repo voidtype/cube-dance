@@ -1,12 +1,13 @@
-"""A team of reindeer pulls the northern lights. Their hooves are hard white dots that really gallop
+"""Two teams of reindeer pull the northern lights. Their hooves are hard white dots that really gallop
 round the floor of the cube: planted, then leaping up and over. Long reins rise behind them into a
-curtain, green at the hem and magenta at the top, that hangs from the posts and folds along the roof.
-Each note of the lead is one tall ray struck in the curtain, and the breakdown sets the team grazing
-while the curtain drifts loose.
+curtain, green at the hem and magenta at the top, that hangs down the posts and folds along the roof.
+Each kick stamps a green wave out from the middle of the floor and up the posts, each snare flicks the
+reins along the roof, and each note of the lead strikes a tall ray across the front. In the breakdown
+the teams graze while the curtain drifts loose. Before a drop the reins are gathered in.
 
-The drop snaps the reins: the whole curtain whips over the roof in one beat, curling as it goes, and
-cracks white where it lands. After that it cracks again and again, and the team runs on the ceiling,
-the curtain turns into two great sheets hung through the air, and in the second drop two whips cross.
+The drop snaps them: the curtain whips over the roof from the front and the back at once, the two cross,
+and they crack white where they land. After that it cracks again and again, the teams run on the ceiling,
+two great sheets swing across each other, and in the second drop a rival team charges the other way.
 """
 import numpy as np
 from cube_dance.program import Knob, Pad
@@ -30,7 +31,8 @@ def setup(cube):
     return {"hero": Hero("lead", 300, 1400), "score": Score(), "at": at, "x": x, "y": y, "z": z, "u": u,
             "over": over, "side": (z, x, z, x), "floor": np.flatnonzero(y < -0.7), "roof": y > 0.7,
             "post": (np.abs(x) > 0.7) & (np.abs(z) > 0.7), "legs": 0.0, "blow": 0.0, "whips": [], "rays": [],
-            "crack": 0.0, "land": 0, "turn": 0}
+            "rail": np.where(y < -0.7, np.abs(cx), 2 + y).astype(np.float32), "ends": np.abs(z) > 0.7,
+            "stamp": 9.0, "flick": 9.0, "turn": 0}
 
 
 def hooves(u, y, legs, head, count, way=1):
@@ -42,10 +44,18 @@ def hooves(u, y, legs, head, count, way=1):
             step = beat % 1.0
             leap = np.clip((step - 0.5) / 0.5, 0, 1)
             place = float(head + way * (0.5 * (np.floor(beat) + leap * leap * (3 - 2 * leap)) - deer * 0.33 - back))
-            gap = np.abs((u - place + 2) % 4 - 2)
+            gap = np.abs((u - place + 1) % 2 - 1)      # a team on each half of the lap
             lift = float(np.sin(np.pi * leap))
-            out = np.maximum(out, np.clip(3.2 - gap / 0.012, 0, 1) * np.clip(2.6 - np.abs(y - lift) / 0.14, 0, 1))
+            out = np.maximum(out, np.clip(3.2 - gap / 0.016, 0, 1) * np.clip(2.6 - np.abs(y - lift) / 0.14, 0, 1))
     return out
+
+
+def paint(rgb, amount, low, high=None, tint=None):
+    """Add light only where there is some. tint, 0-1, goes from the first colour to the second."""
+    i = np.flatnonzero(amount > 0.01)
+    if len(i):
+        shade = low if high is None else low + (high - low) * tint[i, None]
+        rgb[i] += shade * amount[i, None].astype(np.float32)
 
 
 def render(f, rgb):
@@ -73,43 +83,60 @@ def render(f, rgb):
     head = 0.5 * legs
 
     # --- the curtain, pulled along behind the team ---------------------------------
-    behind = (head - 1.15 - u) % 4
+    tight = float(np.clip((s.togo - 0.5) / 7, 0, 1))             # the reins are gathered in before a drop
+    behind = (head - 0.95 - u) % 2
     loose = 1 - run
     ripple = np.sin(5.1 * u - 9 * blow) + 0.6 * np.sin(8.3 * u + 6 * blow)
     if storm < 0.5 or scene in (0, 3):
-        long = 1.3 + 0.7 * min(1.0, s.opened / 64) + 0.4 * loose + 0.9 * storm
-        rise = np.clip(behind / 0.7, 0, 1)                       # the reins climb, then the cloth hangs
+        long = float(min(1.5, 0.7 + 0.3 * min(1.0, s.opened / 64) + 0.5 * loose + 0.25 * storm) * (0.3 + 0.7 * tight))
+        rise = np.clip(behind / 0.45, 0, 1)                       # the reins climb, then the cloth hangs
         top = -0.9 + 2.5 * rise
-        hem = top - (0.35 + 0.9 * rise) + 0.22 * ripple
+        hem = top - (0.35 + (0.85 + 0.3 * storm + 0.3 * float(ear.rumble) * run) * rise) + 0.22 * ripple
         cloth = ((y < top) & (y > hem) & (behind < long)).astype(np.float32)
         folds = np.sin(2 * np.pi * (1.6 * y - 1.4 * u + 2.2 * blow))
-        cloth *= np.where(roof, np.clip(3 * np.sin(13 * u - 14 * blow + ripple), 0, 1), np.clip(0.75 + 1.6 * folds, 0.12, 1))
+        cloth *= np.where(roof, np.clip(3 * np.sin(13 * u - 14 * blow + ripple), 0, 1), np.clip(0.45 + 1.8 * folds, 0, 1))
         cloth *= np.clip((long - behind) * 2.5, 0, 1) * (y > -0.93)
-        tint = np.clip(0.5 + 0.62 * y + 0.12 * ripple, 0, 1)[:, None]
+        tint = np.clip(0.5 + 0.62 * y + 0.12 * ripple, 0, 1)
         glow = (0.75 + 0.35 * ear.thump * run) * (1 + 0.35 * storm) * alive * k["curtain"]
-        rgb += (c["hem"] * (1 - tint) + c["veil"] * tint) * (cloth * glow)[:, None]
+        paint(rgb, cloth * float(glow), c["hem"], c["veil"], tint)
     elif scene == 1:                                             # the cloth hangs down from a team on the ceiling
         drop = 0.9 - 1.75 * np.clip(behind / 0.8, 0, 1) - 0.18 * ripple
-        cloth = (y > drop) & (behind < 2.2) & ~roof
-        rays = np.clip(0.7 + 1.8 * np.sin(2 * np.pi * (1.5 * y + 2.4 * blow - u)), 0.1, 1)
-        tint = np.clip(0.5 - 0.55 * y, 0, 1)[:, None]
-        rgb += (c["hem"] * (1 - tint) + c["veil"] * tint) * (cloth * rays * (0.7 + 0.35 * ear.thump) * alive)[:, None]
+        cloth = (y > drop) & (behind < 1.3) & ~roof
+        rays = np.clip(0.45 + 1.8 * np.sin(2 * np.pi * (1.5 * y + 2.4 * blow - u)), 0, 1)
+        tint = np.clip(0.5 - 0.55 * y, 0, 1)
+        paint(rgb, cloth * rays * float((0.7 + 0.35 * ear.thump) * alive), c["hem"], c["veil"], tint)
     else:                                                        # two great sheets hung through the air
         for side, swatch in ((1, "hem"), (-1, "veil")):
-            sheet = st["z"] * side - 0.75 * np.sin(1.5 * st["x"] * side + 7 * blow + side) - 0.22 * np.sin(4 * st["x"] + 3 * y - 11 * blow)
-            cut = np.clip(2.2 - np.abs(sheet) / 0.075, 0, 1)
-            rgb += c[swatch] * (cut * (0.7 + 0.4 * ear.thump) * alive)[:, None]
+            sheet = st["x"] - side * (0.85 * float(np.sin(5 * blow)) + 0.22 * np.sin(2.2 * st["z"] + 3 * y - 9 * blow))
+            cut = np.clip(3 - np.abs(sheet) / 0.13, 0, 1)
+            pleat = np.clip(0.5 + 1.6 * np.sin(2 * np.pi * (1.3 * y + 2.2 * blow * side)), 0, 1)
+            paint(rgb, cut * np.where(st["post"], pleat, 1) * float((0.7 + 0.4 * ear.thump) * alive), c[swatch])
 
     # --- the team ----------------------------------------------------------------
-    team = (2 if s.opened < 16 and not s.drops else 4) if going else 2
+    team = (1 if s.opened < 16 and not s.drops else 3) if going else 2
     ground = np.clip((y[floor] + 1.02) / 0.26, 0, 1)
     if scene == 1 and storm > 0.5:
         up = np.flatnonzero(roof)
-        rgb[up] += c["hoof"] * (hooves(u[up], np.clip((1.02 - y[up]) / 0.26, 0, 1), legs, 0, 4) * alive)[:, None]
+        rgb[up] += c["hoof"] * (hooves(u[up], np.clip((1.02 - y[up]) / 0.26, 0, 1), legs, 0, 3) * alive)[:, None]
     else:
         rgb[floor] += c["hoof"] * (hooves(u[floor], ground, legs, 0, team) * alive * (0.55 + 0.45 * run))[:, None]
     if scene == 3 and storm > 0.5:                               # a second team comes the other way
-        rgb[floor] += c["veil"] * (hooves(u[floor], ground, legs, 0.5, 4, -1) * alive)[:, None]
+        rgb[floor] += c["veil"] * (hooves(u[floor], ground, legs, 0.5, 3, -1) * alive)[:, None]
+
+    # --- the drums: a stamp runs out along the floor and up the posts, a flick runs along the roof ---
+    st["stamp"] = 0.0 if ear.kick and run > 0.4 else st["stamp"] + beats
+    st["flick"] = 0.0 if ear.snap and run > 0.4 else st["flick"] + beats
+    hard = (0.55 + 0.45 * storm) * (0.3 + 0.7 * tight) * alive
+    if st["stamp"] < 1.1:
+        gone = float(st["stamp"])
+        wave = 2.9 * (1 - (1 - gone / 1.1) ** 2) + 0.25 - st["rail"]
+        body = (wave > 0) & (wave < 0.5) & st["ends"] & ~roof
+        paint(rgb, body * np.clip(1.2 - 1.6 * wave, 0, 1) * float(hard * (1 - gone / 1.3)), c["hem"])
+    if st["flick"] < 0.9:
+        gone = float(st["flick"])
+        near = np.abs(np.abs(st["x"]) - min(1.0, 2.2 * gone)) < 0.3
+        white = max(0.0, 1 - 4 * gone)
+        paint(rgb, (near & roof & st["ends"]) * float(hard * (1 - gone)), c["veil"] * (1 - 0.6 * white) + c["hoof"] * 0.6 * white)
 
     # --- the crack of the whip -----------------------------------------------------
     crack = s.drop or f.pad["crack"].pressed
@@ -117,12 +144,12 @@ def render(f, rgb):
     since = ear.beats - s._began
     if crack or storm > 0.6 and ear.beat and s.since > 3 and since % often == 0:
         st["turn"] += 1
-        pair = s.drops >= 2 and (crack or scene in (0, 3))
-        st["whips"] = st["whips"][-2:] + [[0.0, st["turn"] % 4, 1.0 if crack else 0.75, pair]]
+        pair = crack or s.drops >= 2 and scene in (0, 3)
+        st["whips"] = st["whips"][-2:] + [[0.0, 3 if pair else (3, 0, 3, 2)[st["turn"] % 4], 1.0 if crack else 0.75, pair]]
         if pair:
-            st["whips"].append([0.0, (st["turn"] + 2) % 4, 1.0 if crack else 0.75, pair])
+            st["whips"].append([0.0, 1, 1.0 if crack else 0.75, pair])
     fresh = max([w[2] * np.clip(1.7 - w[0], 0, 1) for w in st["whips"]], default=0.0)
-    rgb *= 1 - 0.75 * fresh
+    rgb *= 1 - 0.4 * float(fresh)
     rgb *= s.light
     for whip in st["whips"]:
         whip[0] += beats
@@ -131,34 +158,35 @@ def render(f, rgb):
         q, wide = st["over"][side], st["side"][side]
         front = float(1.25 * min(1.0, age / 1.15) ** 1.7 - 0.02)
         late = front - q - 0.10 * np.sin(2.6 * wide + 3.5 * age) * float(np.sin(np.pi * min(1.0, front)))
-        tail = float((0.20 if crossed else 0.42) * np.clip(1.9 - 0.7 * age, 0, 1))
+        tail = float((0.26 if crossed else 0.36) * np.clip(1.9 - 0.7 * age, 0, 1))
         if tail > 0.01:
             body = (late > 0) & (late < tail)
-            tint = np.clip(late / 0.36, 0, 1)[:, None]
-            rgb += (c["hem"] * (1 - tint) + c["veil"] * tint) * (body * np.clip(1.15 - late / 0.6, 0, 1) * force)[:, None]
-            rgb += c["hoof"] * ((np.abs(late) < 0.035) * force)[:, None]
+            tint = np.clip(late / 0.3, 0, 1)
+            paint(rgb, body * np.clip(1.15 - late / 0.6, 0, 1) * force, c["hem"], c["veil"], tint)
+            paint(rgb, (np.abs(late) < 0.035) * force, c["hoof"])
         hit = age - 1.0
         if hit > 0:                                              # it cracks along the edge where it lands
             snap = np.exp(-hit / 0.45)
             gap = np.abs(q - 1.0)
-            rgb += c["hoof"] * ((gap < 0.02 + 0.16 * min(1.0, 3 * hit)) * (np.abs(wide) < 1.1) * snap * force)[:, None]
+            paint(rgb, (gap < 0.02 + 0.10 * min(1.0, 3 * hit)) * (np.abs(wide) < 1.1) * float(snap * force), c["hoof"])
     st["whips"] = [w for w in st["whips"] if w[0] < 3.2]
 
     # --- the lead: one tall ray for each note -----------------------------------------
     if h.note:
-        spot = (np.floor(2 * (head - 1.4)) - int(h.pitch * 5.99)) / 2 % 4
-        st["rays"] = st["rays"][-3:] + [[0.0, spot]]
+        spot = 2 - int(np.clip(h.pitch, 0, 1) * 4.99) / 4            # low on the left, high on the right
+        st["rays"] = st["rays"][-1:] + [[0.0, spot]]
     rgb *= 1 - 0.3 * h.shine
     for ray in st["rays"]:
         ray[0] += 0.0 if h.on and ray is st["rays"][-1] else beats
-        glow = np.exp(-ray[0] / 0.35)
+        glow = float(np.exp(-ray[0] / 0.3))
         if glow < 0.03:
             continue
-        gap = np.abs((u - ray[1] + 2) % 4 - 2)
-        lit = (gap < 0.14) & (y > -0.72)
-        tint = np.clip(0.55 + 0.6 * y, 0, 1)[:, None]
-        flare = 0.8 * np.exp(-ray[0] / 0.08) * np.clip(1 - h.held, 0.25, 1)   # white as it's struck, then its colour
-        hot = c["hoof"] * flare + (c["hem"] * (1 - tint) + c["veil"] * tint) * (1.05 - 0.5 * flare)
-        rgb += hot * (lit * glow * alive * s.hero_light * (0.75 + 0.35 * h.level))[:, None]
+        gap = np.abs((u - ray[1] + 1) % 2 - 1)
+        lit = (gap < 0.13) & (y > -0.72)
+        tint = np.clip(0.55 + 0.6 * y, 0, 1)
+        flare = float(0.7 * np.exp(-ray[0] / 0.08) * np.clip(1 - h.held, 0, 1))   # white as it's struck, then its colour
+        beam = lit * float(glow * alive * s.hero_light * (0.75 + 0.35 * h.level))
+        paint(rgb, beam * (1.05 - 0.5 * flare), c["hem"], c["veil"], tint)
+        paint(rgb, beam * flare, c["hoof"])
     st["rays"] = [r for r in st["rays"] if r[0] < 2]
     f.light("crack", c["veil"], 0.3 + 0.7 * s.storm)

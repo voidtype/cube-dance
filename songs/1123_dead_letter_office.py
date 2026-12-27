@@ -7,8 +7,8 @@ of their slots and the snare stamps them red.
 
 The drop throws every slot wide open and the letters come out flat and fast, bone white with one
 blood-red corner, in ranks that slide past each other. The bass drives them along. Every eight bars
-they're sorted another way: sideways, down the chutes, back into the slots, and tilted as big red
-ones marked return to sender. The second drop starts on the chutes and the third on the red ones.
+they're sorted another way: sideways, down the chutes, tilted as big red ones marked return to sender,
+and back into the slots. The second drop starts on the chutes and the third on the red ones.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
@@ -77,8 +77,8 @@ def render(f, rgb):
     build = float(np.clip(s.togo / 8, 0, 1))  # the office shuts up before a drop
     burst = float(np.exp(-s.since / 1.6)) if s.since < 12 else 0.0
     loud, slot, rng = st["loud"], st["slot"], f.cube.rng
-    scene = (s.scene + max(0, s.drops - 1)) % 4 if s.drops else 2
-    sorting = scene == 2 or loud < 0.5
+    scene = (0, 1, 3, 2)[(s.scene + max(0, s.drops - 1)) % 4] if s.drops else 2
+    sorting = scene == 2 or loud < 0.5 and s.storm < 0.5
 
     # --- the bulb, and letters that stir where it isn't looking
     angle = 0.62 * np.sin(2 * np.pi * st["swing"])

@@ -57,6 +57,9 @@ def render(f, rgb):
         st.update(work=0.0, grow=0.0, talk=0.0, press=0.0, tap=0.0)
     alive = min(1.0, 3 * f.energy)
     playing = s.drive > 0.45
+    phrase = f.track.phrase if f.track else None
+    rising = bool(phrase and phrase.kind == "up" and f.energy > 0.2)  # going somewhere, even with the low end cut
+    playing = playing or rising
     st["work"] += (float(playing) - st["work"]) * (1 - np.exp(-beats / 0.8))
     work = st["work"]
     storm = s.storm > 0.5 and s.since < 200
@@ -98,14 +101,14 @@ def render(f, rgb):
         for arc in arcs:
             arc[0] += beats
             r = 0.15 + speed * arc[0]
-            wide = (0.20 if storm else 0.13) * min(1.3, arc[1] + 0.1)
-            total = np.maximum(total, (np.abs(gap - r) < wide) * np.float32(max(0.0, 1 - arc[0] / 2.2) * min(1.0, arc[1])))
-        arcs[:] = [a for a in arcs if a[0] < 2.2][-4:]
+            wide = (0.16 if storm else 0.13) * min(1.3, arc[1] + 0.1)
+            total = np.maximum(total, (np.abs(gap - r) < wide) * np.float32(max(0.0, 1 - arc[0] / 1.7) * min(1.0, arc[1])))
+        arcs[:] = [a for a in arcs if a[0] < 1.7][-4:]
         waves.append(total)
     if swap:
         waves.reverse()
     a, b = waves
-    k = st["shade"] * alive * work * (1 - 0.85 * build) * (0.95 if storm else 0.5)
+    k = st["shade"] * alive * work * (1 - 0.85 * build) * (0.95 if storm else 0.6)
     rgb += (a * k)[:, None] * c["rose"].astype(np.float32)
     rgb += (b * k)[:, None] * c["gold"].astype(np.float32)
     rgb += (np.minimum(a, b) * k * 1.4)[:, None] * c["both"].astype(np.float32)
@@ -118,7 +121,7 @@ def render(f, rgb):
     top_y = np.where(st["side"], 1 - g.y, 0)  # how far down a post it has run
     low_y = np.where(st["side"], g.y + 1, 0)
     back = 1 - g.z
-    drop_to = 0.30 + (1.05 * full if storm else 1.5 * full)
+    drop_to = 0.30 + (0.68 * full if storm else 1.5 * full)
 
     def draw(mark, moved, sign, run, colour, light, side_on):
         # Marks enter at one end of the rail, cross it and run on along the posts and the sides
@@ -137,7 +140,7 @@ def render(f, rgb):
     top = up | st["side"]
     low = down | st["side"]
     beat = 0.62 + 0.38 * max(st["press"] * work, st["tap"] * (1 - 0.5 * work))
-    ride = float(full > 0.5) if playing else 0.0
+    ride = float(full > 0.5) if playing and not (storm and s.drops < 2) else 0.0
     one = draw(st["note"], read, 1, top_y if not swap else low_y, c["rose"], beat * line, ride)
     one *= (low if swap else top)[:, None]
     np.maximum(rgb, one, out=rgb)

@@ -97,7 +97,7 @@ def render(f, rgb):
 
     # --- wet ink on the posts ----------------------------------------------------------------------
     ink = st["ink"]
-    dry = 0.22 if not lying else 1.5
+    dry = 0.22 if not lying else 1.1
     ink *= np.exp(-beats / dry)
     y = st["at"].up
     delay = 0 if s.since < 1 else (6 if not lying else 5)

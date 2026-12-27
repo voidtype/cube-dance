@@ -33,7 +33,7 @@ def setup(cube):
             "crease": ((two[:, 1] - two[:, 0]) < 0.055).astype(np.float32),
             "normal": normal, "far": np.linalg.norm(spot - cube.corner_xyz[1], axis=1) / 2.6,
             "order": np.argsort(np.linalg.norm(spot - cube.corner_xyz[1], axis=1)),
-            "tops": rng.uniform(0.0, 2.6, 97).astype(np.float32), "street": street,
+            "tops": rng.uniform(0.0, 3.2, 97).astype(np.float32), "street": street,
             "wet": np.flatnonzero((at.y < -0.7) & ~at.post), "post": np.flatnonzero(at.post & front & (at.x > 0)),
             "eyes": [np.flatnonzero(at.corner & front & (at.y > 0.6) & (at.x * a > 0)) for a in (-1, 1)],
             "hoof": hoof, "step": 0, "stamp": np.zeros(4), "open": np.zeros(FACETS), "glint": np.zeros(FACETS),
@@ -80,7 +80,7 @@ def render(f, rgb):
     m["slide"] += beats * (0.10 + 0.22 * s.drive)
     way = m["street"] + m["slide"]
     sky = g.y > m["tops"][way.astype(int) % 97]
-    city = 0.42 * alive * (1 - 0.75 * s.storm) * (1 - 0.8 * fold)
+    city = 0.42 * alive * (1 - 0.95 * s.storm) * (1 - 0.8 * fold)
     rgb += (sky * city)[:, None] * c["neon"]
     wet = m["wet"]
     ripple = np.sin(9 * g.across[wet] + 1.7 * m["slide"]) * np.sin(23 * g.x[wet] - 4 * m["slide"]) > 0.35
@@ -92,13 +92,13 @@ def render(f, rgb):
     a, b = m["roll"] * 2.1 + m["turn"], m["roll"] * 1.3
     cool = m["normal"] @ np.array([np.sin(a) * 0.8, 0.45 * np.cos(b), np.cos(a) * 0.8])
     warm = m["normal"] @ np.array([-np.sin(a * 0.7 + 1), np.sin(b * 1.7), 0.6 * np.cos(a * 0.7 + 1)])
-    silver = np.clip((cool - 0.60) / 0.06, 0, 1) * (0.35 + 0.35 * s.drive + 0.2 * ear.thump * s.drive)
-    flame = np.clip((warm - 0.60) / 0.06, 0, 1) * (0.25 + 0.75 * ear.rumble) * max(s.storm, 0.7 * s.drive)
+    silver = np.clip((cool - 0.64) / 0.06, 0, 1) * (0.35 + 0.35 * s.drive + 0.2 * ear.thump * s.drive)
+    flame = np.clip((warm - 0.67) / 0.06, 0, 1) * (0.25 + 0.75 * ear.rumble) * max(s.storm, 0.7 * s.drive)
     silver = np.maximum(silver * (1 - flame), m["glint"]) * (0.35 if look else 1)
     flame = flame * (0.25 if look else 1)
     scrap = m["open"][:, None] * alive
     face = scrap * (silver[:, None] * c["foil"] + flame[:, None] * c["flame"])
-    ridge = scrap * (0.09 + 0.91 * m["crack"] * s.drive) * c["foil"]
+    ridge = scrap * (0.07 + 0.93 * m["crack"] * s.drive) * c["foil"]
     here = m["facet"]
     skin = face[here]
     rgb *= 1 - 0.85 * scrap[here]                       # the foil hides the city behind it

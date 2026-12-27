@@ -34,7 +34,7 @@ def setup(cube):
         grips.append((np.arctan2(high, across) + 0.10 * (1 - z), np.hypot(high, across)))
     grips.append((np.arctan2(y, x) + 0.12 * (1 - z), np.hypot(x, y)))
     around = np.arctan2(x, z)
-    return {"hero": Hero("bass", 60, 420), "score": Score(), "at": at, "x": x, "y": y, "z": z,
+    return {"hero": Hero("bass", 60, 420), "score": Score(), "x": x, "y": y, "z": z,
             "floor": floor.astype(np.float32), "paths": paths, "grips": grips, "around": around.astype(np.float32),
             "near": np.where(z > 0, 1.0, 0.45).astype(np.float32),
             "tips": [np.sqrt(np.square(x - s) + np.square(y - 1) + np.square(0.6 * (z - 1))) for s in (-1, 1)],
@@ -111,8 +111,8 @@ def render(f, rgb):
 
     # The tails
     burn = (0.42 + 0.5 * h.level + 0.35 * thump) * hard * (1 - 0.9 * build)
-    wide = 0.085 + 0.045 * growl * (0.4 + h.pitch) + 0.03 * storm
-    fray = 0.05 * growl * np.sin(2 * np.pi * (st["shiver"] + 0.8 * st["z"]))
+    wide = 0.042 + 0.022 * growl * (0.4 + h.pitch) + 0.008 * storm
+    fray = 0.035 * growl * np.sin(2 * np.pi * (st["shiver"] + 0.8 * st["z"]))
     if act in (-1, 0, 3) and burn > 0.02:
         angle, reach = st["grips"][side]
         k, on = strokes(angle + fray, reach, GAP, GAP / 2, wide)
@@ -127,17 +127,17 @@ def render(f, rgb):
         age = snap - order * 0.075  # they land one after another
         struck = (age > 0) * (0.5 + 0.5 * np.exp(-np.maximum(age, 0) / 1.0))
         struck = np.where((number * 4) % TAILS < many, struck, 0)
-        fresh = (age > 0) * np.exp(-np.maximum(age, 0) / 0.16) * (struck > 0)
+        fresh = (age > 0) * np.exp(-np.maximum(age, 0) / 0.12) * (struck > 0)
         inside = (k >= 0) & (k < TAILS)
         k = np.clip(k, 0, TAILS - 1)
         red += on * inside * struck[k].astype(np.float32) * burn * (1.0 if act >= 0 else 0.8)
-        white += on * inside * fresh[k].astype(np.float32) * hard * 0.8
+        white += on * inside * fresh[k].astype(np.float32) * hard * 0.6
     elif act == 1:  # a flail whirled from the middle, five tails one way and a violet three the other
         angle, reach = st["grips"][2]
-        _, on = strokes(angle + fray, reach, 2 * np.pi / 5, st["whirl"], wide * 2.6)
+        _, on = strokes(angle + fray, reach, 2 * np.pi / 5, st["whirl"], wide * 4.2)
         red += on * burn * 1.1
         white += on * crack * 0.6
-        _, on = strokes(angle, reach, 2 * np.pi / 3, -0.7 * st["whirl"], wide * 1.7)
+        _, on = strokes(angle, reach, 2 * np.pi / 3, -0.7 * st["whirl"], wide * 3.2)
         violet += on * (0.4 + 0.6 * thump) * hard
     elif act == 2:  # broad slashes, one way and then the other, leaving welts
         for way, late in ((1, 0.0), (-1, 0.5)):
@@ -148,7 +148,7 @@ def render(f, rgb):
             lean = (x * way + y) * 0.707 + 0.12 * st["z"] + fray
             cross = (y - x * way) * 0.707
             q = lean * 1.5 + 0.5 * late
-            cut = np.clip((0.17 + 0.10 * growl - np.abs(q - np.rint(q))) * 14, 0, 1)
+            cut = np.clip((0.12 + 0.06 * growl - np.abs(q - np.rint(q))) * 14, 0, 1)
             front = np.clip((t * 9 - 1.5 - cross) * 5, 0, 1)
             red += cut * front * burn * (0.45 + 0.75 * float(np.exp(-t / 0.7)))
             white += cut * np.clip(1.3 - np.abs(t * 9 - 1.5 - cross) / 0.35, 0, 1)

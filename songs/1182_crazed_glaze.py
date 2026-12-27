@@ -3,10 +3,10 @@ it. It cools too fast, so a hairline pings across a corner, white at the tip and
 that's all. Then another meets it at a right angle, tick, tick, until the net is everywhere and every
 stab lights the one tile it is under. Once the drums are in, kick and snare knock on tiles at the front.
 
-The drop pops the tiles off their bed. They hang a finger's width out, knocking about on the kick, with
-hot tangerine clay in the gaps, and each stab makes one whole layer of them jump. Then half of them fall
-off and leave their outlines, then the rows slide past each other. The second drop is the pot turned
-inside out: tiles of glowing clay, with cold celadon running in the cracks.
+The drop pops the glaze off in eight great tiles round the front, solid celadon, each half a rail long, with a
+thick seam of hot tangerine clay between neighbours. Every kick knocks them about and every stab bleaches one.
+Then half of them fall off and leave their outlines, changing places every eight beats. Then whole rows slide
+past each other. The second drop is the pot turned inside out: tiles of glowing clay, cold celadon seams.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, turned
@@ -19,9 +19,8 @@ SWATCHES = {"celadon": "#6fe0a8", "deep": "#1f9c78", "tea": "#b0501a", "clay": "
 def setup(cube):
     rng, xyz = cube.rng, cube.xyz.astype(np.float32)
     p = turned(xyz, 0.42, 0.24, 0.16)  # three families of cracks, square to each other but not to the cube
-    axes = turned(np.eye(3, dtype=np.float32), 0.42, 0.24, 0.16).T
     places = ((-1.15, -0.38, 0.33, 1.12), (-1.05, -0.45, 0.22, 0.98), (-1.2, -0.5, 0.36, 1.05))
-    far, start, normal, layer = [], [], [], []
+    far, start, layer = [], [], []
     front = cube.corner_xyz[7]
     for k in range(3):
         layer.append(sum((p[:, k] > v).astype(int) for v in places[k]))
@@ -30,28 +29,36 @@ def setup(cube):
             on = np.flatnonzero(np.abs(d) < 0.03)
             # each crack starts from the light on its plane that is nearest the front corner, give or take
             o = xyz[on[np.argmin(np.linalg.norm(xyz[on] - front, axis=1) + 0.8 * rng.random(len(on)))]]
-            far.append(d), normal.append(axes[k]), start.append(np.linalg.norm(xyz - o, axis=1))
+            far.append(d), start.append(np.linalg.norm(xyz - o, axis=1))
     layer = np.stack(layer, 1)
     _, cell = np.unique(layer @ np.array([25, 5, 1]), return_inverse=True)
     many = cell.max() + 1
     count = np.bincount(cell, minlength=many)
-    kind = np.zeros((many, 3), int)
-    kind[cell] = layer
     far = np.stack(far, 1).astype(np.float32)
     # cracks come in the order they would reach out from the front corner, families taking turns
     order = np.array([3, 6, 10, 2, 11, 7, 1, 5, 9, 0, 4, 8])
     big = np.flatnonzero(count > 70)
     middle = np.stack([xyz[cell == b].mean(0) for b in big])
     ahead = big[middle[:, 2] > 0.35]
+    # Round the front face as a square, for the eight great tiles, and in rows for when they slide
+    g = Place(cube)
+    size = np.maximum(np.abs(g.x), np.abs(g.y)) + 1e-6
+    u, v = g.x / size, g.y / size
+    lap = np.where(v >= 1 - 1e-5, u + 1, np.where(u >= 1 - 1e-5, 3 - v, np.where(v <= -1 + 1e-5, 5 - u, 7 + v)))
+    face = np.flatnonzero(g.z > 0.7)
+    rail = np.flatnonzero((g.z <= 0.7) & (g.z > -0.7))
     return {
+        "front": face, "rail": rail, "tile": np.floor(lap[face] + 0.5).astype(int) % 8,
+        "q": ((lap[face] + 0.5) % 1 - 0.5).astype(np.float32), "rim": size[face] > 0.93, "fx": g.x[face], "fy": g.y[face],
+        "band": np.clip(np.floor((g.y[face] + 1) * 2), 0, 3).astype(int), "deepness": (1 - g.z[rail]) / 2,
+        "nudge": np.zeros(8), "want": np.zeros(8), "wet8": np.zeros(8, np.float32), "shift": 0.0, "slid": 0,
         "knock": ahead[rng.permutation(len(ahead))], "taps": 0,
-        "hero": Hero("stab", 300, 1600), "score": Score(), "at": Place(cube), "xyz": xyz,
-        "far": np.abs(far[:, order]), "side": np.sign(far[:, order]).astype(np.float32), "normal": np.stack(normal)[order].astype(np.float32),
-        "start": np.stack(start, 1).astype(np.float32)[:, order], "cell": cell, "kind": kind, "many": many,
+        "hero": Hero("stab", 300, 1600), "score": Score(), "at": g, "xyz": xyz,
+        "far": np.abs(far[:, order]),
+        "start": np.stack(start, 1).astype(np.float32)[:, order], "cell": cell,
         "big": big[np.argsort(np.linalg.norm(middle - front, axis=1))], "green": rng.uniform(0.35, 1.0, many).astype(np.float32),
-        "flip": rng.random(many), "aim": np.zeros((many, 3), np.float32), "off": np.zeros((many, 3), np.float32),
         "hot": np.zeros(many, np.float32), "reach": np.zeros(12, np.float32), "cracks": 0, "wait": 0.0, "pop": 0.0,
-        "slow": 0.0, "place": 0, "row": 0, "gone": np.zeros(many, np.float32), "ping": 0.0,
+        "slow": 0.0, "place": 0, "ping": 0.0,
     }
 
 
@@ -59,15 +66,15 @@ def render(f, rgb):
     st, c = f.state, f.colour
     h = st["hero"]
     s = st["score"].follow(f, h)
-    ear, beats, cell, many = s.ear, f.dt / s.span, st["cell"], st["many"]
+    ear, beats, cell = s.ear, f.dt / s.span, st["cell"]
     if f.discontinuity:
-        for k in ("reach", "off", "aim", "hot", "gone"):
+        for k in ("reach", "hot", "nudge", "wet8"):
             st[k][:] = 0
         st.update(cracks=0, wait=0.0, pop=0.0, ping=0.0)
     alive = min(1.0, 3 * f.energy)
     storm = s.drops and s.storm > 0.45
-    scene = (s.scene % 4) if storm else 0
-    inside_out = storm and s.drops % 2 == 0
+    scene = (0, 1, 2, 1)[s.scene % 4] if storm else 0
+    inside_out = s.drops >= 2
     st["slow"] += beats
     st["wait"] += beats
 
@@ -96,31 +103,23 @@ def render(f, rgb):
     st["pop"] += (float(storm) - st["pop"]) * (1 - np.exp(-beats / (0.2 if storm else 1.5)))
     pop = st["pop"]
     if storm and ear.beat:
-        if scene == 2:  # rows slide past each other, a different way each bar
-            way = ear.beats // 4 % 3
-            push = np.where((st["kind"][:, way] + ear.beats) % 2, 0.17, -0.17)
-            st["aim"][:] = 0
-            st["aim"] += push[:, None] * st["normal"][[0, 1, 2]][(way + 1) % 3]
-        else:
-            st["aim"][:] = f.cube.rng.normal(0, 0.045, (many, 3))
-    if not storm:
-        st["aim"][:] = 0
-    st["off"] += (st["aim"] - st["off"]) * (1 - np.exp(-beats / 0.16))
-    gone = (st["flip"] < 0.5) if ear.beats // 8 % 2 else (st["flip"] >= 0.5)
-    st["gone"] += (float(storm and scene == 1) * gone - st["gone"]) * (1 - np.exp(-beats / 0.3))
+        st["want"] = f.cube.rng.uniform(-0.09, 0.09, 8)
+        st["slid"] += 1
+    st["nudge"] += (st["want"] - st["nudge"]) * (1 - np.exp(-beats / 0.12))
+    st["shift"] += (st["slid"] * 0.25 - st["shift"]) * (1 - np.exp(-beats / 0.15))
 
-    # --- the stab: the tile it's under, or in the drop one whole layer
+    # --- the stab: the tile it's under
     st["hot"] *= np.exp(-beats / (1.2 if h.on else 0.45))
+    st["wet8"] *= np.exp(-beats / 0.5)
     if h.note:
         st["place"] += 1
         st["hot"] *= 0.3
         if storm:
-            st["row"] = (st["row"] + 2) % 5
-            st["hot"][st["kind"][:, s.scene % 3] == st["row"]] = 1.0
+            st["wet8"][st["place"] * 3 % 8] = 1.0
         else:
             near = st["big"][: 4 + 2 * st["cracks"]]
             st["hot"][near[st["place"] * 3 % len(near)]] = 1.0
-    if (ear.kick or ear.snap) and s.drive > 0.5 and s.togo > 4:  # a knuckle on the pot
+    if (ear.kick or ear.snap) and s.drive > 0.5 and s.togo > 8 and not storm:  # a knuckle on the pot
         st["taps"] += 1
         some = st["knock"][(st["taps"] * 2 + np.arange(2)) % len(st["knock"])]
         st["hot"] *= 0.45  # so a drum roll moves about and never fills the pot
@@ -128,14 +127,15 @@ def render(f, rgb):
     hot = st["hot"]
 
     # --- draw it
-    white, green, deep, brown, orange = (np.zeros(f.cube.n, np.float32) for _ in range(5))
+    white, deep, brown = (np.zeros(f.cube.n, np.float32) for _ in range(3))
     x = st["xyz"]
     t = st["slow"]
+    breath = 0.15 + 0.85 * np.clip((s.togo - 1) / 7, 0, 1)   # held for eight beats before a drop
     if pop < 0.97:
         spot = np.array([1.1 * np.cos(0.11 * t + 0.6), 0.75 * np.sin(0.07 * t + 1.2), 1.25 * np.sin(0.11 * t + 0.9)], np.float32)
         d = np.sqrt(np.square(x - spot).sum(1))
         gleam = np.clip((0.78 - d) * 9, 0, 1) * (0.35 + 0.65 * np.clip((d - 0.3) * 3, 0, 1))
-        calmly = (1 - pop) * alive
+        calmly = (1 - pop) * alive * 0.75 * breath
         cracked = min(1.0, st["cracks"] / 9)
         deep += (0.05 + 0.42 * gleam * (1 - 0.35 * h.shine)) * calmly
         deep += calmly * cracked * 0.24 * (st["green"][cell] > 0.72)  # some tiles crazed darker than others
@@ -148,29 +148,38 @@ def render(f, rgb):
             deep[on] *= 1 - line
             brown[on] = np.maximum(brown[on], line * calmly * (0.75 + 0.5 * fresh * st["ping"]))
             white[on] = np.maximum(white[on], tip * calmly * (0.5 + 0.8 * fresh))
+    rgb += white[:, None] * c["wet"]
+    rgb += deep[:, None] * c["deep"] + brown[:, None] * c["tea"]
     if pop > 0.03:
-        shift = (st["off"] @ st["normal"].T)[cell]  # how far each tile leans towards each of its cracks
-        edge = (st["far"] - st["side"] * shift).min(1)
-        blast = np.exp(-s.since / 1.1)
-        gap = pop * (0.026 + 0.024 * ear.thump + 0.07 * blast)
-        jump = hot[cell]
-        tile = np.clip((edge - gap - 0.04 * jump) * 45, 0, 1)
-        clay = (1 - tile) * np.clip((edge + 0.10) * 30, 0, 1)
-        missing = st["gone"][cell]
-        rimmed = np.clip(1 - np.abs(edge - gap - 0.03) * 22, 0, 1)
-        face = tile * (1 - missing) * np.where(st["green"][cell] > 0.80, 0.60, 0.03)
-        heat = clay * (0.55 + 0.45 * ear.thump + 0.3 * blast) + missing * rimmed * 0.8
-        dim = 1 - 0.35 * h.shine
-        if inside_out:
-            orange += pop * dim * face * 1.5
-            green += pop * heat * 0.62
+        i, q, tile = st["front"], st["q"], st["tile"]
+        blast = float(np.exp(-s.since / 1.5))
+        glaze, bed = (c["clay"], c["celadon"]) if inside_out else (c["celadon"], c["clay"])
+        half = 0.37 - 0.03 * ear.thump - 0.07 * blast   # the seam opens on each kick
+        if scene == 2:   # rows, every other one going the other way, a quarter tile a beat
+            way = np.where(st["band"] % 2, 1, -1)
+            along = st["fx"] * 1.25 + way * st["shift"] + 0.25
+            solid = np.abs(along % 1 - 0.5) < 0.36
+            seam = ~solid
+            shade = np.where(st["band"] % 2, 0.95, 0.70)
+            wet = st["wet8"][(st["band"] * 2 + np.floor(along).astype(int)) % 8]
         else:
-            green += pop * dim * face
-            orange += pop * heat
-    rgb += white[:, None] * c["wet"] + green[:, None] * c["celadon"]
-    rgb += deep[:, None] * c["deep"] + brown[:, None] * c["tea"] + orange[:, None] * c["clay"]
+            off = np.abs(q - st["nudge"][tile])
+            solid = off < half
+            seam = (np.abs(q) > 0.36) & ~solid
+            shade = (0.68 + 0.14 * (tile % 3))
+            wet = st["wet8"][tile]
+            if scene == 1:   # half of them have dropped off, and only the outline is left
+                gone = (tile + ear.beats // 8) % 2 == 0
+                line = solid & gone & (st["rim"] | (off > half - 0.05))
+                solid = solid & ~gone
+                rgb[i] += glaze * (line * 0.40 * pop)[:, None]
+        lit = pop * (1 - 0.2 * h.shine)
+        rgb[i] += (glaze + (c["wet"] - glaze) * (0.75 * wet * s.hero_light)[:, None]) * (solid * shade * lit)[:, None]
+        rgb[i] += bed * (seam * pop * (0.80 + 0.20 * ear.thump))[:, None]
+        # behind the tiles the bed glows a little way down the rails, further on the kick
+        r = st["rail"]
+        rgb[r] += bed * ((st["deepness"] < 0.20 + 0.16 * ear.thump + 0.5 * blast) * pop * 0.6)[:, None]
     rgb *= s.light
     glow = hot[cell] * alive * s.hero_light
-    if pop > 0.03:
-        glow = glow * (tile * pop + (1 - pop))
-    rgb += glow[:, None] * (c["clay"] * 0.85 + c["wet"] * 0.35 if inside_out else c["wet"] * 0.95)
+    rgb += glow[:, None] * c["wet"] * (0.8 * (1 - pop) * breath)
+    np.clip(rgb, 0, 1, out=rgb)

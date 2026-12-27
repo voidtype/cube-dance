@@ -103,7 +103,7 @@ def render(f, rgb):
         st["ring"] += go + 0.45 * beats
         ways = (1, -1) if s.drops >= 2 else (1,)
         for way in ways:
-            behind = (way * (st["ring"] - st["lap"])) % 4
+            behind = (st["ring"] - way * st["lap"]) % 4
             tail = 1.35 if len(ways) == 2 else 2.3
             jet(rgb, st, c, st["deep"], (behind - 0.22) % 4, tail * (0.75 + 0.25 * h.level), power)
             rgb *= (1 - (behind < 0.3) * (st["deep"] > 0))[:, None]

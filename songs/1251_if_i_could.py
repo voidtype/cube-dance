@@ -3,15 +3,17 @@ as fast, each with a small moon on the far side. A little gold dot waits at the 
 glows with the singer, who is the hero. Only when the worlds stand in line at the front does a gold path open
 between them, up one post: the dot runs for it, and every time the path shuts in its face and it slides back.
 Kicks send a wave out of the lower world, snares out of the upper one.
-The drop holds the worlds in line for once. The dot goes, all the way up and over, and the path closes in solid
-gold behind it. On the second they go up both posts together, and on the third the worlds are let go again.
+The drop holds the worlds in line for once. The dot goes, big and white, and wide gold blocks follow it up the
+posts and over, a step on every beat with black between. On the second drop the worlds have changed places, green
+on top, and the gold pours down. On the third they leave their squares: both travel the front posts, pass
+through each other half way, and there is only gold where they touch.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Score
 
 API = 1
 SONG = {"title": "If I Could", "artist": "Camo & Krooked/Joe Killington", "bpm": 175, "seconds": 231}
-SWATCHES = {"clay": "#ff4a1c", "sea": "#00c896", "gold": "#ff9800", "dot": "#fff3cf", "deep": "#3a1470"}
+SWATCHES = {"clay": "#ff4a1c", "sea": "#00c896", "gold": "#ff9800", "dot": "#fffaf0", "deep": "#3a1470"}
 TOP, LOW = 1.22, -1.22
 
 
@@ -27,8 +29,30 @@ def setup(cube):
     return {"hero": Hero("voice"), "score": Score(), "p": p, "sq": np.square(p).sum(axis=1), "y": y, "front": front, "left": x < 0,
             "climb": climb.astype(np.float32), "lap": lap.astype(np.float32), "top": y > 1.05, "low": y < -1.05,
             "w": np.where(front, 1.0, 0.34 + 0.12 * (z + 1.3)).astype(np.float32),
-            "go": 0.45, "waves": [9.0, 9.0], "hit": [0.0, 0.0], "size": [0.6, 0.6], "launch": 999.0, "launches": 0,
-            "dot": 0.5, "side": 0, "shut": 0.0, "wake": np.zeros((2, 81), np.float32), "line": 0.0, "was": 0.0}
+            "go": 0.45, "waves": [9.0, 9.0], "hit": [0.0, 0.0], "size": [0.6, 0.6], "dot": 0.5, "side": 0, "shut": 0.0, "was": 0.0,
+            "song": None, "starts": ()}
+
+
+def _marked(f, s, st):
+    """Beats to the next chorus and since the last, which one that was, and whether it's still going."""
+    song = f.track if f.track and f.track.phrase else None
+    if song:
+        parts = song.phrases
+        if st["song"] != (song.id, len(parts)):
+            st["song"] = (song.id, len(parts))
+            st["starts"] = [b.time for a, b in zip(parts, parts[1:]) if b.kind == "chorus" != a.kind]
+        starts, here = st["starts"], song.elapsed
+        if starts:
+            n = sum(t <= here for t in starts)
+            return ((starts[n] - here) / s.span if n < len(starts) else 99.0,
+                    (here - starts[n - 1]) / s.span if n else 999.0, n, song.phrase.kind == "chorus")
+    return s.togo, s.since, s.drops, s.storm > 0.5
+
+
+def _snap(beat):
+    """Counts beats, but jumps to each new one instead of gliding there."""
+    q = min(1.0, (beat % 1.0) / 0.35)
+    return np.floor(beat) + q * q * (3 - 2 * q)
 
 
 def _linger(turn):
@@ -71,18 +95,16 @@ def render(f, rgb):
     level, drive = float(h.level), float(s.drive)  # plain floats keep the arrays small and quick
     beats = f.dt / s.span
     if f.discontinuity:
-        st.update(launch=999.0, waves=[9.0, 9.0], dot=0.5, shut=0.0)
-        st["wake"][:] = 0
+        st.update(waves=[9.0, 9.0], dot=0.5, shut=0.0)
     alive = 0.12 + 0.88 * min(1.0, 3 * float(f.energy))
     w = st["w"] * np.float32(alive)
-    st["launch"] = min(999.0, st["launch"] + beats)
-    if s.drop:
-        st["launch"] = 0.0
-        st["launches"] += 1
-    flying = st["launch"] < 64
-    kind = (st["launches"] - 1) % 3
-    held = flying and not (kind == 2 and st["launch"] > 16)
-    hold = float(np.clip(s.togo / 14, 0, 1))
+    togo, since, nth, chorus = _marked(f, s, st)
+    flying = nth > 0 and (chorus or since < 64) and togo > 8 and (drive > 0.2 or since < 8)
+    kind = (max(nth, 1) - 1) % 3
+    launch = min(since, 999.0)
+    roam = flying and kind == 2                        # the third drop: they leave their squares
+    swap = flying and kind == 1                        # the second: they've changed places
+    hold = float(np.clip((togo - 1) / 14, 0, 1)) if not flying else 1.0
     for i, hit in enumerate((ear.kick, ear.snap)):
         st["waves"][i] += beats
         st["hit"][i] *= float(np.exp(-beats / 0.4))
@@ -90,26 +112,29 @@ def render(f, rgb):
             st["waves"][i], st["hit"][i] = 0.0, 1.0
 
     # --- the two worlds ---------------------------------------------------------------------
-    if held:
+    if flying:
         near = round(st["go"])
         st["go"] += (near - st["go"]) * (1 - np.exp(-beats / 0.12))
     else:
         st["go"] = (st["go"] + beats / 16 * (0.6 + 0.4 * drive)) % 64
     go = float(st["go"])
     worlds = np.zeros_like(st["y"])
-    for i, (tone, laps, y, ring) in enumerate((("sea", 2 * go, LOW, "low"), ("clay", go, TOP, "top"))):
+    for i, (tone, laps, y, ring) in enumerate((("sea", 2 * go, TOP if swap else LOW, "top" if swap else "low"),
+                                               ("clay", go, LOW if swap else TOP, "low" if swap else "top"))):
+        if roam:
+            break
         here = _linger(laps)
-        want = (0.62 + 0.20 * flying) * (0.45 + 0.55 * hold)
+        want = (0.62 + 0.28 * flying) * (0.45 + 0.55 * hold)
         st["size"][i] += (want - st["size"][i]) * (1 - float(np.exp(-beats / 0.3)))
         r = float(st["size"][i] + 0.20 * st["hit"][i])
         far = _far(st, _spot(here, y))
         # cloud bands turn on the world, so it can be seen to roll
         bands = 0.55 + 0.45 * (((st["lap"] - here) * 14 + go * 6) % 1.0 > 0.35)
-        disc = np.clip((r - far) / 0.03, 0, 1) * bands
+        disc = np.clip((r - far) / 0.03, 0, 1) * (1.0 if flying else bands)
         moon = np.clip((0.34 + 0.12 * st["hit"][i] - _far(st, _spot(_linger(laps + 0.5), y))) / 0.03, 0, 1)
         # the tail each one drags round its square
         behind = (here - st["lap"]) % 1.0
-        tail = st[ring] * np.clip(1 - behind / 0.24, 0, 1) ** 2 * (not held) * 0.55 * hold
+        tail = st[ring] * np.clip(1 - behind / 0.24, 0, 1) ** 2 * (not flying) * 0.55 * hold
         reach = st["waves"][i] * 1.7 + r
         shell = np.clip(1.5 - 1.5 * np.abs(far - reach) / 0.17, 0, 1) * float(np.exp(-st["waves"][i] / 1.1)) * drive * hold
         body = np.maximum(np.maximum(disc * (0.75 + 0.25 * st["hit"][i]), 0.7 * moon), np.maximum(tail, shell))
@@ -118,24 +143,41 @@ def render(f, rgb):
 
     # --- the path and the dot ---------------------------------------------------------------------
     climb, left = st["climb"], st["left"]
-    wake = st["wake"]
-    wake *= np.exp(-beats / (5.0 if flying else 0.6))
     st["shut"] *= np.exp(-beats / 0.6)
     dots = []
     if flying:
-        # one goes every two bars at first, then every bar
-        every = 8 if st["launch"] < 32 else 4
-        at = 2.0 * min(1.0, (st["launch"] % every) / 3.2)
-        side = int(st["launch"] // every) % 2
-        dots = [(at, side)] if kind == 0 and st["launch"] < 32 else [(at, 0), (at, 1)]
-        cells = np.arange(81) / 40
-        for d, k in dots:
-            wake[k] = np.where((cells <= d) & (cells > d - 0.3), 1.0, wake[k])
-        dots = dots if at < 2 else []
+        # Every step lands on the beat. A block is a metre of solid gold, and so is the gap behind it.
         st["dot"] = 0.5
-        chevron = ((climb * 5 - st["launch"] * 0.8) % 1.0) < 0.62  # the gold keeps climbing
-        path = np.where(left, wake[1][(climb * 40).astype(int)], wake[0][(climb * 40).astype(int)]) * (0.35 + 0.65 * chevron)
-        path = np.maximum(path, 0.30 + 0.4 * float(np.exp(-st["launch"] / 3)) + 0.4 * st["hit"][0] * chevron) * st["front"]  # open, and waiting
+        front, act = st["front"], int(launch // 32) % 2
+        if roam:
+            # From rail to rail along both posts in four beats, meeting half way
+            q = (launch / 4 + 0.32) % 2.0
+            q = q if q < 1 else 2 - q
+            q = q * q * (3 - 2 * q)
+            where = {"sea": 2 * q, "clay": 2 - 2 * q}
+            half = 0.40 + 0.05 * st["hit"][0]
+            on = {k: front & (np.abs(climb - v) < half) for k, v in where.items()}
+            for k in ("sea", "clay"):
+                rgb[on[k]] = c[k] * 0.95 * alive
+                # each leaves its square glowing round the back
+                rgb += c[k] * ((~front & st["low" if k == "sea" else "top"]) * (0.30 + 0.30 * st["hit"][k == "clay"]) * alive)[:, None]
+            path = on["sea"] & on["clay"]
+            worlds = np.zeros_like(worlds)
+            dots = [(1.0, 0), (1.0, 1)] if abs(where["sea"] - 1) < half else [(v, k) for v in where.values() for k in (0, 1)]
+        else:
+            beat = _snap(launch)
+            way = climb if kind == 0 else 2 - climb                # up and over, or pouring down
+            wide, gap = (0.36, 0.72) if kind == 0 else (0.62, 0.93)
+            lane = np.where(left & bool(act == 0) & (kind == 0), 0.5 * gap, 0.0)   # posts take turns, then go as one
+            moved = (0.36 if kind == 0 else 0.31) * beat
+            path = front & (((moved - way + lane) % gap) < wide)
+            if launch < 1 and kind == 0:                          # the launch itself: the gold shuts behind the dot
+                path = front & (way < 2.2 * launch)
+            path = path * (0.78 + 0.22 * st["hit"][0])
+            for k in (0, 1):
+                d = ((launch / 4 + 0.5 * k * (act == 0)) % 1.0) * 2.2
+                if d < 2:
+                    dots.append((d if kind == 0 else 2 - d, k))
     else:
         t = ((go + 0.5) % 1.0 - 0.5) * 16  # beats from being in line
         if st["was"] > 4 and t < 0:
@@ -165,12 +207,16 @@ def render(f, rgb):
     path = (np.broadcast_to(path, climb.shape) * (1 - worlds)).astype(np.float32)  # it runs from world to world, never over them
     rgb *= (1 - 0.85 * np.clip(path, 0, 1))[:, None]
     rgb += c["gold"] * (path * alive)[:, None]
-    rgb *= s.light
+    lit = 1.0 if flying and launch < 4 else s.light
+    if togo < 1:
+        lit = 0.0
+    rgb *= lit
     for d, k in dots:
         far = _far(st, _up(d, k))
-        glow = np.clip(1 - far / (0.22 + 0.55 * level), 0, 1)
-        core = np.clip(1.5 - far / (0.26 if flying else 0.15), 0, 1)
-        lit = (0.9 * glow * alive * s.hero_light)
-        rgb *= (1 - core * s.hero_light)[:, None]
-        rgb += c["gold"] * lit[:, None] + c["dot"] * (core * alive * s.hero_light)[:, None]
+        shown = float(max(s.hero_light, flying))
+        core = np.clip(((0.32 if roam else 0.42) - far) / 0.05, 0, 1) if flying else np.clip(1.5 - far / 0.18, 0, 1)
+        rgb *= (1 - core * shown)[:, None]
+        if not flying:
+            rgb += c["gold"] * (np.clip(1 - far / (0.22 + 0.55 * level), 0, 1) * (0.9 * alive * shown))[:, None]
+        rgb += c["dot"] * (core * alive * shown)[:, None]
     np.minimum(rgb, 1, out=rgb)

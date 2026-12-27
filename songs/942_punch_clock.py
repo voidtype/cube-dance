@@ -74,8 +74,8 @@ def render(f, rgb):
             at = [(i + j * 8) % 24 for j in range(3)]
             if twice:
                 at += [(-i - j * 8) % 24 for j in range(3)]
-            for q in (ring[at], st["far"][at]):
-                hole[q], hot[q] = 1, 1
+            hole[ring[at]], hot[ring[at]] = 1, 1
+            hole[st["far"][at]] = 1  # seen right through the card
         bite = st["post"][:, :, [row, min(5, row + 1)] if n % 4 == 3 else [row]] if jam else \
             st["post"][side][:, [row, min(5, row + 1)] if n % 4 == 3 else [row]]
         hole[bite.ravel()], hot[bite.ravel()] = 1, 1
@@ -105,7 +105,7 @@ def render(f, rgb):
         level = 0.62 + 0.35 * st["press"]
     else:
         bar = (n + (min(1.0, f.audio.beat * 3) if ear.drive > 0.4 else 0)) % 16
-        card = (g.z > 0.70 - 0.9 * (n // 16 % 2)) & (g.x < -1.1 + 2.4 * min(1.0, bar / 6 + 0.35) * squeeze)
+        card = (g.z > 0.70) & (g.x < -1.1 + 2.4 * min(1.0, bar / 6 + 0.35) * squeeze)
         level = (0.30 + 0.16 * ear.rumble + 0.10 * st["press"]) * (0.35 + 0.65 * squeeze)
     paper = st["square"] * card * (1 - hole[st["cell"]]) * st["depth"] * level * work * alive
     rgb += paper[:, None].astype(np.float32) * c["card"]

@@ -4,8 +4,10 @@ The four posts are its limbs, slack and creased: short dull cream cushions with 
 is a squeeze of the bulb. The cushions swell until the folds are only tight seams, the shoulders and hips
 balloon out along the rails, and a tangerine needle climbs across the top edge in front of the crowd. The
 voice runs round the limbs as a tangerine cuff. Too stiff to bend, the suit only trembles. Then somebody pops
-the glove ring: a turquoise shock shoots out of one top front corner, and all four limbs flap empty, whipping
-from side to side on the beat, before the doctor starts pumping again. The next pop is the other glove.
+the glove ring: a white-hot turquoise shock shoots from one top front corner across the whole front in a quarter of a
+beat, and the limbs flap empty, whipping from side to side on the beat, before the doctor starts pumping again.
+The next pop is the other glove, and the limbs whip top against bottom. Turquoise is only ever seen in a drop:
+in the verses a full suit just hisses back down, cream and tangerine, and is pumped up again.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -13,7 +15,7 @@ from cube_dance.songkit import Hero, Place, Score
 API = 1
 SONG = {"title": "16 - Doctor Pressure (feat. Miami Sound Machine) (Dirty Radio Edit)", "artist": "",
         "bpm": 129.02, "seconds": 204}
-SWATCHES = {"cloth": "#d9b77e", "tight": "#fff0cc", "needle": "#ff6a00", "air": "#00e6c8", "deep": "#0064a8"}
+SWATCHES = {"cloth": "#d9b77e", "tight": "#fff0cc", "needle": "#ff6a00", "air": "#00e6c8", "deep": "#0064a8", "blaze": "#a0f0ff"}
 FOLDS = 5
 
 
@@ -32,12 +34,12 @@ def setup(cube):
             "suit": np.select([g.z > 0.5, g.z > -0.7], [1.0, 0.6], 0.0).astype(np.float32), "dial": g.edge == 10,
             "side": np.sign(g.x), "face": np.where(np.abs(g.x) > np.abs(g.z), np.sign(g.x), np.sign(g.z)),
             "load": 0.1, "shown": 0.1, "squeeze": 9.0, "loose": 99.0, "count": 0, "glove": 1, "go": 0.0,
-            "cuffs": [], "flap": 0.0, "whip": 9.0, "way": 1.0}
+            "leak": False, "cuffs": [], "flap": 0.0, "whip": 9.0, "way": 1.0}
 
 
-def pop(st):
-    st["loose"], st["count"], st["load"] = 0.0, 0, 0.0
-    st["glove"] ^= 1
+def pop(st, glove):
+    st["loose"], st["count"], st["load"], st["leak"] = 0.0, 0, 0.0, False
+    st["glove"], st["whip"] = glove, 0.0
     st["cuffs"].clear()
 
 
@@ -48,7 +50,7 @@ def render(f, rgb):
     ear, beats = s.ear, f.dt / s.span * (0 if f.freeze else 1)
     if f.discontinuity:
         st["load"] = st["shown"] = 0.1
-        st["loose"], st["count"], st["squeeze"] = 99.0, 0, 9.0
+        st["loose"], st["count"], st["squeeze"], st["leak"] = 99.0, 0, 9.0, False
         st["cuffs"].clear()
     alive = min(1.0, 3 * f.energy)
     goal = max(s.storm, min(1.0, 1.2 * s.drive)) if alive > 0.3 else 0.0
@@ -64,14 +66,24 @@ def render(f, rgb):
     if squeeze and alive > 0.12 and not empty:
         st["squeeze"] = 0.0
         st["count"] += 1
-        st["load"] = min(1.0, st["load"] + (1 / 15 if go > 0.35 else 1 / 24))
-    if s.drop or (go > 0.6 and st["count"] >= 16 and ear.beat and s.togo > 16):
-        pop(st)  # sixteen squeezes, then the ring goes again
+        if not st["leak"]:
+            st["load"] = min(1.0, st["load"] + (1 / 15 if go > 0.35 else 1 / 24))
+    if s.drop:
+        pop(st, (s.drops - 1) % 2)
         empty = True
+    elif st["count"] >= 16 and ear.beat and s.togo > 16 and s.storm > 0.7:
+        pop(st, st["glove"] ^ 1)  # sixteen squeezes, then the ring goes again, but only in a storm
+        empty = True
+    elif st["count"] >= 18 and s.storm <= 0.7 and s.togo > 24:
+        st["leak"], st["count"] = True, 0  # in a verse it only hisses back down
+    if st["leak"]:
+        st["load"] -= beats / 8
+        if st["load"] < 0.12:
+            st["leak"], st["count"] = False, 0
     st["shown"] += (st["load"] - st["shown"]) * (1 - np.exp(-beats / (0.10 if st["load"] > st["shown"] else 0.4)))
     puff = np.exp(-st["squeeze"] / 0.35)
     p = st["shown"]
-    slack = min(1.0, st["loose"] / 16) ** 4 if empty else 1.0  # how far the cloth has settled again
+    slack = min(1.0, st["loose"] / 16) ** 8 if empty else 1.0  # how far the cloth has settled again
 
     # --- the limbs: cushions that swell until the folds are seams --------------------------------
     full = 0.24 + 0.66 * p + 0.10 * puff
@@ -80,19 +92,22 @@ def render(f, rgb):
     cloth = cushion * (0.30 + 0.38 * p + 0.35 * puff) * tremble
     tight = np.clip(1.5 - np.abs(st["crease"] - full) / 0.10, 0, 1) * st["post"] * (p * 0.9 + 0.4 * puff)
     # shoulders and hips balloon out along the rails, in rings
-    reach = 0.32 + 0.80 * p + 0.10 * puff
+    reach = 0.32 + 0.52 * p + 0.10 * puff
     bulge = np.clip((reach - st["arm"]) * 12, 0, 1) * ~st["post"]
     pleat = 0.25 + 0.75 * (np.cos(st["arm"] * 21) > -0.45 + 0.6 * (1 - p))
     cloth = cloth + bulge * pleat * p * (0.38 + 0.30 * puff)
     tight = tight + np.clip(1.5 - np.abs(st["arm"] - reach) / 0.05, 0, 1) * ~st["post"] * p
-    cloth, tight = (v * slack * st["suit"] for v in (cloth, tight))
+    held = slack * (1 - 0.42 * p)  # a full suit is stiff and dull, so the pop has somewhere to go
+    cloth, tight = (v * held * st["suit"] for v in (cloth, tight))
 
     # --- the glove ring goes ---------------------------------------------------------------------
-    air = deep = np.zeros(g.n, np.float32)
+    air = deep = blaze = np.zeros(g.n, np.float32)
     if empty:
         away, t = st["pops"][st["glove"]], st["loose"]
-        front = 0.5 + t * 4.5  # metres
-        wave = np.clip(1 - np.abs(front - away - 0.35) / 0.40, 0, 1)
+        front = 0.5 + t * 15  # metres: right across the front in a quarter of a beat
+        behind = front - away
+        head = np.clip(1 - np.abs(behind - 0.35) / 0.45, 0, 1)
+        wake = (behind > 0) * np.exp(-max(0.0, t - 0.25) / 0.5)
         gush = np.clip(1 - away / (1.7 - 0.09 * t), 0, 1) * (np.sin(away * 13 - t * 14) > -0.1)
         # the limbs whip: a wave runs down each one, thrown to the other side on every beat
         if ear.beat or ear.kick and st["whip"] > 0.5:
@@ -101,22 +116,24 @@ def render(f, rgb):
         st["flap"] += beats * 0.5
         snap = np.exp(-st["whip"] / 0.45)
         bend = np.sin(6.0 * g.up + 6.283 * st["flap"] + st["limb"] * 1.3)
-        lean = np.clip(0.5 + 3.5 * (bend * 0.8 + st["way"] * st["side"] * 0.45 - 0.1), 0, 1)
-        flap = lean * st["post"] * (front > away) * (0.8 + 0.45 * snap) * st["suit"]
+        lean = np.clip(0.5 + 3.5 * (bend * 0.8 + st["way"] * (np.sign(g.y) if st["glove"] else st["side"]) * 0.6), 0, 1)
+        body = np.where(g.z > 0.5, 1.0, 0.45) * (front > away)
+        flap = lean * st["post"] * body
         # and the rails gust along with them
-        gust = np.sin(st["arm"] * 5.0 - 6.283 * st["flap"] * 2 + st["limb"]) > 0.7
-        blow = gust * ~st["post"] * (front > away) * (0.4 + 0.5 * snap + 0.2 * ear.rumble) * (st["suit"] > 0)
+        gust = np.sin(st["arm"] * 5.0 - 6.283 * st["flap"] * 2 + st["limb"]) > 0.1
+        blow = gust * ~st["post"] * (0.45 + 0.55 * snap) * (st["suit"] > 0) * body
         left = 1 - slack
-        air = (np.maximum(np.maximum(wave, gush * 0.9), flap)) * left * st["front"]
-        deep = (blow + (1 - lean) * st["post"] * (front > away) * 0.4 * (st["suit"] == 1)) * left * st["front"]
+        air = np.maximum(np.maximum(np.maximum(head, wake), gush * 0.9), np.maximum(flap, blow)) * left * st["front"]
+        deep = (1 - lean) * st["post"] * body * 0.8 * left * (g.z > 0.5)
+        blaze = np.maximum(head, np.maximum(0.7 * wake, 0.95 * snap * np.maximum(flap, 0.7 * blow))) * left * (g.z > 0.5)
 
-    paint = np.stack((c["cloth"], c["tight"], c["air"], c["deep"])).T.astype(np.float32)
-    rgb += (paint @ np.stack((cloth, tight, air, deep)).astype(np.float32)).T * (alive * s.light * (1 - 0.85 * hush))
+    paint = np.stack((c["cloth"], c["tight"], c["air"], c["deep"], c["blaze"])).T.astype(np.float32)
+    rgb += (paint @ np.stack((cloth, tight, air, deep, blaze)).astype(np.float32)).T * (alive * s.light * (1 - 0.85 * hush))
 
     # --- the needle climbs the top edge, and the voice is a cuff round the limbs ---------------------
     at = -0.92 + 1.84 * min(1.0, p + 0.05 * puff) + 0.02 * np.sin(st["squeeze"] * 30) * p
     if empty:
-        at = max(at, 0.92 - 1.9 * st["loose"])
+        at = 0.92 - 8 * st["loose"]  # it drops right off the dial
     needle = st["dial"] * (np.clip(1.5 - np.abs(g.x - at) / 0.06, 0, 1) * 1.2 + (g.x < at) * 0.30 * (g.x > -1))
     if h.note and alive > 0.12:
         st["cuffs"] = (st["cuffs"] + [[0.0, 0.12 + 0.76 * float(np.clip(h.pitch, 0, 1))]])[-3:]

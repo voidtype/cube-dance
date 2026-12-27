@@ -9,13 +9,14 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Atlantis", "artist": "Enei", "bpm": 175, "seconds": 353}
-SWATCHES = {"jet": "#dfeaff", "cherry": "#ff1408", "hot": "#ffb060", "clay": "#b8431a", "dusk": "#3a1a9c", "lamp": "#5cff9a"}
+SWATCHES = {"jet": "#dfeaff", "cherry": "#ff1408", "hot": "#ffb060", "clay": "#b8431a", "dusk": "#3a1a9c", "lamp": "#2f7bff"}
 
 
 def setup(cube):
     g = Place(cube)
     return {"hero": Hero("bass", 45, 240), "score": Score(), "at": g,
-            "front": (0.35 + 0.65 * np.clip((g.z + 1) / 2, 0, 1)).astype(np.float32),
+            "front": (0.12 + 0.88 * np.clip((g.z + 1) / 2, 0, 1)).astype(np.float32),
+            "nose_on": np.clip(g.z, 0.05, 1).astype(np.float32) ** 2,  # the pair is seen from the crowd only
             "floor": g.y < -0.82, "roof": g.y > 0.82, "face": g.z > 0.82,
             # from the middle of each side of the front out to its corners
             "out": np.minimum(np.maximum(np.abs(g.x), np.abs(g.y)), np.where(g.post, np.abs(g.y), np.where(np.abs(g.x) < 0.95, np.abs(g.x), np.abs(g.z)))).astype(np.float32),
@@ -31,7 +32,8 @@ def render(f, rgb):
         st["booms"].clear()
     alive = min(1.0, 4 * f.energy)
     st["loud"] += (max(s.drive, 1.0 if s.since < 20 else 0) - st["loud"]) * (1 - np.exp(-step / 0.8))
-    loud = st["loud"]
+    waiting = s.drops == 0 and f.track and f.track.phrase and f.track.phrase.kind != "chorus"
+    loud = st["loud"] * (0.4 if waiting else 1.0)  # still bolted together until the first drop
     st["beats"] += step
     now = st["beats"]
     st["heat"] += (h.level - st["heat"]) * (1 - np.exp(-step / (0.10 if h.level > st["heat"] else 0.7)))
@@ -46,28 +48,30 @@ def render(f, rgb):
     band = (0.9 * g.x + 0.5 * g.z + st["slide"]) % 1.0
     clay = st["floor"] * np.clip((0.24 - np.abs(band - 0.5)) * 20, 0, 1)
     rgb += c["clay"] * (clay * (0.30 + 0.35 * ear.rumble))[:, None]
-    haze = (1 - g.z) / 2 * np.clip((0.26 - np.abs((0.8 * g.y + 0.5 * st["slide"]) % 1.0 - 0.5)) * 14, 0, 1)
+    haze = (1 - g.z) / 2 * np.clip((0.17 - np.abs((0.8 * g.y + 0.5 * st["slide"]) % 1.0 - 0.5)) * 14, 0, 1)
     rgb += c["dusk"] * (haze * (0.55 + 0.35 * ear.rumble))[:, None]
 
     if not solo or s.since < 3.5:
         # --- bolted together: airliner below, glider on top, struts between
+        near = st["nose_on"] * (1.0 if solo else 0.62)
+        bump = 0.05 * np.sin(now * 2 * np.pi / 8) + 0.05 * heat * np.sin(now * 2 * np.pi * 1.5)  # rough air
         fall = 0.0 if not solo else 0.9 * s.since**1.5
-        hull = -0.86 - fall
+        hull = -0.86 + bump - fall
         body = np.clip((0.17 - np.abs(g.y - hull)) * 25, 0, 1)
         panes = np.where((g.x * 7 + 0.5 * now) % 1.0 < 0.35, 0.25, 1.0)
         fin = g.post * (g.x > 0.8) * np.clip((0.62 - np.abs(g.y - hull - 0.45)) * 20, 0, 1)
-        rgb += c["jet"] * ((body * panes + 0.7 * fin) * front * (0.55 + 0.25 * ear.thump))[:, None]
+        rgb += c["jet"] * ((body * panes + 0.7 * fin) * near * (0.55 + 0.25 * ear.thump))[:, None]
         if not solo:
             creak = 0.10 + 0.95 * heat
             rung = np.abs(g.y + 0.05) < 0.62 * creak
             strut = g.post * (g.x * g.z < 0.9) * rung * (0.55 + 0.45 * np.sin(26 * g.y - 1.2 * now) ** 2)
-            rgb += belly * (strut * front * (0.35 + 0.65 * heat))[:, None]
+            rgb += belly * (strut * near * (0.35 + 0.65 * heat))[:, None]
             nose = -0.80 + 0.10 * np.sin(now * 2 * np.pi / 32)
-            wing = np.clip((0.15 - np.abs(g.y - 0.88 - 0.05 * np.sin(now * 2 * np.pi / 16) * g.x)) * 25, 0, 1) * (g.x > nose)
+            wing = np.clip((0.15 - np.abs(g.y - 0.88 - bump - 0.05 * np.sin(now * 2 * np.pi / 16) * g.x)) * 25, 0, 1) * (g.x > nose)
             tiles = np.where((g.x * 5 - g.z * 3) % 1.0 < 0.5, 1.0, 0.45)
-            rgb += c["cherry"] * (wing * tiles * front * (0.28 + 0.7 * heat))[:, None]
+            rgb += c["cherry"] * (wing * tiles * near * (0.28 + 0.7 * heat))[:, None]
             tip = np.clip(1.5 - np.abs(g.x - nose) * 14, 0, 1) * st["roof"]
-            rgb += c["jet"] * (tip * front * 0.9)[:, None]
+            rgb += c["jet"] * (tip * near * 0.9)[:, None]
 
     if solo:
         # --- alone. The bank is thrown over every bar, and each kick shoves it further
@@ -90,8 +94,8 @@ def render(f, rgb):
         # plasma torn upwards off the belly
         flame = np.clip(gap / (0.55 + 0.75 * heat), 0, 1)
         lick = np.square(np.sin(9 * g.lane * 6.28 + 7 * gap - 2.6 * now))
-        plume = (gap > 0) * (1 - flame) ** 1.3 * (0.30 + 0.70 * lick)
-        rgb += c["cherry"] * (plume * front * (0.45 + 0.65 * heat))[:, None]
+        plume = (gap > 0) * (1 - flame) ** 1.3 * (0.04 + 0.96 * lick)
+        rgb += c["cherry"] * (plume * front * (0.60 + 0.65 * heat))[:, None]
         if scene == "pair" and s.since > 16:  # the jumbo comes back alongside, banked the other way
             other = g.y + 0.10 + roll * g.x + nose * g.z
             big = np.clip((0.17 - np.abs(other)) * 25, 0, 1) * np.where((g.x * 4 + g.y * 5 + now) % 1.0 < 0.3, 0.3, 1.0)
@@ -109,7 +113,7 @@ def render(f, rgb):
             edge = 1.5 * age - lag
             if edge > 0:
                 bar = np.clip((0.085 - np.abs(st["out"] - edge)) * 30, 0, 1)
-                rgb += c["jet"] * (bar * front * power * strong * loud * np.exp(-age / 1.0))[:, None]
+                rgb += c["jet"] * (bar * front * power * strong * max(0.0, 1.6 * loud - 0.6) * np.exp(-age / 1.0))[:, None]
 
     # runway lights: down the sides towards the crowd, then in along the front to the middle
     st["lamps"] += step
@@ -122,7 +126,7 @@ def render(f, rgb):
     if solo:  # the hero: the glider itself, its belly as hot as the bass
         core = c["cherry"] * 0.9 + (c["jet"] - c["cherry"] * 0.9) * float(np.clip(1.5 * heat - 0.45, 0, 1))
         rgb *= (1 - 0.85 * wing)[:, None]
-        rgb += core * (wing * (0.5 + 0.35 * g.z.clip(0, 1) + 0.25 * heat) * alive * hold * s.hero_light)[:, None]
+        rgb += core * (wing * (0.62 + 0.38 * g.z.clip(0, 1) + 0.25 * heat) * alive * hold * s.hero_light)[:, None]
     if s.since < 2.5:  # the bolts
         burst = np.clip((0.12 + 0.35 * s.since - np.abs(g.y + 0.1)) * 18, 0, 1) * g.post
         rgb += c["hot"] * (burst * front * np.exp(-s.since / 0.8))[:, None]

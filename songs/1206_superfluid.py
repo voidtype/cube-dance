@@ -113,7 +113,8 @@ def render(f, rgb):
         gone = (st["way"] - st["creep"]) % 2.0      # long fingers of film, one behind another
         finger = np.clip(1 - gone / 0.6, 0, 1) ** 0.7
         head = np.clip(2 - np.abs(gone - 0.04) / 0.035, 0, 1)
-        dry = st["thin"] & (y > level) & ((st["way"] > level + HALF) & (st["way"] < 5.6))
+        near = (st["glass"] > 0.9) | (lamp < 0.3) & (calm > 0.5)   # all round in the quiet, else on the crowd's side
+        dry = near & st["thin"] & (y > level) & ((st["way"] > level + HALF) & (st["way"] < 5.6))
         rgb += c["film"] * (dry * finger * (0.40 + 0.35 * st["note"]) * film * alive * s.light)[:, None]
         rgb += c["silver"] * (dry * head * (0.7 + 0.5 * st["note"]) * film * alive * s.hero_light)[:, None]
     # beads swell underneath, then let go and are gone

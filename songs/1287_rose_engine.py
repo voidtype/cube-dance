@@ -5,8 +5,11 @@ petals build up in perfect fours, with blued steel showing in the quiet parts.
 The lead cuts facets: every note flares four matching blocks of the dial at once, pitch choosing where.
 Before a drop the dial is wiped back to one thin line. The drop changes the cam and cuts a second rosette
 in ruby against the first. The kick throws the ruby petals open, the snare clicks the chuck round a
-notch, the bass widens the cut, and where the two patterns cross it burns white. From the second drop
-the ruby is cut as solid petals.
+notch, the bass widens the cut, and where the two patterns cross it burns white.
+
+From the second drop the ruby isn't a line any more but a stone: broad petals, and one whole side of the
+front face inlaid solid red, which the snare clicks round to the next side. In every other scene its
+opposite is set too, and the pair turns together.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score, TAU
@@ -27,7 +30,9 @@ def setup(cube):
     return {"hero": Hero("lead", 290, 900), "score": Score(), "r": (r - 1.18).astype(np.float32),
             "turn": (turn / TAU % 1).astype(np.float32), "cos": np.cos(turn).astype(np.float32),
             "sin": np.sin(turn).astype(np.float32), "front": (0.45 + 0.55 * np.clip(at.z + 0.6, 0, 1)).astype(np.float32),
-            "lobes": lobes, "cut": 0.0, "passes": 1.0, "spin": 0.0, "notch": 0.0, "click": 0.0, "wide": 0.0,
+            "side": np.where(at.z > 0.8, np.floor((turn / TAU % 1) * 4 + 0.5) % 4, 9).astype(np.int8),
+            "corners": (at.corner & (at.z > 0.5)).astype(np.float32), "face": (at.z > 0.8).astype(np.float32),
+            "hit": 99.0, "due": 0.0, "chorus": True, "loud": 0.0, "set": 1, "turned": 0.0, "lobes": lobes, "cut": 0.0, "passes": 1.0, "spin": 0.0, "notch": 0.0, "click": 0.0, "wide": 0.0,
             "busy": 0.0, "ruby": 0.0, "wobble": 0.0, "open": 0.0, "notes": [], "count": 0}
 
 
@@ -44,7 +49,7 @@ def render(f, rgb):
     ear, beats = s.ear, dt / s.span
     if f.discontinuity:
         st["notes"].clear()
-        st.update(passes=1.0, ruby=0.0, click=0.0, open=0.0)
+        st.update(passes=1.0, ruby=0.0, click=0.0, open=0.0, hit=99.0, due=0.0, chorus=True)
     alive = float(min(1.0, 3 * f.energy))
     cutting = s.drops > 0 or s.storm > 0.5  # the ruby waits for the first drop
 
@@ -53,7 +58,17 @@ def render(f, rgb):
 
     # the last two bars wipe the dial back to one line
     wipe = float(np.clip((s.togo - 0.5) / 8, 0, 1)) if s.togo < 8.5 else 1.0
-    if s.drop:
+    # The first sound of a chorus throws it open, even when it isn't a clean kick
+    song = f.track if f.track and f.track.phrase else None
+    chorus = bool(song and song.phrase.kind == "chorus")
+    st["due"] = 1.5 if chorus and not st["chorus"] and st["hit"] > 20 else max(0.0, st["due"] - beats)
+    st["chorus"] = chorus
+    now = float(np.sqrt(np.square(f.audio.wave).mean())) if f.audio.wave is not None and len(f.audio.wave) else 0.0
+    st["hit"] = min(99.0, st["hit"] + beats)
+    drop = s.drop and st["hit"] > 3 or st["due"] > 0 and now > 0.1 and now > 1.5 * st["loud"]
+    st["loud"] += (now - st["loud"]) * (1 - np.exp(-dt / 0.12))
+    if drop:
+        st["due"] = st["hit"] = 0.0
         st["passes"], st["ruby"], st["open"], st["busy"] = float(PASSES), 1.0, 1.0, 1.0
     ease("busy", s.drive, 1.5, 4)
     busy = st["busy"]
@@ -64,6 +79,9 @@ def render(f, rgb):
         st["open"] = 1.0
     if ear.snap and busy > 0.4:
         st["notch"] += TAU / 8
+    st["turned"] += beats
+    if (ear.snap and st["turned"] > 0.75 or st["turned"] > 4) and busy > 0.4 and st["hit"] > 1.5:
+        st["set"], st["turned"] = (st["set"] + 1) % 4, 0.0  # the stone clicks round a side
     st["click"] += (st["notch"] - st["click"]) * (1 - np.exp(-beats / 0.12))
     st["spin"] += beats * (0.05 + 0.20 * busy)
     st["wobble"] += beats * TAU / 8
@@ -82,13 +100,13 @@ def render(f, rgb):
 
     # the silver rosette, each pass turned a little from the last, the newest following the cutter
     n = np.arange(PASSES)
-    width = 0.024 + 0.012 * st["wide"]
+    width = 0.038 + 0.014 * st["wide"]
     there = np.clip(st["passes"] - n, 0, 1).astype(np.float32)
     line, one = rosette(st, r, k1, 0.23, st["spin"] + n * TAU / 5, width)
     silver = (line[:, 1:] * there[1:]).max(axis=1)
     red = st["ruby"] * wipe
-    fresh = line[:, 0] * (0.09 + 0.91 * np.clip(1 - behind * 1.3, 0, 1))
-    old = 0.09 + 0.75 * np.exp(-behind * 3.5)
+    fresh = line[:, 0] * (0.20 + 0.80 * np.clip(1 - behind * 1.3, 0, 1))
+    old = 0.20 + 0.66 * np.exp(-behind * 3.5)
     tone = c["steel"] * (1 - busy) + c["silver"] * busy
     keep = 1 - 0.55 * red  # the silver steps back for the ruby
     rgb += tone * (keep * silver * old * alive * (0.3 + 0.7 * wipe))[:, None]
@@ -98,12 +116,21 @@ def render(f, rgb):
     if red > 0.02:
         deep = 0.12 + 0.18 * st["open"]
         ahead = (st["turn"] + 1.0 * st["cut"]) % 1.0  # a second cutter runs the other way
-        blaze = 0.26 + 0.50 * st["open"] ** 2 + 0.8 * np.exp(-ahead * 4)
+        later = s.drops >= 2
+        blaze = (0.50 if later else 0.32) + 0.50 * st["open"] ** 2 + 0.8 * np.exp(-ahead * 4)
         phases = -1.6 * st["spin"] - st["click"] + np.arange(2) * TAU / 4
-        rline, other = rosette(st, r, k2, deep, phases, width * 2.5)
+        rline, other = rosette(st, r, k2, deep, phases, width * 1.9)
         cut = rline.max(axis=1)
-        if s.drops >= 2:  # solid petals where one pattern is inside the other
-            cut = np.clip(0.5 - one * other * 160, 0, 1) * 0.85
+        if later:  # broad petals where one pattern is inside the other, and a whole side set solid
+            cut = np.clip(0.75 - one * other * 160, 0, 1) * 0.80
+            stone = st["side"] == st["set"]
+            if s.scene % 2:
+                stone = stone | (st["side"] == (st["set"] + 2) % 4)
+            cut = np.maximum(cut, stone)
+            blaze = np.maximum(blaze, stone * (0.75 + 0.25 * st["open"]))
+        if st["hit"] < 1.5:  # the drop: the front thrown open, red from corner to corner
+            first = st["face"] * float(min(1.0, (1.5 - st["hit"]) * 2))
+            cut, blaze = np.maximum(cut, first), np.maximum(blaze, first)
         rgb *= (1 - 0.9 * np.clip(cut * blaze * red, 0, 1))[:, None]
         rgb += c["ruby"] * (cut * blaze * red * alive * 1.2)[:, None]
         rgb += c["white"] * (cut * silver * fresh * red * alive * 0.8)[:, None]
@@ -112,7 +139,9 @@ def render(f, rgb):
     head = np.clip(1.5 - np.minimum(behind, 1 - behind) * (75 - 25 * busy), 0, 1)
     trail = np.exp(-behind * 14)
     rgb += c["white"] * ((head + 0.25 * trail * busy) * st["front"] * alive * (0.5 + 0.5 * wipe))[:, None]
-    rgb *= float((1 - 0.40 * h.shine) * s.light)
+    rgb *= float((1 - 0.40 * h.shine) * (s.light if st["hit"] > 1.2 else 1.0))
+    if st["hit"] < 1.5:  # and its four corners white
+        rgb += c["white"] * (st["corners"] * float(alive * min(1.0, (1.5 - st["hit"]) * 1.5)))[:, None]
 
     # the lead: four matching facets a note
     if h.note:

@@ -26,7 +26,9 @@ def setup(cube):
     off = np.hypot(at.x[:, None] - ISLES[:, 0], at.z[:, None] - ISLES[:, 1]).astype(np.float32)
     # ridges: slanting bands down each side of a peak
     side = np.where(at.x[:, None] + at.z[:, None] > ISLES[:, 0] + ISLES[:, 1], 1.0, 0.6)
-    ridge = 0.5 + 0.5 * np.sign(0.35 + np.sin(TAU * (at.y[:, None] * 1.5 + off * 3.2)))
+    ridge = 0.5 + 0.5 * np.sign(0.45 + np.sin(TAU * (at.y[:, None] * 0.8 + off * 1.8)))
+    front_post = at.post & (at.z > 0.5)  # long solid blocks with a narrow gap, the crowd's side first
+    ridge[front_post] = 0.5 + 0.5 * np.sign(0.86 + np.sin(TAU * (at.y[front_post, None] * 0.8 + 0.1)))
     bow = 1 - np.square(at.x)[:, None]
     canes = CANES[:, 0] + CANES[:, 1] * at.x[:, None] + CANES[:, 2] * at.z[:, None] + CANES[:, 3] * bow
     # each shell sits on the front of the frame, or on the frame nearest to its island
@@ -35,7 +37,8 @@ def setup(cube):
     gaps = np.linalg.norm(xyz[:, None] - spots[None], axis=2).astype(np.float32)
     return {"hero": Hero("lead", 320, 1000), "score": Score(), "x": at.x.astype(np.float32), "y": at.y.astype(np.float32),
             "z": at.z.astype(np.float32), "off": (off * ISLES[:, 3]).astype(np.float32), "shore": off.min(axis=1), "sun": np.hypot(at.x + 0.15, at.y - 1).astype(np.float32), "side": side.astype(np.float32), "ridge": ridge.astype(np.float32),
-            "canes": canes.astype(np.float32), "gaps": np.asfortranarray(gaps), "front": (0.4 + 0.6 * np.clip(at.z + 0.6, 0, 1)).astype(np.float32),
+            "canes": canes.astype(np.float32), "gaps": np.asfortranarray(gaps), "rail": ((at.z > 0.8) & (at.y > 0.85) & (np.abs(at.x) < 0.9)).astype(np.float32),
+            "front": (0.4 + 0.6 * np.clip(at.z + 0.6, 0, 1)).astype(np.float32),
             "swells": [], "count": 0, "last": 0, "land": 0.0, "busy": 0.0, "tide": 0.0, "surf": 9.0, "ridges": 0.0,
             "fly": 9.0, "shells": np.zeros(len(spots), np.float32), "drift": 0.0, "jolt": np.zeros(len(ISLES), np.float32)}
 
@@ -50,8 +53,8 @@ def render(f, rgb):
         st["shells"][:] = 0
         st["jolt"][:] = 0
     alive = float(min(1.0, 3 * f.energy))
-    # nobody can see the islands at first: they come up over sixteen bars of beat
-    seen = 1.0 if s.drops or s.storm > 0.5 else min(1.0, max(0.0, s.opened - 4) / 64)
+    # nobody can see the islands at first: they come up over four bars of beat
+    seen = 1.0 if s.drops or s.storm > 0.5 else min(1.0, max(0.0, s.opened - 4) / 16)
 
     def ease(name, to, up, down):
         st[name] = float(st[name] + (to - st[name]) * (1 - np.exp(-beats / (up if to > st[name] else down))))
@@ -63,8 +66,10 @@ def render(f, rgb):
     st["fly"] = min(99.0, st["fly"] + beats)
     ease("busy", s.drive, 1.5, 4)
     busy = st["busy"]
-    height = float(busy * (0.66 + 0.34 * s.storm) * sink * seen)
+    height = float(busy * (0.80 + 0.20 * s.storm) * sink * seen)
     ease("land", height, 0.5 if s.since < 4 else 3, 2)
+    if s.drop:  # every island is there at once, up to its peak
+        st["land"] = height
     land = st["land"]
     ease("tide", ear.rumble, 0.2, 0.8)
     st["surf"] += beats
@@ -106,14 +111,14 @@ def render(f, rgb):
         tall = (ISLES[:, 2] * land * (1 + st["jolt"]))[None].astype(np.float32)
         top = tall - st["off"] * float(0.75 + 0.25 * land)  # above the sea floor
         under = top - (y[:, None] + 1)
-        body = np.clip(under * 14, 0, 1) * (tall > 0.05)
         which = under.argmax(axis=1)
         rows = np.arange(len(y))
-        solid = body[rows, which]
+        above = under[rows, which]
+        solid = np.clip(above * 14, 0, 1)
         shade = st["side"][rows, which]
         ridge = st["ridge"][rows, which]
-        skyline = np.clip(1 - np.abs(under[rows, which]) / 0.10, 0, 1) * solid
-        lit = shade * (0.07 + ridge * (0.45 + 0.60 * st["ridges"]) + 0.10 * st["ridges"])
+        skyline = np.clip(1 - np.abs(above) / 0.10, 0, 1) * solid
+        lit = shade * (0.13 + ridge * (0.72 + 0.50 * st["ridges"]) + 0.10 * st["ridges"])
         rgb *= (1 - 0.8 * solid)[:, None]
         rgb += (c["deep"] + (c["green"] - c["deep"]) * ridge[:, None]) * (solid * lit * alive * 1.2)[:, None]
         rgb += c["straw"] * (skyline * alive * (0.35 + 0.65 * st["ridges"]))[:, None]
@@ -124,6 +129,8 @@ def render(f, rgb):
         if s.storm > 0.05:  # morning behind the peaks, wider in the second drop
             wide = float((0.42 + 0.25 * (s.drops > 1) + 0.10 * ear.thump) * s.storm)
             sky = np.clip((wide - st["sun"]) * 20, 0, 1) * (1 - solid)
+            if s.since < 5:  # the first bar of it lights the whole of the front rail
+                sky = np.maximum(sky, st["rail"] * min(1.0, 5 - s.since))
             rgb += c["dawn"] * (sky * float(s.storm * alive * (0.65 + 0.35 * ear.thump) * sink))[:, None]
 
     # --- the canes ---
@@ -139,7 +146,7 @@ def render(f, rgb):
         lines = lines + lift
     some = slice(None) if land < 0.3 or st["fly"] < 6 else slice(0, 4, 2)  # two at a time over the islands
     gap = np.abs(y[:, None] - lines[:, some].astype(np.float32) - 0.20 * bend[:, None])
-    thick = 0.046
+    thick = 0.08
     cane = np.clip(1.5 - gap * (1.5 / thick), 0, 1).max(axis=1)
     rgb += c["straw"] * (cane * alive * (0.62 + 0.5 * ring) * (0.45 + 0.55 * sink))[:, None]
     rgb += c["sea"] * (ring * 0.35 * alive * (1 - busy))[:, None]

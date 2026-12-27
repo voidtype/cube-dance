@@ -37,7 +37,7 @@ def setup(cube):
         "hero": Hero("voice", 280, 1100), "score": Score(), "at": at, "lap": lap,
         "front": np.flatnonzero(front), "back": np.flatnonzero(back), "rails": np.flatnonzero(~front & ~back),
         "belt": 0.0, "fat": 0.0, "clack": 0.0, "shop": [], "run": 0.0, "hop": np.zeros(PETS), "next": 0,
-        "pets": rng.random(PETS) * 4, "pace": 0.65 + 0.7 * rng.random(PETS), "pack": 0.0, "bounce": 0.0, "beat": 9.0,
+        "pets": rng.random(PETS) * 4, "pace": 0.65 + 0.7 * rng.random(PETS), "pack": 0.0, "bounce": 0.0, "beat": 9.0, "sure": 0.0,
     }
 
 
@@ -58,7 +58,10 @@ def render(f, rgb):
     way = 0 if f.freeze else -1 if f.reverse else 1
     alive = min(1.0, 3 * f.energy)
     storm, drive = s.storm, s.drive
-    wild = float(np.clip((storm - 0.45) / 0.3, 0, 1))
+    song = f.track if f.track and f.track.phrase else None
+    sure = bool(s.drops and song and song.phrase.kind == "chorus" and f.energy > 0.2)   # a chorus that thins out is still one
+    st["sure"] += (sure - st["sure"]) * (1 - float(np.exp(-beats / 0.3)))
+    wild = max(float(np.clip((storm - 0.45) / 0.3, 0, 1)), min(1.0, 1.02 * st["sure"]))
     scene = s.scene % 4 if wild > 0 else 0
     front, back, rails, lap = st["front"], st["back"], st["rails"], st["lap"]
     st["beat"] = 0.0 if ear.beat else st["beat"] + beats

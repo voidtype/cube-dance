@@ -3,10 +3,11 @@ front of the cage, with a small glow on the bars at the back. Outside, two fat s
 the bass and spit: violet arcs leave them, crawl in along the rail, meet the edge of the lamplight, feel for a
 gap, give up and slide down a post to earth.
 
-At the drop the machine throws everything: the mesh of the cage glares electric white, side against side, on
-kick and snare. It never gets past the lamp, which only breathes. In the last bar before a drop everything
-else holds its breath, so the lamp is alone. Later scenes send the mesh streaming down to earth, or close it up
-into big plates. The second drop is violet at heart and throws arcs from all four domes.
+The mesh itself is dark, and nobody sees it until the drop. Then the machine throws everything: solid plates of
+electric white slam the left half of the front on the kick and the right half on the snare, and the half that
+isn't hit is black. It never gets past the lamp, which only breathes. In the last bar before a drop everything
+else holds its breath, so the lamp is alone. Later scenes send the plates streaming down to earth, or close them up
+bigger. The second drop's plates are pure violet, and arcs come from all four domes.
 """
 import numpy as np
 from cube_dance.songkit import Hero, Place, Score
@@ -34,8 +35,8 @@ def setup(cube):
     f32 = lambda v: np.asarray(v, np.float32)
     return {
         "hero": Hero("bass", 45, 240), "score": Score(), "at": at, "along": along, "heart": heart, "legs": legs,
-        "domes": domes, "feet": feet, "front": f32(at.z > 0.7), "sides": f32((np.abs(at.x) > 0.7) & (at.z <= 0.7)), "back": f32(at.z < -0.7),
-        "lid": f32((np.abs(at.y) > 0.7) & (at.z > 0.7)), "down": (1 - at.up).astype(np.float32),
+        "domes": domes, "feet": feet, "front": f32(at.z > 0.7), "rest": f32(at.z <= 0.7), "left": f32((at.z > 0.7) & (at.x < 0)),
+        "right": f32((at.z > 0.7) & (at.x >= 0)), "down": (1 - at.up).astype(np.float32),
         "shade": np.where(at.z > 0.8, 1.0, 0.45).astype(np.float32),
         "arcs": [], "earth": np.zeros(4), "spit": np.zeros(4), "clock": 0.0, "roll": 0.0, "kick": 0.0, "snare": 0.0,
         "wait": 0.0, "turn": 0,
@@ -70,9 +71,11 @@ def render(f, rgb):
     s["earth"] *= np.exp(-beats / 0.8)
     if ear.beat and drive > 0.4:
         odd = ear.beats % 2
-        s["snare" if odd else "kick"] = 1.0
-        spit(s, odd, 1.0)
-        if storm > 0.5 and (second or sc.scene % 2):
+        s["kick"], s["snare"] = 1.0 - odd, float(odd)           # one half at a time, never both
+        s["spit"][odd] = 1.0
+        if storm > 0.4 or not s["arcs"]:                        # before the drop, one arc at a time
+            spit(s, odd, 1.0)
+        if storm > 0.4 and second:
             spit(s, 3 - odd, 1.0)
     s["wait"] -= beats
     if drive <= 0.4 and s["wait"] < 0 and (h.note or ear.snap or s["wait"] < -4):
@@ -87,17 +90,15 @@ def render(f, rgb):
     if scene == 1 and storm > 0.4:
         place = np.where(at.post, s["down"] * cells - s["roll"] * 2, np.abs(s["along"] - 0.5) * cells - s["roll"] * 2)
     wire = np.abs(place % 1.0 - 0.5)
-    fat = ((wire < 0.23) & ~at.corner).astype(np.float32)
-    thin = ((wire < 0.10) & ~at.corner).astype(np.float32)
-    slam = float(np.exp(-sc.since / 2.5))
+    plate = ((wire < (0.30 if scene == 1 else 0.42)) & ~at.corner).astype(np.float32)
+    slam = float(np.exp(-sc.since / 0.5)) if sc.since < 2 else 0.0
     a, b = s["kick"], s["snare"]
-    glare = (s["front"] * (0.22 + 0.78 * a) + s["back"] * (0.5 * a * a)
-             + s["sides"] * (0.9 * b * b) + s["lid"] * (0.25 * b))
-    glare = np.maximum(glare, slam).astype(np.float32)
-    tint = c["white"] * (0.75 if second else 1.0) + c["violet"] * (0.45 if second else 0.1)
-    rgb += (fat * glare * np.float32(storm))[:, None] * tint
-    quiet = (1 - storm) * (0.16 + 0.6 * drive * (0.4 + 0.6 * a))
-    rgb += (thin * (s["front"] + s["sides"] * np.float32(b * b)) * np.float32(quiet))[:, None] * (c["violet"] * 0.8 + c["steel"] * 0.4)
+    shown = float(np.clip((storm - 0.35) * 4, 0, 1)) if sc.drops else 0.0
+    glare = s["left"] * np.float32(a) + s["right"] * np.float32(b)
+    if slam:                                                    # the hit itself goes right through the cage
+        glare = glare + s["rest"] * (wire < 0.23) * np.float32(slam)
+    tint = c["violet"] * 1.1 if second else c["white"]
+    rgb += (plate * glare * np.float32(shown))[:, None].astype(np.float32) * tint
 
     # --- the domes, fat with bass -------------------------------------------------------
     swell = 0.40 + 0.38 * h.level + 0.10 * np.sin(s["clock"] * 0.8) * (1 - drive)
@@ -144,7 +145,7 @@ def render(f, rgb):
     rgb *= np.float32(alive * sc.light * hold)
 
     # --- the lamp: nothing gets in, and nothing makes it flicker -----------------------------------
-    reach = 1.15 + 0.05 * np.sin(s["clock"] * np.pi / 8)
+    reach = 1.02 + 0.02 * np.sin(s["clock"] * np.pi / 8)
     safe = np.clip((reach - s["heart"]) / 0.012, 0, 1)
     rgb *= (1 - safe)[:, None]
     core = np.clip((reach - s["heart"]) / 0.12, 0.5, 1)

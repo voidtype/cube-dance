@@ -50,19 +50,19 @@ def render(f, rgb):
     if s.drop:
         st["fly"] = 0.0
         st["splats"].clear()
-        st["wide"] = 1.5
+        st["wide"] = 1.18
     if ear.snap:
         st["slap"] = 1.0
 
     # --- the creek: brown ripples along the floor, higher with the bass
     st["water"] += beats * (0.35 + 0.5 * work)
-    level = 0.10 + 0.20 * ear.rumble * (0.4 + 0.6 * work)
+    level = 0.02 + 0.20 * ear.rumble * (0.4 + 0.6 * work)
     wave = np.sin(TAU * (1.7 * g.x + 0.9 * g.z - st["water"]))
-    wet = (g.y < -1.0 + level + 0.07 * wave) & (wave > -0.35)
+    wet = (g.y < -1.0 + level + 0.07 * wave) & (wave > 0.1) & (g.z > -0.7)
     rgb += (wet * (0.30 + 0.30 * ear.rumble) * st["shade"] * alive * (1 - 0.8 * build))[:, None].astype(np.float32) * c["mud"]
 
     # --- the canopy: clumps of leaves on the top rails that open with the voice and the snare
-    open_ = 0.22 + 0.45 * h.level + 0.30 * st["slap"] * work
+    open_ = 0.08 + 0.40 * h.level + 0.30 * st["slap"] * work
     leaves = (g.y > 0.74) & (st["clump"] < open_)
     rgb += (leaves * (0.32 + 0.45 * st["slap"] * work + 0.25 * h.level) * st["shade"] * alive * (1 - 0.85 * build))[:, None].astype(np.float32) * c["leaf"]
 
@@ -79,18 +79,19 @@ def render(f, rgb):
         age, size, way, seed = sp
         if age > 2.6:
             continue
-        torn = 0.45 + 0.75 * ((st["ragged"] * 7.3 + seed * 0.37) % 1.0)
+        torn = (st["ragged"] * 7.3 + seed * 0.37) % 1.0
+        torn = np.where(torn < 0.22, 0.0, 0.45 + 0.75 * torn)  # some fingers miss
         rise = min(1.0, age / 0.22) ** 0.6 - 0.42 * max(0.0, age - 0.35)
         reach = size * rise * torn - 1.0
         if way:
             reach = reach - 0.75 * (g.x * way < 0)
-        fade = max(0.0, 1 - age / (2.4 if s.since < 3 else 1.5))
-        body = (g.y < reach) * fade
+        fade = max(0.0, 1 - age / (2.4 if s.since < 3 else 1.25))
+        body = (g.y < reach) * (g.y > reach - 0.95) * fade
         lip = (np.abs(g.y - reach) < 0.13) * fade * (reach > -0.95)
         mud, wetgreen = np.maximum(mud, body), np.maximum(wetgreen, lip)
     if st["splats"]:
         k = st["shade"] * alive * (1 - 0.7 * build) * (0.95 if storm else 0.6)
-        rgb += (mud * k * 0.62)[:, None].astype(np.float32) * c["mud"]
+        rgb += (mud * k * 0.95)[:, None].astype(np.float32) * c["mud"]
         rgb += (wetgreen * k)[:, None].astype(np.float32) * (c["grass"] if storm else c["dust"])
 
     # --- the dust she scuffs up as she passes the floor
@@ -107,7 +108,7 @@ def render(f, rgb):
     # --- the swing: one way over in two beats, higher every go
     was = st["phase"]
     st["phase"] = was + beats / 4
-    goal = 1.5 if storm else 0.55 + 0.55 * work + 0.4 * build + 0.15 * h.level
+    goal = 1.18 if storm else min(1.15, 0.50 + 0.35 * work + 0.3 * build + 0.1 * h.level)
     st["wide"] += (goal - st["wide"]) * (1 - np.exp(-beats / 6))
     ropes = (1, -1) if thrice and storm else (1,)
     for way in ropes:
@@ -118,7 +119,7 @@ def render(f, rgb):
         heading = way * np.sign(np.cos(TAU * st["phase"]))
         off = (angle - st["angle"]) * heading  # how far behind her each light is
         dot = st["below"] & (np.abs(off) < 0.17 + 0.05 * h.level)
-        tail = st["below"] * np.clip(1 - off / (0.25 + 0.75 * speed), 0, 1) * (off > 0) ** 1.0 * 0.55
+        tail = st["below"] * np.clip(1 - off / (0.25 + 0.55 * speed), 0, 1) * (off > 0) ** 1.0 * 0.55
         knot = (g.y > 0.74) & (np.abs(g.x) < 0.13)
         shown = s.hero_light * alive * st["shade"] * float(np.clip((st["fly"] - 1.5) / 1.0, 0, 1))
         rgb *= (1 - (dot | knot) * shown)[:, None].astype(np.float32)

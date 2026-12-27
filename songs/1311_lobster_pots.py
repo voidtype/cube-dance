@@ -1,8 +1,12 @@
-"""Lobster pots, hauled up for nothing. A tan mesh cage comes up a front post on a wet rope, a notch
-for every kick, tips over on the top rail with nothing in it, and is dropped back in a dark blue sea
-whose swell runs along the floor. With the beat on, a second pot works the other front post. At the
-drop the whole string comes up at once, cage after cage round the front, and on each snare every
-little door swings open on a bare lamp. The voice is that lamp, and the water running off the mesh."""
+"""Lobster pots, hauled up for nothing. A dark blue sea lies along the floor. One tan cage climbs out of it up a
+front post, a notch for every kick, tips over on to the top rail, turns out to be empty, and is dropped back in.
+With the drums on a second one works the other front post. The voice is the lamp inside.
+
+The drop is the sea itself: it surges bright blue right up the posts, and as it falls back the whole string is
+flung round the front, solid cages a quarter of a post tall with black between them, and on each snare every
+door bangs open on warm white, while the floor stays a solid sea. The next drop runs the other way, the third comes up full of red lobsters, the
+fourth hauls up both front posts at once, the fifth runs backwards and red. Between drops two short strings work the posts.
+"""
 import math
 
 import numpy as np
@@ -10,166 +14,149 @@ from cube_dance.songkit import Hero, Place, Score
 
 API = 1
 SONG = {"title": "Empty Promise", "artist": "Lenzman", "bpm": 172, "seconds": 322}
-SWATCHES = {"deep": "#0524a8", "crest": "#1f8fd0", "tan": "#d98a3a", "rope": "#8a7a58", "lamp": "#ffe08a"}
-STRING = 8 / 3  # three pots on a rope that goes once round a face
+SWATCHES = {"deep": "#0420b0", "surge": "#0a58ff", "crest": "#38b8ff", "tan": "#c87838", "door": "#ffe4b8", "lobster": "#ff1408"}
+DEEP, SURGE, CREST, TAN, DOOR, LOBSTER = range(6)
+HALF, DOORWAY = 0.30, 0.23  # of a cage, where a post is 2 long
+# Which way the string runs at each drop (0 is up both posts), and whether the pots are full
+DROPS = ((1, False), (-1, False), (1, True), (0, False), (-1, True))
 
 
 def setup(cube):
     at = Place(cube)
-    at.x, at.y, at.z = (v.astype(np.float32) for v in (at.x, at.y, at.z))
-    m = np.maximum(np.maximum(np.abs(at.x), np.abs(at.y)), 1e-3)
-    x, y = at.x / m, at.y / m
+    x, y, z = (v.astype(np.float32) for v in (at.x, at.y, at.z))
+    face = np.flatnonzero(z > 0.72)
+    X, Y = x[face], y[face]
+    m = np.maximum(np.maximum(np.abs(X), np.abs(Y)), 1e-3)
+    X, Y = X / m, Y / m
     # Up the left post, along the top, down the right post, back along the floor: 0 to 8
-    side = np.abs(x) > np.abs(y)
-    loop = np.where(side, np.where(x < 0, 1 + y, 5 - y), np.where(y > 0, 3 + x, 7 - x)) % 8
-    # The same rope folded in half: up both posts to meet in the middle of the top
-    fold = np.where(at.x < 0, (loop + 1) % 8, (7 - loop) % 8)
-    front = np.clip((at.z + 1) / 2, 0, 1)
-    return {"hero": Hero("voice", 250, 1100), "score": Score(), "at": at, "loop": loop.astype(np.float32),
-            "fold": fold.astype(np.float32), "front": (0.35 + 0.65 * front).astype(np.float32),
-            "face": at.z > 0.75, "haul": 0.0, "goal": 0.0, "climb": 0.0, "to": 0.0, "door": 0.0, "swell": 0.0,
-            "tide": 0.0, "surge": 0.0, "drips": [], "string": 0.0, "lamp": 0.0, "turn": 0, "side": 1, "ink": np.zeros((5, cube.n), np.float32),
-            "posts": {k: (i, at.y[i]) for k in (-1, 1) for i in [np.flatnonzero((at.z > 0.75) & (at.x * k > 0.75))]},
-            "was": "", "wave": (2.4 * at.x + 1.1 * at.z, 5.1 * at.x - 3 * at.z, 5.5 * at.x + 2 * at.z + 3 * at.y)}
+    side = np.abs(X) > np.abs(Y)
+    loop = np.where(side, np.where(X < 0, 1 + Y, 5 - Y), np.where(Y > 0, 3 + X, 7 - X)) % 8
+    # Up each post from its foot and in along the top: 0 to 3
+    climb = np.where(X < 0, loop, 6 - loop)
+    climb = np.where((Y < 0) & ~side, -1.0, climb)
+    return {"hero": Hero("voice", 250, 1100), "score": Score(), "n": cube.n, "y": y, "face": face, "fy": y[face],
+            "loop": loop.astype(np.float32), "climb": climb.astype(np.float32), "right": X > 0,
+            "near": (0.45 + 0.55 * np.clip((z + 1) / 2, 0, 1)).astype(np.float32), "post": side,
+            "wave": (2.4 * x + 1.1 * z, 5.1 * x - 3 * z, 3.0 * x + 2.6 * z + 2 * y),
+            "haul": 0.0, "goal": 0.0, "up": 0.0, "to": 0.0, "door": 0.0, "swell": 0.0, "tide": -0.8, "pulse": 0.0,
+            "string": 0.0, "lamp": 0.0, "drips": [], "side": 1, "ink": np.zeros((6, cube.n), np.float32),
+            "song": None, "starts": ()}
 
 
-DEEP, CREST, TAN, ROPE, LAMP = range(5)
-
-
-def frac(v):
-    return v - np.floor(v)
-
-
-def pot(at, cx, cy, spin, half):
-    """A square cage in the plane of the front: where it is, and its mesh."""
-    a, b = math.cos(spin), math.sin(spin)
-    dx, dy = at.x - cx, at.y - cy
-    u, v = a * dx + b * dy, a * dy - b * dx
-    body = np.clip(0.5 - (np.maximum(np.abs(u), np.abs(v)) - half) / 0.03, 0, 1)
-    mesh = (frac(u / 0.17) < 0.62) & (frac(v / 0.17) < 0.62) | (np.maximum(np.abs(u), np.abs(v)) > half - 0.07)
-    return body, mesh, v
+def marked(f, s, st):
+    """Beats to the next chorus and since the last, which one that was, and whether it's still going."""
+    song = f.track if f.track and f.track.phrase else None
+    if song:
+        parts = song.phrases
+        if st["song"] != (song.id, len(parts)):
+            st["song"] = (song.id, len(parts))
+            st["starts"] = [b.time for a, b in zip(parts, parts[1:]) if b.kind == "chorus" != a.kind]
+        starts, here = st["starts"], song.elapsed
+        if starts:
+            n = sum(t <= here for t in starts)
+            return ((starts[n] - here) / s.span if n < len(starts) else 99.0,
+                    (here - starts[n - 1]) / s.span if n else 999.0, n, song.phrase.kind == "chorus")
+    return s.togo, s.since, s.drops, s.storm > 0.5
 
 
 def render(f, rgb):
     st, c, h = f.state, f.colour, f.state["hero"]
     s = st["score"].follow(f, h)
-    ear, at, dt = s.ear, st["at"], f.dt
+    ear, beats = s.ear, f.dt / s.span
+    togo, since, nth, chorus = marked(f, s, st)
     if f.discontinuity:
         st["drips"].clear()
-        st.update(door=0.0, goal=st["haul"], to=st["climb"], string=0.0)
-    beats = dt / s.span
+        st.update(door=0.0, goal=st["haul"], to=st["up"])
     alive = float(min(1.0, 3 * f.energy))
-    storm, drive, rumble = float(s.storm), float(s.drive), float(ear.rumble)
-    ink = st["ink"]  # one row of light for each colour
+    drive, rumble = float(s.drive), float(ear.rumble)
+    way, full = DROPS[(max(nth, 1) - 1) % len(DROPS)]
+    flung = nth > 0 and (chorus or since < 32) and (drive > 0.3 or since < 8)
+    hold = float(np.clip((togo - 1) / 11, 0, 1)) if togo < 12 else 1.0
+    ink, face = st["ink"], st["face"]  # one row of light for each colour
     ink.fill(0)
 
     def ease(name, to, up, down=None):
         st[name] += float(to - st[name]) * (1 - math.exp(-beats / (up if to > st[name] else down or up)))
 
-    # A chorus the deck knows about: haul in and go dark for it, and land on it
-    song = f.track if f.track and f.track.phrase else None
-    kind = song.phrase.kind if song else ""
-    togo = s.togo
-    if song and kind != "chorus" and song.next_phrase and song.next_phrase.kind == "chorus":
-        togo = min(togo, (song.next_phrase_in or 0.0) / s.span)
-    landed = s.drop or kind == "chorus" and st["was"] not in ("chorus", "") and f.energy > 0.15
-    st["was"] = kind
-    build = float(np.clip(1 - togo / 12, 0, 1)) if togo < 12 else 0.0
     if ear.beat:
-        st["surge"] = 1.0
+        st["pulse"] = 1.0
         if drive > 0.35:  # the winch takes a notch
-            st["goal"] += 0.42 + 0.20 * storm
+            st["goal"] += 0.5
             st["to"] += 0.045
-    st["goal"] += beats * (0.05 + 0.10 * storm)
     st["to"] += beats * (1 / 32 if drive <= 0.35 else 0.018)
-    k = 1 - math.exp(-beats / 0.22)
+    k = 1 - math.exp(-beats / 0.16)
     st["haul"] += (st["goal"] - st["haul"]) * k
-    st["climb"] += (st["to"] - st["climb"]) * k
-    st["surge"] *= math.exp(-beats / 0.45)
+    st["up"] += (st["to"] - st["up"]) * k
+    st["pulse"] *= math.exp(-beats / 0.45)
     if ear.snap and drive > 0.35:
-        st["turn"] += 1
         st["door"] = 1.0
-    if landed:
+    if flung and since < 2.5:
         st["door"] = 1.0
-        st["string"] = 1.0
-    st["door"] *= math.exp(-beats / 0.75)
-    ease("string", float(storm > 0.45 and togo > 8 or kind == "chorus" and drive > 0.4), 0.3, 1.2)
+    st["door"] *= math.exp(-beats / 1.1)
+    ease("string", float(flung), 0.08, 0.8)
     ease("lamp", h.level * h.on, 0.06, 0.5)
-    string = st["string"]
+    pulse, string = st["pulse"], st["string"] * float(np.clip((since - 0.9) * 3, 0, 1))
 
-    # --- the sea: hard-topped, always moving, with stripes of swell running through it
+    # --- the sea: solid, with a broad dark swell going through it. The drop sends it up the posts and back
     st["swell"] += beats * (0.16 + 0.14 * drive)
-    ease("tide", (-0.62 + 0.20 * rumble * drive + 0.12 * storm) * (1 - build) - 1.15 * build, 0.5, 0.8)
-    top = st["tide"] + 0.17 * np.sin(st["wave"][0] - 5 * st["swell"]) + 0.08 * np.sin(st["wave"][1] + 8 * st["swell"])
-    under = np.clip((top - at.y) / 0.03, 0, 1)
-    bands = np.sin(st["wave"][2] - 9 * st["swell"])
-    sea = under * (0.10 + 0.65 * (bands > 0.25)) * (0.7 + 0.5 * rumble)
-    crest = np.clip(1 - np.abs(at.y - top) / 0.07, 0, 1)
-    ink[DEEP] += sea * st["front"] * alive
-    ink[CREST] += crest * (0.45 + 0.4 * st["surge"] * drive) * st["front"] * alive
+    ease("tide", -0.80 + (0.16 * rumble + 0.34 * (nth > 0)) * drive * hold + 0.10 * st["string"] - 0.35 * (1 - hold), 0.5, 0.8)
+    top = st["tide"] + 0.12 * np.sin(st["wave"][0] - 5 * st["swell"]) + 0.06 * np.sin(st["wave"][1] + 8 * st["swell"])
+    gush = 0.0
+    if flung and since < 4.5:
+        gush = min(1.0, since / 0.45) if since < 1.1 else math.exp(-((since - 1.1) / 1.3) ** 2)
+        top = top + (1.95 - st["tide"]) * gush
+    under = np.clip((top - st["y"]) / 0.03, 0, 1)
+    dim = np.where(np.sin(st["wave"][2] - 9 * st["swell"]) > -0.1, 1.0, 0.28 + 0.6 * gush)
+    bright = max(gush, 0.55 * st["string"] + 0.40 * drive * (nth > 0))
+    sea = under * dim * st["near"] * alive * (0.35 + 0.65 * hold)
+    ink[SURGE] += sea * bright * (0.75 + 0.25 * pulse)
+    ink[DEEP] += sea * (1 - bright) * (0.55 + 0.40 * rumble)
+    ink[CREST] += (np.abs(st["y"] - top) < 0.05 + 0.06 * gush) * st["near"] * (0.35 + 0.35 * pulse * drive + 0.5 * gush) * alive * hold
 
-    def cage(body, mesh, bright):
-        """Dark behind it, so the mesh is stark."""
-        np.multiply(ink, 1 - 0.92 * body, out=ink)
-        ink[TAN] += body * mesh * bright
+    def cages(q, where, bright, lamp=True):
+        """Solid pots, q along from the middle of each. Black around them, and a door that opens on nothing."""
+        q = np.abs(q)
+        ink[:, face] *= 1 - np.minimum(1, 8 * bright) * (where & (q < HALF + 0.09))
+        body = where & (q < HALF)
+        wide = DOORWAY * min(1.0, 1.4 * st["door"])
+        hole = body & (q < max(wide, 0.05))
+        ink[TAN, face] += (body & ~hole) * bright
+        ink[LOBSTER if full and nth else DOOR, face] += (body & (q < wide)) * bright * 1.15
+        if lamp:
+            ink[DOOR, face] += (hole & (q < 0.05 + 0.10 * st["lamp"])) * (st["lamp"] * bright * float(s.hero_light))
 
-    # --- one pot, or two taking turns: up in 7/10 of the time, over, and dropped back
-    single = (1 - string) * alive
-    if single > 0.05:
-        for side in (-1, 1) if s.opened > 32 or s.drops else (-1,):
-            way = (st["climb"] + (0.5 if side > 0 else 0)) % 1.0
-            up = float(min(1.0, way / 0.70))
-            over = float(np.clip((way - 0.70) / 0.16, 0, 1))
-            fall = float(np.clip((way - 0.88) / 0.12, 0, 1)) ** 2
-            cy = -1.3 + 2.25 * (up - fall)
-            cx = side * (0.98 - 0.45 * math.sin(np.pi * over) * (fall == 0))
-            spin = side * np.pi * over + 0.10 * math.sin(6.28 * st["climb"] * 8) * (over == 0)
-            line = st["face"] & (at.x * side > 0.75) & (at.y > cy) & (frac(at.y * 5 - st["climb"] * 11) < 0.6)
-            ink[ROPE] += line * 0.75 * single
-            body, mesh, v = pot(at, cx, cy, spin, 0.52)
-            body = body * st["front"]
-            cage(body * single, mesh, 0.75 + 0.35 * st["surge"] * drive)
-            # Its door is the top third: it drops open on the snare, and there's nothing in there
-            wide = 0.30 * st["door"]
-            ink[LAMP] += body * single * (np.abs(v) < wide) * st["door"] * 0.9 * drive
-            glow = body * single * (np.abs(v) < 0.05 + 0.13 * st["lamp"]) * st["lamp"]
-            ink[LAMP] += glow * float(s.hero_light)
+    # --- before the drop one pot works a front post, or two in turns: up, over, and dropped back
+    calm = (1 - st["string"]) * alive
+    if calm > 0.05:
+        if nth and drive > 0.4:  # between drops, a short string up each post
+            for right in (False, True):
+                q = (st["climb"] - st["haul"] + 0.75 * right) % 1.5 - 0.75
+                cages(q, (st["right"] == right) & (st["climb"] > 0) & (st["climb"] < 2.95), calm * hold * (0.50 + 0.25 * pulse))
+        else:
+            for right in (False, True) if drive > 0.4 else (False,):
+                turn = (st["up"] + 0.5 * right) % 1.0
+                fall = float(np.clip((turn - 0.86) / 0.14, 0, 1)) ** 2
+                place = -0.1 + 2.7 * min(1.0, turn / 0.75) * (1 - fall)
+                if not right or hold > 0.6:
+                    cages(st["climb"] - place, st["right"] == right, calm * (0.40 + 0.20 * pulse * drive) * (0.25 + 0.75 * hold))
 
     # --- the string, all of it at once
     if string > 0.02:
-        folded = (s.scene + s.drops) % 2 == 0  # up both front posts to meet, or round and round
-        path = st["fold"] if folded else st["loop"]
-        lap = (path - st["haul"]) / STRING + 0.5
-        which = np.floor(lap)
-        q = (lap - which - 0.5) * STRING
-        long = 0.66
-        body = np.clip(0.5 - (np.abs(q) - long) / 0.03, 0, 1) * st["front"]
-        ribs = (frac(q / 0.22) < 0.58) | (np.abs(q) > long - 0.07)
-        ink[ROPE] += string * (1 - body) * st["face"] * (frac(path * 3 - st["haul"] * 3) < 0.35) * 0.45 * alive
-        cage(body * string, ribs, (0.72 + 0.45 * st["surge"]) * alive)
-        # The doors: two leaves swinging back from the middle
-        wide = 0.34 * min(1.0, 1.25 * st["door"])
-        leaf = np.clip((wide - np.abs(q)) / 0.03, 0, 1) * body * string
-        ink *= 1 - 0.9 * leaf
-        mine = (which.astype(int) + st["turn"]) % 2 == 0 if s.scene % 4 >= 2 else np.ones(at.n, bool)
-        ink[LAMP] += leaf * (0.35 + 0.65 * mine) * st["door"] * 1.05 * alive
-        lit = body * string * (np.abs(q) < 0.05 + 0.12 * st["lamp"]) * st["lamp"]
-        ink[LAMP] += lit * float(s.hero_light)
-    if build:
-        ink *= 1 - 0.75 * build
-    ink *= float(s.light)
+        arch = st["climb"] > 0  # they come up out of the sea on one side and go under on the other
+        ink[:, face] *= 1 - string * arch
+        q = ((st["loop"] if way else st["climb"]) - st["haul"] * (way or 1) + 0.5) % 1.0 - 0.5
+        cages(q, arch, string * alive * (0.80 + 0.20 * pulse), lamp=not full)
+    ink *= 0.0 if togo < 1 else 1.0 if since < 4 else float(s.light)
 
     # --- water off the mesh: each syllable lets a run of it go down a front post
-    if h.note and alive > 0.2:
+    if h.note and alive > 0.2 and not gush:
         st["side"] = side = -st["side"]
-        st["drips"] = st["drips"][-6:] + [[0.0, side, 0.2 + 0.8 * h.pitch]]
+        st["drips"] = st["drips"][-4:] + [[0.0, side, 0.2 + 0.8 * h.pitch]]
     for one in st["drips"]:
         one[0] += beats
-        y = float(one[2] - 0.35 * one[0] - 0.45 * one[0] ** 2)
-        idx, high = st["posts"][one[1]]
-        gap = high - y
-        run = (gap > 0) * np.clip(1 - gap / (0.14 + 0.22 * one[0]), 0, 1) * float(s.hero_light)
-        ink[CREST, idx] += run * 1.2
-        ink[LAMP, idx] += run * run * 0.7
+        if string < 0.5 and togo > 1:
+            gap = st["fy"] - float(one[2] - 0.35 * one[0] - 0.45 * one[0] ** 2)
+            run = st["post"] & (st["right"] == (one[1] > 0)) & (gap > 0) & (gap < 0.16 + 0.12 * one[0])
+            ink[CREST, face] += run * (0.8 * float(s.hero_light) * alive * (0.4 + 0.6 * hold))
     st["drips"] = [one for one in st["drips"] if one[0] < 2.2]
-    rgb += ink.T @ np.stack([c[k] for k in ("deep", "crest", "tan", "rope", "lamp")])
+    rgb += ink.T @ np.stack([c[k] for k in SWATCHES])
