@@ -68,7 +68,7 @@ def _control_lines(mode: str, paused: bool, audio_line: str | None = None,
         "U  hide everything but the cube    H  hide help    Tab  switch nav mode    M  free-look    C  controls",
         "F  find a song's look    G  back to the look of the song that's playing    N  next look",
         "L  profiles, and which looks play for each genre    I  more or less about the decks",
-        "R  reset view    V  record    T  move the tree panels    0  blackout    Esc twice  quit",
+        "R  reset view    V  record    0  blackout    Esc twice  quit",
     ]
     if mode == "orbit":
         head = ["NAV: ORBIT (3D-editor)", "Left-drag orbit | Shift/right-drag pan | Scroll zoom"]
@@ -879,8 +879,6 @@ class CubeWindow(mglw.WindowConfig):
                     self.mix_panel or not getattr(self.audio, "_is_live", False)):  # a live feed can't pause
                 self.audio.toggle()
                 self._refresh_hud()
-            elif key == keys.T and self.scene.boards:
-                print(f"[boards] {self.scene.boards.next_spot()}")
             elif key == keys.J and self.audio is not None:
                 self.audio.restart()
                 self._refresh_hud()
