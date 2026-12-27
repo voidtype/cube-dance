@@ -191,3 +191,41 @@ def test_output_retry_after_failed_start_and_end_of_track(opened, monkeypatch):
         assert np.all(opened[1].block() == .25)
     finally:
         source.close()
+
+
+@pytest.mark.parametrize("rate, each", [(44100, 1), (48000, 1), (88200, 2), (96000, 2), (192000, 4)])
+def test_a_tone_sounds_the_same_whatever_the_interface_runs_at(rate, each):
+    from cube_dance.audio.analysis import SpectrumAnalyzer
+
+    live = LiveAudioInput(sr=rate, pick=(6, 7))
+    assert live.sr == rate // each and 44100 <= live.sr <= 48000
+    hear = {}
+
+    def opened(sd, callback, device, asked):
+        hear["callback"], hear["rate"] = callback, asked
+
+    live._open_one = opened
+    live._input_device = lambda sd: None
+    live._open()
+    assert hear["rate"] == rate
+    t = np.arange(rate) / rate
+    sound = np.zeros((rate, 14), np.float32)
+    sound[:, 0] = 0.9  # something else on input 1
+    sound[:, 6] = sound[:, 7] = np.sin(2 * np.pi * 440 * t)
+    status = type("Status", (), {"input_overflow": False})
+    for at in range(0, rate, 511):  # blocks that don't divide evenly
+        hear["callback"](sound[at:at + 511], 511, None, status)
+    assert abs(live._captured - live.sr) <= 1 and live.active
+    window = live.window_at(0, 4096)
+    loudest = np.abs(np.fft.rfft(window[:, 0] * np.hanning(4096))).argmax() * live.sr / 4096
+    assert abs(loudest - 440) < 15 and abs(window.max() - 1) < .02
+    assert SpectrumAnalyzer(live.sr).win / live.sr > .02
+
+
+def test_inputs_are_counted_from_one():
+    from cube_dance.audio.live import parse_channels
+
+    assert parse_channels("7-8") == parse_channels("7, 8") == (6, 7) and parse_channels("3") == (2,)
+    for wrong in ("", "0-1", "a", "1-2-3", "4-4"):
+        with pytest.raises(ValueError):
+            parse_channels(wrong)

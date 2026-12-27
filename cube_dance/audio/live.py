@@ -84,21 +84,55 @@ class _Resampler:
         return x[i] * (1 - f) + x[i + 1] * f
 
 
+class _Fewer:
+    """Bring 88.2, 96 or 192 kHz down to about 48, by averaging ``each`` samples into one.
+
+    Everything that listens looks at a set number of samples, so at 96 kHz it would hear half
+    as much time and take a bass line for something an octave or more away.
+    """
+
+    def __init__(self, each: int) -> None:
+        self.each, self.left = each, None
+
+    def __call__(self, block) -> np.ndarray:
+        x = np.asarray(block, np.float32)
+        if self.left is not None and len(self.left):
+            x = np.concatenate((self.left, x))
+        whole = len(x) // self.each * self.each
+        self.left = x[whole:].copy()
+        return x[:whole].reshape(-1, self.each, x.shape[1]).mean(axis=1)
+
+
+def parse_channels(text: str) -> tuple[int, ...]:
+    """``"7-8"``, ``"7,8"`` or ``"7"``, counted from 1 as on the interface, to positions from 0."""
+    try:
+        found = tuple(int(part) for part in re.split(r"[-,]", text.strip()))
+    except ValueError:
+        found = ()
+    if len(found) not in (1, 2) or min(found) < 1 or len(set(found)) != len(found):
+        raise ValueError(f"{text!r} isn't one input or a pair, like 7-8")
+    return tuple(n - 1 for n in found)
+
+
 class LiveAudioInput:
     """A capture-only audio source with the :class:`AudioFile` windowed interface."""
 
     is_live = True
 
     def __init__(self, sr: int | None = None, device=None, gain: float = 1.0,
-                 buffer_seconds: float = 4.0, request_channels: int = 2) -> None:
+                 buffer_seconds: float = 4.0, request_channels: int = 2,
+                 pick: tuple[int, ...] | None = None) -> None:
         self.device = device
         self.name = "input"  # what the computer calls it, once open
         if sr is None:  # match the device's native rate (e.g. 48 kHz) -> no silent mismatch
             sr = self._query_default_sr(device)
-        self.sr = int(sr)
+        self.each = max(1, round(sr / 48000))
+        self.device_rate = int(sr)
+        self.sr = int(sr) // self.each
+        self.pick = pick  # which of the interface's inputs to hear, from 0. None: the first ones
         self.gain = float(gain)
         self.channels = 2  # always present stereo (mono is duplicated)
-        self._req = int(request_channels)
+        self._req = max(pick) + 1 if pick else int(request_channels)
         self.input_channels = self._req
         self.capture_time = 0.
         self.cap = max(1, int(self.sr * buffer_seconds))
@@ -166,7 +200,12 @@ class LiveAudioInput:
         device = self._input_device(sd)
         matches = matching_inputs(sd, device) if isinstance(device, str) else []
         if not matches:
-            self._open_one(sd, callback, device, self.sr)
+            fewer = _Fewer(self.each) if self.each > 1 else None
+
+            def slower(indata, frames, time_info, status) -> None:
+                callback(fewer(self._picked(indata)) if fewer else self._picked(indata), frames, time_info, status)
+
+            self._open_one(sd, slower, device, self.device_rate)
             return
         # One audio system can refuse a device, or open it and stay silent, while
         # another works. Keep the first that delivers sound.
@@ -174,9 +213,13 @@ class LiveAudioInput:
         for index in matches:
             info = sd.query_devices(index)
             rate = int(info["default_samplerate"]) or self.sr
-            resample = _Resampler(rate, self.sr) if rate != self.sr else None
+            each = max(1, round(rate / 48000))
+            fewer = _Fewer(each) if each > 1 else None
+            resample = _Resampler(rate / each, self.sr) if rate / each != self.sr else None
 
-            def convert(indata, frames, time_info, status, resample=resample) -> None:
+            def convert(indata, frames, time_info, status, resample=resample, fewer=fewer) -> None:
+                indata = self._picked(indata)
+                indata = fewer(indata) if fewer else indata
                 callback(resample(indata) if resample else indata, frames, time_info, status)
 
             try:
@@ -194,8 +237,11 @@ class LiveAudioInput:
                 problems.append(f"{sd.query_hostapis(info['hostapi'])['name']}: {exc}")
         raise OSError("; ".join(problems))
 
+    def _picked(self, block):
+        return block[:, list(self.pick)] if self.pick else block
+
     def _open_one(self, sd, callback, device, rate) -> None:
-        for ch in dict.fromkeys((self._req, 1)):
+        for ch in dict.fromkeys((self._req,) if self.pick else (self._req, 1)):
             try:
                 self._device.open(sd.InputStream, callback, samplerate=rate, channels=ch,
                                   dtype="float32", device=device, latency="low")
@@ -208,7 +254,7 @@ class LiveAudioInput:
                     print(f"[audio] listening to {name}")
                 return
             except Exception:
-                if ch == 1:
+                if ch == 1 or self.pick:
                     raise
 
     def close(self) -> None:

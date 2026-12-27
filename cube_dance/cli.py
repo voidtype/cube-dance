@@ -83,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="How loosely a song may match its program: 0 = that version only, 0.5 = remixes too, 1 = anything similar.")
     p.add_argument("--input-device", default=None, help="Live input device (name substring or index).")
     p.add_argument("--input-mono", action="store_true", help="Capture input 1 only and use it for both channels.")
+    p.add_argument("--input-channels", default=None, metavar="N-N",
+                   help="Which inputs of the interface to hear, e.g. 7-8. Otherwise the first two. --input-test shows them all.")
     p.add_argument("--input-gain", type=float, default=1.0, help="Live input gain multiplier (default 1.0).")
     p.add_argument("--list-audio-inputs", action="store_true", help="List available audio input devices and exit.")
     p.add_argument("--input-test", action="store_true", help="Open the live input and print the captured level for a few seconds, then exit.")
@@ -145,7 +147,30 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _input_test(device, gain: float, channels: int = 2) -> int:
+def _input_levels(device) -> None:
+    """Print how loud every input of the interface is, to find the one the mixer is plugged into."""
+    import numpy as np
+    import sounddevice as sd
+
+    try:
+        info = sd.query_devices(device, "input")
+        rate, count = int(info["default_samplerate"]), info["max_input_channels"]
+        if count <= 2:
+            return
+        heard = sd.rec(rate * 2, samplerate=rate, channels=count, device=device, dtype="float32", blocking=True)
+    except Exception as exc:  # noqa: BLE001 - only a help
+        print(f"  can't look at every input: {exc}")
+        return
+    peaks = np.abs(heard).max(axis=0)
+    print(f"  {info['name']} has {count} inputs at {rate} Hz. With sound now:")
+    loud = [i for i, peak in enumerate(peaks) if peak > .001]
+    for i in loud:
+        print(f"    input {i + 1}: peak {peaks[i]:.3f}")
+    if not loud:
+        print("    none")
+
+
+def _input_test(device, gain: float, channels: int = 2, pick=None) -> int:
     """Open the live input, print the captured level for a few seconds, then exit."""
     import os
     import sys
@@ -156,11 +181,12 @@ def _input_test(device, gain: float, channels: int = 2) -> int:
 
     from .audio import LiveAudioInput
 
-    live = LiveAudioInput(device=device, gain=gain, request_channels=channels)
+    live = LiveAudioInput(device=device, gain=gain, request_channels=channels, pick=pick)
     print(f"Live input {device!r} @ {live.sr} Hz — capturing ~4s, play some audio…")
-    guard = threading.Timer(15.0, lambda: (print("\n[timeout] exiting"), sys.stdout.flush(), os._exit(1)))
+    guard = threading.Timer(20.0, lambda: (print("\n[timeout] exiting"), sys.stdout.flush(), os._exit(1)))
     guard.daemon = True  # only for a hung driver; never delay a normal exit
     guard.start()
+    _input_levels(device)
     live.start()
     end = time.monotonic() + 6  # several audio systems may be tried in turn
     while not live.active and time.monotonic() < end:
@@ -330,9 +356,16 @@ def main(argv: list[str] | None = None) -> int:
     if dev is not None and dev.lstrip("-").isdigit():
         dev = int(dev)
 
-    channels = 1 if ns.input_mono else 2
+    channels, pick = 1 if ns.input_mono else 2, None
+    if ns.input_channels:
+        from .audio.live import parse_channels
+
+        try:
+            pick = parse_channels(ns.input_channels)
+        except ValueError as exc:
+            parser.error(f"--input-channels: {exc}")
     if ns.input_test:
-        return _input_test(dev, ns.input_gain, channels)
+        return _input_test(dev, ns.input_gain, channels, pick)
 
     audio_file = None
     loop = False
@@ -361,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     elif ns.live:
         from .audio import LiveAudioInput
 
-        audio_file = LiveAudioInput(device=dev, gain=ns.input_gain, request_channels=channels)
+        audio_file = LiveAudioInput(device=dev, gain=ns.input_gain, request_channels=channels, pick=pick)
     elif ns.demo or (ns.program and not ns.audio):
         from .audio.demo import make_demo
 
