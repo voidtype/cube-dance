@@ -15,7 +15,7 @@ import numpy as np
 
 from .awake import screen_on
 from .cdj import CdjMix
-from .cdj_link import CdjSender
+from .cdj_link import CdjSender, way_to
 from .render.browser import SongBrowser
 from .render.hud import HudOverlay
 from .render.mixer import CdjPanel
@@ -314,7 +314,14 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="simple-cdj", description="Two simple CDJs for Cube Dance, playing from your rekordbox library.")
     parser.add_argument("--mute", action="store_true", help="Play no sound here. Cube Dance still gets it.")
+    parser.add_argument("--network", nargs="?", const="", default=None, metavar="ADDRESS",
+                        help="Be real players on the network, for a Cube Dance on another computer. ADDRESS is this computer's own, "
+                             "if it's on several networks. Not with real players there: the numbers would clash.")
     ns, extra = parser.parse_known_args(argv)
+    try:
+        network = "" if ns.network is None else ns.network or way_to()[1]
+    except ValueError as exc:
+        parser.error(f"--network: {exc}")
     sys.setswitchinterval(.0005)  # so the sound never waits long for the window
     try:
         mix = CdjMix(Library.open())
@@ -324,9 +331,11 @@ def main(argv: list[str] | None = None) -> int:
     looks, copies = songs_with_looks(mix.library, SongPrograms(folder if folder.is_dir() else None))
     print(f"{len(mix.library.songs)} songs in your rekordbox library, {len(looks)} with a look of their own.")
     try:
-        sender = CdjSender(mix)
+        sender = CdjSender(mix, network=network)
     except OSError as exc:
-        parser.error(f"Couldn't start the decks ({exc}). Is another Simple CDJ open?")
+        parser.error(f"Couldn't start the decks ({exc}). Is another Simple CDJ open" + (", or rekordbox?" if network else "?"))
+    if network:
+        print(f"On the network as players 1 and 2, at {network}. On the other computer: cube-dance --cdj {network}")
     CdjWindow.mix, CdjWindow.sender, CdjWindow.mute, CdjWindow.looks, CdjWindow.stars = mix, sender, ns.mute, tuple(looks), copies
     CdjWindow.have = {p.id: sum(s.id in copies for s in p.songs) for p in mix.library.playlists}
     if not any(a in ("-wnd", "--window") for a in extra):

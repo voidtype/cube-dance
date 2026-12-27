@@ -13,7 +13,8 @@ from cube_dance import cli
 from cube_dance.audio.file import AudioFile
 from cube_dance.cdj import CdjMix
 from cube_dance.cdj_app import CdjWindow, songs_with_looks
-from cube_dance.cdj_link import HOST, CdjSender, CdjSound, position_packet, status_packet
+from cube_dance import dj_link_udp as udp
+from cube_dance.cdj_link import HOST, SOUND, CdjSender, CdjSound, position_packet, status_packet
 from cube_dance.dj_link import DirectLinkMonitor
 from cube_dance.dj_link_db import DbServerClient, query_dbserver_port
 from cube_dance.rekordbox import Library, LibrarySong, read_tags
@@ -429,6 +430,94 @@ def test_songs_with_a_look_are_found_in_the_library():
                    entry("4", "Nothing Like It", "Nobody", 120, 300)])
     looks, copies = songs_with_looks(lib, SongPrograms())
     assert [s.id for s in looks] == ["1"] and "1" in copies
+
+
+@pytest.fixture
+def network(mix):
+    """The decks on this computer's real network address, with Cube Dance's inputs there too."""
+    ours = udp._route_local_ip("192.0.2.1")
+    if not ours or ours.startswith("127."):
+        pytest.skip("no network")
+    sound = CdjSound(port=0, source=ours)
+    sound.start()
+    sender = CdjSender(mix, sound_port=sound.port, songs_port=0, network=ours, hear_port=0)
+    link = DirectLinkMonitor(bind_address=ours, ports=(0, 0, 0), portmapper_port=sender.songs.port)
+    sender.ports = link._rx.bound_ports
+    sender._everyone = (ours,)  # a broadcast needn't come back to the computer that sent it
+
+    def announce(name="cube-dance", number=7):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(udp.build_keepalive_packet(number, ours, bytes(6), name, 1), (ours, sender._ears.getsockname()[1]))
+
+    yield SimpleNamespace(mix=mix, link=link, sound=sound, sender=sender, ours=ours, announce=announce)
+    sender.close()
+    link.close()
+    sound.close()
+
+
+def test_on_a_network_only_those_who_announce_themselves_get_the_status(network):
+    sent = []
+    network.sender._sock.close()
+    network.sender._sock = SimpleNamespace(sendto=lambda data, to: sent.append((data[10], to)), close=lambda: None)
+    network.sender._everyone = ("everyone",)
+    load(network.mix, 0, 0)
+    network.mix.control(0, "play")
+    until(lambda: play(network.mix, .02) is not None and len({kind for kind, _ in sent}) >= 3)
+    assert udp.PACKET_CDJ_STATUS not in {kind for kind, _ in sent} and {to[0] for _, to in sent} == {"everyone"}
+    network.announce()
+    until(lambda: any(kind == udp.PACKET_CDJ_STATUS for kind, _ in sent))
+    assert all((to[0] == network.ours) == (kind == udp.PACKET_CDJ_STATUS) for kind, to in sent)
+
+
+def test_cube_dance_follows_the_decks_over_a_network(network):
+    load(network.mix, 0, 0)
+    network.mix.control(0, "play")
+    time.sleep(.3)
+    assert network.link.on_air_deck() is None and not network.sound.active  # it hasn't announced itself
+    assert query_dbserver_port(network.ours, portmapper_port=network.sender.songs.port) is None
+    network.announce()
+    until(lambda: play(network.mix, .02) is not None and (t := network.link.active_track()) and t.title == "Night Swim" and t.grid, network.link)
+    until(lambda: play(network.mix, .02) is not None and network.sound.active)
+    assert np.abs(network.sound.window_at(0, 2048)).max() > .3
+
+
+def test_other_devices_get_no_sound_and_leavers_are_forgotten(network, monkeypatch):
+    sent = []
+    network.sender._sound.close()
+    network.sender._sound = SimpleNamespace(sendto=lambda data, to: sent.append(data), close=lambda: None)
+    network.announce("rekordbox", 17)
+    until(lambda: network.sender._status_to)
+    play(network.mix, .1)
+    assert not sent
+    network.announce()
+    until(lambda: network.sender._sound_to)
+    play(network.mix, .1)
+    assert sent and all(len(data) <= 1400 for data in sent)  # each fits in one network packet
+    monkeypatch.setattr("cube_dance.cdj_link.FORGET", 0.)
+    until(lambda: not network.sender._status_to and not network.sender._sound_to)
+
+
+def test_sound_from_anywhere_else_is_ignored():
+    sound = CdjSound(port=0, source="192.0.2.9")
+    sound.start()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stranger:
+        for _ in range(5):
+            stranger.sendto(SOUND + np.ones((128, 2), "<f4").tobytes(), (HOST, sound.port))
+    time.sleep(.2)
+    assert not sound.active
+    sound.close()
+
+
+def test_cube_dance_can_follow_another_computer(monkeypatch, capsys):
+    seen = {}
+    monkeypatch.setattr("cube_dance.app.run", lambda **kw: seen.update(kw))
+    monkeypatch.setattr("cube_dance.dj_link_udp._route_local_ip", lambda to: "192.168.1.66")
+    assert cli.main(["--cdj", "192.168.1.130"]) == 0
+    assert seen["audio_file"].source == "192.168.1.130" and seen["dj_link_bind"] == "192.168.1.66" and seen["dj_link_announce"]
+    monkeypatch.setattr("cube_dance.dj_link_udp._route_local_ip", lambda to: None)
+    with pytest.raises(SystemExit):
+        cli.main(["--cdj", "192.168.1.130"])
+    assert "there's no network to 192.168.1.130" in capsys.readouterr().err
 
 
 def test_cube_dance_follows_the_app_only_on_this_computer(monkeypatch):

@@ -57,6 +57,18 @@ top waveform to drag or scratch it, and click the lower one to seek. Hot cues fr
 point, or sets it while paused. Key lock is on, like MASTER TEMPO on a CDJ, so a song keeps its pitch when its tempo changes:
 **K** or the **Key** button turns it off and on for a deck.
 
+To test Pro DJ Link over a real network, run Simple CDJ on one computer and Cube Dance on another:
+
+```bash
+uv run --extra rekordbox simple-cdj --network    # where the music is: it prints its address
+uv run cube-dance --cdj 192.168.1.130            # where the lights are, with that address
+```
+
+It then behaves as real players do: it broadcasts its beats and positions, and sends its status only to a Cube Dance that has
+announced itself. `--live --dj-link-udp --dj-link-announce`, as on the night, sees the decks too, but takes its sound from
+your audio input. The sound goes unencrypted to any Cube Dance that joins, so use a network you trust, preferably by cable.
+Don't use it with real players on the network, and quit rekordbox first. It doesn't copy how players agree on their numbers.
+
 ## Two-track audio mixer
 
 Run `uv run cube-dance --mix` to start the desktop mixer with the local showcase
