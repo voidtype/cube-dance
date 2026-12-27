@@ -7,6 +7,7 @@ from types import MappingProxyType
 import math
 import numpy as np
 
+from .fast import HELPERS, quicker
 from .geometry import CORNER_SIGNS, build_edges
 from .visuals.base import Features
 
@@ -334,6 +335,6 @@ def install(engine, ns):
 
 def program_namespace(source, name):
     """Execute only trusted local code. This is not a security boundary."""
-    ns = {"__name__": "cube_dance.presets.user_program", "__package__": "cube_dance.presets"}
-    exec(compile(source, name, "exec"), ns)
+    ns = {"__name__": "cube_dance.presets.user_program", "__package__": "cube_dance.presets", **HELPERS}
+    exec(quicker(source, name), ns)
     return ns

@@ -20,6 +20,13 @@ from collections import deque
 import numpy as np
 
 
+def halfway(wave):
+    """Left and right as one: ``wave.mean(axis=1)``, which numpy is slow at for just two."""
+    if wave.ndim == 2 and wave.shape[1] == 2 and wave.dtype.char in "fd":
+        return (wave[:, 0] + wave[:, 1]) / 2
+    return wave.mean(axis=1)
+
+
 class _Rise:
     """Fires when a band climbs quickly by a good share of its recent peak."""
 
@@ -122,7 +129,7 @@ class Listener:
         # goes missing in a breakdown is the low end, so average the rest of it away.
         loud = a.bass * 0.3
         if a.wave is not None and len(a.wave) >= 32:
-            total = np.cumsum(np.mean(a.wave, axis=1, dtype=np.float64))
+            total = np.cumsum(halfway(np.asarray(a.wave, dtype=np.float64)))
             n = len(total) // 16
             loud = float(np.sqrt(np.mean(np.square((total[n:] - total[:-n]) / n))))
         self._loud = ease(self._loud, loud, 0.25, 0.5)

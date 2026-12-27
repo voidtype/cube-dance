@@ -16,13 +16,21 @@ holds at any pitch, and nothing fires unless it's heard. See docs/programs.md fo
 
 from __future__ import annotations
 
+import functools
 import zlib
 
 import numpy as np
 
-from .listen import Listener
+from .fast import minus, most, total
+from .listen import Listener, halfway
 
 TAU = 2 * np.pi
+_BINS = np.arange(14, 460)
+
+
+@functools.lru_cache(maxsize=8)
+def _hanning(count):
+    return np.hanning(count)
 
 
 class Hero:
@@ -58,9 +66,9 @@ class Hero:
             level = max(ear.thump, ear.crack, 0.6 * ear.air)
             self.on = level > 0.5
         else:
-            mono = np.asarray(wave).mean(axis=1)
+            mono = halfway(np.asarray(wave))
             # 192 points at about 4.4 kHz, so a bin is 4.3 Hz wide
-            spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono)), 1024)) / len(mono)
+            spec = np.abs(np.fft.rfft(mono * _hanning(len(mono)), 1024)) / len(mono)
             a, b = int(self.low / 4.31), max(int(self.low / 4.31) + 4, min(505, int(self.high / 4.31)))
             part = spec[a:b]
             loud = float(np.sqrt(np.square(mono).mean()))
@@ -76,7 +84,7 @@ class Hero:
                 now, clear = float(np.sqrt(np.square(part).sum())), 9.0
                 floor = 0.25 if self.kind == "bass" else 0.2
                 wide = spec[14:460]
-                centre = float((wide * np.arange(14, 460)).sum() / (wide.sum() + 1e-6)) * 4.31
+                centre = float((wide * _BINS).sum() / (wide.sum() + 1e-6)) * 4.31
                 self.pitch += (np.clip((centre - 150) / 750, 0, 1) - self.pitch) * 0.4
             # Loud for this song lately, but never less than a real part of the mix
             self.full = max(now, self.full * np.exp(-dt / 25), floor * self.loudest)
@@ -297,7 +305,7 @@ def turned(xyz, yaw=0.0, pitch=0.0, roll=0.0, at=(0.0, 0.0, 0.0)):
     about_y = np.array([[a, 0, -b], [0, 1, 0], [b, 0, a]])
     about_x = np.array([[1, 0, 0], [0, c, d], [0, -d, c]])
     about_z = np.array([[e, g, 0], [-g, e, 0], [0, 0, 1]])
-    return ((xyz - np.asarray(at)) @ (about_z @ about_x @ about_y).T).astype(np.float32)
+    return (minus(xyz, np.asarray(at)) @ (about_z @ about_x @ about_y).T).astype(np.float32)
 
 
 def slab(p, half=0.1):
@@ -306,12 +314,12 @@ def slab(p, half=0.1):
 
 
 def ball(p, r=0.8):
-    return np.sqrt(np.square(p).sum(axis=1)) - r
+    return np.sqrt(total(np.square(p))) - r
 
 
 def box(p, x=0.6, y=0.6, z=0.6):
-    q = np.abs(p) - np.array([x, y, z], np.float32)
-    return np.sqrt(np.square(np.maximum(q, 0)).sum(axis=1)) + np.minimum(q.max(axis=1), 0)
+    q = minus(np.abs(p), np.array([x, y, z], np.float32))
+    return np.sqrt(total(np.square(np.maximum(q, 0)))) + np.minimum(most(q), 0)
 
 
 def tube(p, r=0.4):
