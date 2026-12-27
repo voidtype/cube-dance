@@ -21,7 +21,7 @@ def setup(cube):
     side = (dy>dx) & (dy>dz)
     rail = (dx>=dy) & (dx>dz)
     return dict(score=Score(), voice=Hero("voice", 270, 1350), key=key,
-                face=key+4*(z<0), front=z>0, radius=np.sqrt(dx*dx+dy*dy+dz*dz),
+                face=key+4*(z<0), cells=np.bincount(key+4*(z<0)), front=z>0, radius=np.sqrt(dx*dx+dy*dy+dz*dz),
                 post=side, roof=rail & (y>0), floor=rail & (y<0), cord=~(side|rail),
                 x=x, y=y, z=z, cross=cube.diagonals, heat=np.zeros(8,np.float32),
                 line=np.zeros(4,np.float32), memory=[0,3], length=2, waiting=[],
@@ -121,3 +121,12 @@ def render(f, rgb):
     button = (r<.235) & (press>.22)
     rgb[button] += c["ivory"]*(.56*press[button]*s.hero_light)[:,None]
     rgb *= min(1.,.13+3.4*f.energy)
+    # Keep the four return sockets and the amber and plum keys below the
+    # flash threshold even when the voice and reply land together.
+    # Reserve full brilliance for the jade and ivory diagonals.
+    luminance = np.clip(rgb,0,1)**2.2 @ np.array([.2126,.7152,.0722],np.float32)
+    avg = np.bincount(v["face"],luminance)/v["cells"]
+    trim = np.minimum(1.,(.086/np.maximum(avg,.001))**(1/2.2))
+    trim[[0,3]]=1.
+    np.minimum(rgb,1.,out=rgb)
+    rgb *= trim[v["face"],None].astype(np.float32)
