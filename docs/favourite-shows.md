@@ -20,3 +20,4 @@ rework these without being asked.
 | Sandstorm, Dimension Remix | new show, coming in the next update | The second drop. |
 | Punjabi, Timmy Trumpet and Dimatik | `songs/4081_chimta.py` | The colours in the quiet part of the breakdown. |
 | Strangers, No Mana and Jantine | `songs/1952_pulley_line.py` | The show in general, though it missed the first drop. |
+| Cerebral, Boys Noize and Pilo | `songs/615_electrode_cap.py` | The animation. Eight corners twitch each to their own rhythm, start to agree in the build, and throw one needle together at the drop. |
