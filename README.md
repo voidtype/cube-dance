@@ -426,6 +426,9 @@ uv run cube-dance --no-floor --no-speakers --no-bushes      # hide scenery
 There are **two navigation modes** — press **`Tab`** to switch. The active mode and its
 controls are always shown in the on-screen help (toggle with **`H`**).
 
+**Menu.** Click **Menu** at the top left for everything below, with each one's key beside it. `H` hides the
+button and shows it again.
+
 **Fly mode** (like an FPS) — **default** (the mouse is captured for look; press `Tab` for
 orbit):
 
@@ -447,7 +450,7 @@ orbit):
 | Scroll                          | zoom   |
 
 **Always available:** `R` reset view · `V` record clip · `C` F1 controls · `N` cycle the
-focused deck's preset · `F` find a song's look · `G` back to the playing song's look · `U` hide everything but the cube · `H` toggle help · `0` blackout · `Esc` leave full screen, or twice to quit.
+focused deck's preset · `F` find a song's look · `G` back to the playing song's look · `U` hide everything but the cube · `H` hide or show the menu · `0` blackout · `Esc` leave full screen, or twice to quit.
 With audio: `K` play/pause · `J` restart. With no audio: `P` pause/resume the placeholder
 pattern.
 

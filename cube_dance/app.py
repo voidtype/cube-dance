@@ -41,6 +41,7 @@ from .led_topology import build_model
 from .recording import SessionRecorder
 from .render.camera import FlyCamera, OrbitCamera
 from .render.hud import HudOverlay
+from .render.menu import Menu
 from .render.now_playing import draw_panel, draw_strip, strip_text, waveform_at
 from .render.profiles import ProfilePanel
 from .render.scene import CubeScene
@@ -62,24 +63,15 @@ def _fmt_time(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def _control_lines(mode: str, paused: bool, audio_line: str | None = None,
-                   mouse_capture: bool = False) -> list[str]:
-    common = [
-        "U  hide everything but the cube    H  hide help    Tab  switch nav mode    M  free-look    C  controls",
-        "F  find a song's look    G  back to the look of the song that's playing    N  next look",
-        "L  profiles, and which looks play for each genre    I  more or less about the decks",
-        "R  reset view    V  record    0  blackout    Esc twice  quit",
-    ]
+def _status_lines(mode: str, paused: bool, audio_line: str | None = None,
+                  mouse_capture: bool = False) -> list[str]:
+    """What's playing and how to look around. Everything else is in the menu."""
     if mode == "orbit":
-        head = ["NAV: ORBIT (3D-editor)", "Left-drag orbit | Shift/right-drag pan | Scroll zoom"]
+        move = "Drag to turn | Shift/right-drag slide | Scroll zoom"
     else:
-        look = "mouse look (M to free cursor)" if mouse_capture else "drag to look (M for free-look)"
-        head = ["NAV: FLY (FPS)", f"WASD move | {look} | Space/E up | Ctrl/Q down | Shift fast | Scroll speed"]
-    if audio_line is not None:
-        head.append(audio_line)
-    elif paused:
-        head[0] += "   [PATTERN PAUSED]"
-    return head + common
+        look = "mouse look (M frees the cursor)" if mouse_capture else "drag to look"
+        move = f"WASD move | {look} | Space/E up | Ctrl/Q down | Shift fast"
+    return [audio_line or ("PATTERN PAUSED" if paused else "Cube Dance"), move]
 
 
 def leave_full_screen(wnd) -> bool:
@@ -149,6 +141,9 @@ class CubeWindow(mglw.WindowConfig):
     _beat_at = 0.0  # when the master last finished a picture
     _hud_stale = False
     _record_next = False
+    menu = None
+    _quit_at = float("-inf")  # when Quit was last clicked in the menu
+    _quit_next = False
     clean = False  # nothing on screen but the cube, and anything that has gone wrong
 
     def __init__(self, **kwargs) -> None:
@@ -321,6 +316,7 @@ class CubeWindow(mglw.WindowConfig):
         self._search_skip = False
         self.search_hud = HudOverlay(self.ctx, font_size=24)
         self.profile_panel = ProfilePanel(self.ctx, self.profiles, self._song_library, self._playing, self._try_look)
+        self.menu = Menu(self.ctx, self._menu_rows, self._menu_do)
         self._picture = self.model.colors.copy(), 0.0  # the master's latest: the lights, and when
         self._link_now = Snapshot(status="Connecting to Pro DJ Link")
         self._strip_shown = None
@@ -329,7 +325,8 @@ class CubeWindow(mglw.WindowConfig):
 
         self._draw_hud()
         print(f"Cube Dance — visual: {self.visual_name}")
-        print("\n".join(_control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)))
+        print("\n".join(_status_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)))
+        print("Click Menu for the rest. H shows it if it's hidden.")
         print(f"Cube model: {self.model.n} LED pixels "
               f"({int(self.model.edge_mask.sum())} edge, {int(self.model.corner_mask.sum())} corner)")
 
@@ -388,7 +385,7 @@ class CubeWindow(mglw.WindowConfig):
             if mix.error:
                 return f"Audio output error  {mix.error[:80]}"
             state = "Muted" if self.audio.mute else "Stereo" if mix.active else "Opening output"
-            return f"{state} mix   K pause/resume   J restart   · {tag}"
+            return f"{state} mix   · {tag}"
         if getattr(self.audio, "_is_live", False):
             feed = self.audio.audio
             if feed.error:
@@ -402,7 +399,6 @@ class CubeWindow(mglw.WindowConfig):
             return f"RETRYING OUTPUT   {self.audio.error[:72]}"
         state = "PLAYING" if self.audio.playing else "PAUSED"
         return (
-            f"K play/pause  J restart   "
             f"{_fmt_time(self.audio.position)} / {_fmt_time(self.audio.duration)}  [{state}]  · {tag}"
         )
 
@@ -418,7 +414,9 @@ class CubeWindow(mglw.WindowConfig):
     def _draw_hud(self) -> None:
         rec = self._rec_line()
         if self.show_help and not self.clean:
-            lines = _control_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)
+            lines = _status_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)
+            if self.show_controls:
+                lines = lines[:1]  # there's no flying while the panel is up, and it needs the room
         else:
             lines = []  # help hidden, but still surface the REC indicator
         troubles = self._troubles
@@ -552,6 +550,7 @@ class CubeWindow(mglw.WindowConfig):
         if self.show_controls:
             self.f1.mark_dirty()
         self._apply_mouse_capture()  # release while the panel is up; restore after
+        self._refresh_hud()
 
     # --- Render loop ---------------------------------------------------------
     def _keep_time(self) -> None:
@@ -690,6 +689,9 @@ class CubeWindow(mglw.WindowConfig):
         if self._record_next:
             self._record_next = False
             self._toggle_recording()
+        if self._quit_next:
+            self._quit_next = False
+            self.wnd.close()
         colors, t = self._picture
         self.scene.update_colors(colors)
         if self.scene.boards:
@@ -725,8 +727,13 @@ class CubeWindow(mglw.WindowConfig):
             self.profile_panel.render(w, h)
         elif self._search is not None:
             self.search_hud.render(w, h)
-        elif self._hud_on:
-            self.hud.render(w, h)
+        else:
+            beside = None
+            if self._menu_up():
+                self.menu.render(w, h)
+                beside = 12 + self.menu.size()[0] + 8, 12
+            if self._hud_on:
+                self.hud.render(w, h, at=beside)
         if self.link_hud is not None:
             if self.link or self._zoomed or render_time >= self._link_refresh:
                 self._link_refresh = render_time + 0.1
@@ -804,6 +811,60 @@ class CubeWindow(mglw.WindowConfig):
     def on_resize(self, width: int, height: int) -> None:
         self._set_aspect(width, height)
 
+    # --- The menu --------------------------------------------------------------
+    def _menu_up(self) -> bool:
+        return (self.menu is not None and self.show_help and not self.clean
+                and not self.profile_panel.open and self._search is None)
+
+    def _menu_rows(self) -> list:
+        """What there is to click, leaving out what this session can't do."""
+        mixing, heard = isinstance(self.visual, DeckMixer), self.audio is not None
+        rows: list = []
+        if mixing:
+            rows += ["Look", ("find", "Find a song's look", "F", None), ("back", "This song's look", "G", None),
+                     ("next", "Next look", "N", None), ("profiles", "Profiles and genres", "L", None),
+                     ("controls", "Knobs and pads", "C", self.show_controls)]
+        rows += ["View", ("orbit", "Orbit the cube", "Tab", self.mode == "orbit"), ("reset", "Reset the view", "R", None)]
+        if self.mode == "fly":
+            rows.append(("free", "Mouse look", "M", self._mouse_capture))
+        if self.link_hud is not None:
+            rows.append(("decks", "Big decks", "I", self.decks_big))
+        rows += [("clean", "Hide everything", "U", None), "Show"]
+        if self._can_pause():
+            rows += [("play", "Play", "K", self.audio.playing), ("restart", "Start again", "J", None)]
+        elif not heard:
+            rows.append(("pause", "Pause the pattern", "P", self.paused))
+        if heard:
+            rows.append(("dark", "Blackout", "0", bool(self.controls.buttons.get("CAPTURE"))))
+        rows.append(("record", "Record a video", "V", self.recorder.is_recording))
+        sure = time.monotonic() - self._quit_at < 4
+        rows.append(("quit", "Click again to quit" if sure else "Quit", "Esc twice", None))
+        return rows
+
+    def _can_pause(self) -> bool:
+        return self.audio is not None and bool(self.mix_panel or not getattr(self.audio, "_is_live", False))
+
+    def _menu_do(self, name: str) -> None:
+        """The same as the key beside it."""
+        keys = self.wnd.keys
+        if name == "record":
+            self._record_next = True
+        elif name == "quit":
+            if time.monotonic() - self._quit_at < 4:
+                self._quit_next = True
+            self._quit_at = time.monotonic()
+        else:
+            key = {"find": keys.F, "back": keys.G, "next": keys.N, "profiles": keys.L, "controls": keys.C, "orbit": keys.TAB,
+                   "reset": keys.R, "free": keys.M, "decks": keys.I, "clean": keys.U, "play": keys.K, "restart": keys.J,
+                   "pause": keys.P, "dark": keys.NUMBER_0}[name]
+            self._key(key, keys.ACTION_PRESS, keys)
+            self._keys_down.discard(key)
+            self._search_skip = self.profile_panel.skip = False  # nothing was typed to open them
+        if name in ("find", "profiles", "clean", "free"):
+            self.menu.open = False
+        if name == "clean":
+            self._notice = ("Press U to bring the menu back", time.monotonic() + 4)
+
     # --- Input ---------------------------------------------------------------
     def on_key_event(self, key, action, modifiers) -> None:
         keys = self.wnd.keys
@@ -821,6 +882,9 @@ class CubeWindow(mglw.WindowConfig):
 
     def _escape(self) -> None:
         now = time.monotonic()
+        if self.menu is not None and self.menu.open and self._menu_up():
+            self.menu.open = False
+            return
         if leave_full_screen(self.wnd):
             return
         if now - self._esc_at < 2:
@@ -875,8 +939,7 @@ class CubeWindow(mglw.WindowConfig):
                 self._back_to_song()
             elif key == keys.B and self.link is not None:
                 self._bind_active_track_controls(as_genre=self._shift)
-            elif key == keys.K and self.audio is not None and (
-                    self.mix_panel or not getattr(self.audio, "_is_live", False)):  # a live feed can't pause
+            elif key == keys.K and self._can_pause():  # a live feed can't
                 self.audio.toggle()
                 self._refresh_hud()
             elif key == keys.J and self.audio is not None:
@@ -928,6 +991,10 @@ class CubeWindow(mglw.WindowConfig):
         panel = getattr(self, "profile_panel", None)
         if panel and panel.open and panel.press(x, y, self.wnd.size, self.wnd.buffer_size):
             return
+        if button == self._left and getattr(self, "menu", None) and self._menu_up() and not self.wnd.mouse_exclusivity:
+            if self.menu.press(x, y, self.wnd.size, self.wnd.buffer_size):
+                self._wave_pressed = True  # so dragging from here doesn't turn the cube
+                return
         if button == self._left and self.link_hud and not self.clean and self._link_snapshot and not self.wnd.mouse_exclusivity:
             point = self.link_hud.image_point(x, y, self.wnd.size, self.wnd.buffer_size, bottom=True)
             if point and not self._link_drawn:
@@ -970,6 +1037,8 @@ class CubeWindow(mglw.WindowConfig):
 
     def on_mouse_position_event(self, x: int, y: int, dx: int, dy: int) -> None:
         self._mouse = (x, y)
+        if getattr(self, "menu", None) and self._menu_up():
+            self.menu.move(x, y, self.wnd.size, self.wnd.buffer_size)
         if self.show_controls:
             return  # no fly-look while the controls panel is up
         if self.mode == "fly" and getattr(self.wnd, "mouse_exclusivity", False):
