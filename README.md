@@ -62,6 +62,18 @@ playlist, close in tempo and in key where it can, and brings each one in beat-ma
 the last song leaves and the lights change with it. A song you load on the free deck goes next. Click it again, or move the
 crossfader, to take the decks back. `simple-cdj --automix "My playlist"` starts that way.
 
+To test Pro DJ Link over a real network, run Simple CDJ on one computer and Cube Dance on another:
+
+```bash
+uv run --extra rekordbox simple-cdj --network    # where the music is: it prints its address
+uv run cube-dance --cdj 192.168.1.20            # where the lights are, with that address
+```
+
+It then behaves as real players do: it broadcasts its beats and positions, and sends its status only to a Cube Dance that has
+announced itself. `--live --dj-link-udp --dj-link-announce`, as on the night, sees the decks too, but takes its sound from
+your audio input. The sound goes unencrypted to any Cube Dance that joins, so use a network you trust, preferably by cable.
+Don't use it with real players on the network, and quit rekordbox first. It doesn't copy how players agree on their numbers.
+
 ## Two-track audio mixer
 
 Run `uv run cube-dance --mix` to start the desktop mixer with the local showcase

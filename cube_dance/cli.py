@@ -55,8 +55,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unlock-times", action="store_true", help="Prompt for the Set Times passphrase.")
     p.add_argument("--mix", nargs="*", metavar="FILE",
                    help="Open two DJ players. Supply two audio files or omit both for a demo.")
-    p.add_argument("--cdj", action="store_true",
-                   help="Follow the Simple CDJ app on this computer, as if it were real players. Songs bring their own looks.")
+    p.add_argument("--cdj", nargs="?", const="127.0.0.1", default=None, metavar="ADDRESS",
+                   help="Follow the Simple CDJ app, as if it were real players. Songs bring their own looks. "
+                        "It's on this computer, or at this address if it was started with --network.")
     p.add_argument("--demo", action="store_true", help="Use a synthetic demo beat (no file needed).")
     p.add_argument("--live", action="store_true", help="Drive the visuals from a live audio input (line/mic).")
     link = p.add_mutually_exclusive_group()
@@ -375,11 +376,16 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--cdj listens to the Simple CDJ app, so it can't be combined with another input or DJ Link")
         from pathlib import Path
 
-        from .cdj_link import HOST, CdjSound
+        from .cdj_link import HOST, CdjSound, way_to
 
-        audio_file = CdjSound()
-        ns.dj_link_udp, ns.dj_link_bind = True, HOST
-        print("[cdj] following the Simple CDJ app on this computer")
+        try:
+            source, ours = (HOST, HOST) if ns.cdj == HOST else way_to(ns.cdj)
+        except ValueError as exc:
+            parser.error(f"--cdj: {exc}")
+        audio_file = CdjSound(source=source)
+        ns.dj_link_udp, ns.dj_link_bind = True, ours
+        ns.dj_link_announce = source != HOST  # on a network, players only tell those who say they're there
+        print(f"[cdj] following the Simple CDJ app {'on this computer' if source == HOST else 'at ' + source}")
     elif ns.mix is not None:
         if len(ns.mix) not in (0, 2) or ns.live or ns.audio or ns.demo:
             parser.error("--mix takes two files or no files and selects its own audio input")

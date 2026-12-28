@@ -3,12 +3,16 @@
 ``CdjSender`` speaks Pro DJ Link for two CDJ-3000s and a mixer, so Cube Dance follows them with the
 same code as on the night. ``CdjSound`` stands in for the cable from the mixer. Everything goes to
 127.0.0.1, so nothing leaves this computer.
+
+``CdjSender(network=...)`` puts the decks on a real network instead, and behaves as real players do there: it
+broadcasts who it is, its beats and its positions, and sends its status only to devices that announce themselves.
 """
 
 from __future__ import annotations
 
 import socket
 import struct
+import sys
 import threading
 import time
 
@@ -21,9 +25,24 @@ from .audio.live import LiveAudioInput
 HOST = "127.0.0.1"
 SOUND_PORT = 50021
 SOUND = b"CUBESND1"
+NETWORK_FRAMES = 128  # sound per packet on a network: small enough to cross it in one piece
+FORGET = 10.  # seconds before a device that stopped announcing itself is gone
+CUBE_DANCE = "cube-dance"  # what Cube Dance calls itself when it announces
 MIXER = 33
 USB = 3
 _TAGS = {db.ANLZ_TAG_COLOR_PREVIEW: "PWV4", db.ANLZ_TAG_COLOR_DETAIL: "PWV5", db.ANLZ_TAG_SONG_STRUCTURE: "PSSI"}
+
+
+def way_to(name: str = "") -> tuple[str, str]:
+    """``(a computer's address, ours on the way to it)``; by default, ours on the main network. ``ValueError`` if there's none."""
+    try:
+        address = socket.gethostbyname(name) if name else "192.0.2.1"
+    except (OSError, UnicodeError):
+        raise ValueError(f"can't find {name!r}") from None
+    ours = udp._route_local_ip(address)
+    if not ours or ours == "0.0.0.0" or ours.startswith("127."):
+        raise ValueError(f"there's no network to {name}" if name else "this computer isn't on a network")
+    return address, ours
 
 
 # --- The messages a CDJ-3000 broadcasts ---------------------------------------
@@ -107,8 +126,9 @@ def _menu(song) -> list:
 class SongServer:
     """The database a CDJ keeps for its USB stick, for the songs on the two decks."""
 
-    def __init__(self, song_by_id, port: int = db.PORTMAPPER_PORT):
+    def __init__(self, song_by_id, port: int = db.PORTMAPPER_PORT, host: str = HOST, welcome=lambda address: True):
         self._song = song_by_id
+        self.host, self._welcome = host, welcome
         self._stop = threading.Event()
         self._finder = self._listen(port)
         try:
@@ -120,13 +140,12 @@ class SongServer:
         for sock, answer in ((self._finder, self._tell_port), (self._songs, self._answer)):
             threading.Thread(target=self._accept, args=(sock, answer), name="cdj-songs", daemon=True).start()
 
-    @staticmethod
-    def _listen(port):
+    def _listen(self, port):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             if not hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # on Windows it would share the port instead
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind((HOST, port))
+            sock.bind((self.host, port))
             sock.listen(8)
             sock.settimeout(.25)
         except OSError:
@@ -138,11 +157,14 @@ class SongServer:
         with sock:
             while not self._stop.is_set():
                 try:
-                    conn, _ = sock.accept()
+                    conn, caller = sock.accept()
                 except TimeoutError:
                     continue
                 except OSError:
                     return
+                if not self._welcome(caller[0]):
+                    conn.close()
+                    continue
                 threading.Thread(target=self._serve, args=(conn, answer), name="cdj-song", daemon=True).start()
 
     @staticmethod
@@ -204,15 +226,34 @@ class SongServer:
 # --- Sending ------------------------------------------------------------------
 
 class CdjSender:
-    """Tells Cube Dance about a ``CdjMix`` and sends it the sound."""
+    """Tells Cube Dance about a ``CdjMix`` and sends it the sound.
 
-    def __init__(self, mix, ports=udp.PORTS, sound_port: int = SOUND_PORT, songs_port: int = db.PORTMAPPER_PORT):
+    ``network`` is this computer's address on the network to be real players on. Without it, all stays on this computer.
+    """
+
+    def __init__(self, mix, ports=udp.PORTS, sound_port: int = SOUND_PORT, songs_port: int = db.PORTMAPPER_PORT,
+                 network: str = "", hear_port: int = udp.PORT_DISCOVERY):
         self.mix = mix
+        self.host = network or HOST
+        self._everyone = (udp._subnet_broadcast(network),) if network else (HOST,)
+        self._heard: dict[str, tuple[float, str]] = {}  # who announced themselves on the network: when, and their name
+        self._status_to = self._sound_to = () if network else (HOST,)
+        self._frames = NETWORK_FRAMES if network else 512
+        self._ears = self._listen(hear_port) if network else None
         self.ports = dict(zip(udp.PORTS, ports))
         self.sound_port = sound_port
-        self.songs = SongServer(self._song, songs_port)
+        try:
+            self.songs = SongServer(self._song, songs_port, self.host, lambda address: not network or address in self._heard)
+        except OSError:
+            if self._ears:
+                self._ears.close()
+            raise
         self._sock = self._socket()
         self._sound = self._socket()
+        if network:
+            self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            if sys.platform == "darwin":  # else a 169.254 broadcast can leave by Wi-Fi
+                self._sock.setsockopt(socket.IPPROTO_IP, 25, udp._interface_for(network)[1])  # IP_BOUND_IF
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="cdj-link", daemon=True)
         self._thread.start()
@@ -224,22 +265,64 @@ class CdjSender:
         sock.setblocking(False)
         return sock
 
+    @staticmethod
+    def _listen(port):
+        """Where other devices announce themselves."""
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            sock.bind(("", port))
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            raise
+        return sock
+
+    def _meet(self, now: float) -> None:
+        """Note who is on the network. Like a real player, only they are sent the status."""
+        while True:
+            try:
+                data, (address, _) = self._ears.recvfrom(2048)
+            except BlockingIOError:
+                break
+            except OSError:  # Windows reports an unrelated send here
+                continue
+            try:
+                hello = udp.parse_packet(udp.PORT_DISCOVERY, data)
+            except Exception:  # not a player's message
+                continue
+            if (isinstance(hello, udp.AnnouncementPacket) and hello.device_number not in (1, 2, MIXER)
+                    and udp._same_subnet(self.host, address)):
+                if address not in self._heard:
+                    print(f"[cdj] {hello.device_name} joined from {address}")
+                self._heard[address] = now, hello.device_name
+        for address, (when, name) in list(self._heard.items()):
+            if now - when > FORGET:
+                del self._heard[address]
+                print(f"[cdj] {name} at {address} left")
+        self._status_to = tuple(self._heard)
+        self._sound_to = tuple(a for a, (_, name) in self._heard.items() if name == CUBE_DANCE)
+
     def _song(self, number):
         return next((d.song for d in self.mix.decks if d.song and int(d.song.id) == number), None)
 
     def sound(self, block) -> None:
         """Runs in the audio callback, so it never waits."""
-        for at in range(0, len(block), 512):
-            try:
-                self._sound.sendto(SOUND + block[at:at + 512].astype("<f4").tobytes(), (HOST, self.sound_port))
-            except OSError:
-                pass  # Cube Dance isn't open
+        for at in range(0, len(block), self._frames):
+            data = SOUND + block[at:at + self._frames].astype("<f4").tobytes()
+            for host in self._sound_to:
+                try:
+                    self._sound.sendto(data, (host, self.sound_port))
+                except OSError:
+                    pass  # Cube Dance isn't open
 
     def _send(self, port, data):
-        try:
-            self._sock.sendto(data, (HOST, self.ports[port]))
-        except OSError:
-            pass
+        for host in self._status_to if port == udp.PORT_STATUS else self._everyone:
+            try:
+                self._sock.sendto(data, (host, self.ports[port]))
+            except OSError:
+                pass
 
     def _loop(self):
         hello = 0.
@@ -249,10 +332,12 @@ class CdjSender:
         beats = [None, None]
         while not self._stop.wait(.005):
             now = time.monotonic()
+            if self._ears:
+                self._meet(now)
             if now >= hello:
                 hello = now + 1.5
                 for n, name in ((1, "CDJ-3000"), (2, "CDJ-3000"), (MIXER, "DJM-A9")):
-                    self._send(udp.PORT_DISCOVERY, udp.build_keepalive_packet(n, HOST, bytes((2, 0, 0, 0, 0, n)), name, 3))
+                    self._send(udp.PORT_DISCOVERY, udp.build_keepalive_packet(n, self.host, bytes((2, 0, 0, 0, 0, n)), name, 3))
             decks = list(self.mix.decks)
             air = [self.mix.on_air(i) for i in (0, 1)]
             lead = max((i for i in (0, 1) if decks[i].playing), key=self.mix.volume, default=None)
@@ -278,27 +363,30 @@ class CdjSender:
         self._stop.set()
         self._thread.join(1)
         self.songs.close()
+        if self._ears:
+            self._ears.close()
         self._sock.close()
         self._sound.close()
 
 
 class CdjSound(LiveAudioInput):
-    """The Simple CDJ app's sound, as a live input."""
+    """The Simple CDJ app's sound, as a live input. ``source`` is the computer it's on, if not this one."""
 
     WAITING = "Waiting for the Simple CDJ app"
 
-    def __init__(self, port: int = SOUND_PORT):
+    def __init__(self, port: int = SOUND_PORT, source: str = HOST):
         super().__init__(sr=48000)
         self.name = "Simple CDJ"
         self.error = self.WAITING
         self.port = port
+        self.source = source
         self._sock = None
         self._stop = threading.Event()
 
     def start(self) -> None:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            self._sock.bind((HOST, self.port))
+            self._sock.bind((HOST if self.source == HOST else "", self.port))
         except OSError:
             self._sock.close()
             self.error = "Another Cube Dance is already listening to Simple CDJ"
@@ -311,13 +399,13 @@ class CdjSound(LiveAudioInput):
         with self._sock:
             while not self._stop.is_set():
                 try:
-                    data = self._sock.recv(65535)
+                    data, (sender, _) = self._sock.recvfrom(65535)
                 except TimeoutError:
                     self._lost(self.WAITING)
                     continue
                 except OSError:  # Windows reports an unrelated send here
                     continue
-                if data.startswith(SOUND) and (len(data) - len(SOUND)) % 8 == 0:
+                if sender == self.source and data.startswith(SOUND) and (len(data) - len(SOUND)) % 8 == 0:
                     self._write(np.frombuffer(data, "<f4", offset=len(SOUND)).reshape(-1, 2), captured=True)
 
     def close(self) -> None:
