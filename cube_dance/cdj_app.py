@@ -13,6 +13,7 @@ from time import monotonic, sleep
 import moderngl_window as mglw
 import numpy as np
 
+from .automix import AutoMix
 from .awake import screen_on
 from .cdj import CdjMix
 from .cdj_link import CdjSender
@@ -21,7 +22,7 @@ from .render.hud import HudOverlay
 from .render.mixer import CdjPanel
 
 HINT = "Drag a song to a deck, or double-click it.   * has its own look"
-KEYS = "1 / 2 play    Space play or pause    Left/Right 4 beats (Shift 16)    Y sync    K key lock    L search    Enter load"
+KEYS = "1 / 2 play    Space play or pause    Left/Right 4 beats (Shift 16)    Y sync    K key lock    A automix    L search    Enter load"
 MARGIN = 12
 
 
@@ -37,6 +38,7 @@ class CdjWindow(mglw.WindowConfig):
     mute = False
     looks = ()  # songs that have a look of their own, shown until something is typed
     stars = frozenset()  # the ids of those songs, every copy
+    automix = None  # a playlist to start mixing, or False for the songs with a look
     have = {}  # how many of those each playlist has
 
     def __init__(self, **kwargs):
@@ -51,6 +53,10 @@ class CdjWindow(mglw.WindowConfig):
         self.owed = 0.  # blocks of sound still to make when there's no sound card
         self.shown = None
         self.begin()
+        self.mix.auto = AutoMix(self.mix, self.pool, self.stars)
+        if self.automix is not None:
+            self.playlist = self.automix or None
+            self.mix.auto.toggle()
         if not self.mute:
             self.mix.start()
 
@@ -70,6 +76,10 @@ class CdjWindow(mglw.WindowConfig):
         self.rolled = 0.  # part of a row still to scroll
         self.playlist = None  # the one being shown, or None for the songs with a look
         self.opened = set()  # folders
+
+    def pool(self):
+        """What Automix picks from: the open playlist, or every song with a look."""
+        return self.playlist.songs if self.playlist else self.looks
 
     # --- The list ---
     def songs(self):
@@ -191,6 +201,8 @@ class CdjWindow(mglw.WindowConfig):
             mix.control(mix.selected, "play")
         elif key == keys.Y:
             mix.control(mix.selected, "sync")
+        elif key == keys.A:
+            self.mix.auto.toggle()
         elif key == keys.K:
             mix.control(mix.selected, "key")
         elif key in (keys.LEFT, keys.RIGHT):
@@ -314,12 +326,19 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="simple-cdj", description="Two simple CDJs for Cube Dance, playing from your rekordbox library.")
     parser.add_argument("--mute", action="store_true", help="Play no sound here. Cube Dance still gets it.")
+    parser.add_argument("--automix", nargs="?", const="", metavar="PLAYLIST",
+                        help="Start mixing by itself, from this playlist or from every song with a look.")
     ns, extra = parser.parse_known_args(argv)
     sys.setswitchinterval(.0005)  # so the sound never waits long for the window
     try:
         mix = CdjMix(Library.open())
     except RuntimeError as exc:
         parser.error(str(exc))
+    if ns.automix is not None:
+        named = [p for p in mix.library.playlists if not p.is_folder and p.name.lower() == ns.automix.lower()]
+        if ns.automix and not named:
+            parser.error(f"There's no playlist called {ns.automix!r}")
+        CdjWindow.automix = max(named, key=lambda p: len(p.songs)) if named else False
     folder = Path(__file__).resolve().parents[1] / "songs"
     looks, copies = songs_with_looks(mix.library, SongPrograms(folder if folder.is_dir() else None))
     print(f"{len(mix.library.songs)} songs in your rekordbox library, {len(looks)} with a look of their own.")

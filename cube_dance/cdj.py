@@ -95,6 +95,7 @@ class CdjMix(DeckMix):
         self.problem = ""
         self.version = 0  # goes up when a deck gets a new song
         self.selected = 0
+        self.auto = None  # an AutoMix, when the window has one
         self._load_audio = load
 
     def render(self, out):

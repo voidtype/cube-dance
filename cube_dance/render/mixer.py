@@ -153,6 +153,7 @@ class MixPanel:
 TOP = 128  # the rows CdjPanel adds above the mixer's own
 CDJ_BUTTONS = ((0, 70, "Load", "load", 0), (78, 70, "Sync", "sync", 0), (156, 46, "<4", "jump", -4), (208, 46, "4>", "jump", 4),
                (260, 48, "Key", "key", 0))
+AUTO = (670, 12, 830, 46)  # the Automix button
 
 
 class CdjPanel(MixPanel):
@@ -169,7 +170,8 @@ class CdjPanel(MixPanel):
         self.target = None  # the deck a dragged song would land on
 
     def image(self):
-        shown = (self.target, self.mix.version, self.mix.crossfade, self.mix.problem, *(
+        auto = self.mix.auto
+        shown = (self.target, self.mix.version, self.mix.crossfade, self.mix.problem, auto and (auto.on, auto.line), *(
             (d.playing, int(d.seconds), int(d.fraction * SPAN), d.level, d.rate, d.low_cut, d.key_lock, d.scratch_target is not None,
              tuple(cue is not None for cue in d.cues), f"{d.bpm or 0:.1f}", self.mix.loading[i], self.mix.on_air(i))
             for i, d in enumerate(self.mix.decks)))
@@ -206,8 +208,13 @@ class CdjPanel(MixPanel):
                 key = d.song.key if d.song else ""
                 line = "   ".join(part for part in (air, key, f"{d.bpm:.1f} BPM" if d.bpm else "") if part)
             p.text((x+SPAN, 30), line, font=self.font, fill=INK, anchor="rm")
-        for i, line in enumerate(textwrap.wrap(self.mix.problem, 28)[:4]):
-            p.text((750, 28 + 26 * i), line, font=self.font, fill="#ff8a70", anchor="mm")
+        auto = self.mix.auto
+        if auto:
+            p.rounded_rectangle(AUTO, 7, fill="#ffda91" if auto.on else None, outline="#ffda91")
+            p.text((750, 30), "Automix", font=self.font, fill="#080c17" if auto.on else "#ffda91", anchor="mm")
+        note = self.mix.problem or (auto.line if auto and auto.on else "")
+        for i, line in enumerate(textwrap.wrap(note, 28)[:3]):
+            p.text((750, 66 + 26 * i), line, font=self.font, fill="#ff8a70" if self.mix.problem else DIM, anchor="mm")
         if self.target is not None:
             x = ORIGINS[self.target]
             p.rounded_rectangle((x - 14, 4, x + SPAN + 14, HEIGHT + TOP - 4), 10, outline=COLOURS[self.target], width=4)
@@ -218,6 +225,8 @@ class CdjPanel(MixPanel):
             return super().press(x, y - TOP, shift)
         self.release()
         self.next_draw = 0.
+        if self.mix.auto and AUTO[0] <= x <= AUTO[2] and AUTO[1] <= y <= AUTO[3]:
+            self.mix.auto.toggle()
         for i, start in enumerate(ORIGINS):
             u = x - start
             if 12 <= y <= 46:

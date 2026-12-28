@@ -1,4 +1,6 @@
 """The two practice CDJs: what they play and what they tell the lights."""
+import dataclasses
+import random
 import socket
 import struct
 import threading
@@ -11,6 +13,7 @@ import pytest
 
 from cube_dance import cli
 from cube_dance.audio.file import AudioFile
+from cube_dance.automix import AutoMix, in_key
 from cube_dance.cdj import CdjMix
 from cube_dance.cdj_app import CdjWindow, songs_with_looks
 from cube_dance.cdj_link import HOST, CdjSender, CdjSound, position_packet, status_packet
@@ -305,7 +308,7 @@ class Overlay:
 @pytest.fixture
 def window(mix):
     keys = SimpleNamespace(ACTION_PRESS=1, ACTION_RELEASE=0, **{k: k for k in (
-        "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "SPACE", "NUMBER_1", "NUMBER_2", "L", "Y", "K")})
+        "ESCAPE", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "SPACE", "NUMBER_1", "NUMBER_2", "L", "Y", "K", "A")})
     app = object.__new__(CdjWindow)
     app.looks = tuple(mix.library.songs)
     app.begin()
@@ -439,3 +442,107 @@ def test_cube_dance_follows_the_app_only_on_this_computer(monkeypatch):
     assert not seen["dj_link_announce"] and seen["genre_looks"] and seen["song_programs"]
     with pytest.raises(SystemExit):
         cli.main(["--cdj", "--live"])
+
+
+# --- Automix ------------------------------------------------------------------
+
+def mixing(mix, **extra):
+    auto = AutoMix(mix, lambda: mix.library.songs, rng=random.Random(1), **extra)
+    auto.on, auto._fresh, mix.auto = True, True, auto  # as when it's clicked, but at the test's own pace
+
+    def run(seconds, until=lambda: False):
+        for _ in range(round(seconds * 50)):
+            auto.tick()
+            for i in (0, 1):
+                deadline = time.monotonic() + 10
+                while mix.loading[i] and time.monotonic() < deadline:
+                    time.sleep(.001)
+            if until():
+                return True
+            play(mix, .02)
+        return False
+
+    return auto, run
+
+
+def test_automix_starts_and_mixes_the_next_song_in_time(mix):
+    auto, run = mixing(mix)
+    auto.songs = lambda: [dataclasses.replace(s, seconds=120.) for s in mix.library.songs]  # long enough to pick
+    run(.2)
+    first = next(d for d in mix.decks if d.playing)
+    i = int(mix.decks[1] is first)
+    mix.control(i, "seek", .1)
+    assert run(60, lambda: auto._blend)
+    second = mix.decks[1 - i]
+    assert second.song.id != first.song.id and second.low_cut and mix.crossfade == i
+    run(2)
+    assert first.bpm == pytest.approx(second.bpm, rel=1e-3)
+    assert abs((sum(first.beat()) - sum(second.beat()) + 2) % 4 - 2) < .05
+    assert mix.volume(i) > mix.volume(1 - i)  # the lights stay with the first until the drop
+    takeover = auto._blend[3]
+    assert run(40, lambda: second.seconds >= takeover + .1)
+    assert mix.volume(1 - i) > mix.volume(i) and first.low_cut and not second.low_cut
+    assert run(20, lambda: not auto._blend)
+    assert not first.playing and second.playing and mix.crossfade == 1 - i
+
+
+def test_automix_takes_over_and_gives_back(mix):
+    load(mix, 0, 0)
+    load(mix, 1, 1)
+    mix.control(0, "play")
+    play(mix, 1)
+    auto, run = mixing(mix)
+    run(1)
+    assert mix.decks[1].song.title in auto.line  # the song already waiting is the next one
+    mix.control(0, "play")
+    run(1)
+    assert not any(d.playing for d in mix.decks) and auto.line == "Paused"
+    mix.control(0, "play")
+    run(1)
+    mix.control(0, "crossfade", .3)
+    auto.tick()
+    assert not auto.on and mix.decks[0].playing and mix.crossfade == pytest.approx(.3)
+
+
+def test_automix_finishes_a_mix_that_was_under_way(mix):
+    load(mix, 0, 0)
+    load(mix, 1, 1)
+    mix.control(0, "play")
+    mix.control(1, "play")
+    mix.control(0, "crossfade", .6)
+    auto, run = mixing(mix)
+    assert run(12, lambda: not mix.decks[0].playing)
+    assert mix.crossfade == 1 and mix.decks[1].playing
+
+
+def test_automix_chooses_by_speed_grid_look_and_key():
+    make = lambda id, bpm, key, seconds=200., grid=Path(__file__): LibrarySong(id, id, Path(id), bpm=bpm, key=key, seconds=seconds, analysis=grid)
+    songs = [make("on", 174., "Am"), make("slow", 128., "Am"), make("plain", 174., "Am"), make("clash", 174., "Bbm"),
+             make("fits", 172., "Em"), make("sample", 174., "Am", 10.),
+             make("gridless", 174., "Am", grid=None)]
+    auto = AutoMix(SimpleNamespace(), lambda: songs, stars={"on", "slow", "clash", "fits", "gridless"})
+    auto._played = ["on"]
+    after = SimpleNamespace(bpm=174., song=songs[0])
+    order = []
+    for _ in range(5):
+        order.append(auto.choose(after).id)
+        auto._played.append(order[-1])
+    assert order == ["fits", "clash", "plain", "gridless", "slow"]
+    assert auto.choose(after).id != "slow"  # round again, but not the one that's just been on
+    auto.songs = lambda: []
+    assert auto.choose(after) is None
+
+
+def test_keys_that_go_together():
+    assert in_key("Am", "C") and in_key("Am", "Em") and in_key("8A", "Am") and in_key("F#m", "A") and in_key("Ebm", "Bbm")
+    assert not in_key("Am", "Bbm") and not in_key("Am", "") and not in_key("Am", "E")
+
+
+def test_automix_button(mix):
+    panel = CdjPanel(None, mix)
+    panel.image()
+    mix.auto = AutoMix(mix, lambda: [])
+    panel.press(750, 30)
+    assert mix.auto.on and panel.image().getbbox()
+    panel.press(750, 30)
+    assert not mix.auto.on

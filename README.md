@@ -57,6 +57,11 @@ top waveform to drag or scratch it, and click the lower one to seek. Hot cues fr
 point, or sets it while paused. Key lock is on, like MASTER TEMPO on a CDJ, so a song keeps its pitch when its tempo changes:
 **K** or the **Key** button turns it off and on for a deck.
 
+Click **Automix** (or press **A**) at any time and it takes over from whatever is playing. It picks songs from the open
+playlist, close in tempo and in key where it can, and brings each one in beat-matched without its bass, so its drop lands as
+the last song leaves and the lights change with it. A song you load on the free deck goes next. Click it again, or move the
+crossfader, to take the decks back. `simple-cdj --automix "My playlist"` starts that way.
+
 ## Two-track audio mixer
 
 Run `uv run cube-dance --mix` to start the desktop mixer with the local showcase
