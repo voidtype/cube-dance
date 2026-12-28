@@ -521,6 +521,7 @@ def test_automix_chooses_by_speed_grid_look_and_key():
              make("fits", 172., "Em"), make("sample", 174., "Am", 10.),
              make("gridless", 174., "Am", grid=None)]
     auto = AutoMix(SimpleNamespace(), lambda: songs, stars={"on", "slow", "clash", "fits", "gridless"})
+    assert {auto.choose(None).id for _ in range(60)} == {"on", "slow", "clash", "fits"}  # to start: any with a grid and a look
     auto._played = ["on"]
     after = SimpleNamespace(bpm=174., song=songs[0])
     order = []

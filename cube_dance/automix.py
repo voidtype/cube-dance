@@ -197,12 +197,13 @@ class AutoMix:
         if not fresh:
             return None
         if after is None or not after.bpm:
-            return self.rng.choice([s for s in fresh if s.id in self.stars] or fresh)
-        key = after.song.key if after.song else ""
+            speed, key = None, ""  # the first one: any speed will do
+        else:
+            speed, key = after.bpm, after.song.key if after.song else ""
 
         def rank(s):
-            rate = stretch(s.bpm, after.bpm)
-            return rate is None, not (s.analysis and s.analysis.exists()), s.id not in self.stars, rate is not None and abs(rate - 1) > .04, not in_key(key, s.key)
+            rate = stretch(s.bpm, speed) if speed else 1.
+            return rate is None, not (s.analysis and s.analysis.exists()), s.id not in self.stars, rate is not None and abs(rate - 1) > .04, bool(key) and not in_key(key, s.key)
 
         best = min(map(rank, fresh))
         return self.rng.choice([s for s in fresh if rank(s) == best])
