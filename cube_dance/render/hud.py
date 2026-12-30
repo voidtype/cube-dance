@@ -56,6 +56,10 @@ class HudOverlay:
         self._vbo = ctx.buffer(reserve=4 * 4 * 4)  # 4 verts * (2 pos + 2 uv) floats
         self.vao = ctx.vertex_array(self.prog, [(self._vbo, "2f 2f", "in_pos", "in_uv")])
 
+    @property
+    def image_size(self) -> tuple[int, int]:
+        return self._img_w, self._img_h
+
     def set_text(self, lines: list[str]) -> None:
         if self._lines == lines:
             return  # drawing words is slow, and most of the time they haven't changed

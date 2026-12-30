@@ -545,6 +545,31 @@ fixtures = ["*-2"]
 A pixel never spans two universes unless `split_pixels = true`. That matches
 MadMapper: 170 RGB pixels per universe, last two channels unused.
 
+### Mapping the real strips
+
+Mapping mode finds out where each strip really is, and which way round it runs:
+
+```bash
+uv run --no-sync cube-dance --sacn --led-brightness 0.3 --map-strips
+```
+
+`Y`, or **Map the strips** in the menu, opens it while Cube Dance is running. It only lights the cube if you started with
+`--sacn` or `--artnet`.
+
+1. One strip lights up on the real cube, red at its start and green at its finish. A white dot runs from start to finish.
+2. Click that strip on the 3D cube. Drag to turn it and scroll to zoom. FRONT is the crowd's side.
+3. The same colours show there, with **Next**, **Flip** and **Cancel** beside it. If the dot runs the other way on the real
+   cube, click **Flip**. If it's the wrong strip, click **Cancel**. Then **Next** lights the next one.
+
+`Enter` is next (or skip), `F` flip, `Backspace` cancel and `Left` goes back. Strips that are done turn blue: click one to look at it
+again. If red and green are swapped, trust the dot and correct `color_order`.
+
+Every click is saved in `strip_map.json`, beside `fixture_map.toml`, so you can stop with `Esc` and carry on later. The
+show uses it straight away. Strips you haven't mapped stay where `fixture_map.toml` has them. Delete the file to start over.
+
+A strip can only go where the number of lights is the same. If what lights up runs across two strips, or only part of one,
+the start addresses are wrong: skip it and correct them in `fixture_map.toml` first.
+
 ### The LED boards
 
 Luke's two extra boards (15 strips of 60 WS2812Bs each) lean on the far side of the fallen log behind the cube, each shining up into its own clump of trees. `T` moves them to the
@@ -613,7 +638,8 @@ stalled window or an unplugged cable doesn't stop them. `--led-brightness 0.5` d
 **Checked against the real controller's settings:** all 188 strips fall inside its outputs, on universes 1-71.
 
 **Not confirmed on the rig yet:** colour order, whether each strip starts where the map says, which vertex
-number is which corner, strip directions, and the order of strips on a corner face.
+number is which corner, strip directions, and the order of strips on a corner face. [Mapping mode](#mapping-the-real-strips)
+settles the last three.
 
 ### Stumpy
 

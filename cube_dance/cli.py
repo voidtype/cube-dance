@@ -134,6 +134,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Drive the real cube over sACN. Finds a PixLite by itself, or WHICH picks one by address, name or hardware id.",
     )
     out.add_argument("--artnet", default=None, metavar="HOST", help="The same over ArtNet.")
+    p.add_argument("--map-strips", action="store_true",
+                   help="Start in mapping mode: one real strip lights up at a time, and you click where it is. "
+                        "Use it with --sacn or --artnet. Y does the same while running.")
     p.add_argument("--led-brightness", type=float, default=1.0, metavar="0-1",
                    help="Dim the real LEDs, in the show and the tests (default 1).")
     p.add_argument("--led-interface", default="", metavar="NAME",
@@ -248,6 +251,9 @@ def main(argv: list[str] | None = None) -> int:
         overrides["show_bushes"] = False
     if ns.no_truss:
         overrides["show_truss"] = False
+
+    if ns.map_strips and {"edge_leds_per_m", "corner_leds_per_m"} & set(overrides):
+        parser.error("--map-strips needs the real cube, so leave out --edge-density and --corner-density")
 
     if ns.map_validate:
         from .hardware.mapping import build_mapping, format_report, validate
@@ -464,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
         autopilot=not (ns.no_autopilot or ns.program or ns.show),
         song_programs=ns.song_programs, match_tolerance=ns.match_tolerance,
         profile=ns.profile, profiles_folder=ns.profiles,
-        boards=ns.boards, led_sink=sink, led_watch=watch, map_config=ns.map_config,
+        boards=ns.boards, led_sink=sink, led_watch=watch, map_config=ns.map_config, map_strips=ns.map_strips,
     )
     return 0
 

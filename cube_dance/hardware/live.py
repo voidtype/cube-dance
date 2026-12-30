@@ -19,6 +19,7 @@ class LedOutput:
         self.sink, self.fps, self._say = sink, fps, say
         self.frames = 0
         self.error = ""
+        self.order: np.ndarray | None = None  # from the model's lights to the real strips' (see strip_map)
         self._latest: np.ndarray | None = None
         self.watch = watch  # finds the controller, and says if it goes quiet
         self._stop = threading.Event()
@@ -28,9 +29,13 @@ class LedOutput:
             watch.start()
         atexit.register(self.close)  # Ctrl-C and crashes skip the window's own close
 
-    def show(self, colors: np.ndarray) -> None:
-        """Send this frame next. Copies it, so the caller can carry on drawing."""
-        self._latest = np.array(colors, dtype=np.float32)
+    def show(self, colors: np.ndarray, *, raw: bool = False) -> None:
+        """Send this frame next. Copies it, so the caller can carry on drawing.
+
+        ``raw``: it's already in the real strips' order.
+        """
+        order = None if raw else self.order
+        self._latest = np.array(colors if order is None else colors[order], dtype=np.float32)
 
     def _run(self) -> None:
         due, said, told = time.monotonic(), float("-inf"), False

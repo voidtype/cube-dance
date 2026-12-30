@@ -461,11 +461,67 @@ class CubeScene:
     def proj_scale(viewport_height: int, fovy_deg: float) -> float:
         return viewport_height / (2.0 * math.tan(math.radians(fovy_deg) / 2.0))
 
-    def render(self, view_bytes: bytes, proj_bytes: bytes, proj_scale: float, *, seconds: float = 0.0) -> None:
+    def render(self, view_bytes: bytes, proj_bytes: bytes, proj_scale: float, *, seconds: float = 0.0,
+               cube_only: bool = False) -> None:
+        """``cube_only`` leaves out the scenery, so nothing is in front of the cube, not even from below."""
         ctx = self.ctx
         ctx.enable(mgl.DEPTH_TEST)
         ctx.disable(mgl.BLEND)  # whole 3D scene is opaque; the HUD blends separately
 
+        if not cube_only:
+            self._render_scenery(view_bytes, proj_bytes, seconds)
+
+        if self.truss_vao is not None:
+            self.metal_prog["u_view"].write(view_bytes)
+            self.metal_prog["u_proj"].write(proj_bytes)
+            _set(self.metal_prog, "u_color", (0.40, 0.42, 0.45))
+            self.truss_vao.render(mgl.TRIANGLES, vertices=self._truss_n)
+
+        if self.boards and not cube_only:
+            self.boards.render(view_bytes, proj_bytes)
+
+        self._color_tex.use(0)
+        if self.panels is not None:
+            self._strips_tex.use(1)
+            self._average_tex.use(2)
+            self.panel_prog["u_view"].write(view_bytes)
+            self.panel_prog["u_proj"].write(proj_bytes)
+            for unit, name in enumerate(("u_colors", "u_strips", "u_average")):
+                _set(self.panel_prog, name, unit)
+            self.panel_vao.render(mgl.TRIANGLES)
+
+        # Bare emissive strips (opaque solid tubes -> view-independent brightness).
+        if self.strip_vao is not None:
+            self.strip_prog["u_view"].write(view_bytes)
+            self.strip_prog["u_proj"].write(proj_bytes)
+            _set(self.strip_prog, "u_colors", 0)
+            _set(self.strip_prog, "u_n_leds", float(self.model.n))
+            _set(self.strip_prog, "u_led_frac", 0.6)
+            self.strip_vao.render(mgl.TRIANGLES, vertices=self._strip_n)
+
+        if cube_only:
+            return
+        if self.beams is not None:
+            prog = self.beams.program
+            prog["u_view"].write(view_bytes)
+            prog["u_proj"].write(proj_bytes)
+            prog["u_time"].value = seconds
+            ctx.enable(mgl.BLEND)
+            ctx.blend_func = mgl.ONE, mgl.ONE
+            ctx.fbo.depth_mask = False
+            self.beams.render(mgl.TRIANGLES)
+            ctx.fbo.depth_mask = True
+            ctx.blend_func = mgl.DEFAULT_BLENDING
+            ctx.disable(mgl.BLEND)
+
+        if self.marker_vao is not None:
+            ctx.enable(mgl.PROGRAM_POINT_SIZE)
+            self.marker_prog["u_view"].write(view_bytes)
+            self.marker_prog["u_proj"].write(proj_bytes)
+            _set(self.marker_prog, "u_psize", float(self.marker_px))
+            self.marker_vao.render(mgl.POINTS, vertices=self._marker_n)
+
+    def _render_scenery(self, view_bytes: bytes, proj_bytes: bytes, seconds: float) -> None:
         if self.boards:
             self.night.wash = self.boards.wash()
         self.night.begin(view_bytes, proj_bytes, seconds)
@@ -508,51 +564,3 @@ class CubeScene:
             self.log_prog["u_proj"].write(proj_bytes)
             self.log_vao.render(mgl.TRIANGLES)
         self.night.draw_leaves(view_bytes, proj_bytes)
-
-        if self.truss_vao is not None:
-            self.metal_prog["u_view"].write(view_bytes)
-            self.metal_prog["u_proj"].write(proj_bytes)
-            _set(self.metal_prog, "u_color", (0.40, 0.42, 0.45))
-            self.truss_vao.render(mgl.TRIANGLES, vertices=self._truss_n)
-
-        if self.boards:
-            self.boards.render(view_bytes, proj_bytes)
-
-        self._color_tex.use(0)
-        if self.panels is not None:
-            self._strips_tex.use(1)
-            self._average_tex.use(2)
-            self.panel_prog["u_view"].write(view_bytes)
-            self.panel_prog["u_proj"].write(proj_bytes)
-            for unit, name in enumerate(("u_colors", "u_strips", "u_average")):
-                _set(self.panel_prog, name, unit)
-            self.panel_vao.render(mgl.TRIANGLES)
-
-        # Bare emissive strips (opaque solid tubes -> view-independent brightness).
-        if self.strip_vao is not None:
-            self.strip_prog["u_view"].write(view_bytes)
-            self.strip_prog["u_proj"].write(proj_bytes)
-            _set(self.strip_prog, "u_colors", 0)
-            _set(self.strip_prog, "u_n_leds", float(self.model.n))
-            _set(self.strip_prog, "u_led_frac", 0.6)
-            self.strip_vao.render(mgl.TRIANGLES, vertices=self._strip_n)
-
-        if self.beams is not None:
-            prog = self.beams.program
-            prog["u_view"].write(view_bytes)
-            prog["u_proj"].write(proj_bytes)
-            prog["u_time"].value = seconds
-            ctx.enable(mgl.BLEND)
-            ctx.blend_func = mgl.ONE, mgl.ONE
-            ctx.fbo.depth_mask = False
-            self.beams.render(mgl.TRIANGLES)
-            ctx.fbo.depth_mask = True
-            ctx.blend_func = mgl.DEFAULT_BLENDING
-            ctx.disable(mgl.BLEND)
-
-        if self.marker_vao is not None:
-            ctx.enable(mgl.PROGRAM_POINT_SIZE)
-            self.marker_prog["u_view"].write(view_bytes)
-            self.marker_prog["u_proj"].write(proj_bytes)
-            _set(self.marker_prog, "u_psize", float(self.marker_px))
-            self.marker_vao.render(mgl.POINTS, vertices=self._marker_n)

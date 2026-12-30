@@ -37,10 +37,13 @@ from .profiles import Profiles
 from .track_controls import TrackControlStore
 from .hardware.live import LedOutput
 from .hardware.model import build_hardware_model
+from .hardware.strip_map import strip_map_for
 from .led_topology import build_model
+from .mapper import Mapper
 from .recording import SessionRecorder
 from .render.camera import FlyCamera, OrbitCamera
 from .render.hud import HudOverlay
+from .render.mapper import MapButtons, ray
 from .render.menu import Menu
 from .render.now_playing import draw_panel, draw_strip, strip_text, waveform_at
 from .render.profiles import ProfilePanel
@@ -145,6 +148,10 @@ class CubeWindow(mglw.WindowConfig):
     _hud_stale = False
     _record_next = False
     menu = None
+    map_strips: bool = False  # start in mapping mode
+    strips = None  # which real strip is where, if this is the real cube
+    mapper = None  # while in mapping mode
+    _map_press = None  # where the mouse went down, to tell a click from a drag
     _quit_at = float("-inf")  # when Quit was last clicked in the menu
     _quit_next = False
     clean = False  # nothing on screen but the cube, and anything that has gone wrong
@@ -167,6 +174,14 @@ class CubeWindow(mglw.WindowConfig):
             if self.led_sink.n_leds != self.model.n:
                 raise SystemExit(f"The LED map has {self.led_sink.n_leds} lights and this cube has {self.model.n}.")
             self.leds = LedOutput(self.led_sink, watch=self.led_watch)
+        if not dense:
+            self.strips = strip_map_for(self.model)
+            if self.strips.problem:
+                print(f"[map] {self.strips.problem}")
+            if self.strips.places:
+                print(f"[map] {len(self.strips.places)} of {len(self.strips.names)} strips are where mapping mode put them")
+            self._use_strips()
+        self.map_buttons = MapButtons(self.ctx)
         self.scene = CubeScene(self.ctx, self.model)
         if self.scene.boards and type(self).boards:
             self.scene.boards.spot = type(self).boards
@@ -326,6 +341,8 @@ class CubeWindow(mglw.WindowConfig):
         self._notice = ("", 0.0)  # (text, when to take it down)
         self._browse_at = float("-inf")
 
+        if type(self).map_strips:
+            self._toggle_mapping()
         self._draw_hud()
         print(f"Cube Dance — visual: {self.visual_name}")
         print("\n".join(_status_lines(self.mode, self.paused, self._audio_line(), self._mouse_capture)))
@@ -425,6 +442,10 @@ class CubeWindow(mglw.WindowConfig):
         troubles = self._troubles
         stuck = f"● TROUBLE WITH THE {next(iter(troubles)).upper()}   {next(iter(troubles.values()))[:60]}" if troubles else None
         leds = f"● LEDS NOT SENDING   {self.leds.error[:60]}" if self.leds is not None and self.leds.error else None
+        if self.mapper is not None:
+            lines = self.mapper.lines()
+            if self.leds is None:
+                lines.insert(1, "NO CUBE CONNECTED, so nothing lights up on it. Start with --sacn.")
         notice = self._notice[0] if time.monotonic() < self._notice[1] else None
         lines = [line for line in (stuck, leds, self._alert(), rec, notice) if line] + lines
         if self._search is not None:
@@ -663,9 +684,15 @@ class CubeWindow(mglw.WindowConfig):
                 print(f"[show] {act.clock:>7}  {act.name} — {act.note}")
                 self._refresh_hud()
         self._safely("look", self.visual.update, self.model, t, features)
-        if self.leds is not None:
-            self.leds.show(self.model.colors)
-        self._picture = self.model.colors.copy(), t  # the window shows this whenever it's ready
+        if self.mapper is not None:  # the look runs on unseen, ready to come back
+            now = time.monotonic()
+            if self.leds is not None:
+                self.leds.show(self.mapper.wire(now), raw=True)
+            self._picture = self.mapper.picture(now), t
+        else:
+            if self.leds is not None:
+                self.leds.show(self.model.colors)
+            self._picture = self.model.colors.copy(), t  # the window shows this whenever it's ready
         self._safely("panels", self._after_picture, frame_time)
         if self.link or self.dj_link_demo:
             if self.link:
@@ -740,7 +767,7 @@ class CubeWindow(mglw.WindowConfig):
         if self.profile_panel.open:
             left = self.profile_panel.width(w, h)
             self.ctx.viewport = (round(left + (w - left - w * size) / 2), round(h * (1 - size) / 2), round(w * size), round(h * size))
-        self.scene.render(cam.view_bytes(), cam.proj_bytes(), ps, seconds=t)
+        self.scene.render(cam.view_bytes(), cam.proj_bytes(), ps, seconds=t, cube_only=self.mapper is not None)
         self.ctx.viewport = (0, 0, w, h)
 
         # The F1 panel is drawn BEFORE the recorder capture so it appears in the
@@ -758,7 +785,13 @@ class CubeWindow(mglw.WindowConfig):
                     print(f"[rec] stopped: {self.recorder.error}")
                     self._refresh_hud()
 
-        if self.profile_panel.open:
+        if self.mapper is not None:
+            with self._lock:
+                points = self.mapper.where()
+            self.map_buttons.put(cam, points, w, h)
+            self.map_buttons.render(cam, w, h)
+            self.hud.render(w, h)
+        elif self.profile_panel.open:
             self.profile_panel.render(w, h)
         elif self._search is not None:
             self.search_hud.render(w, h)
@@ -784,10 +817,10 @@ class CubeWindow(mglw.WindowConfig):
                         self.link_hud.set_image((draw_panel if big else draw_strip)(snapshot, mapped))
                     self._link_snapshot, self._link_drawn, self._link_mapped = snapshot, big, mapped
                     self._strip_shown = shown
-            if not self.clean:
+            if not self.clean and self.mapper is None:
                 self.link_hud.render(w, h, bottom=True)
 
-        if self.mix_panel and not self.show_controls and not self.clean:
+        if self.mix_panel and not self.show_controls and not self.clean and self.mapper is None:
             self.mix_panel.render(render_time, w, h)
 
         self._title_accum += frame_time
@@ -848,7 +881,7 @@ class CubeWindow(mglw.WindowConfig):
 
     # --- The menu --------------------------------------------------------------
     def _menu_up(self) -> bool:
-        return (self.menu is not None and self.show_help and not self.clean
+        return (self.menu is not None and self.mapper is None and self.show_help and not self.clean
                 and not self.profile_panel.open and self._search is None)
 
     def _menu_rows(self) -> list:
@@ -874,6 +907,8 @@ class CubeWindow(mglw.WindowConfig):
             rows.append(("pause", "Pause the pattern", "P", self.paused))
         if heard:
             rows.append(("dark", "Blackout", "0", bool(self.controls.buttons.get("CAPTURE"))))
+        if self.strips is not None:
+            rows.append(("map", "Map the strips", "Y", None))
         rows.append(("record", "Record a video", "V", self.recorder.is_recording))
         sure = time.monotonic() - self._quit_at < 4
         rows.append(("quit", "Click again to quit" if sure else "Quit", "Esc twice", None))
@@ -898,14 +933,70 @@ class CubeWindow(mglw.WindowConfig):
         else:
             key = {"autopilot": keys.O, "find": keys.F, "back": keys.G, "next": keys.N, "profiles": keys.L, "controls": keys.C, "orbit": keys.TAB,
                    "reset": keys.R, "free": keys.M, "decks": keys.I, "clean": keys.U, "play": keys.K, "restart": keys.J,
-                   "pause": keys.P, "dark": keys.NUMBER_0}[name]
+                   "pause": keys.P, "map": keys.Y, "dark": keys.NUMBER_0}[name]
             self._key(key, keys.ACTION_PRESS, keys)
             self._keys_down.discard(key)
             self._search_skip = self.profile_panel.skip = False  # nothing was typed to open them
-        if name in ("find", "profiles", "clean", "free"):
+        if name in ("find", "profiles", "clean", "free", "map"):
             self.menu.open = False
         if name == "clean":
             self._notice = ("Press U to bring the menu back", time.monotonic() + 4)
+
+    # --- Mapping mode: where each real strip is ----------------------------------
+    def _use_strips(self) -> None:
+        if self.leds is not None:
+            self.leds.order = self.strips.order()
+
+    def _toggle_mapping(self) -> None:
+        self._map_press = None
+        self._buttons.clear()
+        self._keys_down.clear()
+        if self.mapper is not None:
+            self.mapper = None
+            if self._map_from == "fly" and self.mode == "orbit":
+                self.mode = "fly"  # where they were flying before
+            self._refresh_hud()
+            return
+        if self.show_controls:
+            self._toggle_controls()
+        self.clean, self._map_from = False, self.mode
+        self._mouse_capture, self.mode = False, "orbit"  # turning the cube round needs a free mouse
+        self._apply_mouse_capture()
+        self.orbit.reset()
+        self.orbit.elevation_deg = 15.
+        self.mapper = Mapper(self.model, self.strips)
+        self._refresh_hud()
+
+    def _map_do(self, name: str, place: str | None = None) -> None:
+        """One of the buttons, or a click on the cube. Saved at once, so nothing is lost if it stops."""
+        m = self.mapper
+        changed = m.click(place) if name == "click" else getattr(m, name)()
+        m.hover = None
+        if changed:
+            self._use_strips()
+            try:
+                self.strips.save()
+            except OSError as exc:
+                m.note = f"NOT SAVED: {exc}"
+        self._refresh_hud()
+
+    def _map_key(self, key, keys) -> None:
+        name = {keys.ENTER: "next", keys.RIGHT: "next", keys.LEFT: "back", keys.F: "flip",
+                keys.BACKSPACE: "cancel", keys.DELETE: "cancel"}.get(key)
+        if name:
+            self._map_do(name)
+        elif key == keys.Y:
+            self._toggle_mapping()
+        elif key == keys.R:
+            self.orbit.reset()
+            self.fly.set_from_orbit(self.orbit)
+        elif key == keys.TAB:
+            self._toggle_mode()
+        elif self.mode == "fly":
+            self._keys_down.add(key)
+
+    def _map_place(self, x: int, y: int) -> str | None:
+        return self.mapper.place_at(*ray(self._cam(), x, y, self.wnd.size))
 
     # --- Input ---------------------------------------------------------------
     def on_key_event(self, key, action, modifiers) -> None:
@@ -924,6 +1015,10 @@ class CubeWindow(mglw.WindowConfig):
 
     def _escape(self) -> None:
         now = time.monotonic()
+        if self.mapper is not None:
+            with self._lock:
+                self._toggle_mapping()
+            return
         if self.menu is not None and self.menu.open and self._menu_up():
             self.menu.open = False
             return
@@ -945,6 +1040,8 @@ class CubeWindow(mglw.WindowConfig):
                 self.profile_panel.skip = False
         elif self._search is not None and action == keys.ACTION_PRESS:
             self._search_key(key)
+        elif self.mapper is not None and action == keys.ACTION_PRESS:
+            self._map_key(key, keys)
         elif action == keys.ACTION_PRESS:
             self._keys_down.add(key)
             if key == keys.NUMBER_0 and self.audio is not None:
@@ -977,6 +1074,8 @@ class CubeWindow(mglw.WindowConfig):
             elif key == keys.L and isinstance(self.visual, DeckMixer):
                 self._keys_down.clear()
                 self.profile_panel.toggle()
+            elif key == keys.Y and self.strips is not None:
+                self._toggle_mapping()
             elif key == keys.I:
                 self.decks_big = not self.decks_big
             elif key == keys.G and isinstance(self.visual, DeckMixer):
@@ -1032,6 +1131,17 @@ class CubeWindow(mglw.WindowConfig):
 
     @_shared
     def on_mouse_press_event(self, x: int, y: int, button: int) -> None:
+        if getattr(self, "mapper", None) is not None:
+            if button == self._left:
+                name = self.map_buttons.press(x, y, self.wnd.size, self.wnd.buffer_size)
+                if name is not None:
+                    if name:
+                        self._map_do(name)
+                    self._wave_pressed = True  # so dragging from here doesn't turn the cube
+                    return
+                self._map_press = x, y
+            self._buttons.add(button)
+            return
         panel = getattr(self, "profile_panel", None)
         if panel and panel.open and panel.press(x, y, self.wnd.size, self.wnd.buffer_size):
             return
@@ -1070,6 +1180,12 @@ class CubeWindow(mglw.WindowConfig):
         if self._wave_pressed and button == self._left:
             self._wave_pressed = False
             return
+        if getattr(self, "mapper", None) is not None:
+            self._buttons.discard(button)
+            start, self._map_press = self._map_press, None
+            if button == self._left and start and math.dist(start, (x, y)) < 6:
+                self._map_do("click", self._map_place(x, y))
+            return
         if getattr(self, "_mix_pressed", False) and button == self._left:
             self._mix_pressed = False
             self.mix_panel.release()
@@ -1081,6 +1197,10 @@ class CubeWindow(mglw.WindowConfig):
 
     def on_mouse_position_event(self, x: int, y: int, dx: int, dy: int) -> None:
         self._mouse = (x, y)
+        if getattr(self, "mapper", None) is not None:
+            on_buttons = self.map_buttons.press(x, y, self.wnd.size, self.wnd.buffer_size) is not None
+            self.mapper.hover = None if on_buttons else self._map_place(x, y)
+            return
         if getattr(self, "menu", None) and self._menu_up():
             self.menu.move(x, y, self.wnd.size, self.wnd.buffer_size)
         if self.show_controls:
@@ -1093,6 +1213,9 @@ class CubeWindow(mglw.WindowConfig):
         self._mouse = (x, y)
         if self._wave_pressed:
             return
+        if getattr(self, "_map_press", None) and math.dist(self._map_press, (x, y)) < 6:
+            return  # a click with an unsteady hand
+        self._map_press = None
         if self._mix_pressed:
             w, h = self.wnd.buffer_size
             left, _, scale = self.mix_panel.hud._placement(w, h, 12, True)
@@ -1488,6 +1611,7 @@ def run(
     led_sink=None,
     led_watch=None,
     map_config: str | None = None,
+    map_strips: bool = False,
 ) -> None:
     """Launch the interactive viewer. ``extra_args`` is passed to moderngl-window."""
     CubeWindow.config_overrides = config_overrides or {}
@@ -1517,6 +1641,7 @@ def run(
     CubeWindow.led_sink = led_sink
     CubeWindow.led_watch = led_watch
     CubeWindow.map_config = map_config
+    CubeWindow.map_strips = map_strips
     args = list(extra_args or [])
     if not any(a in ("-wnd", "--window") for a in args):
         args += ["--window", "glfw"]  # reliable core profile on macOS
