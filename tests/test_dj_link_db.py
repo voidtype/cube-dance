@@ -355,8 +355,17 @@ def test_direct_link_monitor_enriches_decks_with_metadata_and_waveforms():
             assert deck.waveform is not None and deck.waveform.size == dj_link.WAVE_SIZE
             assert draw_panel(snap).mode == "RGBA"
 
+            # Nothing is drawn while nobody can see it, and the song's details stay
+            mon.draw_waves, mon._until = False, 0.
+            hidden = mon.current().decks[0]
+            assert hidden.waveform is None and hidden.title == "Solaris"
+            mon.draw_waves, mon._until = True, 0.
+
             # Zooming deck 3 flips to rendered detail waveform
             zoomed_snap = mon.current(frozenset({3}))
+            while time.monotonic() < deadline and zoomed_snap.decks[0].waveform is None:  # drawn on its own thread
+                time.sleep(0.01)
+                zoomed_snap = mon.current(frozenset({3}))
             assert zoomed_snap.decks[0].waveform is not None
             assert zoomed_snap.decks[0].waveform.getpixel((dj_link.WAVE_SIZE[0] // 2, 10)) == (255, 255, 255, 255)
         finally:
@@ -515,3 +524,23 @@ def test_a_deck_that_has_not_let_us_in_says_what_to_press(monitor, monkeypatch, 
     now[0] = 34.0
     assert look(deck(2, 0.0)) == {2} and not capsys.readouterr().out
     assert "--dj-link-announce" in monitor._with_hints(dj_link.Snapshot(status="x"), {2}).decks[0].hint
+
+
+def test_slow_waveform_drawing_never_holds_up_the_lights(monkeypatch):
+    from types import SimpleNamespace
+
+    mon = dj_link.DirectLinkMonitor(bind_address="127.0.0.1", ports=(0, 0, 0), fetch_metadata=False)
+    try:
+        monkeypatch.setattr(mon, "_render_deck_wave", lambda deck, bundle, detail: time.sleep(0.2) or bundle.preview)
+        deck = SimpleNamespace(number=2)
+        first, second = SimpleNamespace(preview="first"), SimpleNamespace(preview="second")
+        began = time.perf_counter()
+        assert mon._deck_wave(deck, first, False) is None
+        assert time.perf_counter() - began < 0.1
+        deadline = time.monotonic() + 3
+        while mon._deck_wave(deck, first, False) is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert mon._deck_wave(deck, first, False) == "first"
+        assert mon._deck_wave(deck, second, False) is None  # a new song never shows the last one's
+    finally:
+        mon.close()

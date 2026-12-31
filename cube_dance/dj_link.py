@@ -325,6 +325,7 @@ class DirectLinkMonitor:
 
     _meta = None
     _zoomed: frozenset[int] = frozenset()
+    draw_waves = True  # off while nobody can see them
     _wave_cache: dict[int, tuple[tuple, Image.Image | None]] | None = None
     _bundles: dict[int, object] = {}
     _env_cache: dict[object, object] = {}
@@ -370,6 +371,11 @@ class DirectLinkMonitor:
         self._until = 0.
         self._zoomed = frozenset()
         self._wave_cache = {}
+        self._wave_lock = threading.Lock()
+        self._wave_new = threading.Event()
+        self._wave_wanted: dict[int, tuple] = {}
+        self._wave_drawn: dict[int, tuple] = {}  # deck: (its song and view, the picture)
+        self._wave_thread: threading.Thread | None = None
         self._loaded: dict[int, tuple] = {}
         self._bundles: dict[int, object] = {}
         self._env_cache: dict[object, object] = {}
@@ -387,6 +393,38 @@ class DirectLinkMonitor:
             if latest != self._cached:
                 self._cached = latest
         return self._cached
+
+    def _deck_wave(self, deck: Deck, bundle, detail: bool) -> Image.Image | None:
+        """The deck's newest finished waveform picture. Drawing the next one never holds up the caller.
+
+        The lights wait for whoever calls this. A picture takes 4 ms, but over 60 while a song is
+        loading on other threads, so they're drawn on a thread of their own, one at a time.
+        """
+        if bundle is None:
+            return None
+        song = (bundle.detail if detail else bundle.preview, detail)
+        with self._wave_lock:
+            self._wave_wanted[deck.number] = (deck, bundle, detail, song)
+            if self._wave_thread is None or not self._wave_thread.is_alive():
+                self._wave_thread = threading.Thread(target=self._draw_waves, name="deck-waves", daemon=True)
+                self._wave_thread.start()
+            drawn = self._wave_drawn.get(deck.number)
+        self._wave_new.set()
+        return drawn[1] if drawn and drawn[0] == song else None  # never the last song's
+
+    def _draw_waves(self) -> None:
+        while self._wave_new.wait(5.0):  # ends by itself when nobody has asked for a while
+            self._wave_new.clear()
+            with self._wave_lock:
+                wanted, self._wave_wanted = self._wave_wanted, {}
+            for number, (deck, bundle, detail, song) in wanted.items():
+                try:
+                    image = self._render_deck_wave(deck, bundle, detail)
+                except Exception as exc:  # only a picture: the song's details still show
+                    print(f"[link] couldn't draw deck {number}'s waveform: {exc!r}")
+                    image = None
+                with self._wave_lock:
+                    self._wave_drawn[number] = (song, image)
 
     def _render_deck_wave(self, deck: Deck, bundle, detail: bool) -> Image.Image | None:
         from .dj_link_db import render_waveform_detail, render_waveform_preview
@@ -480,10 +518,10 @@ class DirectLinkMonitor:
 
         self._bundles = dict(bundles)
         parsed = self._with_hints(parse_params(params), shut)
-        if not bundles:
+        if not bundles or not self.draw_waves:
             return parsed
         decks = tuple(
-            replace(d, waveform=self._render_deck_wave(d, bundles.get(d.number), d.number in zoomed))
+            replace(d, waveform=self._deck_wave(d, bundles.get(d.number), d.number in zoomed))
             for d in parsed.decks
         )
         return replace(parsed, decks=decks)

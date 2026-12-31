@@ -1,0 +1,395 @@
+# This rig: only the four REAR corners (5-8) have LEDs. The front ones (1-4) are empty.
+# Use with --map-config maps/rear-corners.toml. Otherwise the same as fixture_map.toml.
+# How the physical cube is built and wired. Pure data, loaded at runtime:
+# change this file and the model, the web preview and the DMX output all follow.
+# ============================================================================
+# Check any edit with:  uv run python -m cube_dance.hardware.mapping
+#
+#   [output]         colour order, universes, controller outputs
+#   [panels]         panel sizes and LED spacing
+#   [vertices]       cube corners, and which of their faces are clad
+#   [corner_layout]  where each strip sits on a corner face
+#   [cladding]       which faces of the long beams are clad
+#   [beams]          which way each beam runs
+#   [[long_strip]]   which beam face each long strip is on
+#   [[rule]]         per-section on/off and LED counts
+#   [[fixture]]      one-off overrides, highest priority
+#
+# CONFIRMED (photos, video, shop measurements, Dec 2026): 113 LEDs per long
+# strip, 2 strips per long panel; 122 per corner face (4 sides x 18 + 2 diagonals
+# x 25); panel sizes; which faces are clad.
+# NOT CONFIRMED: everything in [output], vertex numbering, strip directions, and
+# the order of strips on a corner face.
+# ============================================================================
+
+[meta]
+source = "reference/led_cube_mapping.json"
+
+[output]
+# Channel order on the wire: "RGB", "GRB", "BGR"... or 4-channel, e.g. "GRBW".
+# Per-section or per-fixture exceptions: set color_order on a [[rule]]/[[fixture]].
+color_order = "RGB"
+# What a W channel does: "off" (always 0) or "min" (the white part of the colour).
+white = "off"
+# "file"  = each strip starts at the address in Luke's .mad. That file leaves room
+#           for 119 LEDs per long strip, so with 113 the last 6 slots go unused.
+# "chain" = ignore those addresses and pack strips back-to-back along the
+#           [[output.chain]] list below. Needed for RGBW, or if the rig is rewired.
+addressing = "file"
+# false = a pixel never spans two universes (170 RGB pixels each), as in the .mad.
+split_pixels = false
+
+# One block per controller output, used only when addressing = "chain". Globs match
+# fixture names and expand in the .mad's order. This single chain is a placeholder.
+[[output.chain]]
+name = "everything"
+universe = 0
+channel = 1
+fixtures = ["*"]
+# Example, one output per cube corner:
+#   [[output.chain]]
+#   name = "PixLite output 1"
+#   universe = 0
+#   channel = 1
+#   fixtures = ["*-1"]
+
+[panels]
+long_length_m = 1.975
+long_width_m = 0.303
+long_strip_inset_m = 0.025    # strip centre to panel edge (from photos)
+long_standoff_m = 0.03        # panel face above the truss tube centres
+corner_size_m = 0.350
+corner_strip_inset_m = 0.018  # side strips to panel edge (measured off the photo)
+leds_per_m = 60.0             # 25 LEDs on the diagonal and 18 on a side fit this
+
+# --- Corners ----------------------------------------------------------------
+# .mad names end in "-N", the cube vertex. `corner` is our corner id 0-7, ordered
+# by (x, y, z) sign: +x = right seen from the crowd, +y = up, +z = toward the crowd.
+# `clad` lists the faces with a panel. left/right are as seen looking at that
+# corner from outside the cube.
+#
+# Odd = bottom, even = top; 1-4 front, 5-8 rear. The two front top corners have no
+# front panel (the speaker arms bolt on there); only the two rear top corners have 3.
+[vertices]
+1 = { corner = 1, clad = [] }         # front bottom left  -- EMPTY on this rig
+2 = { corner = 3, clad = [] }          # front top left: the arm is on its outer side  -- EMPTY on this rig
+3 = { corner = 5, clad = [] }         # front bottom right  -- EMPTY on this rig
+4 = { corner = 7, clad = [] }           # front top right: the same  -- EMPTY on this rig
+5 = { corner = 4, clad = ["left", "right"] }         # rear bottom right
+6 = { corner = 6, clad = ["left", "right", "top"] }  # rear top right
+7 = { corner = 0, clad = ["left", "right"] }         # rear bottom left
+8 = { corner = 2, clad = ["left", "right", "top"] }  # rear top left
+
+# Each face's 6 strips, in wiring order, as "from>to" between the face's corners
+# (tl/tr/br/bl seen from outside). The 25-LED strips have to be the diagonals. Which
+# 18 is which side is a guess: this is the route needing the fewest jumper wires.
+[corner_layout]
+side = "tl>tr"        # Left-N / Right-N / Top-N   (18)
+top = "tr>bl"         # C*-top-N                   (25)
+diag-left = "bl>br"   # C*-diag-left-N             (18)
+bot = "br>tr"         # C*-bot-N                   (18)
+left = "br>tl"        # C*-left-N                  (25)
+diag-right = "tl>bl"  # C*-diag-right-N            (18)
+
+# --- Long beams and columns ---------------------------------------------------
+# Faces with a panel. Bottom beams: up + out only (the ground is below and the stage
+# sits inside). "in" is toward the cube's centre, "out" away from it.
+[cladding]
+top = ["up", "down", "in", "out"]
+bottom = ["up", "out"]
+column = ["in-left", "in-right", "out-left", "out-right"]
+
+# The beam numbered N runs from vertex N to this vertex.
+[beams]
+1 = 3
+3 = 5
+5 = 7
+7 = 1
+2 = 4
+4 = 6
+6 = 8
+8 = 2
+
+# Face and line for each long strip, read off the .mad names. `line` is which of the
+# panel's two strips: in/out on up and down faces, top/bottom on in and out faces,
+# left/right (looking at the face) on columns. Add reverse = true to flip one.
+[[long_strip]]
+name = "HorizBot"
+face = "up"
+line = "in"
+
+[[long_strip]]
+name = "HBot-Outside-bottom"
+face = "out"
+line = "bottom"
+
+[[long_strip]]
+name = "HBot-Outside-top"
+face = "out"
+line = "top"
+
+[[long_strip]]
+name = "HBot-Inside-outside"
+face = "up"
+line = "out"
+
+[[long_strip]]
+name = "HorizTop"
+face = "up"
+line = "in"
+
+[[long_strip]]
+name = "HTop-Inside-top"
+face = "in"
+line = "top"
+
+[[long_strip]]
+name = "HTop-Inside-bot"
+face = "in"
+line = "bottom"
+
+[[long_strip]]
+name = "HTop-Bottom-inside"
+face = "down"
+line = "in"
+
+[[long_strip]]
+name = "HTop-Bottom-outside"
+face = "down"
+line = "out"
+
+[[long_strip]]
+name = "HTop-Outside-bot"
+face = "out"
+line = "bottom"
+
+[[long_strip]]
+name = "HTop-Outside-top"
+face = "out"
+line = "top"
+
+[[long_strip]]
+name = "HTop-Top-outside"
+face = "up"
+line = "out"
+
+[[long_strip]]
+name = "Column"
+face = "in-left"
+line = "right"
+
+[[long_strip]]
+name = "C-Inside-left-left"
+face = "in-left"
+line = "left"
+
+[[long_strip]]
+name = "C-Inside-right-left"
+face = "in-right"
+line = "left"
+
+[[long_strip]]
+name = "C-Inside-right-right"
+face = "in-right"
+line = "right"
+
+[[long_strip]]
+name = "C-Outside-left-left"
+face = "out-left"
+line = "left"
+
+[[long_strip]]
+name = "C-Outside-left-right"
+face = "out-left"
+line = "right"
+
+[[long_strip]]
+name = "C-Outside-right-left"
+face = "out-right"
+line = "left"
+
+[[long_strip]]
+name = "C-Outside-right-right"
+face = "out-right"
+line = "right"
+
+# ============================================================================
+# Section rules
+# ============================================================================
+# kind    : "edge" | "corner" | "none"
+# panel   : free-form label for the Phase-3 geometry binder (which sub-strip)
+# enabled : include this section in the live mapping / output
+
+# --- Fourth side of each corner face (18 LEDs) --------------------------------
+[[rule]]
+section = "vertical_left"
+kind = "corner"
+panel = "left-side"
+enabled = true
+
+[[rule]]
+section = "vertical_right"
+kind = "corner"
+panel = "right-side"
+enabled = true
+
+[[rule]]
+section = "vertical_top"
+kind = "corner"
+panel = "top-side"
+enabled = true
+
+# --- Corner X-panels (the dense, eye-catching 18/25-LED strips) -------------
+# The names mislead: "top" and "left" are the two diagonals, "diag" and "bot" are
+# sides. See [corner_layout].
+[[rule]]
+section = "corner_left_top"
+kind = "corner"
+panel = "left-top"
+enabled = true
+
+[[rule]]
+section = "corner_left_left"
+kind = "corner"
+panel = "left-left"
+enabled = true
+
+[[rule]]
+section = "corner_left_bot"
+kind = "corner"
+panel = "left-bot"
+enabled = true
+
+[[rule]]
+section = "corner_left_diag"
+kind = "corner"
+panel = "left-diag"
+enabled = true
+
+[[rule]]
+section = "corner_right_top"
+kind = "corner"
+panel = "right-top"
+enabled = true
+
+[[rule]]
+section = "corner_right_left"
+kind = "corner"
+panel = "right-left"
+enabled = true
+
+[[rule]]
+section = "corner_right_bot"
+kind = "corner"
+panel = "right-bot"
+enabled = true
+
+[[rule]]
+section = "corner_right_diag"
+kind = "corner"
+panel = "right-diag"
+enabled = true
+
+[[rule]]
+section = "corner_top_top"
+kind = "corner"
+panel = "top-top"
+enabled = true
+
+[[rule]]
+section = "corner_top_left"
+kind = "corner"
+panel = "top-left"
+enabled = true
+
+[[rule]]
+section = "corner_top_bot"
+kind = "corner"
+panel = "top-bot"
+enabled = true
+
+[[rule]]
+section = "corner_top_diag"
+kind = "corner"
+panel = "top-diag"
+enabled = true
+
+# --- Long strips: beams and columns -------------------------------------------
+# The .mad records where these start but not how many LEDs they have.
+[[rule]]
+section = "horizontal_top"
+kind = "edge"
+panel = "beam-top"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "horizontal_bar_top"
+kind = "edge"
+panel = "beam-top"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "horizontal_bottom"
+kind = "edge"
+panel = "beam-bottom"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "horizontal_bar_bottom"
+kind = "edge"
+panel = "beam-bottom"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "column"
+kind = "edge"
+panel = "column"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "corner_inside"
+kind = "edge"
+panel = "column"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "corner_outside"
+kind = "edge"
+panel = "column"
+enabled = true
+led_count = 113
+
+# --- MadMapper control points (not physical LEDs) ---------------------------
+[[rule]]
+section = "channel"
+kind = "none"
+enabled = false
+note = "MadMapper 'Channel 6' control points (1 LED each); not physical"
+
+# ============================================================================
+# Per-fixture overrides  (win over the section rule above)
+# ============================================================================
+# Use these to fix individual mistakes without touching the section rule.
+# Fields are all optional; anything omitted falls back to the rule.
+#
+#   [[fixture]]
+#   name = "CLeft-top-3"
+#   enabled = false        # this one strip isn't physically there
+#   element_id = 5         # force a specific edge/corner id
+#   reverse = true         # LEDs run the other way
+#   universe = 12          # start address, wins over the .mad and any chain
+#   start_channel = 1
+#   led_count = 112        # e.g. a strip that was cut short
+#   color_order = "GRB"
+#   note = "why"
+
+[[fixture]]
+name = "HTop-Top-inside-8"
+enabled = false
+note = "lone 1-LED stray tagged horizontal_top; not a real strip"

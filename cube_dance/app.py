@@ -53,12 +53,13 @@ from .visuals import Features, PlaceholderVisual, VuMeter
 from .visuals.engine.mixer import DeckMixer
 from .show import RaveShow, build_show
 from .visuals.params import VisualParams
+from .window import true_size
 from . import presets
 
 
 SONGS = Path(__file__).resolve().parents[1] / "songs"  # searched when no --song-programs folder is given
 HANG = 6.0  # seconds without a new picture before it's worth starting again
-MASTER_FPS = 60  # pictures a second for the lights, whatever the window manages
+MASTER_FPS = 40  # pictures a second for the lights, whatever the window manages. All are sent, evenly spaced
 
 
 def _fmt_time(seconds: float) -> str:
@@ -158,6 +159,7 @@ class CubeWindow(mglw.WindowConfig):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
+        true_size(self.wnd)
         self._lock, self._stop = threading.RLock(), threading.Event()
 
         valid = {f.name for f in dataclasses.fields(CubeConfig)}
@@ -810,6 +812,8 @@ class CubeWindow(mglw.WindowConfig):
                 snapshot = None
             if snapshot is not None:
                 big = self.decks_big or any(d.hint for d in snapshot.decks)  # a deck that needs help says how
+                if self.link:
+                    self.link.draw_waves = big  # the strip doesn't show them, and drawing them slows the lights
                 mapped = frozenset(d.number for d in snapshot.decks if self._is_mapped(d))
                 if snapshot is not self._link_snapshot or big != self._link_drawn or mapped != self._link_mapped:
                     shown = None if big else strip_text(snapshot, mapped)
@@ -1414,10 +1418,11 @@ class CubeWindow(mglw.WindowConfig):
 
     def _get_deck_ready(self, deck, tried: dict) -> None:
         known = deck.elapsed is not None and deck.remaining is not None
-        song = (deck.title, deck.artist, round(deck.bpm or 0), known, id(self.songs), id(self.profiles.current))
-        if tried.get(deck.number) == song:
+        # Not the speed: a DJ bending it to match the other deck would have it built again and again
+        song = (deck.title, deck.artist, id(self.songs), id(self.profiles.current))
+        if tried.get(deck.number) in ((song, True), (song, known)):
             return
-        tried[deck.number] = song  # even if it fails: once is enough
+        tried[deck.number] = song, known  # even if it fails: once is enough, and once more with its length
         details = dict(title=deck.title, artist=deck.artist, bpm=deck.bpm,
                        duration_s=deck.elapsed + deck.remaining if known else None)
         match = self.profiles.current.programs.best(**details) or (self.songs.best(**details) if self.songs else None)

@@ -1,0 +1,756 @@
+{
+ "strips": {
+  "Left-1": {
+   "place": "Left-7",
+   "flip": false
+  },
+  "CLeft-top-1": {
+   "place": "CLeft-top-7",
+   "flip": false
+  },
+  "CLeft-diag-left-1": {
+   "place": "CLeft-diag-left-7",
+   "flip": false
+  },
+  "CLeft-bot-1": {
+   "place": "CLeft-diag-right-7",
+   "flip": true
+  },
+  "CLeft-left-1": {
+   "place": "CLeft-left-7",
+   "flip": true
+  },
+  "CLeft-diag-right-1": {
+   "place": "CLeft-bot-7",
+   "flip": false
+  },
+  "Right-1": {
+   "place": "Right-7",
+   "flip": false
+  },
+  "CRight-top-1": {
+   "place": "CRight-top-7",
+   "flip": false
+  },
+  "CRight-diag-left-1": {
+   "place": "CRight-diag-left-7",
+   "flip": false
+  },
+  "CRight-bot-1": {
+   "place": "CRight-diag-right-7",
+   "flip": true
+  },
+  "CRight-left-1": {
+   "place": "CRight-left-7",
+   "flip": true
+  },
+  "CRight-diag-right-1": {
+   "place": "CRight-bot-7",
+   "flip": false
+  },
+  "HorizBot-1": {
+   "place": "HBot-Outside-bottom-5",
+   "flip": true
+  },
+  "HBot-Outside-bottom-1": {
+   "place": "HBot-Outside-top-5",
+   "flip": false
+  },
+  "HBot-Outside-top-1": {
+   "place": "HBot-Inside-outside-5",
+   "flip": true
+  },
+  "HBot-Inside-outside-1": {
+   "place": "HorizBot-5",
+   "flip": false
+  },
+  "Column-1": {
+   "place": "C-Inside-right-left-7",
+   "flip": false
+  },
+  "C-Inside-right-left-1": {
+   "place": "C-Inside-right-right-7",
+   "flip": true
+  },
+  "C-Inside-right-right-1": {
+   "place": "C-Inside-left-left-7",
+   "flip": false
+  },
+  "C-Outside-left-left-1": {
+   "place": "Column-7",
+   "flip": true
+  },
+  "C-Outside-left-right-1": {
+   "place": "C-Outside-right-left-7",
+   "flip": false
+  },
+  "C-Outside-right-left-1": {
+   "place": "C-Outside-right-right-7",
+   "flip": true
+  },
+  "C-Outside-right-right-1": {
+   "place": "C-Outside-left-left-7",
+   "flip": false
+  },
+  "C-Inside-left-left-1": {
+   "place": "C-Outside-left-right-7",
+   "flip": true
+  },
+  "Right-2": {
+   "place": "Right-8",
+   "flip": false
+  },
+  "CRight-top-2": {
+   "place": "CRight-top-8",
+   "flip": false
+  },
+  "CRight-diag-left-2": {
+   "place": "CRight-diag-left-8",
+   "flip": false
+  },
+  "CRight-bot-2": {
+   "place": "CRight-diag-right-8",
+   "flip": true
+  },
+  "CRight-left-2": {
+   "place": "CRight-left-8",
+   "flip": true
+  },
+  "CRight-diag-right-2": {
+   "place": "CRight-bot-8",
+   "flip": false
+  },
+  "Top-2": {
+   "place": "Top-8",
+   "flip": false
+  },
+  "CTop-top-2": {
+   "place": "CTop-top-8",
+   "flip": false
+  },
+  "CTop-diag-left-2": {
+   "place": "CTop-diag-left-8",
+   "flip": false
+  },
+  "CTop-bot-2": {
+   "place": "CTop-bot-8",
+   "flip": false
+  },
+  "CTop-left-2": {
+   "place": "CTop-left-8",
+   "flip": false
+  },
+  "CTop-diag-right-2": {
+   "place": "CTop-diag-right-8",
+   "flip": false
+  },
+  "HorizTop-2": {
+   "place": "HTop-Inside-top-6",
+   "flip": true
+  },
+  "HTop-Inside-top-2": {
+   "place": "HTop-Inside-bot-6",
+   "flip": false
+  },
+  "HTop-Inside-bot-2": {
+   "place": "HTop-Bottom-inside-6",
+   "flip": true
+  },
+  "HTop-Bottom-inside-2": {
+   "place": "HTop-Bottom-outside-6",
+   "flip": false
+  },
+  "HTop-Bottom-outside-2": {
+   "place": "HTop-Outside-bot-6",
+   "flip": true
+  },
+  "HTop-Outside-bot-2": {
+   "place": "HTop-Outside-top-6",
+   "flip": false
+  },
+  "HTop-Outside-top-2": {
+   "place": "HTop-Top-outside-6",
+   "flip": true
+  },
+  "HTop-Top-outside-2": {
+   "place": "HorizTop-6",
+   "flip": false
+  },
+  "Left-3": {
+   "place": "Left-5",
+   "flip": false
+  },
+  "CLeft-top-3": {
+   "place": "CLeft-top-5",
+   "flip": false
+  },
+  "CLeft-diag-left-3": {
+   "place": "CLeft-diag-left-5",
+   "flip": false
+  },
+  "CLeft-bot-3": {
+   "place": "CLeft-diag-right-5",
+   "flip": true
+  },
+  "CLeft-left-3": {
+   "place": "CLeft-left-5",
+   "flip": true
+  },
+  "CLeft-diag-right-3": {
+   "place": "CLeft-bot-5",
+   "flip": false
+  },
+  "Right-3": {
+   "place": "Right-5",
+   "flip": false
+  },
+  "CRight-top-3": {
+   "place": "CRight-top-5",
+   "flip": false
+  },
+  "CRight-diag-left-3": {
+   "place": "CRight-diag-left-5",
+   "flip": false
+  },
+  "CRight-bot-3": {
+   "place": "CRight-diag-right-5",
+   "flip": true
+  },
+  "CRight-left-3": {
+   "place": "CRight-left-5",
+   "flip": true
+  },
+  "CRight-diag-right-3": {
+   "place": "CRight-bot-5",
+   "flip": false
+  },
+  "HorizBot-3": {
+   "place": "HBot-Outside-bottom-3",
+   "flip": true
+  },
+  "HBot-Outside-bottom-3": {
+   "place": "HBot-Outside-top-3",
+   "flip": false
+  },
+  "HBot-Outside-top-3": {
+   "place": "HBot-Inside-outside-3",
+   "flip": true
+  },
+  "HBot-Inside-outside-3": {
+   "place": "HorizBot-3",
+   "flip": false
+  },
+  "Column-3": {
+   "place": "C-Inside-right-left-5",
+   "flip": false
+  },
+  "C-Inside-right-left-3": {
+   "place": "C-Inside-right-right-5",
+   "flip": true
+  },
+  "C-Inside-right-right-3": {
+   "place": "C-Inside-left-left-5",
+   "flip": false
+  },
+  "C-Outside-left-left-3": {
+   "place": "Column-5",
+   "flip": true
+  },
+  "C-Outside-left-right-3": {
+   "place": "C-Outside-right-left-5",
+   "flip": false
+  },
+  "C-Outside-right-left-3": {
+   "place": "C-Outside-right-right-5",
+   "flip": true
+  },
+  "C-Outside-right-right-3": {
+   "place": "C-Outside-left-left-5",
+   "flip": false
+  },
+  "C-Inside-left-left-3": {
+   "place": "C-Outside-left-right-5",
+   "flip": true
+  },
+  "Left-4": {
+   "place": "Left-6",
+   "flip": false
+  },
+  "CLeft-top-4": {
+   "place": "CLeft-top-6",
+   "flip": false
+  },
+  "CLeft-diag-left-4": {
+   "place": "CLeft-diag-left-6",
+   "flip": false
+  },
+  "CLeft-bot-4": {
+   "place": "CLeft-diag-right-6",
+   "flip": true
+  },
+  "CLeft-left-4": {
+   "place": "CLeft-left-6",
+   "flip": true
+  },
+  "CLeft-diag-right-4": {
+   "place": "CLeft-bot-6",
+   "flip": false
+  },
+  "Top-4": {
+   "place": "Top-6",
+   "flip": false
+  },
+  "CTop-top-4": {
+   "place": "CTop-top-6",
+   "flip": false
+  },
+  "CTop-diag-left-4": {
+   "place": "CTop-diag-left-6",
+   "flip": false
+  },
+  "CTop-bot-4": {
+   "place": "CTop-bot-6",
+   "flip": false
+  },
+  "CTop-left-4": {
+   "place": "CTop-left-6",
+   "flip": false
+  },
+  "CTop-diag-right-4": {
+   "place": "CTop-diag-right-6",
+   "flip": false
+  },
+  "HorizTop-4": {
+   "place": "HTop-Inside-top-4",
+   "flip": true
+  },
+  "HTop-Inside-top-4": {
+   "place": "HTop-Inside-bot-4",
+   "flip": false
+  },
+  "HTop-Inside-bot-4": {
+   "place": "HTop-Bottom-inside-4",
+   "flip": true
+  },
+  "HTop-Bottom-inside-4": {
+   "place": "HTop-Bottom-outside-4",
+   "flip": false
+  },
+  "HTop-Bottom-outside-4": {
+   "place": "HTop-Outside-bot-4",
+   "flip": true
+  },
+  "HTop-Outside-bot-4": {
+   "place": "HTop-Outside-top-4",
+   "flip": false
+  },
+  "HTop-Outside-top-4": {
+   "place": "HTop-Top-outside-4",
+   "flip": true
+  },
+  "HTop-Top-outside-4": {
+   "place": "HorizTop-4",
+   "flip": false
+  },
+  "Left-5": {
+   "place": "Left-3",
+   "flip": false
+  },
+  "CLeft-top-5": {
+   "place": "CLeft-top-3",
+   "flip": false
+  },
+  "CLeft-diag-left-5": {
+   "place": "CLeft-diag-left-3",
+   "flip": false
+  },
+  "CLeft-bot-5": {
+   "place": "CLeft-diag-right-3",
+   "flip": true
+  },
+  "CLeft-left-5": {
+   "place": "CLeft-left-3",
+   "flip": true
+  },
+  "CLeft-diag-right-5": {
+   "place": "CLeft-bot-3",
+   "flip": false
+  },
+  "Right-5": {
+   "place": "Right-3",
+   "flip": false
+  },
+  "CRight-top-5": {
+   "place": "CRight-top-3",
+   "flip": false
+  },
+  "CRight-diag-left-5": {
+   "place": "CRight-diag-left-3",
+   "flip": false
+  },
+  "CRight-bot-5": {
+   "place": "CRight-diag-right-3",
+   "flip": true
+  },
+  "CRight-left-5": {
+   "place": "CRight-left-3",
+   "flip": true
+  },
+  "CRight-diag-right-5": {
+   "place": "CRight-bot-3",
+   "flip": false
+  },
+  "HorizBot-5": {
+   "place": "HBot-Outside-bottom-1",
+   "flip": true
+  },
+  "HBot-Outside-bottom-5": {
+   "place": "HBot-Outside-top-1",
+   "flip": false
+  },
+  "HBot-Outside-top-5": {
+   "place": "HBot-Inside-outside-1",
+   "flip": true
+  },
+  "HBot-Inside-outside-5": {
+   "place": "HorizBot-1",
+   "flip": false
+  },
+  "Column-5": {
+   "place": "C-Inside-right-left-3",
+   "flip": false
+  },
+  "C-Inside-right-left-5": {
+   "place": "C-Inside-right-right-3",
+   "flip": true
+  },
+  "C-Inside-right-right-5": {
+   "place": "C-Inside-left-left-3",
+   "flip": false
+  },
+  "C-Outside-left-left-5": {
+   "place": "Column-3",
+   "flip": true
+  },
+  "C-Outside-left-right-5": {
+   "place": "C-Outside-right-left-3",
+   "flip": false
+  },
+  "C-Outside-right-left-5": {
+   "place": "C-Outside-right-right-3",
+   "flip": true
+  },
+  "C-Outside-right-right-5": {
+   "place": "C-Outside-left-left-3",
+   "flip": false
+  },
+  "C-Inside-left-left-5": {
+   "place": "C-Outside-left-right-3",
+   "flip": true
+  },
+  "Left-6": {
+   "place": "Right-6",
+   "flip": false
+  },
+  "CLeft-top-6": {
+   "place": "CRight-top-6",
+   "flip": false
+  },
+  "CLeft-diag-left-6": {
+   "place": "CRight-diag-left-6",
+   "flip": false
+  },
+  "CLeft-bot-6": {
+   "place": "CRight-bot-6",
+   "flip": false
+  },
+  "CLeft-left-6": {
+   "place": "CRight-left-6",
+   "flip": false
+  },
+  "CLeft-diag-right-6": {
+   "place": "CRight-diag-right-6",
+   "flip": false
+  },
+  "Right-6": {
+   "place": "CLeft-bot-4",
+   "flip": true
+  },
+  "CRight-top-6": {
+   "place": "CLeft-left-4",
+   "flip": false
+  },
+  "CRight-diag-left-6": {
+   "place": "CLeft-diag-right-4",
+   "flip": false
+  },
+  "CRight-bot-6": {
+   "place": "Left-4",
+   "flip": false
+  },
+  "CRight-left-6": {
+   "place": "CLeft-top-4",
+   "flip": false
+  },
+  "CRight-diag-right-6": {
+   "place": "CLeft-diag-left-4",
+   "flip": false
+  },
+  "Top-6": {
+   "place": "Top-4",
+   "flip": false
+  },
+  "CTop-top-6": {
+   "place": "CTop-top-4",
+   "flip": false
+  },
+  "CTop-diag-left-6": {
+   "place": "CTop-diag-left-4",
+   "flip": false
+  },
+  "CTop-bot-6": {
+   "place": "CTop-bot-4",
+   "flip": false
+  },
+  "CTop-left-6": {
+   "place": "CTop-left-4",
+   "flip": false
+  },
+  "CTop-diag-right-6": {
+   "place": "CTop-diag-right-4",
+   "flip": false
+  },
+  "HorizTop-6": {
+   "place": "HTop-Inside-top-2",
+   "flip": true
+  },
+  "HTop-Inside-top-6": {
+   "place": "HTop-Inside-bot-2",
+   "flip": false
+  },
+  "HTop-Inside-bot-6": {
+   "place": "HTop-Bottom-inside-2",
+   "flip": true
+  },
+  "HTop-Bottom-inside-6": {
+   "place": "HTop-Bottom-outside-2",
+   "flip": false
+  },
+  "HTop-Bottom-outside-6": {
+   "place": "HTop-Outside-bot-2",
+   "flip": true
+  },
+  "HTop-Outside-bot-6": {
+   "place": "HTop-Outside-top-2",
+   "flip": false
+  },
+  "HTop-Outside-top-6": {
+   "place": "HTop-Top-outside-2",
+   "flip": true
+  },
+  "HTop-Top-outside-6": {
+   "place": "HorizTop-2",
+   "flip": false
+  },
+  "Left-7": {
+   "place": "Left-1",
+   "flip": false
+  },
+  "CLeft-top-7": {
+   "place": "CLeft-top-1",
+   "flip": false
+  },
+  "CLeft-diag-left-7": {
+   "place": "CLeft-diag-left-1",
+   "flip": false
+  },
+  "CLeft-bot-7": {
+   "place": "CLeft-diag-right-1",
+   "flip": true
+  },
+  "CLeft-left-7": {
+   "place": "CLeft-left-1",
+   "flip": true
+  },
+  "CLeft-diag-right-7": {
+   "place": "CLeft-bot-1",
+   "flip": false
+  },
+  "Right-7": {
+   "place": "Right-1",
+   "flip": false
+  },
+  "CRight-top-7": {
+   "place": "CRight-top-1",
+   "flip": false
+  },
+  "CRight-diag-left-7": {
+   "place": "CRight-diag-left-1",
+   "flip": false
+  },
+  "CRight-bot-7": {
+   "place": "CRight-diag-right-1",
+   "flip": true
+  },
+  "CRight-left-7": {
+   "place": "CRight-left-1",
+   "flip": true
+  },
+  "CRight-diag-right-7": {
+   "place": "CRight-bot-1",
+   "flip": false
+  },
+  "HorizBot-7": {
+   "place": "HBot-Outside-bottom-7",
+   "flip": true
+  },
+  "HBot-Outside-bottom-7": {
+   "place": "HBot-Outside-top-7",
+   "flip": false
+  },
+  "HBot-Outside-top-7": {
+   "place": "HBot-Inside-outside-7",
+   "flip": true
+  },
+  "HBot-Inside-outside-7": {
+   "place": "HorizBot-7",
+   "flip": false
+  },
+  "Column-7": {
+   "place": "C-Inside-right-left-1",
+   "flip": false
+  },
+  "C-Inside-right-left-7": {
+   "place": "C-Inside-right-right-1",
+   "flip": true
+  },
+  "C-Inside-right-right-7": {
+   "place": "C-Inside-left-left-1",
+   "flip": false
+  },
+  "C-Outside-left-left-7": {
+   "place": "Column-1",
+   "flip": true
+  },
+  "C-Outside-left-right-7": {
+   "place": "C-Outside-right-left-1",
+   "flip": false
+  },
+  "C-Outside-right-left-7": {
+   "place": "C-Outside-right-right-1",
+   "flip": true
+  },
+  "C-Outside-right-right-7": {
+   "place": "C-Outside-left-left-1",
+   "flip": false
+  },
+  "C-Inside-left-left-7": {
+   "place": "C-Outside-left-right-1",
+   "flip": true
+  },
+  "Left-8": {
+   "place": "CRight-diag-right-2",
+   "flip": true
+  },
+  "CLeft-top-8": {
+   "place": "CRight-left-2",
+   "flip": true
+  },
+  "CLeft-diag-left-8": {
+   "place": "CRight-bot-2",
+   "flip": false
+  },
+  "CLeft-bot-8": {
+   "place": "CRight-diag-left-2",
+   "flip": true
+  },
+  "CLeft-left-8": {
+   "place": "CRight-top-2",
+   "flip": true
+  },
+  "CLeft-diag-right-8": {
+   "place": "Right-2",
+   "flip": true
+  },
+  "Right-8": {
+   "place": "Left-8",
+   "flip": false
+  },
+  "CRight-top-8": {
+   "place": "CLeft-top-8",
+   "flip": false
+  },
+  "CRight-diag-left-8": {
+   "place": "CLeft-diag-left-8",
+   "flip": false
+  },
+  "CRight-bot-8": {
+   "place": "CLeft-bot-8",
+   "flip": false
+  },
+  "CRight-left-8": {
+   "place": "CLeft-left-8",
+   "flip": false
+  },
+  "CRight-diag-right-8": {
+   "place": "CLeft-diag-right-8",
+   "flip": false
+  },
+  "Top-8": {
+   "place": "Top-2",
+   "flip": false
+  },
+  "CTop-top-8": {
+   "place": "CTop-top-2",
+   "flip": false
+  },
+  "CTop-diag-left-8": {
+   "place": "CTop-diag-left-2",
+   "flip": false
+  },
+  "CTop-bot-8": {
+   "place": "CTop-bot-2",
+   "flip": false
+  },
+  "CTop-left-8": {
+   "place": "CTop-left-2",
+   "flip": false
+  },
+  "CTop-diag-right-8": {
+   "place": "CTop-diag-right-2",
+   "flip": false
+  },
+  "HorizTop-8": {
+   "place": "HTop-Outside-bot-8",
+   "flip": true
+  },
+  "HTop-Inside-top-8": {
+   "place": "HTop-Outside-top-8",
+   "flip": false
+  },
+  "HTop-Inside-bot-8": {
+   "place": "HTop-Top-outside-8",
+   "flip": true
+  },
+  "HTop-Bottom-inside-8": {
+   "place": "HorizTop-8",
+   "flip": false
+  },
+  "HTop-Bottom-outside-8": {
+   "place": "HTop-Inside-top-8",
+   "flip": true
+  },
+  "HTop-Outside-bot-8": {
+   "place": "HTop-Inside-bot-8",
+   "flip": false
+  },
+  "HTop-Outside-top-8": {
+   "place": "HTop-Bottom-inside-8",
+   "flip": true
+  },
+  "HTop-Top-outside-8": {
+   "place": "HTop-Bottom-outside-8",
+   "flip": false
+  }
+ }
+}

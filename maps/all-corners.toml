@@ -1,0 +1,937 @@
+# How the physical cube is built and wired. Pure data, loaded at runtime:
+# change this file and the model, the web preview and the DMX output all follow.
+# ============================================================================
+# Check any edit with:  uv run python -m cube_dance.hardware.mapping
+#
+#   [output]         colour order, universes, controller outputs
+#   [panels]         panel sizes and LED spacing
+#   [vertices]       cube corners, and which of their faces are clad
+#   [corner_layout]  where each strip sits on a corner face
+#   [cladding]       which faces of the long beams are clad
+#   [beams]          which way each beam runs
+#   [[long_strip]]   which beam face each long strip is on
+#   [[rule]]         per-section on/off and LED counts
+#   [[fixture]]      one-off overrides, highest priority
+#
+# CONFIRMED (photos, video, shop measurements, Dec 2026): 113 LEDs per long
+# strip, 2 strips per long panel; 122 per corner face (4 sides x 18 + 2 diagonals
+# x 25); panel sizes; which faces are clad.
+# NOT CONFIRMED: everything in [output], vertex numbering, strip directions, and
+# the order of strips on a corner face.
+# ============================================================================
+
+[meta]
+source = "reference/led_cube_mapping.json"
+
+[output]
+# Channel order on the wire: "RGB", "GRB", "BGR"... or 4-channel, e.g. "GRBW".
+# Per-section or per-fixture exceptions: set color_order on a [[rule]]/[[fixture]].
+color_order = "RGB"
+# What a W channel does: "off" (always 0) or "min" (the white part of the colour).
+white = "off"
+# "file"  = each strip starts at the address in Luke's .mad. That file leaves room
+#           for 119 LEDs per long strip, so with 113 the last 6 slots go unused.
+# "chain" = ignore those addresses and pack strips back-to-back along the
+#           [[output.chain]] list below. Needed for RGBW, or if the rig is rewired.
+addressing = "chain"  # four 114-LED strips share an output with no gap; the .mad left room for 119
+# false = a pixel never spans two universes (170 RGB pixels each), as in the .mad.
+split_pixels = false
+
+# One block per controller output, used only when addressing = "chain". Globs match
+# fixture names and expand in the .mad's order. This single chain is a placeholder.
+[[output.chain]]
+name = "corner Left-1"
+universe = 0
+channel = 1
+fixtures = ["Left-1", "CLeft-top-1", "CLeft-diag-left-1", "CLeft-bot-1", "CLeft-left-1", "CLeft-diag-right-1"]
+
+[[output.chain]]
+name = "corner Right-1"
+universe = 0
+channel = 367
+fixtures = ["Right-1", "CRight-top-1", "CRight-diag-left-1", "CRight-bot-1", "CRight-left-1", "CRight-diag-right-1"]
+
+[[output.chain]]
+name = "bottom 1"
+universe = 1
+channel = 223
+fixtures = ["HorizBot-1", "HBot-Outside-bottom-1", "HBot-Outside-top-1", "HBot-Inside-outside-1"]
+
+[[output.chain]]
+name = "column 1 a"
+universe = 4
+channel = 121
+fixtures = ["Column-1", "C-Inside-right-left-1", "C-Inside-right-right-1", "C-Outside-left-left-1"]
+
+[[output.chain]]
+name = "column 1 b"
+universe = 7
+channel = 19
+fixtures = ["C-Outside-left-right-1", "C-Outside-right-left-1", "C-Outside-right-right-1", "C-Inside-left-left-1"]
+
+[[output.chain]]
+name = "corner Right-2"
+universe = 10
+channel = 283
+fixtures = ["Right-2", "CRight-top-2", "CRight-diag-left-2", "CRight-bot-2", "CRight-left-2", "CRight-diag-right-2"]
+
+[[output.chain]]
+name = "corner Top-2"
+universe = 11
+channel = 139
+fixtures = ["Top-2", "CTop-top-2", "CTop-diag-left-2", "CTop-bot-2", "CTop-left-2", "CTop-diag-right-2"]
+
+[[output.chain]]
+name = "top 2 a"
+universe = 11
+channel = 505
+fixtures = ["HorizTop-2", "HTop-Inside-top-2", "HTop-Inside-bot-2", "HTop-Bottom-inside-2"]
+
+[[output.chain]]
+name = "top 2 b"
+universe = 14
+channel = 403
+fixtures = ["HTop-Bottom-outside-2", "HTop-Outside-bot-2", "HTop-Outside-top-2", "HTop-Top-outside-2"]
+
+[[output.chain]]
+name = "corner Left-3"
+universe = 17
+channel = 301
+fixtures = ["Left-3", "CLeft-top-3", "CLeft-diag-left-3", "CLeft-bot-3", "CLeft-left-3", "CLeft-diag-right-3"]
+
+[[output.chain]]
+name = "corner Right-3"
+universe = 18
+channel = 157
+fixtures = ["Right-3", "CRight-top-3", "CRight-diag-left-3", "CRight-bot-3", "CRight-left-3", "CRight-diag-right-3"]
+
+[[output.chain]]
+name = "bottom 3"
+universe = 19
+channel = 13
+fixtures = ["HorizBot-3", "HBot-Outside-bottom-3", "HBot-Outside-top-3", "HBot-Inside-outside-3"]
+
+[[output.chain]]
+name = "column 3 a"
+universe = 21
+channel = 421
+fixtures = ["Column-3", "C-Inside-right-left-3", "C-Inside-right-right-3", "C-Outside-left-left-3"]
+
+[[output.chain]]
+name = "column 3 b"
+universe = 24
+channel = 319
+fixtures = ["C-Outside-left-right-3", "C-Outside-right-left-3", "C-Outside-right-right-3", "C-Inside-left-left-3"]
+
+[[output.chain]]
+name = "corner Left-4"
+universe = 27
+channel = 217
+fixtures = ["Left-4", "CLeft-top-4", "CLeft-diag-left-4", "CLeft-bot-4", "CLeft-left-4", "CLeft-diag-right-4"]
+
+[[output.chain]]
+name = "corner Top-4"
+universe = 28
+channel = 439
+fixtures = ["Top-4", "CTop-top-4", "CTop-diag-left-4", "CTop-bot-4", "CTop-left-4", "CTop-diag-right-4"]
+
+[[output.chain]]
+name = "top 4 a"
+universe = 29
+channel = 295
+fixtures = ["HorizTop-4", "HTop-Inside-top-4", "HTop-Inside-bot-4", "HTop-Bottom-inside-4"]
+
+[[output.chain]]
+name = "top 4 b"
+universe = 32
+channel = 193
+fixtures = ["HTop-Bottom-outside-4", "HTop-Outside-bot-4", "HTop-Outside-top-4", "HTop-Top-outside-4"]
+
+[[output.chain]]
+name = "corner Left-5"
+universe = 35
+channel = 91
+fixtures = ["Left-5", "CLeft-top-5", "CLeft-diag-left-5", "CLeft-bot-5", "CLeft-left-5", "CLeft-diag-right-5"]
+
+[[output.chain]]
+name = "corner Right-5"
+universe = 35
+channel = 457
+fixtures = ["Right-5", "CRight-top-5", "CRight-diag-left-5", "CRight-bot-5", "CRight-left-5", "CRight-diag-right-5"]
+
+[[output.chain]]
+name = "bottom 5"
+universe = 36
+channel = 313
+fixtures = ["HorizBot-5", "HBot-Outside-bottom-5", "HBot-Outside-top-5", "HBot-Inside-outside-5"]
+
+[[output.chain]]
+name = "column 5 a"
+universe = 39
+channel = 211
+fixtures = ["Column-5", "C-Inside-right-left-5", "C-Inside-right-right-5", "C-Outside-left-left-5"]
+
+[[output.chain]]
+name = "column 5 b"
+universe = 42
+channel = 109
+fixtures = ["C-Outside-left-right-5", "C-Outside-right-left-5", "C-Outside-right-right-5", "C-Inside-left-left-5"]
+
+[[output.chain]]
+name = "corner Left-6"
+universe = 45
+channel = 7
+fixtures = ["Left-6", "CLeft-top-6", "CLeft-diag-left-6", "CLeft-bot-6", "CLeft-left-6", "CLeft-diag-right-6"]
+
+[[output.chain]]
+name = "corner Right-6"
+universe = 45
+channel = 373
+fixtures = ["Right-6", "CRight-top-6", "CRight-diag-left-6", "CRight-bot-6", "CRight-left-6", "CRight-diag-right-6"]
+
+[[output.chain]]
+name = "corner Top-6"
+universe = 46
+channel = 229
+fixtures = ["Top-6", "CTop-top-6", "CTop-diag-left-6", "CTop-bot-6", "CTop-left-6", "CTop-diag-right-6"]
+
+[[output.chain]]
+name = "top 6 a"
+universe = 47
+channel = 85
+fixtures = ["HorizTop-6", "HTop-Inside-top-6", "HTop-Inside-bot-6", "HTop-Bottom-inside-6"]
+
+[[output.chain]]
+name = "top 6 b"
+universe = 49
+channel = 493
+fixtures = ["HTop-Bottom-outside-6", "HTop-Outside-bot-6", "HTop-Outside-top-6", "HTop-Top-outside-6"]
+
+[[output.chain]]
+name = "corner Left-7"
+universe = 52
+channel = 391
+fixtures = ["Left-7", "CLeft-top-7", "CLeft-diag-left-7", "CLeft-bot-7", "CLeft-left-7", "CLeft-diag-right-7"]
+
+[[output.chain]]
+name = "corner Right-7"
+universe = 53
+channel = 247
+fixtures = ["Right-7", "CRight-top-7", "CRight-diag-left-7", "CRight-bot-7", "CRight-left-7", "CRight-diag-right-7"]
+
+[[output.chain]]
+name = "bottom 7"
+universe = 54
+channel = 103
+fixtures = ["HorizBot-7", "HBot-Outside-bottom-7", "HBot-Outside-top-7", "HBot-Inside-outside-7"]
+
+[[output.chain]]
+name = "column 7 a"
+universe = 57
+channel = 1
+fixtures = ["Column-7", "C-Inside-right-left-7", "C-Inside-right-right-7", "C-Outside-left-left-7"]
+
+[[output.chain]]
+name = "column 7 b"
+universe = 59
+channel = 409
+fixtures = ["C-Outside-left-right-7", "C-Outside-right-left-7", "C-Outside-right-right-7", "C-Inside-left-left-7"]
+
+[[output.chain]]
+name = "corner Left-8"
+universe = 62
+channel = 307
+fixtures = ["Left-8", "CLeft-top-8", "CLeft-diag-left-8", "CLeft-bot-8", "CLeft-left-8", "CLeft-diag-right-8"]
+
+[[output.chain]]
+name = "corner Right-8"
+universe = 63
+channel = 163
+fixtures = ["Right-8", "CRight-top-8", "CRight-diag-left-8", "CRight-bot-8", "CRight-left-8", "CRight-diag-right-8"]
+
+[[output.chain]]
+name = "corner Top-8"
+universe = 64
+channel = 19
+fixtures = ["Top-8", "CTop-top-8", "CTop-diag-left-8", "CTop-bot-8", "CTop-left-8", "CTop-diag-right-8"]
+
+[[output.chain]]
+name = "top 8 a"
+universe = 64
+channel = 385
+fixtures = ["HorizTop-8", "HTop-Inside-top-8", "HTop-Inside-bot-8", "HTop-Bottom-inside-8"]
+
+[[output.chain]]
+name = "top 8 b"
+universe = 67
+channel = 283
+fixtures = ["HTop-Bottom-outside-8", "HTop-Outside-bot-8", "HTop-Outside-top-8", "HTop-Top-outside-8"]
+# Example, one output per cube corner:
+#   [[output.chain]]
+#   name = "PixLite output 1"
+#   universe = 0
+#   channel = 1
+#   fixtures = ["*-1"]
+
+[panels]
+long_length_m = 1.975
+long_width_m = 0.303
+long_strip_inset_m = 0.025    # strip centre to panel edge (from photos)
+long_standoff_m = 0.03        # panel face above the truss tube centres
+corner_size_m = 0.350
+corner_strip_inset_m = 0.018  # side strips to panel edge (measured off the photo)
+leds_per_m = 60.0             # 25 LEDs on the diagonal and 18 on a side fit this
+
+# --- Corners ----------------------------------------------------------------
+# .mad names end in "-N", the cube vertex. `corner` is our corner id 0-7, ordered
+# by (x, y, z) sign: +x = right seen from the crowd, +y = up, +z = toward the crowd.
+# `clad` lists the faces with a panel. left/right are as seen looking at that
+# corner from outside the cube.
+#
+# Odd = bottom, even = top; 1-4 front, 5-8 rear. The two front top corners have no
+# front panel (the speaker arms bolt on there); only the two rear top corners have 3.
+[vertices]
+1 = { corner = 1, clad = ["left", "right"] }         # front bottom left
+2 = { corner = 3, clad = ["right", "top"] }          # front top left: the arm is on its outer side
+3 = { corner = 5, clad = ["left", "right"] }         # front bottom right
+4 = { corner = 7, clad = ["left", "top"] }           # front top right: the same
+5 = { corner = 4, clad = ["left", "right"] }         # rear bottom right
+6 = { corner = 6, clad = ["left", "right", "top"] }  # rear top right
+7 = { corner = 0, clad = ["left", "right"] }         # rear bottom left
+8 = { corner = 2, clad = ["left", "right", "top"] }  # rear top left
+
+# Each face's 6 strips, in wiring order, as "from>to" between the face's corners
+# (tl/tr/br/bl seen from outside). The 25-LED strips have to be the diagonals. Which
+# 18 is which side is a guess: this is the route needing the fewest jumper wires.
+[corner_layout]
+side = "tl>tr"        # Left-N / Right-N / Top-N   (18)
+top = "tr>bl"         # C*-top-N                   (25)
+diag-left = "bl>br"   # C*-diag-left-N             (18)
+bot = "br>tr"         # C*-bot-N                   (18)
+left = "br>tl"        # C*-left-N                  (25)
+diag-right = "tl>bl"  # C*-diag-right-N            (18)
+
+# --- Long beams and columns ---------------------------------------------------
+# Faces with a panel. Bottom beams: up + out only (the ground is below and the stage
+# sits inside). "in" is toward the cube's centre, "out" away from it.
+[cladding]
+top = ["up", "down", "in", "out"]
+bottom = ["up", "out"]
+column = ["in-left", "in-right", "out-left", "out-right"]
+
+# The beam numbered N runs from vertex N to this vertex.
+[beams]
+1 = 3
+3 = 5
+5 = 7
+7 = 1
+2 = 4
+4 = 6
+6 = 8
+8 = 2
+
+# Face and line for each long strip, read off the .mad names. `line` is which of the
+# panel's two strips: in/out on up and down faces, top/bottom on in and out faces,
+# left/right (looking at the face) on columns. Add reverse = true to flip one.
+[[long_strip]]
+name = "HorizBot"
+face = "up"
+line = "in"
+
+[[long_strip]]
+name = "HBot-Outside-bottom"
+face = "out"
+line = "bottom"
+
+[[long_strip]]
+name = "HBot-Outside-top"
+face = "out"
+line = "top"
+
+[[long_strip]]
+name = "HBot-Inside-outside"
+face = "up"
+line = "out"
+
+[[long_strip]]
+name = "HorizTop"
+face = "up"
+line = "in"
+
+[[long_strip]]
+name = "HTop-Inside-top"
+face = "in"
+line = "top"
+
+[[long_strip]]
+name = "HTop-Inside-bot"
+face = "in"
+line = "bottom"
+
+[[long_strip]]
+name = "HTop-Bottom-inside"
+face = "down"
+line = "in"
+
+[[long_strip]]
+name = "HTop-Bottom-outside"
+face = "down"
+line = "out"
+
+[[long_strip]]
+name = "HTop-Outside-bot"
+face = "out"
+line = "bottom"
+
+[[long_strip]]
+name = "HTop-Outside-top"
+face = "out"
+line = "top"
+
+[[long_strip]]
+name = "HTop-Top-outside"
+face = "up"
+line = "out"
+
+[[long_strip]]
+name = "Column"
+face = "in-left"
+line = "right"
+
+[[long_strip]]
+name = "C-Inside-left-left"
+face = "in-left"
+line = "left"
+
+[[long_strip]]
+name = "C-Inside-right-left"
+face = "in-right"
+line = "left"
+
+[[long_strip]]
+name = "C-Inside-right-right"
+face = "in-right"
+line = "right"
+
+[[long_strip]]
+name = "C-Outside-left-left"
+face = "out-left"
+line = "left"
+
+[[long_strip]]
+name = "C-Outside-left-right"
+face = "out-left"
+line = "right"
+
+[[long_strip]]
+name = "C-Outside-right-left"
+face = "out-right"
+line = "left"
+
+[[long_strip]]
+name = "C-Outside-right-right"
+face = "out-right"
+line = "right"
+
+# ============================================================================
+# Section rules
+# ============================================================================
+# kind    : "edge" | "corner" | "none"
+# panel   : free-form label for the Phase-3 geometry binder (which sub-strip)
+# enabled : include this section in the live mapping / output
+
+# --- Fourth side of each corner face (18 LEDs) --------------------------------
+[[rule]]
+section = "vertical_left"
+kind = "corner"
+panel = "left-side"
+enabled = true
+
+[[rule]]
+section = "vertical_right"
+kind = "corner"
+panel = "right-side"
+enabled = true
+
+[[rule]]
+section = "vertical_top"
+kind = "corner"
+panel = "top-side"
+enabled = true
+
+# --- Corner X-panels (the dense, eye-catching 18/25-LED strips) -------------
+# The names mislead: "top" and "left" are the two diagonals, "diag" and "bot" are
+# sides. See [corner_layout].
+[[rule]]
+section = "corner_left_top"
+kind = "corner"
+panel = "left-top"
+enabled = true
+
+[[rule]]
+section = "corner_left_left"
+kind = "corner"
+panel = "left-left"
+enabled = true
+
+[[rule]]
+section = "corner_left_bot"
+kind = "corner"
+panel = "left-bot"
+enabled = true
+
+[[rule]]
+section = "corner_left_diag"
+kind = "corner"
+panel = "left-diag"
+enabled = true
+
+[[rule]]
+section = "corner_right_top"
+kind = "corner"
+panel = "right-top"
+enabled = true
+
+[[rule]]
+section = "corner_right_left"
+kind = "corner"
+panel = "right-left"
+enabled = true
+
+[[rule]]
+section = "corner_right_bot"
+kind = "corner"
+panel = "right-bot"
+enabled = true
+
+[[rule]]
+section = "corner_right_diag"
+kind = "corner"
+panel = "right-diag"
+enabled = true
+
+[[rule]]
+section = "corner_top_top"
+kind = "corner"
+panel = "top-top"
+enabled = true
+
+[[rule]]
+section = "corner_top_left"
+kind = "corner"
+panel = "top-left"
+enabled = true
+
+[[rule]]
+section = "corner_top_bot"
+kind = "corner"
+panel = "top-bot"
+enabled = true
+
+[[rule]]
+section = "corner_top_diag"
+kind = "corner"
+panel = "top-diag"
+enabled = true
+
+# --- Long strips: beams and columns -------------------------------------------
+# The .mad records where these start but not how many LEDs they have.
+[[rule]]
+section = "horizontal_top"
+kind = "edge"
+panel = "beam-top"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "horizontal_bar_top"
+kind = "edge"
+panel = "beam-top"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "horizontal_bottom"
+kind = "edge"
+panel = "beam-bottom"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "horizontal_bar_bottom"
+kind = "edge"
+panel = "beam-bottom"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "column"
+kind = "edge"
+panel = "column"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "corner_inside"
+kind = "edge"
+panel = "column"
+enabled = true
+led_count = 113
+
+[[rule]]
+section = "corner_outside"
+kind = "edge"
+panel = "column"
+enabled = true
+led_count = 113
+
+# --- MadMapper control points (not physical LEDs) ---------------------------
+[[rule]]
+section = "channel"
+kind = "none"
+enabled = false
+note = "MadMapper 'Channel 6' control points (1 LED each); not physical"
+
+# ============================================================================
+# Per-fixture overrides  (win over the section rule above)
+# ============================================================================
+# Use these to fix individual mistakes without touching the section rule.
+# Fields are all optional; anything omitted falls back to the rule.
+#
+#   [[fixture]]
+#   name = "CLeft-top-3"
+#   enabled = false        # this one strip isn't physically there
+#   element_id = 5         # force a specific edge/corner id
+#   reverse = true         # LEDs run the other way
+#   universe = 12          # start address, wins over the .mad and any chain
+#   start_channel = 1
+#   led_count = 112        # e.g. a strip that was cut short
+#   color_order = "GRB"
+#   note = "why"
+
+[[fixture]]
+name = "HTop-Top-inside-8"
+enabled = false
+note = "lone 1-LED stray tagged horizontal_top; not a real strip"
+
+# Counted from photos of the real cube, 30 Dec 2026: the bottom strips have 119 LEDs, all other long ones 114.
+
+[[fixture]]
+name = "HorizBot-1"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-bottom-1"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-top-1"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Inside-outside-1"
+led_count = 119
+
+[[fixture]]
+name = "HorizBot-3"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-bottom-3"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-top-3"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Inside-outside-3"
+led_count = 119
+
+[[fixture]]
+name = "HorizBot-5"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-bottom-5"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-top-5"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Inside-outside-5"
+led_count = 119
+
+[[fixture]]
+name = "HorizBot-7"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-bottom-7"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Outside-top-7"
+led_count = 119
+
+[[fixture]]
+name = "HBot-Inside-outside-7"
+led_count = 119
+
+[[fixture]]
+name = "Column-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-left-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-right-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-left-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-right-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-left-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-right-1"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-left-left-1"
+led_count = 114
+
+[[fixture]]
+name = "HorizTop-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-top-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-bot-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-inside-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-outside-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-bot-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-top-2"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Top-outside-2"
+led_count = 114
+
+[[fixture]]
+name = "Column-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-left-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-right-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-left-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-right-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-left-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-right-3"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-left-left-3"
+led_count = 114
+
+[[fixture]]
+name = "HorizTop-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-top-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-bot-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-inside-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-outside-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-bot-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-top-4"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Top-outside-4"
+led_count = 114
+
+[[fixture]]
+name = "Column-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-left-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-right-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-left-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-right-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-left-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-right-5"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-left-left-5"
+led_count = 114
+
+[[fixture]]
+name = "HorizTop-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-top-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-bot-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-inside-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-outside-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-bot-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-top-6"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Top-outside-6"
+led_count = 114
+
+[[fixture]]
+name = "Column-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-left-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-right-right-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-left-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-left-right-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-left-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Outside-right-right-7"
+led_count = 114
+
+[[fixture]]
+name = "C-Inside-left-left-7"
+led_count = 114
+
+[[fixture]]
+name = "HorizTop-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-top-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Inside-bot-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-inside-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Bottom-outside-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-bot-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Outside-top-8"
+led_count = 114
+
+[[fixture]]
+name = "HTop-Top-outside-8"
+led_count = 114

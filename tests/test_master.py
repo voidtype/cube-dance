@@ -227,6 +227,12 @@ def test_the_next_song_is_built_before_its_heard(tmp_path):
     built = window.visual._ready["next"][1]
     window._get_deck_ready(deck, tried)
     assert window.visual._ready["next"][1] is built  # only once
+    import dataclasses
+    for bpm, elapsed in ((129., None), (131., 10.), (127., 11.), (127., None)):  # pitched, cued, and its place lost
+        window._get_deck_ready(dataclasses.replace(deck, bpm=bpm, elapsed=elapsed, remaining=elapsed and 200. - elapsed), tried)
+        if elapsed == 10.:
+            built = window.visual._ready["next"][1]  # once more, now its length is known
+    assert window.visual._ready["next"][1] is built
     window.visual.load_code(0, SHOW, "next", trial=False)
     assert window.visual.decks[0] is built and not window.visual._ready
     features = Features(level=.5, buckets_l=np.ones(8, np.float32), buckets_r=np.ones(8, np.float32))

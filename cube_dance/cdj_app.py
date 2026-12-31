@@ -20,6 +20,7 @@ from .cdj_link import CdjSender, way_to
 from .render.browser import SongBrowser
 from .render.hud import HudOverlay
 from .render.mixer import CdjPanel
+from .window import true_size
 
 HINT = "Drag a song to a deck, or double-click it.   * has its own look"
 KEYS = "1 / 2 play    Space play or pause    Left/Right 4 beats (Shift 16)    Y sync    K key lock    A automix    L search    Enter load"
@@ -43,6 +44,7 @@ class CdjWindow(mglw.WindowConfig):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        true_size(self.wnd)
         self.wnd.exit_key = None  # Esc leaves the search box
         self.panel = CdjPanel(self.ctx, self.mix)
         self.panel.hud.grow = True
@@ -331,6 +333,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network", nargs="?", const="", default=None, metavar="ADDRESS",
                         help="Be real players on the network, for a Cube Dance on another computer. ADDRESS is this computer's own, "
                              "if it's on several networks. Not with real players there: the numbers would clash.")
+    parser.add_argument("--usb", nargs="?", const="", metavar="DRIVE",
+                        help="Play from the USB stick or SD card you made for CDJs, instead of this computer's library. "
+                             "DRIVE is where it is, such as D:, if there's more than one.")
     ns, extra = parser.parse_known_args(argv)
     try:
         network = "" if ns.network is None else ns.network or way_to()[1]
@@ -338,7 +343,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--network: {exc}")
     sys.setswitchinterval(.0005)  # so the sound never waits long for the window
     try:
-        mix = CdjMix(Library.open())
+        if ns.usb is None:
+            library = Library.open()
+        else:
+            from . import rekordbox_usb
+
+            root = Path(ns.usb.rstrip("/\\") + "/") if ns.usb else rekordbox_usb.find()
+            if root is None:
+                parser.error("No USB with a rekordbox export is plugged in")
+            library = rekordbox_usb.open_usb(root)
+        mix = CdjMix(library)
     except RuntimeError as exc:
         parser.error(str(exc))
     if ns.automix is not None:
@@ -348,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
         CdjWindow.automix = max(named, key=lambda p: len(p.songs)) if named else False
     folder = Path(__file__).resolve().parents[1] / "songs"
     looks, copies = songs_with_looks(mix.library, SongPrograms(folder if folder.is_dir() else None))
-    print(f"{len(mix.library.songs)} songs in your rekordbox library, {len(looks)} with a look of their own.")
+    print(f"{len(mix.library.songs)} songs in your rekordbox library{"" if ns.usb is None else f" on {root}"}, {len(looks)} with a look of their own.")
     try:
         sender = CdjSender(mix, network=network)
     except OSError as exc:
